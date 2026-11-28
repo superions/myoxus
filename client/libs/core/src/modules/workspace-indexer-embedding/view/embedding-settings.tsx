@@ -1,5 +1,5 @@
 import { Upload } from "@myoxus/core/components/pure/file-upload";
-import { EnableCloudPanel } from "@myoxus/core/desktop/dialogs/setting/workspace-setting/preference/enable-cloud";
+import { EnableCloudPanel } from "@myoxus/core/desktop/dialogs/setting/schema-ui/workspace-preferences";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { UserFriendlyError } from "@myoxus/error";
 import { ServerFeature } from "@myoxus/graphql";

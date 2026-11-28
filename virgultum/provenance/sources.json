@@ -5389,7 +5389,7 @@
         },
         {
           "path": "virgultum/editor/all/package.json",
-          "sha256": "a49619b9b92ef74d3f9b46f4a21860eba6588914acc9f605c17a461696bc2bef",
+          "sha256": "f418ecdf959a99409b19073eea9216f1f2e7983df807eff8a787d3a075955e8d",
           "originalPath": "blocksuite/affine/all/package.json",
           "originalGitBlob": "abba782d27e671eb45ee10935eebfb0427f3bea6"
         },
@@ -6514,42 +6514,6 @@
           "sha256": "6d6cf84b7f4da49de6361ceca570dce40da46eb5f2f5b7b94a52385b118086b3",
           "originalPath": "blocksuite/affine/all/src/shared/utils.ts",
           "originalGitBlob": "39a12eb1441e4e97f204fa5aba2f9520b6d5e27b"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/drag-handle/controller.ts",
-          "sha256": "5d39e9fe70d92a531a389c76f5632294c3a6a71384172459d68c46782b57dadc",
-          "originalPath": "blocksuite/affine/widgets/drag-handle/src/drag-handle.ts",
-          "originalGitBlob": "5cb083ec61e73b5a1744773744ee5ad258aadea1"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/drag-handle/dnd-operations.ts",
-          "sha256": "387b50a3251032ac60512514e50577a70f918393c0f78c95e3c3325eeaebf03d",
-          "originalPath": "blocksuite/affine/widgets/drag-handle/src/watchers/drag-event-watcher.ts",
-          "originalGitBlob": "57a8bd25fbcb0d1c542b28b69320799a566e0c83"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/drag-handle/geometry.ts",
-          "sha256": "305fef8eaeb75f800a9e70737bb8977e96e70d4cbc3eec5b905c1e008e55a3ef",
-          "originalPath": "blocksuite/affine/widgets/drag-handle/src/helpers/rect-helper.ts",
-          "originalGitBlob": "03a5c021e7ba7b4b021abd59e852c6ab5b0304c5"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/drag-handle/index.ts",
-          "sha256": "983daef5a75c4041841ed56c060814e533fd98882e924925e64257880266ec82",
-          "originalPath": "blocksuite/affine/widgets/drag-handle/src/index.ts",
-          "originalGitBlob": "261e6b57405b855c64dd75ff8bfbb9610aac3d32"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/drag-handle/types.ts",
-          "sha256": "d7148e2bf438d3785e05f57d18fbda0c3fd35137d1951c780bf486d6756c0d44",
-          "originalPath": "blocksuite/affine/widgets/drag-handle/src/watchers/drag-event-watcher.ts",
-          "originalGitBlob": "57a8bd25fbcb0d1c542b28b69320799a566e0c83"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/drag-handle/view.ts",
-          "sha256": "cf8f01270a14eec0409ed66960f342c030520f4dce5dbd0f5045e89934f6740f",
-          "originalPath": "blocksuite/affine/widgets/drag-handle/src/view.ts",
-          "originalGitBlob": "afa7febdb01544b1a763465402e20f0d57c80a5c"
         },
         {
           "path": "virgultum/editor/all/src/widgets/edgeless-selected-rect/index.ts",
@@ -9018,7 +8982,7 @@
         },
         {
           "path": "virgultum/editor/all/src/extensions/__tests__/manifest-consistency.unit.spec.ts",
-          "sha256": "ee30e81672c2f414419534050955a26577afe615a49c5245f0db23ec38b7bbd4"
+          "sha256": "10c4943d8347ff1610c4d89530a6b273f9f33d5ac3f335665504384056cf1fe5"
         },
         {
           "path": "virgultum/editor/all/src/extensions/__tests__/manifest-imports.unit.spec.ts",
@@ -9042,7 +9006,7 @@
         },
         {
           "path": "virgultum/editor/all/src/extensions/manifest-registry.ts",
-          "sha256": "64cf07ffa95a0dff0117fb10991ad707a12fd7cc647fb1b2a93a96b72fae2e0e"
+          "sha256": "a5c358a3f180a32b7b1b5af5ada35d785325c379589d387470927865f2fd3180"
         },
         {
           "path": "virgultum/editor/all/src/extensions/manifest.ts",
@@ -9099,6 +9063,30 @@
         {
           "path": "virgultum/editor/all/src/test-support/mermaid.ts",
           "sha256": "218da1bfedee67166b021afdded55df16db0504ec845a91867089de1a8c40e3d"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/drag-handle/drop-commit.ts",
+          "sha256": "557c62f99635822c53de1b71fc67e6a390681208091b604392ffa39a23b7f11b"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/drag-handle/extension.ts",
+          "sha256": "926117c9532b071010894ab043827ca011ff36d551bd2e90ba40034759a31cb2"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/drag-handle/hit-test.ts",
+          "sha256": "928cb8f0f919b0a33ee2202e967b25d6e276cfdda5da09d99cfc914379d6972e"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/drag-handle/index.ts",
+          "sha256": "730de59ecff166f153d3f4ecce88deacc9c57da5cdd5f18763e905cd91ccf160"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/drag-handle/overlay-host.ts",
+          "sha256": "92bb125e4f6c326b475b2ea08f7feeaf6639e4372ae2a20606ca092b804e4ea7"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/drag-handle/state-machine.ts",
+          "sha256": "be6b9f3ca6107fae85415daf64a9842f17bed45686cb1353caf8bafea2a6bf18"
         },
         {
           "path": "virgultum/editor/all/src/widgets/edgeless-zoom-toolbar/mount-zoom.ts",

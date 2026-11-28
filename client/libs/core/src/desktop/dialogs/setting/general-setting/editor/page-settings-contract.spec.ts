@@ -6,29 +6,30 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
-const editorRoot = join(
+const schemaRoot = join(
   process.cwd(),
-  "client/libs/core/src/desktop/dialogs/setting/general-setting/editor",
+  "client/libs/core/src/desktop/dialogs/setting/schema-ui",
 );
-const sourcePath = join(editorRoot, "page.tsx");
-const generalPath = join(editorRoot, "general.tsx");
-const edgelessPath = join(editorRoot, "edgeless/edgeless.tsx");
-const edgelessPreviewPath = join(editorRoot, "edgeless/preview.tsx");
-const edgelessUtilsPath = join(editorRoot, "utils.ts");
+const editorSettingsPath = join(schemaRoot, "editor-settings.tsx");
+const schemaRendererPath = join(schemaRoot, "schema-renderer.tsx");
+const edgelessPreviewPath = join(
+  process.cwd(),
+  "client/libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/preview.tsx",
+);
 
-const edgelessSectionPaths = [
-  "note.tsx",
-  "text.tsx",
-  "shape.tsx",
-  "frame.tsx",
-  "connector.tsx",
-  "pen.tsx",
-  "mind-map.tsx",
-].map((fileName) => join(editorRoot, "edgeless", fileName));
+const EDGELESS_TOOL_TEST_IDS = [
+  "editor-settings-section-edgeless-note",
+  "editor-settings-section-edgeless-text",
+  "editor-settings-section-edgeless-shape",
+  "editor-settings-section-edgeless-frame",
+  "editor-settings-section-edgeless-connector",
+  "editor-settings-section-edgeless-pen",
+  "editor-settings-section-edgeless-mind-map",
+];
 
 describe("editor page settings structure", () => {
   test("full-width editing is a facade settings section, not a small row heading", () => {
-    const source = readFileSync(sourcePath, "utf8");
+    const source = readFileSync(editorSettingsPath, "utf8");
 
     expect(source).toMatch(
       /<SettingsSection[\s\S]*com\.myoxus\.settings\.editorSettings\.page\.full-width\.title/,
@@ -43,30 +44,18 @@ describe("editor page settings structure", () => {
   });
 
   test("edgeless settings use real settings sections for every tool group", () => {
-    const generalSource = readFileSync(generalPath, "utf8");
-    const rootSource = readFileSync(edgelessPath, "utf8");
+    const source = readFileSync(editorSettingsPath, "utf8");
+    const renderer = readFileSync(schemaRendererPath, "utf8");
 
-    expect(generalSource).toContain('testId="editor-settings-section-general"');
-    expect(rootSource).toMatch(
-      /<SettingsSection[\s\S]*com\.myoxus\.settings\.editorSettings\.edgeless[\s\S]*<GeneralEdgelessSetting \/>[\s\S]*<\/SettingsSection>/,
+    expect(source).toContain('testId: "editor-settings-section-general"');
+    expect(source).toContain(
+      'testId: "editor-settings-section-edgeless-general"',
     );
-    expect(rootSource).toContain(
-      'testId="editor-settings-section-edgeless-general"',
-    );
-    expect(rootSource).not.toMatch(
-      /<SettingsSection[\s\S]*<GeneralEdgelessSetting \/>[\s\S]*<NoteSettings \/>[\s\S]*<MindMapSettings \/>[\s\S]*<\/SettingsSection>/,
-    );
-
-    for (const sectionPath of edgelessSectionPaths) {
-      const source = readFileSync(sectionPath, "utf8");
-      expect(source, sectionPath).toContain("SettingsSection");
-      expect(source, sectionPath).toMatch(
-        /<SettingsSection[\s\S]*title=\{title\}[\s\S]*testId="editor-settings-section-edgeless-[^"]+"[\s\S]*<EdgelessStylePreview/,
-      );
-      expect(source, sectionPath).not.toMatch(
-        /return \(\s*<>[\s\S]*<EdgelessStylePreview/,
-      );
+    expect(renderer).toContain("<SettingsSection");
+    for (const testId of EDGELESS_TOOL_TEST_IDS) {
+      expect(source, testId).toContain(`testId: "${testId}"`);
     }
+    expect(source).toContain("<EdgelessStylePreview");
   });
 
   test("edgeless style previews stay lightweight without live editor hosts or raw chrome", () => {
@@ -82,18 +71,16 @@ describe("editor page settings structure", () => {
   });
 
   test("edgeless settings localize visible palette labels without exposing raw keys", () => {
-    const utils = readFileSync(edgelessUtilsPath, "utf8");
+    const renderer = readFileSync(schemaRendererPath, "utf8");
+    const editorSource = readFileSync(editorSettingsPath, "utf8");
 
-    expect(utils).toContain("translatePaletteLabel");
-    expect(utils).toContain(
+    expect(renderer).toContain("translatePaletteLabel");
+    expect(renderer).toContain(
       "com.myoxus.settings.editorSettings.edgeless.palette.",
     );
-    for (const sectionPath of edgelessSectionPaths) {
-      const source = readFileSync(sectionPath, "utf8");
-      expect(source, sectionPath).not.toMatch(
-        /(?:currentColor|fillColor|strokeColor|textColor)\.key/,
-      );
-      expect(source, sectionPath).not.toMatch(/>\s*\{key\}\s*<\/MenuItem>/);
-    }
+    expect(editorSource).not.toMatch(
+      /(?:currentColor|fillColor|strokeColor|textColor)\.key/,
+    );
+    expect(renderer).not.toMatch(/>\s*\{key\}\s*<\/MenuItem>/);
   });
 });

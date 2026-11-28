@@ -160,7 +160,7 @@ vi.mock("@myoxus/error", () => ({
   UserFriendlyError: { fromAny: (error: unknown) => error },
 }));
 
-import { McpServerSettingPanel } from "./setting-panel";
+import { McpServerSettingPanel } from "../../../schema-ui/workspace-mcp";
 
 afterEach(() => {
   cleanup();

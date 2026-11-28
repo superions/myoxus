@@ -246,6 +246,8 @@ vi.mock("@myoxus/ui-facade", () => {
       </div>
     ),
     StatGrid: Box,
+    Stepper: Box,
+    StepperStep: Box,
     UploadTarget: ({ onFile }: { onFile: (file: File) => void }) => (
       <button
         data-testid="workspace-import-upload"

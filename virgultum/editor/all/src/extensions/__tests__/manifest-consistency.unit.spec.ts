@@ -112,7 +112,7 @@ import { InlinePresetStoreExtension } from "@virgultum/content/store";
 import { InlinePresetViewExtension } from "@virgultum/content/view";
 import { ReferenceStoreExtension } from "@virgultum/content/store";
 import { ReferenceViewExtension } from "@virgultum/content/view";
-import { DragHandleViewExtension } from "../../widgets/drag-handle/view";
+import { DragHandleViewExtension } from "../../widgets/drag-handle/extension";
 import { EdgelessSelectedRectViewExtension } from "@virgultum/canvas/view";
 import { FrameTitleViewExtension } from "@virgultum/canvas/view";
 import { LinkedDocViewExtension } from "../../widgets/linked-doc/extension";

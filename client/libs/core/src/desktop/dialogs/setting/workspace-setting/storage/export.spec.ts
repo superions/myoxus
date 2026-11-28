@@ -3,7 +3,7 @@
 
 import { describe, expect, test, vi } from "vitest";
 
-import { requestObsidianVault } from "./export";
+import { requestObsidianVault } from "../../schema-ui/workspace-storage";
 
 describe("Obsidian vault workspace export", () => {
   test("downloads opaque authenticated ZIP bytes from the server owner", async () => {

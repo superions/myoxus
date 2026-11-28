@@ -27,9 +27,8 @@ describe("Collection editor facade migration contract", () => {
   });
 
   test("routes collection editor chrome through shared facade primitives", () => {
-    const editCollection = read(`${editorRoot}/edit-collection.tsx`);
-    const rulesMode = read(`${editorRoot}/rules-mode.tsx`);
-    const combined = `${editCollection}\n${rulesMode}`;
+    const formDialog = read(`${editorRoot}/collection-form-dialog.tsx`);
+    const combined = formDialog;
 
     for (const facadeRole of [
       "Accordion",
@@ -62,11 +61,11 @@ describe("Collection editor facade migration contract", () => {
 
     expect(combined).toContain('data-myoxus-ui-role="collection-editor"');
     expect(combined).toContain('data-myoxus-ui-role="collection-rules-mode"');
-    expect(rulesMode).toContain("showPreview ? (");
-    expect(rulesMode).toContain(
+    expect(formDialog).toContain("showPreview ? (");
+    expect(formDialog).toContain(
       'variant={showPreview ? "primary" : "secondary"}',
     );
-    expect(rulesMode).toContain("strikethrough={Boolean(trash)}");
+    expect(formDialog).toContain("strikethrough={Boolean(trash)}");
     expect(combined).not.toContain("MyoxusSegmentedControl");
     expect(combined).not.toContain("Masonry");
     expect(combined).not.toContain("ToggleDownIcon");
@@ -74,12 +73,7 @@ describe("Collection editor facade migration contract", () => {
   });
 
   test("does not reintroduce route-local style systems", () => {
-    const combined = [
-      `${editorRoot}/edit-collection.tsx`,
-      `${editorRoot}/rules-mode.tsx`,
-    ]
-      .map(read)
-      .join("\n");
+    const combined = read(`${editorRoot}/collection-form-dialog.tsx`);
 
     for (const forbidden of [
       "./edit-collection.styles",

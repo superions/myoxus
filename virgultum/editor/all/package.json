@@ -137,7 +137,7 @@
     "./inlines/mention": "./src/inlines/mention/index.ts",
     "./inlines/mention/view": "./src/inlines/mention/view.ts",
     "./widgets/drag-handle": "./src/widgets/drag-handle/index.ts",
-    "./widgets/drag-handle/view": "./src/widgets/drag-handle/view.ts",
+    "./widgets/drag-handle/view": "./src/widgets/drag-handle/extension.ts",
     "./widgets/edgeless-toolbar": "./src/widgets/edgeless-toolbar/index.ts",
     "./widgets/frame-title": "./src/widgets/frame-title/index.ts",
     "./widgets/frame-title/view": "./src/widgets/frame-title/view.ts",

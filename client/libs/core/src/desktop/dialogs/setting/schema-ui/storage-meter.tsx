@@ -1,0 +1,117 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { WorkspaceQuotaService } from "@myoxus/core/modules/quota";
+import { UserQuotaService } from "@myoxus/core/modules/server";
+import { useI18n } from "@myoxus/i18n";
+import { useLiveData, useService } from "@myoxus/infra";
+import {
+  Group,
+  MyoxusText,
+  Progress,
+  Skeleton,
+  Stack,
+} from "@myoxus/ui-facade";
+import { useEffect } from "react";
+
+export interface StorageMeterProps {
+  readonly usedLabel: string | null;
+  readonly maxLabel: string | null;
+  readonly percent: number | null;
+  readonly loading?: boolean;
+  readonly testId?: string;
+}
+
+/**
+ * Technical storage utilization gauge over `@myoxus/ui-facade` `Progress`.
+ * Pure capacity indicator for server-managed accounts and workspaces; no
+ * billing, seat-plan, or monetization mechanics.
+ */
+export function StorageMeter({
+  usedLabel,
+  maxLabel,
+  percent,
+  loading,
+  testId,
+}: StorageMeterProps) {
+  const t = useI18n();
+
+  if (loading && usedLabel === null) {
+    return (
+      <Stack gap="xs" data-testid={testId}>
+        <Skeleton height={16} width="45%" />
+        <Skeleton height={8} width="100%" />
+      </Stack>
+    );
+  }
+
+  const boundedPercent =
+    percent === null ? 0 : Math.max(0, Math.min(100, Math.round(percent)));
+  const summary =
+    usedLabel !== null && maxLabel !== null
+      ? `${usedLabel} / ${maxLabel}`
+      : (usedLabel ?? maxLabel ?? "—");
+
+  return (
+    <Stack gap="xs" data-testid={testId}>
+      <Group justify="space-between" align="center">
+        <MyoxusText typographySlot="body-small" tone="secondary">
+          {t["Storage"]()}
+        </MyoxusText>
+        <MyoxusText typographySlot="body-small" tone="primary">
+          {summary}
+        </MyoxusText>
+      </Group>
+      <Progress
+        value={boundedPercent}
+        color={boundedPercent > 80 ? "myoxusError" : undefined}
+      />
+    </Stack>
+  );
+}
+
+/** Server-backed technical storage meter for the authenticated user account. */
+export function AccountStorageMeter() {
+  const quota = useService(UserQuotaService).quota;
+  const usedLabel = useLiveData(quota.usedFormatted$);
+  const maxLabel = useLiveData(quota.maxFormatted$);
+  const percent = useLiveData(quota.percent$);
+  const loading = useLiveData(quota.isRevalidating$);
+
+  useEffect(() => {
+    quota.revalidate();
+  }, [quota]);
+
+  return (
+    <StorageMeter
+      usedLabel={usedLabel}
+      maxLabel={maxLabel}
+      percent={percent}
+      loading={loading}
+      testId="account-storage-meter"
+    />
+  );
+}
+
+/** Server-backed technical storage meter for the active workspace. */
+export function WorkspaceStorageMeter() {
+  const quota = useService(WorkspaceQuotaService).quota;
+  const usedLabel = useLiveData(quota.usedFormatted$);
+  const maxLabel = useLiveData(quota.maxFormatted$);
+  const percent = useLiveData(quota.percent$);
+  const loading = useLiveData(quota.isRevalidating$);
+
+  useEffect(() => {
+    quota.revalidate();
+  }, [quota]);
+
+  return (
+    <StorageMeter
+      usedLabel={usedLabel}
+      maxLabel={maxLabel}
+      percent={percent}
+      loading={loading}
+      testId="workspace-storage-meter"
+    />
+  );
+}

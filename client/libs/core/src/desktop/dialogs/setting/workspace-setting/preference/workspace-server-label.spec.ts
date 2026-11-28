@@ -6,11 +6,11 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
-import { getWorkspaceServerDisplayName } from "./labels";
+import { getWorkspaceServerDisplayName } from "../../schema-ui/workspace-preferences";
 
 const repoRoot = process.cwd();
 const labelsSourcePath =
-  "client/libs/core/src/desktop/dialogs/setting/workspace-setting/preference/labels.tsx";
+  "client/libs/core/src/desktop/dialogs/setting/schema-ui/workspace-preferences.tsx";
 
 function readRepoFile(path: string): string {
   return readFileSync(join(repoRoot, path), "utf8");

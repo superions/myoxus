@@ -53,11 +53,9 @@ describe("web client local workspace exclusion contract", () => {
 
   test("removes local workspace choices from browser web UI while preserving cloud creation", () => {
     const createDialog = readRepoFile(
-      "client/libs/core/src/desktop/dialogs/create-workspace/index.tsx",
+      "client/libs/core/src/desktop/dialogs/create-workspace/workspace-creation-wizard.tsx",
     );
-    const serverSelector = readRepoFile(
-      "client/libs/core/src/desktop/dialogs/create-workspace/server-selector.tsx",
-    );
+    const serverSelector = createDialog;
     const workspaceSelector = readRepoFile(
       "client/libs/core/src/components/workspace-selector/user-with-workspace-list/index.tsx",
     );
@@ -99,13 +97,13 @@ describe("web client local workspace exclusion contract", () => {
 
   test("hides native local-workspace settings actions in browser web", () => {
     const preferenceSettings = readRepoFile(
-      "client/libs/core/src/desktop/dialogs/setting/workspace-setting/preference/index.tsx",
+      "client/libs/core/src/desktop/dialogs/setting/schema-ui/workspace-preferences.tsx",
     );
     const membersSettings = readRepoFile(
-      "client/libs/core/src/desktop/dialogs/setting/workspace-setting/members/index.tsx",
+      "client/libs/core/src/desktop/dialogs/setting/schema-ui/workspace-members.tsx",
     );
     const storageSettings = readRepoFile(
-      "client/libs/core/src/desktop/dialogs/setting/workspace-setting/storage/index.tsx",
+      "client/libs/core/src/desktop/dialogs/setting/schema-ui/workspace-storage.tsx",
     );
 
     expect(preferenceSettings).toContain(
@@ -134,7 +132,7 @@ describe("web client local workspace exclusion contract", () => {
 
   test("keeps cloud workspace status labels descriptive instead of action-like", () => {
     const labelsPanel = readRepoFile(
-      "client/libs/core/src/desktop/dialogs/setting/workspace-setting/preference/labels.tsx",
+      "client/libs/core/src/desktop/dialogs/setting/schema-ui/workspace-preferences.tsx",
     );
     const resourceFiles = readdirSync(
       `${REPO_ROOT}client/libs/i18n/src/resources`,

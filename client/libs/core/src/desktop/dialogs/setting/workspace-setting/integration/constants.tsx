@@ -4,7 +4,7 @@ import { GithubIcon, McpIcon } from "@myoxus/icons/react";
 import type { ReactNode } from "react";
 
 import { GitSyncSettingPanel } from "./git-sync/setting-panel";
-import { McpServerSettingPanel } from "./mcp-server/setting-panel";
+import { McpServerSettingPanel } from "../../schema-ui/workspace-mcp";
 import { ReadwiseSettingPanel } from "./readwise/setting-panel";
 
 type IntegrationEntry = {

@@ -90,7 +90,9 @@ const policies = [
   },
   {
     id: "document_import_notion",
-    roots: ["client/libs/core/src/desktop/dialogs/import/index.tsx"],
+    roots: [
+      "client/libs/core/src/desktop/dialogs/import/document-import-modal.tsx",
+    ],
     patterns: [
       /NotionHtmlTransformer/,
       /editor-option-menu-import-notion/,

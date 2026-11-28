@@ -9,7 +9,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 describe("builtin template reconciler trigger contract", () => {
   test("does not materialize workspace templates when the settings panel merely mounts", () => {
     const settingsPanel = read(
-      "client/libs/core/src/desktop/dialogs/setting/workspace-setting/preference/template.tsx",
+      "client/libs/core/src/desktop/dialogs/setting/schema-ui/workspace-preferences.tsx",
     );
 
     expect(settingsPanel).not.toContain("BuiltinTemplateReconcilerService");

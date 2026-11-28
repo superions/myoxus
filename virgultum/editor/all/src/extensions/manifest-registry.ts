@@ -61,7 +61,7 @@ import { LinkViewExtension } from "@virgultum/content/view";
 import { MentionViewExtension } from "@virgultum/content/view";
 import { InlinePresetViewExtension } from "@virgultum/content/view";
 import { ReferenceViewExtension } from "@virgultum/content/view";
-import { DragHandleViewExtension } from "../widgets/drag-handle/view";
+import { DragHandleViewExtension } from "../widgets/drag-handle/extension";
 import { EdgelessSelectedRectViewExtension } from "@virgultum/canvas/view";
 import { FrameTitleViewExtension } from "@virgultum/canvas/view";
 import { LinkedDocViewExtension } from "../widgets/linked-doc/extension";

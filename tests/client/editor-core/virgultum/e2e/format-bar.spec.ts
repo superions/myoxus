@@ -522,13 +522,9 @@ test("should format quick bar work in single block selection", async ({
   await initEmptyParagraphState(page);
   await initThreeParagraphs(page);
 
-  await dragBetweenIndices(
-    page,
-    [1, 0],
-    [1, 3],
-    { x: -26 - 24, y: -10 },
-    { x: 0, y: 0 },
-  );
+  const secondParagraph = page.locator("myoxus-paragraph").nth(1);
+  await secondParagraph.hover();
+  await page.locator(".myoxus-drag-handle-grabber").click();
   const blockSelections = page
     .locator("myoxus-block-selection")
     .locator("visible=true");
@@ -566,13 +562,7 @@ test("should format quick bar work in multiple block selection", async ({
   await initEmptyParagraphState(page);
   await initThreeParagraphs(page);
 
-  await dragBetweenIndices(
-    page,
-    [2, 3],
-    [0, 0],
-    { x: 20, y: 20 },
-    { x: 0, y: 0 },
-  );
+  await selectAllBlocksByKeyboard(page);
   const blockSelections = page
     .locator("myoxus-block-selection")
     .locator("visible=true");
@@ -606,13 +596,7 @@ test("should format quick bar with block selection works when update block type"
   await initEmptyParagraphState(page);
   await initThreeParagraphs(page);
 
-  await dragBetweenIndices(
-    page,
-    [2, 3],
-    [0, 0],
-    { x: 20, y: 20 },
-    { x: 0, y: 0 },
-  );
+  await selectAllBlocksByKeyboard(page);
   const blockSelections = page
     .locator("myoxus-block-selection")
     .locator("visible=true");

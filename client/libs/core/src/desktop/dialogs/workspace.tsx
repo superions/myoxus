@@ -48,15 +48,18 @@ const WORKSPACE_DIALOGS = {
     return { default: CollectionEditorDialog };
   }),
   "tag-selector": lazy(async () => {
-    const { TagSelectorDialog } = await import("./selectors/tag");
+    const { TagSelectorDialog } =
+      await import("./selectors/entity-selector-modal");
     return { default: TagSelectorDialog };
   }),
   "doc-selector": lazy(async () => {
-    const { DocSelectorDialog } = await import("./selectors/doc");
+    const { DocSelectorDialog } =
+      await import("./selectors/entity-selector-modal");
     return { default: DocSelectorDialog };
   }),
   "collection-selector": lazy(async () => {
-    const { CollectionSelectorDialog } = await import("./selectors/collection");
+    const { CollectionSelectorDialog } =
+      await import("./selectors/entity-selector-modal");
     return { default: CollectionSelectorDialog };
   }),
   "database-selector": lazy(async () => {
@@ -64,7 +67,8 @@ const WORKSPACE_DIALOGS = {
     return { default: DatabaseSelectorDialog };
   }),
   "date-selector": lazy(async () => {
-    const { DateSelectorDialog } = await import("./selectors/date");
+    const { DateSelectorDialog } =
+      await import("./selectors/entity-selector-modal");
     return { default: DateSelectorDialog };
   }),
   "user-settings": lazy(async () => {

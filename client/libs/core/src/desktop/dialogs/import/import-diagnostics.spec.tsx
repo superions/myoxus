@@ -45,7 +45,7 @@ vi.mock("@myoxus/i18n", () => ({
   }),
 }));
 
-import { SuccessStatus } from ".";
+import { SuccessStatus } from "./document-import-modal";
 import { DocxImportStatus } from "./docx-result";
 
 afterEach(cleanup);

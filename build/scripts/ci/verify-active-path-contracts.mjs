@@ -93,7 +93,7 @@ const requiredIdentityContracts = new Map([
     ["'affine_legacy'"],
   ],
   [
-    "client/libs/core/src/desktop/dialogs/import-workspace/index.tsx",
+    "client/libs/core/src/desktop/dialogs/import-workspace/workspace-import-wizard.tsx",
     [".affine,.affine.zip"],
   ],
   [
