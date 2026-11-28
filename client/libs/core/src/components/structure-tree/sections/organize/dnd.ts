@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { isOrganizeSupportType } from "@myoxus/core/modules/organize/constants";
 import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
 import type { DropTargetOptions } from "@myoxus/ui-facade";

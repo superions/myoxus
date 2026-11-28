@@ -1,5 +1,5 @@
 import { useAIChatConfig } from "@myoxus/core/components/hooks/myoxus/use-ai-chat-config";
-import { ChatBlockPeek } from "@myoxus/core/editor/ai/peek-view/chat-block-peek";
+import { ChatBlockPeek } from "@myoxus/core/editor/ai/conversation";
 import { AIToolsConfigService } from "@myoxus/core/modules/ai-button";
 import { AIModelService } from "@myoxus/core/modules/ai-button/services/models";
 import { PeekViewService } from "@myoxus/core/modules/peek-view";

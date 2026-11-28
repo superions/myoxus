@@ -5,11 +5,11 @@ import { useI18n } from "@myoxus/i18n";
 import { DownloadIcon } from "@myoxus/icons/react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { AIProvider } from "../../provider";
+import { AIProvider } from "../../engine";
 import type {
   CopilotGeneratedFile,
   StreamObject,
-} from "../ai-chat-messages/type";
+} from "../../conversation/types";
 import { GeneratedFilesView } from "../generated-files-view";
 import { toolCallCard, toolFailedCard } from "./tool-cards";
 

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-
 import { i18nTime, isI18nString, useI18n } from "@myoxus/i18n";
 import { SearchIcon } from "@myoxus/icons/react";
 import {

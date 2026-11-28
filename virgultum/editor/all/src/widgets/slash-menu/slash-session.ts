@@ -30,7 +30,7 @@ import {
   getSlashMenuItemLabel,
   getSlashMenuGroupLabel,
   resolveSlashMenuText,
-} from "./slash-items";
+} from "./slash-query";
 
 /** One editor's trigger, live query and command lifetime. The renderer owns option navigation. */
 export class SlashSession implements EditorSlashControls {

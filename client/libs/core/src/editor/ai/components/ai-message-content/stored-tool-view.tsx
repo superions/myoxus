@@ -18,8 +18,11 @@ import {
 import type { EditorHost } from "@virgultum/editor/std";
 import type { ReactNode } from "react";
 
-import type { DocDisplayConfig } from "../ai-chat-chips";
-import type { CopilotGeneratedFile, StreamObject } from "../ai-chat-messages";
+import type { DocDisplayConfig } from "../../conversation/types";
+import type {
+  CopilotGeneratedFile,
+  StreamObject,
+} from "../../conversation/types";
 import { ArtifactCardView } from "../ai-tools/artifact-view";
 import {
   CREATE_FILE_TOOL_NAME,

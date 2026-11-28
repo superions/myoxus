@@ -221,6 +221,31 @@ function normalizeStrings(value) {
     : [];
 }
 
+export function parseTopOfFileSpdxLicenses(repoRoot, file) {
+  const buffer = readFileSync(join(repoRoot, file));
+  if (buffer.includes(0)) return [];
+  const licenses = new Set();
+  let closing = null;
+  for (const line of buffer
+    .toString("utf8")
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)) {
+    const text = line.trim();
+    if (!text || text.startsWith("#!") || text.startsWith("<?xml")) continue;
+    if (!closing) {
+      if (text.startsWith("/*")) closing = "*/";
+      else if (text.startsWith("<!--")) closing = "-->";
+      else if (!text.startsWith("//") && !text.startsWith("#")) break;
+    }
+    const match = text.match(
+      /SPDX-License-Identifier:\s*(.+?)(?:\s*\*\/|\s*-->)?$/,
+    );
+    if (match) licenses.add(match[1].trim());
+    if (closing && text.includes(closing)) closing = null;
+  }
+  return [...licenses];
+}
+
 export function parseFileSpdx(repoRoot, file) {
   const buffer = readFileSync(join(repoRoot, file));
   if (buffer.includes(0)) return { copyright: [], licenses: [] };
@@ -229,11 +254,11 @@ export function parseFileSpdx(repoRoot, file) {
   const licenses = [];
   for (const line of text.split(/\r?\n/)) {
     const copyrightMatch = line.match(
-      /SPDX-FileCopyrightText:\s*(.+?)(?:\s*-->)?\s*$/,
+      /SPDX-FileCopyrightText:\s*(.+?)(?:\s*\*\/|\s*-->)?\s*$/,
     );
     if (copyrightMatch) copyright.push(copyrightMatch[1].trim());
     const licenseMatch = line.match(
-      /SPDX-License-Identifier:\s*(.+?)(?:\s*-->)?\s*$/,
+      /SPDX-License-Identifier:\s*(.+?)(?:\s*\*\/|\s*-->)?\s*$/,
     );
     if (licenseMatch) licenses.push(licenseMatch[1].trim());
   }
@@ -672,6 +697,16 @@ export function validateProvenance(repoRoot) {
     }
     const evidence = resolveEvidence(annotation, parseFileSpdx(repoRoot, file));
     if (evidence.error) findings.push(`${file}: ${evidence.error}`);
+    const expectedLicense = evidence.licenses.join(" AND ");
+    if (expectedLicense) {
+      for (const headerLicense of parseTopOfFileSpdxLicenses(repoRoot, file)) {
+        if (headerLicense !== expectedLicense) {
+          findings.push(
+            `${file}: SPDX header '${headerLicense}' contradicts REUSE license '${expectedLicense}'`,
+          );
+        }
+      }
+    }
     validateOriginEvidence(file, annotation, evidence, findings);
     const origin = annotation["X-Myoxus-Origin"];
     const components = manifest.components.filter((component) =>
@@ -1192,6 +1227,17 @@ async function selfTest() {
       writeFixture(root, UPSTREAM_LICENSE_PATH, "not the upstream license\n");
     },
     "hash does not match",
+  );
+  expectFinding(
+    "contradictory SPDX header masked by precedence override",
+    (root) => {
+      writeFixture(
+        root,
+        "client/libs/example/upstream.ts",
+        "// SPDX-License-Identifier: AGPL-3.0-or-later\nexport const upstream = 1;\n",
+      );
+    },
+    "SPDX header 'AGPL-3.0-or-later' contradicts REUSE license 'MIT'",
   );
   console.log("verify-client-source-provenance self-test passed.");
 }

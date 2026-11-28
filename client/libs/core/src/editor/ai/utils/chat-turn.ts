@@ -3,7 +3,7 @@ import {
   type ChatMessage,
   type HistoryMessage,
   isChatMessage,
-} from "../components/ai-chat-messages/type";
+} from "../conversation/types";
 
 /** Correlate optimistic UI identity with stored targets. The server still owns
  * last-turn authorization and the atomic expected-generation comparison.

@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useI18n } from "@myoxus/i18n";
 import { useService } from "@myoxus/infra";
 import { useEffect, useRef } from "react";
@@ -24,6 +21,23 @@ import {
 } from "./common";
 import { AuthStatusPage } from "./status";
 
+/**
+ * Magic-link authentication page (`/magic-link`).
+ *
+ * Handles passwordless sign-in via a one-time token emailed to the user.
+ * The flow mirrors the OAuth callback pattern:
+ * 1. The **loader** validates `email` and `token` search params.
+ *    - Missing params: redirects to `/sign-in` with an error message.
+ *    - `client=web` / absent: returns the params as `LoaderData`.
+ *    - Native clients (electron, iOS, etc.): builds a deep-link and redirects
+ *      to `/open-app/...` to hand off to the native app.
+ * 2. The **component** calls `AuthService.signInMagicLink` once (guarded by
+ *    `startedRef` to prevent React StrictMode double-invocation), then
+ *    navigates to `redirect_uri` or `/` on success, or back to `/sign-in`
+ *    with the error message on failure.
+ *
+ * The component renders a themed status shell while the side effect runs.
+ */
 interface MagicLinkLoaderData {
   token: string;
   email: string;

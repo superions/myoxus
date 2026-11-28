@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { MyoxusErrorBoundary } from "@myoxus/core/components/myoxus/myoxus-error-boundary";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { canUseLocalWorkspaces } from "@myoxus/core/modules/workspace/local-workspace-capability";

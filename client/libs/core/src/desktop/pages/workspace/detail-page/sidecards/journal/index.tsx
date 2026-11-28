@@ -1,9 +1,7 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { DocRecord } from "@myoxus/core/modules/doc";
 import dayjs from "dayjs";
 
+/** Public journal sidecard exports. */
 export { JournalActivityToolBody } from "./activity-tool";
 export { JournalAgendaToolBody } from "./agenda-tool";
 export { JournalCalendarToolBody } from "./calendar-tool";

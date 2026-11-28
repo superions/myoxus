@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import type {
   CopilotGeneratedFile,
   StreamObject,
-} from "../ai-chat-messages/type";
+} from "../../conversation/types";
 import {
   collectToolCreatedFileIds,
   CREATE_FILE_TOOL_NAME,

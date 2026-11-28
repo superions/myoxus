@@ -15,13 +15,13 @@ import {
 import { NotificationProvider } from "@virgultum/core/services";
 import type { EditorHost } from "@virgultum/editor/std";
 
-import type { DocDisplayConfig } from "../../../components/ai-chat-chips";
+import type { DocDisplayConfig } from "../../../conversation/types";
 import type {
   ChatMessage,
   CopilotGeneratedFile,
-} from "../../../components/ai-chat-messages";
+} from "../../../conversation/types";
 import { CopilotResponseActions } from "../../../components/response-actions";
-import { StreamParts } from "../../../components/ai-message-content/stream-parts";
+import { StreamParts } from "../../../conversation/message-feed";
 import { StoredToolView } from "../../../components/ai-message-content/stored-tool-view";
 import { StoredAnswerText } from "../../../components/ai-message-content/stored-answer-text";
 import { collectToolCreatedFileIds } from "../../../components/ai-tools/create-file-tool";

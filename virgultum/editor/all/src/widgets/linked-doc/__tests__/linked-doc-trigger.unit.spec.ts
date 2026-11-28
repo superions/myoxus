@@ -6,7 +6,7 @@ import { BLOCK_ID_ATTR } from "@virgultum/core/runtime";
 import { INLINE_ROOT_ATTR } from "@virgultum/core/runtime/inline";
 import { describe, expect, it, vi } from "vitest";
 
-import { handleLinkedDocBeforeInput } from "../picker-controller.js";
+import { handleLinkedDocBeforeInput } from "../document-link-trigger.js";
 
 // Exercise the production beforeInput trigger contract with the range after insertion.
 function input(

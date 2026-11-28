@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { DragFromVirgultum, DragPayload } from "@virgultum/core/runtime";
 import type { SliceSnapshot } from "@virgultum/core/store";
 

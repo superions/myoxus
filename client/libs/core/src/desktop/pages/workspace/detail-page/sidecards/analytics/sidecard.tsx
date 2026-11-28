@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { ViewContextSurface } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
 import { ChartPanelIcon } from "@myoxus/icons/react";
@@ -17,6 +14,10 @@ const DOCUMENT_VIEW_FAMILIES = [
   "journal",
 ] as const;
 
+/**
+ * Registers document analytics for every server-backed workspace. Local
+ * workspaces have no authoritative server analytics and remain excluded.
+ */
 export function AnalyticsSidecard({
   docId,
   workspaceFlavour,

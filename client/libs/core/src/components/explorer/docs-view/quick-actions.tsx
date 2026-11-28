@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { DocRecord } from "@myoxus/core/modules/doc";
 import { CompatibleFavoriteItemsAdapter } from "@myoxus/core/modules/favorite";
 import { GuardService } from "@myoxus/core/modules/permissions";

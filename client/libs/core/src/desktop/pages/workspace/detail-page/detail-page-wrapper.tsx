@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useGuard } from "@myoxus/core/components/guard";
 import { PageRegistrationRecovery } from "@myoxus/core/components/page-registration-recovery";
 import { type Doc, DocsService } from "@myoxus/core/modules/doc";

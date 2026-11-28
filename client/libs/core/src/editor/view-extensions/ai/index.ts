@@ -1,20 +1,20 @@
 import type { MountReactPortal } from "@myoxus/core/editor/portal";
 import { nativeAIWidgetUI } from "../../ai/widgets/native-ui";
-import { toolbarAIEntryConfig } from "@myoxus/core/editor/ai/entries/format-bar/setup-format-bar";
+import { toolbarAIEntryConfig } from "@myoxus/core/editor/ai/engine";
 import { AIChatBlockComponent } from "../../ai/blocks/ai-chat-block/ai-chat-block";
 import { EdgelessAIChatBlockComponent } from "../../ai/blocks/ai-chat-block/ai-chat-edgeless-block";
 import { TranscriptionBlockView } from "../../ai/blocks/ai-chat-block/ai-transcription-block";
 import { storedBlockTags } from "../../ai/effects/registry";
 import { AIChatBlockSpec } from "@myoxus/core/editor/ai/blocks";
 import { AITranscriptionBlockSpec } from "@myoxus/core/editor/ai/blocks/ai-chat-block/ai-transcription-block";
-import { edgelessToolbarAIEntryConfig } from "@myoxus/core/editor/ai/entries/edgeless";
-import { imageToolbarAIEntryConfig } from "@myoxus/core/editor/ai/entries/image-toolbar/setup-image-toolbar";
-import { AICodeBlockWatcher } from "@myoxus/core/editor/ai/extensions/ai-code";
-import { getAIEdgelessRootWatcher } from "@myoxus/core/editor/ai/extensions/ai-edgeless-root";
-import { AiSlashMenuConfigExtension } from "@myoxus/core/editor/ai/extensions/ai-slash-menu";
+import { edgelessToolbarAIEntryConfig } from "@myoxus/core/editor/ai/engine";
+import { imageToolbarAIEntryConfig } from "@myoxus/core/editor/ai/engine";
+import { AICodeBlockWatcher } from "@myoxus/core/editor/ai/engine";
+import { getAIEdgelessRootWatcher } from "@myoxus/core/editor/ai/engine";
+import { AiSlashMenuConfigExtension } from "@myoxus/core/editor/ai/engine";
 import { CopilotTool } from "@myoxus/core/editor/ai/tool/copilot-tool";
 import { AIPanelController } from "@myoxus/core/editor/ai/widgets/ai-panel/controller";
-import { edgelessCopilotWidget } from "@myoxus/core/editor/ai/widgets/edgeless-copilot";
+import { edgelessCopilotWidget } from "@myoxus/core/editor/ai/engine";
 import { FrameworkProvider } from "@myoxus/infra";
 import {
   type ViewExtensionContext,

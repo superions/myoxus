@@ -18,8 +18,8 @@ import {
 import type { NotificationService } from "@virgultum/editor/shared/services";
 import { useRef, useState } from "react";
 
-import type { DocDisplayConfig } from "../ai-chat-chips";
-import type { ChatStatus } from "../ai-chat-messages";
+import type { DocDisplayConfig } from "../../conversation/types";
+import type { ChatStatus } from "../../conversation/types";
 import { ChatSessionHistory } from "./session-history";
 
 export interface ChatToolbarProps {

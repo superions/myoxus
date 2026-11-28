@@ -29,10 +29,7 @@ import {
   useMemo,
 } from "react";
 import { EditorCodeToolbar } from "../../view-extensions/editor-view/editor-chrome/code-toolbar";
-import {
-  continueInChat,
-  reviewCodeActions,
-} from "../../ai/_common/code-actions";
+import { continueInChat, reviewCodeActions } from "../../ai/engine";
 import { bindPageTextarea } from "./page-textarea";
 import { usePageCaption } from "./page-caption";
 import { duplicatePageBlock } from "./page-block-actions";

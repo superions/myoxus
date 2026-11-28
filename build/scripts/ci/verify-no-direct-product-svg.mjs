@@ -58,13 +58,7 @@ const artworkCallsitePaths = new Set([
   "client/libs/core/src/components/myoxus/empty/tags.tsx",
   "client/libs/core/src/components/myoxus/myoxus-error-boundary/error-basic/error-detail.tsx",
   "client/libs/core/src/components/myoxus/page-history-modal/empty-history-shape.tsx",
-  "client/libs/core/src/components/document-header-menu/history-tips-modal/top-svg.tsx",
-  "client/libs/core/src/components/page-list/view/myoxus-shape.tsx",
   "client/libs/core/src/desktop/dialogs/setting/general-setting/about/index.tsx",
-  "client/libs/core/src/desktop/dialogs/setting/general-setting/experimental-features/dark-art-svg.ts",
-  "client/libs/core/src/desktop/dialogs/setting/general-setting/experimental-features/light-art-svg.ts",
-  "client/libs/core/src/desktop/dialogs/setting/general-setting/meetings/welcome-page.tsx",
-  "client/libs/core/src/desktop/pages/workspace/detail-page/sidecards/journal/assets.ts",
   "client/libs/ui-facade/src/auth-layout.tsx",
 ]);
 

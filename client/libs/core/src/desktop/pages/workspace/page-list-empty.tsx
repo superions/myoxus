@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { EmptyDocs } from "@myoxus/core/components/myoxus/empty";
 import { EmptyCollections } from "@myoxus/core/components/myoxus/empty/collections";
 import { Stack } from "@myoxus/ui-facade";

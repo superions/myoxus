@@ -21,7 +21,7 @@ import {
 import { isValidElement, type ReactNode } from "react";
 
 import { ContextPicker } from "./context-picker";
-import type { ChipState } from "./type";
+import type { ChipState } from "../../conversation/types";
 
 export function ChatChipView({
   state,

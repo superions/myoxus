@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { DocCommentEntity } from "@myoxus/core/modules/comment/entities/doc-comment";
 import { CommentPanelService } from "@myoxus/core/modules/comment/services/comment-panel-service";
 import { DocCommentManagerService } from "@myoxus/core/modules/comment/services/doc-comment-manager";

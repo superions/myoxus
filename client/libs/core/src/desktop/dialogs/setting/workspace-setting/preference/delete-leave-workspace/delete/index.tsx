@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useWorkspaceInfo } from "@myoxus/core/components/hooks/use-workspace-info";
 import type { WorkspaceMetadata } from "@myoxus/core/modules/workspace";
 import { UNTITLED_WORKSPACE_NAME } from "@myoxus/env/constant";

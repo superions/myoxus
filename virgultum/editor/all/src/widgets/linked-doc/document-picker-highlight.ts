@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
-import type { LinkedDocContext } from "./picker-config";
+import type { LinkedDocContext } from "./document-link-sources";
 
 let nextHighlight = 0;
 

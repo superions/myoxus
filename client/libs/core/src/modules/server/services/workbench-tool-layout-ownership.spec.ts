@@ -65,7 +65,7 @@ describe("Workbench tool-layout ownership", () => {
     const chat = readFileSync(
       join(
         repoRoot,
-        "client/libs/core/src/desktop/pages/workspace/detail-page/sidecards/ai-chat/panel.tsx",
+        "client/libs/core/src/editor/ai/conversation/sidebar-chat-host.tsx",
       ),
       "utf8",
     );

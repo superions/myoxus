@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { DesktopApiService } from "@myoxus/core/modules/desktop-api";
 import { GlobalDialogService } from "@myoxus/core/modules/dialogs";
 import { DefaultServerService } from "@myoxus/core/modules/server";

@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useGuard } from "@myoxus/core/components/guard";
 import type { DocCommentEntity } from "@myoxus/core/modules/comment/entities/doc-comment";
 import type { DocComment } from "@myoxus/core/modules/comment/types";

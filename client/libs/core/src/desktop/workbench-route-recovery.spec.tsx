@@ -112,7 +112,7 @@ import {
   parseTemplateImportRequest,
 } from "./pages/import-template";
 import { Component as OpenAppRoute, parseOpenAppUrl } from "./pages/open-app";
-import { WorkspaceChatAvailabilityGate } from "./pages/workspace/chat";
+import { WorkspaceChatAvailabilityGate } from "@myoxus/core/editor/ai/conversation";
 import { workbenchRoutes } from "./workbench-router";
 
 const renderWithProviders = (ui: ReactNode, route = "/") =>

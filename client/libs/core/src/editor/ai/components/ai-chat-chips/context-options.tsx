@@ -20,13 +20,13 @@ import {
   DocumentPickerIcon,
   DocumentPickerLabel,
 } from "../../../view-extensions/editor-view/editor-chrome/document-picker-item";
-import type { SearchMenuConfig } from "../ai-chat-add-context";
+import type { SearchMenuConfig } from "../../conversation/types";
 import {
   ContextPicker,
   ContextSearch,
   type ContextSearchOption,
 } from "./context-picker";
-import type { ChatChip, DocDisplayConfig } from "./type";
+import type { ChatChip, DocDisplayConfig } from "../../conversation/types";
 
 type Mode = "all" | "tags" | "collections";
 type AddContextProps = {

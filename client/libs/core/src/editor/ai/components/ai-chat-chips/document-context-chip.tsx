@@ -3,10 +3,10 @@ import { signal } from "@preact/signals-core";
 import throttle from "lodash-es/throttle";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { extractMarkdownFromDoc } from "../../utils/extract";
+import { extractMarkdownFromDoc } from "../../engine";
 import { chatI18n } from "../chat-i18n";
-import type { DocChip, DocDisplayConfig } from "./type";
-import { estimateTokenCount, getChipTooltip } from "./utils";
+import type { DocChip, DocDisplayConfig } from "../../conversation/types";
+import { estimateTokenCount, getChipTooltip } from "../../conversation/types";
 import { ChatChipView } from "./view";
 
 export function DocumentContextChip({

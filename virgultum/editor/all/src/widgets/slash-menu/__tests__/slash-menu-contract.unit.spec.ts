@@ -11,7 +11,7 @@ import {
   getSlashMenuItemSearchTerms,
   getSlashMenuSearchScore,
   parseGroup,
-} from "../slash-items";
+} from "../slash-query";
 
 const context = {} as SlashMenuContext;
 

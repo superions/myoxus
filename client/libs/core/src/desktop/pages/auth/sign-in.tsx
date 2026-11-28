@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { SignInPanel } from "@myoxus/core/components/sign-in";
 import { SignInBackgroundArts } from "@myoxus/core/components/sign-in/background-arts";
 import type { AuthSessionStatus } from "@myoxus/core/modules/server/entities/session";

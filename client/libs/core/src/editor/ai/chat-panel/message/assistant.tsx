@@ -11,19 +11,13 @@ import {
 import { CopilotResponseActions } from "../../components/response-actions";
 import { ChatContentImages } from "../../components/ai-message-content/images";
 import { StoredAnswerText } from "../../components/ai-message-content/stored-answer-text";
-import { StreamObjectsView } from "../../components/ai-message-content/stream-objects";
+import { StreamObjectsView } from "../../conversation/message-feed";
 import { collectToolCreatedFileIds } from "../../components/ai-tools/create-file-tool";
-import type {
-  ChatMessage,
-  ChatStatus,
-} from "../../components/ai-chat-messages/type";
-import {
-  EdgelessEditorActions,
-  PageEditorActions,
-} from "../../_common/chat-actions-handle";
-import { AIChatErrorRenderer } from "../../messages/error";
-import type { AIError } from "../../provider";
-import { mergeStreamContent } from "../../utils/stream-objects";
+import type { ChatMessage, ChatStatus } from "../../conversation/types";
+import { EdgelessEditorActions, PageEditorActions } from "../../engine";
+import { AIChatErrorRenderer } from "../../engine";
+import type { AIError } from "../../engine";
+import { mergeStreamContent } from "../../engine";
 
 type ReplyProps = Omit<
   ComponentProps<typeof StreamObjectsView>,

@@ -9,7 +9,7 @@ import {
   MyoxusText,
   Stack,
 } from "@myoxus/ui-facade";
-import type { CopilotGeneratedFile } from "./ai-chat-messages/type";
+import type { CopilotGeneratedFile } from "../conversation/types";
 
 /** One projection for live exports and restored/copied message references. */
 export function GeneratedFilesView({

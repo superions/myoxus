@@ -1,9 +1,9 @@
 import { isInsidePageEditor } from "@virgultum/editor/shared/utils";
 import type { EditorHost } from "@virgultum/editor/std";
 
-import type { AIItemGroupConfig } from "../../components/ai-item/types";
-import { mergeStreamContent } from "../../utils/stream-objects";
-import type { AIActionAnswer } from "./type";
+import type { AIItemGroupConfig } from "../../conversation/types";
+import { mergeStreamContent } from "../../engine";
+import type { AIActionAnswer } from "../../engine";
 
 export function filterAIItemGroup(
   host: EditorHost,

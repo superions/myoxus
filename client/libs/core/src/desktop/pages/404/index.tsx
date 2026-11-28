@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useSignOut } from "@myoxus/core/components/hooks/myoxus/use-sign-out";
 import { DesktopApiService } from "@myoxus/core/modules/desktop-api";
 import type { ViewIconName } from "@myoxus/core/modules/workbench/constants";

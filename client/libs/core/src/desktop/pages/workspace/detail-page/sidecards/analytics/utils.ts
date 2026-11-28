@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { GetDocPageAnalyticsQuery } from "@myoxus/graphql";
 
 export const ANALYTICS_WINDOW_OPTIONS = [7, 14, 28, 60, 90] as const;

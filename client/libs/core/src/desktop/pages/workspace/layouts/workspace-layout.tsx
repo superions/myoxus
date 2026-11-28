@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { AiLoginRequiredModal } from "@myoxus/core/components/myoxus/auth/ai-login-required";
 import { SWRConfigProvider } from "@myoxus/core/components/providers/swr-config-provider";
 import { WorkspaceRuntime } from "@myoxus/core/components/providers/workspace-runtime";

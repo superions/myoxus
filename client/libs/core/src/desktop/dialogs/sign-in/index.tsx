@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { SignInPanel, type SignInStep } from "@myoxus/core/components/sign-in";
 import type {
   DialogComponentProps,

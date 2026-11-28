@@ -93,7 +93,8 @@
     "frontend:migration:visual": "bash build/scripts/server/frontend-migration-visual.sh",
     "frontend:theme-boundary:report": "node build/scripts/ci/verify-frontend-theme-boundary.mjs --report",
     "frontend:theme-boundary:guard": "node build/scripts/ci/verify-frontend-theme-boundary.mjs --report --max-findings=0 --max-rule:raw-css-color-literal=0 --max-rule:raw-jsx-color-prop=0 --max-rule:raw-style-color-literal=0 --max-rule:retired-admin-tone-boundary=0",
-    "frontend:theme-boundary:check": "node build/scripts/ci/verify-frontend-theme-boundary.mjs --check"
+    "frontend:theme-boundary:check": "node build/scripts/ci/verify-frontend-theme-boundary.mjs --check",
+    "provenance:cleanroom:check": "node build/scripts/ci/verify-cleanroom-agpl-rewrites.mjs"
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown --cache",

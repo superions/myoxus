@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { IsFavoriteIcon } from "@myoxus/core/components/pure/icons";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { CompatibleFavoriteItemsAdapter } from "@myoxus/core/modules/favorite";

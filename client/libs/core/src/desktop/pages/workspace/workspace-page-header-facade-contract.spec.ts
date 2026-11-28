@@ -251,7 +251,7 @@ describe("workspace page header facade contract", () => {
     expect(journal).not.toContain("<Menu");
     expect(journal).not.toContain("MenuItem");
     const chat = readRepoFile(
-      "client/libs/core/src/desktop/pages/workspace/chat/index.tsx",
+      "client/libs/core/src/editor/ai/conversation/workspace-chat-page.tsx",
     );
     expect(chat).toContain("<WorkbenchToolsHeaderMenuButton");
     expect(chat).not.toMatch(/<HeaderMenuButton\b|<MenuItem\b/);

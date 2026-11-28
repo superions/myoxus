@@ -2177,8 +2177,6 @@ path = [
   "libs/core/src/desktop/pages/workspace/detail-page/context/document-context-overview.tsx",
   "libs/core/src/desktop/pages/workspace/detail-page/context/document-organization-context.tsx",
   "libs/core/src/desktop/pages/workspace/detail-page/context/workbench-tool-content.spec.tsx",
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/ai-chat/loading-state.spec.tsx",
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/ai-chat/loading-state.tsx",
   "libs/core/src/desktop/pages/workspace/detail-page/sidecards/comments/sidecard.tsx",
   "libs/core/src/desktop/pages/workspace/detail-page/sidecards/frames/sidecard.tsx",
   "libs/core/src/desktop/pages/workspace/detail-page/sidecards/journal/activity-list.spec.ts",
@@ -2205,20 +2203,9 @@ path = [
   "libs/core/src/desktop/pages/workspace/workspace-page-header-facade-contract.spec.ts",
   "libs/core/src/desktop/router-hydration-contract.spec.ts",
   "libs/core/src/desktop/workbench-route-recovery.spec.tsx",
-  "libs/core/src/editor/ai/actions/consts.ts",
   "libs/core/src/editor/ai/blocks/ai-chat-block/index.ts",
   "libs/core/src/editor/ai/blocks/ai-chat-block/model/index.ts",
   "libs/core/src/editor/ai/blocks/index.ts",
-  "libs/core/src/editor/ai/components/ai-chat-add-context/index.ts",
-  "libs/core/src/editor/ai/components/ai-chat-chips/index.ts",
-  "libs/core/src/editor/ai/components/ai-chat-content/index.ts",
-  "libs/core/src/editor/ai/components/ai-chat-input/index.ts",
-  "libs/core/src/editor/ai/components/ai-chat-messages/index.ts",
-  "libs/core/src/editor/ai/components/ai-chat-toolbar/index.ts",
-  "libs/core/src/editor/ai/extensions/ai-code.ts",
-  "libs/core/src/editor/ai/mini-mindmap/index.ts",
-  "libs/core/src/editor/ai/provider/index.ts",
-  "libs/core/src/editor/ai/provider/prompt.ts",
   "libs/core/src/editor/ai/provider/request-attachments.ts",
   "libs/core/src/editor/ai/provider/request.spec.ts",
   "libs/core/src/editor/ai/slides/slide-backgrounds.spec.ts",
@@ -3006,7 +2993,6 @@ path = [
   "libs/core/src/desktop/pages/workspace/inbox/index.tsx",
   "libs/core/src/desktop/pages/workspace/inbox/model.spec.ts",
   "libs/core/src/desktop/pages/workspace/inbox/model.ts",
-  "libs/core/src/editor/ai/_common/mantine-length.ts",
   "libs/core/src/modules/notification/entities/feed.ts",
   "libs/core/src/modules/quicksearch/__tests__/workspace-discovery.spec.ts",
   "libs/core/src/modules/quicksearch/impls/database-discovery.ts",
@@ -3219,7 +3205,6 @@ path = [
   "libs/core/src/desktop/pages/workspace/overview/read.ts",
   "libs/core/src/desktop/pages/workspace/overview/register.tsx",
   "libs/core/src/desktop/pages/workspace/tasks/index.tsx",
-  "libs/core/src/editor/ai/actions/mindmap-source.ts",
   "libs/core/src/editor/ai/components/ai-chat-chips/context-options.tsx",
   "libs/core/src/editor/ai/components/ai-chat-chips/context-picker.tsx",
   "libs/core/src/editor/ai/components/ai-chat-chips/view.tsx",
@@ -3241,7 +3226,6 @@ path = [
   "libs/core/src/editor/ai/components/generated-files-view.tsx",
   "libs/core/src/editor/ai/components/message-chrome.tsx",
   "libs/core/src/editor/ai/messages/error-view.tsx",
-  "libs/core/src/editor/ai/mini-mindmap/markdown.ts",
   "libs/core/src/editor/ai/utils/chat-turn.ts",
   "libs/core/src/editor/attachment-viewer/audio/audio-block.spec.tsx",
   "libs/core/src/editor/utils/annotation-interchange.spec.ts",
@@ -4542,7 +4526,6 @@ path = [
   "libs/ui-facade/src/command-combobox.tsx",
   "libs/ui-facade/src/command-combobox.css",
   "libs/ui-facade/src/spotlight.css",
-  "libs/core/src/editor/ai/entries/toolbar-actions.ts",
   "libs/core/src/utils/clipboard/index.spec.ts",
   "libs/core/src/editor/view-extensions/editor-config/toolbar/text-actions.spec.ts",
 ]
@@ -5312,7 +5295,6 @@ SPDX-FileCopyrightText = ["2026-present Daniel Scharf and Myoxus contributors"]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
-  "libs/core/src/editor/ai/entries/code-toolbar/code-toolbar-actions.ts",
   "libs/core/src/editor/view-extensions/editor-view/editor-chrome/code-toolbar.tsx",
   "libs/core/src/editor/view-extensions/editor-view/editor-chrome/table-control.tsx",
   "libs/core/src/editor/view-extensions/editor-view/editor-chrome/attachment-rename.tsx",
@@ -5557,7 +5539,6 @@ SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
-  "libs/core/src/editor/ai/_common/code-actions.ts",
   "libs/core/src/editor/editors/document-viewport.ts",
   "libs/core/src/editor/virgultum/doc-editor/page-caption.tsx",
   "libs/icons/src/native.ts",
@@ -5678,128 +5659,10 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/frames/panel.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/editor/ai/messages/slides-preview.tsx",
-  "libs/core/src/editor/ai/slides/slide-builder.ts",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/editor/ai/components/ai-chat-add-context/type.ts",
-  "libs/core/src/editor/ai/components/ai-chat-chips/chat-panel-chips.tsx",
-  "libs/core/src/editor/ai/components/ai-chat-chips/type.ts",
-  "libs/core/src/editor/ai/components/ai-chat-chips/utils.ts",
-  "libs/core/src/editor/ai/components/ai-chat-composer/ai-chat-composer.tsx",
-  "libs/core/src/editor/ai/components/ai-chat-content/ai-chat-content.tsx",
-  "libs/core/src/editor/ai/components/ai-chat-content/type.ts",
-  "libs/core/src/editor/ai/components/ai-chat-input/ai-chat-input.tsx",
-  "libs/core/src/editor/ai/components/ai-chat-input/const.ts",
-  "libs/core/src/editor/ai/components/ai-chat-input/type.ts",
-  "libs/core/src/editor/ai/components/ai-chat-messages/ai-chat-messages.tsx",
-  "libs/core/src/editor/ai/components/ai-chat-messages/type.ts",
-  "libs/core/src/editor/ai/components/ai-history-clear/ai-history-clear.tsx",
-  "libs/core/src/editor/ai/components/ai-message-content/stream-objects.tsx",
-  "libs/core/src/editor/ai/components/ai-message-content/stream-parts.tsx",
-  "libs/core/src/editor/ai/components/ai-scrollable-text-renderer.tsx",
-  "libs/core/src/editor/ai/components/ai-tools/code-artifact.tsx",
-  "libs/core/src/editor/ai/components/ai-tools/doc-compose.tsx",
-  "libs/core/src/editor/ai/components/ai-tools/type.ts",
-  "libs/core/src/editor/ai/components/hooks/use-chat-context-chips.ts",
-  "libs/core/src/editor/ai/components/hooks/use-chat-session.ts",
-  "libs/core/src/editor/ai/components/hooks/use-chat-stream.ts",
-  "libs/core/src/editor/ai/components/image-preview-grid.ts",
-  "libs/core/src/editor/ai/messages/error.ts",
-  "libs/core/src/editor/ai/peek-view/chat-block-peek.tsx",
-  "libs/core/src/editor/ai/peek-view/child-bound.ts",
-  "libs/core/src/editor/ai/utils/stream-objects.ts",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/editor/ai/provider/ai-provider.ts",
-  "libs/core/src/editor/ai/provider/copilot-client.ts",
-  "libs/core/src/editor/ai/provider/error.ts",
-  "libs/core/src/editor/ai/provider/event-source.ts",
-  "libs/core/src/editor/ai/provider/request.ts",
-  "libs/core/src/editor/ai/provider/setup-provider.tsx",
-  "libs/core/src/editor/ai/provider/tracker.ts",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-block.ts",
-  "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-edgeless-block.ts",
-  "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-spec.ts",
-  "libs/core/src/editor/ai/blocks/ai-chat-block/ai-transcription-block.ts",
-  "libs/core/src/editor/ai/blocks/ai-chat-block/model/ai-chat-model.ts",
-  "libs/core/src/editor/ai/blocks/ai-chat-block/model/consts.ts",
-  "libs/core/src/editor/ai/blocks/transcription-block/model.ts",
-  "libs/core/src/editor/ai/components/ai-item/types.ts",
-  "libs/core/src/editor/ai/effects/editor.ts",
-  "libs/core/src/editor/ai/effects/registry.ts",
-  "libs/core/src/editor/ai/messages/mindmap.ts",
-  "libs/core/src/editor/ai/messages/wrapper.ts",
-  "libs/core/src/editor/ai/mini-mindmap/__tests__/mindmap-preview.unit.spec.ts",
-  "libs/core/src/editor/ai/mini-mindmap/mindmap-preview.ts",
-  "libs/core/src/editor/ai/tool/copilot-tool.ts",
-  "libs/core/src/editor/ai/widgets/ai-panel/type.ts",
-  "libs/core/src/editor/ai/widgets/edgeless-copilot/constant.ts",
-  "libs/core/src/editor/ai/widgets/edgeless-copilot/index.ts",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/editor/ai/_common/chat-actions-handle.ts",
-  "libs/core/src/editor/ai/_common/config.ts",
-  "libs/core/src/editor/ai/actions/answer-renderer.ts",
-  "libs/core/src/editor/ai/actions/doc-handler.ts",
-  "libs/core/src/editor/ai/actions/edgeless-handler.ts",
-  "libs/core/src/editor/ai/actions/edgeless-response.ts",
-  "libs/core/src/editor/ai/actions/page-response.ts",
-  "libs/core/src/editor/ai/actions/types.ts",
-  "libs/core/src/editor/ai/ai-panel.ts",
-  "libs/core/src/editor/ai/entries/edgeless/actions-config.ts",
-  "libs/core/src/editor/ai/entries/edgeless/index.ts",
-  "libs/core/src/editor/ai/entries/format-bar/setup-format-bar.ts",
-  "libs/core/src/editor/ai/entries/image-toolbar/setup-image-toolbar.ts",
-  "libs/core/src/editor/ai/entries/space/setup-space.ts",
-  "libs/core/src/editor/ai/extensions/ai-edgeless-root.ts",
-  "libs/core/src/editor/ai/extensions/ai-slash-menu.ts",
-  "libs/core/src/editor/ai/utils/action-reporter.ts",
-  "libs/core/src/editor/ai/utils/ai-widgets.ts",
-  "libs/core/src/editor/ai/utils/apply-model/apply-patch-to-doc.ts",
-  "libs/core/src/editor/ai/utils/apply-model/markdown-diff.ts",
-  "libs/core/src/editor/ai/utils/context.ts",
-  "libs/core/src/editor/ai/utils/edgeless.ts",
-  "libs/core/src/editor/ai/utils/editor-actions.ts",
-  "libs/core/src/editor/ai/utils/extract.ts",
-  "libs/core/src/editor/ai/utils/get-edgeless-copilot-widget.ts",
-  "libs/core/src/editor/ai/utils/image.ts",
-  "libs/core/src/editor/ai/utils/selection-utils.ts",
-]
+X-Myoxus-Origin         = "M0"
+path                    = ["libs/core/src/editor/ai/slides/slide-builder.ts"]
 
 [[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
@@ -5807,15 +5670,8 @@ SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
   "libs/core/src/components/page-list/collections/index.ts",
-  "libs/core/src/desktop/dialogs/collection-editor/edit-collection.tsx",
-  "libs/core/src/desktop/dialogs/collection-editor/index.tsx",
-  "libs/core/src/desktop/dialogs/collection-editor/rules-mode.tsx",
-  "libs/core/src/desktop/dialogs/selectors/collection.tsx",
-  "libs/core/src/desktop/dialogs/selectors/date.tsx",
   "libs/core/src/desktop/dialogs/selectors/doc-picker.tsx",
-  "libs/core/src/desktop/dialogs/selectors/doc.tsx",
   "libs/core/src/desktop/dialogs/selectors/selector-frame.tsx",
-  "libs/core/src/desktop/dialogs/selectors/tag.tsx",
 ]
 
 [[annotations]]
@@ -5823,23 +5679,7 @@ SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/connector.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/edgeless.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/frame.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/general.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/index.ts",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/mind-map.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/note.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/pen.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/point.tsx",
   "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/preview.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/shape.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/text.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/general.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/menu.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/page.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/editor/utils.ts",
 ]
 
 [[annotations]]
@@ -5847,109 +5687,19 @@ SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
-  "libs/core/src/desktop/dialogs/import-workspace/apply-step.tsx",
   "libs/core/src/desktop/dialogs/import-workspace/diagnostics.ts",
-  "libs/core/src/desktop/dialogs/import-workspace/index.tsx",
-  "libs/core/src/desktop/dialogs/import-workspace/preview-step.tsx",
   "libs/core/src/desktop/dialogs/import-workspace/session-store.ts",
-  "libs/core/src/desktop/dialogs/import-workspace/upload-step.tsx",
-  "libs/core/src/desktop/dialogs/import/handlers.tsx",
-  "libs/core/src/desktop/dialogs/import/index.tsx",
-  "libs/core/src/desktop/dialogs/import/status-views.tsx",
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/desktop/dialogs/change-password/index.tsx",
-  "libs/core/src/desktop/dialogs/create-workspace/cloud-dialog.tsx",
-  "libs/core/src/desktop/dialogs/create-workspace/index.tsx",
-  "libs/core/src/desktop/dialogs/create-workspace/local-dialog.tsx",
-  "libs/core/src/desktop/dialogs/create-workspace/server-selector.tsx",
-  "libs/core/src/desktop/dialogs/deleted-account/index.tsx",
-  "libs/core/src/desktop/dialogs/doc-info/index.tsx",
-  "libs/core/src/desktop/dialogs/enable-cloud/index.tsx",
-  "libs/core/src/desktop/dialogs/import-template/index.tsx",
-  "libs/core/src/desktop/dialogs/sign-in/index.tsx",
-  "libs/core/src/desktop/dialogs/verify-email/index.tsx",
+SPDX-FileCopyrightText = [
+  "2022-2026 TOEVERYTHING PTE. LTD. and its affiliates.",
+  "2026-present Daniel Scharf and Myoxus contributors",
 ]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/desktop/dialogs/setting/account-setting/delete-account.tsx",
-  "libs/core/src/desktop/dialogs/setting/account-setting/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/account-setting/storage-progress.tsx",
-  "libs/core/src/desktop/dialogs/setting/setting-sidebar/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/storage-usage-meter.tsx",
-  "libs/core/src/desktop/dialogs/setting/sub-page.tsx",
-  "libs/core/src/desktop/dialogs/setting/types.ts",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/cloud-members-panel.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/confirm-assign-modal.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/member-list.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/member-option.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/delete-leave-workspace/delete/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/delete-leave-workspace/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/enable-cloud.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/labels.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/profile.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/sharing.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/template.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/types.ts",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/storage/blob-management.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/storage/export.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/storage/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/storage/workspace-quota.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/calendar/setting-panel.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/calendar/subscription-setting.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/constants.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/mcp-server/setting-panel.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/connect.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/connected.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/import-dialog.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/setting-panel.tsx",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/track.ts",
-  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/setting.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/desktop/dialogs/setting/general-setting/about/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/about/update-check-section.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/appearance/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/appearance/links.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/backup/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/experimental-features/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/journal/calendar-accounts.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/meetings/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/meetings/use-enable-recording.ts",
-  "libs/core/src/desktop/dialogs/setting/general-setting/notifications/index.tsx",
-  "libs/core/src/desktop/dialogs/setting/general-setting/shortcuts/index.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
+SPDX-License-Identifier = "MIT"
+X-Myoxus-Origin = "F1"
+X-Myoxus-UpstreamCutoff = "e31cca33540af2737dc9e520b70acac170c0709e"
+X-Myoxus-UpstreamCutoffDate = "2026-03-04"
 path = [
   "libs/core/src/components/comment/comment-editor/index.tsx",
   "libs/core/src/components/comment/comment-editor/linked-widget-config.ts",
@@ -5959,26 +5709,6 @@ path = [
   "libs/core/src/components/comment/sidebar/comment-reply-row.tsx",
   "libs/core/src/components/comment/sidebar/comment-thread-card.tsx",
   "libs/core/src/components/comment/sidebar/index.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/components/workspace-property-types/basic-properties.tsx",
-  "libs/core/src/components/workspace-property-types/doc-meta-properties.tsx",
-  "libs/core/src/components/workspace-property-types/index.ts",
-  "libs/core/src/components/workspace-property-types/property-kit.tsx",
-  "libs/core/src/components/workspace-property-types/registry.ts",
-  "libs/core/src/components/workspace-property-types/tags-property.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
   "libs/core/src/components/explorer/context.ts",
   "libs/core/src/components/explorer/display-menu/group.tsx",
   "libs/core/src/components/explorer/display-menu/index.tsx",
@@ -6004,24 +5734,13 @@ path = [
   "libs/core/src/components/page-list/components/floating-toolbar.tsx",
   "libs/core/src/components/page-list/components/list-floating-toolbar.tsx",
   "libs/core/src/components/page-list/components/new-page-button.tsx",
-  "libs/core/src/components/page-list/docs/index.ts",
   "libs/core/src/components/page-list/docs/page-list-new-page-button.tsx",
-  "libs/core/src/components/page-list/index.tsx",
   "libs/core/src/components/page-list/operation-menu-items/export.tsx",
-  "libs/core/src/components/page-list/operation-menu-items/index.ts",
   "libs/core/src/components/page-list/operation-menu-items/move-to-trash.tsx",
   "libs/core/src/components/page-list/page-content-preview.tsx",
   "libs/core/src/components/page-list/types.ts",
   "libs/core/src/components/page-list/use-virgultum-page-preview.ts",
   "libs/core/src/components/page-list/view/collection-operations.tsx",
-  "libs/core/src/components/page-list/view/index.ts",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
   "libs/core/src/components/structure-tree/layouts/empty-node-children.tsx",
   "libs/core/src/components/structure-tree/nodes/collection/empty.tsx",
   "libs/core/src/components/structure-tree/nodes/collection/index.tsx",
@@ -6045,63 +5764,101 @@ path = [
   "libs/core/src/components/structure-tree/tree/rename-modal.tsx",
   "libs/core/src/components/structure-tree/tree/root.tsx",
   "libs/core/src/components/structure-tree/tree/types.ts",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/desktop/pages/workspace/chat-panel-utils.ts",
-  "libs/core/src/desktop/pages/workspace/chat/index.tsx",
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/ai-chat/panel.tsx",
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/ai-chat/session.spec.ts",
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/ai-chat/session.ts",
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/analytics/panel.tsx",
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/analytics/utils.spec.ts",
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/analytics/utils.ts",
-  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/outline.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
-  "libs/core/src/desktop/pages/workspace/all-collection/header.tsx",
-  "libs/core/src/desktop/pages/workspace/all-collection/index.tsx",
-  "libs/core/src/desktop/pages/workspace/all-page/all-page-header.tsx",
-  "libs/core/src/desktop/pages/workspace/all-page/all-page.tsx",
-  "libs/core/src/desktop/pages/workspace/all-page/options.ts",
-  "libs/core/src/desktop/pages/workspace/attachment/index.tsx",
-  "libs/core/src/desktop/pages/workspace/journals/index.tsx",
-  "libs/core/src/desktop/pages/workspace/page-list-empty.tsx",
-  "libs/core/src/desktop/pages/workspace/settings/index.tsx",
-  "libs/core/src/desktop/pages/workspace/tag/index.tsx",
-  "libs/core/src/desktop/pages/workspace/trash-page.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
+  "libs/core/src/components/workspace-property-types/basic-properties.tsx",
+  "libs/core/src/components/workspace-property-types/doc-meta-properties.tsx",
+  "libs/core/src/components/workspace-property-types/property-kit.tsx",
+  "libs/core/src/components/workspace-property-types/registry.ts",
+  "libs/core/src/components/workspace-property-types/tags-property.tsx",
+  "libs/core/src/desktop/dialogs/change-password/index.tsx",
+  "libs/core/src/desktop/dialogs/collection-editor/edit-collection.tsx",
+  "libs/core/src/desktop/dialogs/collection-editor/index.tsx",
+  "libs/core/src/desktop/dialogs/collection-editor/rules-mode.tsx",
+  "libs/core/src/desktop/dialogs/create-workspace/cloud-dialog.tsx",
+  "libs/core/src/desktop/dialogs/create-workspace/index.tsx",
+  "libs/core/src/desktop/dialogs/create-workspace/local-dialog.tsx",
+  "libs/core/src/desktop/dialogs/create-workspace/server-selector.tsx",
+  "libs/core/src/desktop/dialogs/deleted-account/index.tsx",
+  "libs/core/src/desktop/dialogs/doc-info/index.tsx",
+  "libs/core/src/desktop/dialogs/enable-cloud/index.tsx",
+  "libs/core/src/desktop/dialogs/import-template/index.tsx",
+  "libs/core/src/desktop/dialogs/import-workspace/apply-step.tsx",
+  "libs/core/src/desktop/dialogs/import-workspace/index.tsx",
+  "libs/core/src/desktop/dialogs/import-workspace/preview-step.tsx",
+  "libs/core/src/desktop/dialogs/import-workspace/upload-step.tsx",
+  "libs/core/src/desktop/dialogs/import/handlers.tsx",
+  "libs/core/src/desktop/dialogs/import/index.tsx",
+  "libs/core/src/desktop/dialogs/import/status-views.tsx",
+  "libs/core/src/desktop/dialogs/selectors/collection.tsx",
+  "libs/core/src/desktop/dialogs/selectors/date.tsx",
+  "libs/core/src/desktop/dialogs/selectors/doc.tsx",
+  "libs/core/src/desktop/dialogs/selectors/tag.tsx",
+  "libs/core/src/desktop/dialogs/setting/account-setting/delete-account.tsx",
+  "libs/core/src/desktop/dialogs/setting/account-setting/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/account-setting/storage-progress.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/about/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/about/update-check-section.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/appearance/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/appearance/links.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/backup/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/connector.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/edgeless.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/frame.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/general.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/mind-map.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/note.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/pen.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/point.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/shape.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/text.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/general.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/menu.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/page.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/utils.ts",
+  "libs/core/src/desktop/dialogs/setting/general-setting/experimental-features/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/journal/calendar-accounts.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/meetings/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/meetings/use-enable-recording.ts",
+  "libs/core/src/desktop/dialogs/setting/general-setting/notifications/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/general-setting/shortcuts/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/setting-sidebar/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/storage-usage-meter.tsx",
+  "libs/core/src/desktop/dialogs/setting/sub-page.tsx",
+  "libs/core/src/desktop/dialogs/setting/types.ts",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/calendar/setting-panel.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/calendar/subscription-setting.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/constants.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/mcp-server/setting-panel.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/connect.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/connected.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/import-dialog.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/setting-panel.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/readwise/track.ts",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/integration/setting.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/cloud-members-panel.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/confirm-assign-modal.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/member-list.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/members/member-option.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/delete-leave-workspace/delete/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/delete-leave-workspace/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/enable-cloud.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/labels.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/profile.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/sharing.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/template.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/preference/types.ts",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/storage/blob-management.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/storage/export.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/storage/index.tsx",
+  "libs/core/src/desktop/dialogs/setting/workspace-setting/storage/workspace-quota.tsx",
+  "libs/core/src/desktop/dialogs/sign-in/index.tsx",
+  "libs/core/src/desktop/dialogs/verify-email/index.tsx",
   "libs/core/src/desktop/pages/404/index.tsx",
-  "libs/core/src/desktop/pages/workspace/detail-page/detail-page-header.tsx",
-  "libs/core/src/desktop/pages/workspace/detail-page/detail-page-wrapper.tsx",
-  "libs/core/src/desktop/pages/workspace/detail-page/detail-page.tsx",
-  "libs/core/src/desktop/pages/workspace/index.tsx",
-  "libs/core/src/desktop/pages/workspace/layouts/workspace-layout.tsx",
-  "libs/core/src/desktop/pages/workspace/share/share-footer.tsx",
-  "libs/core/src/desktop/pages/workspace/share/share-header.tsx",
-  "libs/core/src/desktop/pages/workspace/share/share-page.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
   "libs/core/src/desktop/pages/auth/auth.tsx",
   "libs/core/src/desktop/pages/auth/common.ts",
   "libs/core/src/desktop/pages/auth/confirm-change-email.tsx",
@@ -6119,4 +5876,90 @@ path = [
   "libs/core/src/desktop/pages/redirect/index.tsx",
   "libs/core/src/desktop/pages/root/find-in-page/find-in-page-popup.tsx",
   "libs/core/src/desktop/pages/root/index.tsx",
+  "libs/core/src/desktop/pages/workspace/all-collection/header.tsx",
+  "libs/core/src/desktop/pages/workspace/all-collection/index.tsx",
+  "libs/core/src/desktop/pages/workspace/all-page/all-page-header.tsx",
+  "libs/core/src/desktop/pages/workspace/all-page/all-page.tsx",
+  "libs/core/src/desktop/pages/workspace/all-page/options.ts",
+  "libs/core/src/desktop/pages/workspace/attachment/index.tsx",
+  "libs/core/src/desktop/pages/workspace/detail-page/detail-page-header.tsx",
+  "libs/core/src/desktop/pages/workspace/detail-page/detail-page-wrapper.tsx",
+  "libs/core/src/desktop/pages/workspace/detail-page/detail-page.tsx",
+  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/analytics/panel.tsx",
+  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/analytics/utils.spec.ts",
+  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/analytics/utils.ts",
+  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/frames/panel.tsx",
+  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/outline.tsx",
+  "libs/core/src/desktop/pages/workspace/index.tsx",
+  "libs/core/src/desktop/pages/workspace/journals/index.tsx",
+  "libs/core/src/desktop/pages/workspace/layouts/workspace-layout.tsx",
+  "libs/core/src/desktop/pages/workspace/page-list-empty.tsx",
+  "libs/core/src/desktop/pages/workspace/settings/index.tsx",
+  "libs/core/src/desktop/pages/workspace/share/share-footer.tsx",
+  "libs/core/src/desktop/pages/workspace/share/share-header.tsx",
+  "libs/core/src/desktop/pages/workspace/share/share-page.tsx",
+  "libs/core/src/desktop/pages/workspace/tag/index.tsx",
+  "libs/core/src/desktop/pages/workspace/trash-page.tsx",
+  "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-block.ts",
+  "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-edgeless-block.ts",
+  "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-spec.ts",
+  "libs/core/src/editor/ai/blocks/ai-chat-block/ai-transcription-block.ts",
+  "libs/core/src/editor/ai/blocks/ai-chat-block/model/ai-chat-model.ts",
+  "libs/core/src/editor/ai/blocks/ai-chat-block/model/consts.ts",
+  "libs/core/src/editor/ai/blocks/transcription-block/model.ts",
+  "libs/core/src/editor/ai/effects/editor.ts",
+  "libs/core/src/editor/ai/effects/registry.ts",
+  "libs/core/src/editor/ai/tool/copilot-tool.ts",
+  "libs/core/src/editor/ai/utils/apply-model/apply-patch-to-doc.ts",
+  "libs/core/src/editor/ai/utils/apply-model/markdown-diff.ts",
+]
+precedence = "override"
+
+[[annotations]]
+SPDX-FileCopyrightText = [
+  "2022-2026 TOEVERYTHING PTE. LTD. and its affiliates.",
+  "2026-present Daniel Scharf and Myoxus contributors",
+]
+SPDX-License-Identifier = "MIT"
+X-Myoxus-Origin = "F1"
+X-Myoxus-UpstreamCutoff = "e31cca33540af2737dc9e520b70acac170c0709e"
+X-Myoxus-UpstreamCutoffDate = "2026-03-04"
+path = [
+  "libs/core/src/components/page-list/docs/index.ts",
+  "libs/core/src/components/page-list/index.tsx",
+  "libs/core/src/components/page-list/operation-menu-items/index.ts",
+  "libs/core/src/components/page-list/view/index.ts",
+  "libs/core/src/components/workspace-property-types/index.ts",
+  "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/index.ts",
+]
+precedence = "override"
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/ai/engine/action-catalog.ts",
+  "libs/core/src/editor/ai/engine/action-runner.ts",
+  "libs/core/src/editor/ai/engine/copilot-dock.ts",
+  "libs/core/src/editor/ai/engine/editor-context.tsx",
+  "libs/core/src/editor/ai/engine/index.ts",
+  "libs/core/src/editor/ai/engine/runtime.ts",
+  "libs/core/src/editor/ai/engine/transport.ts",
+  "libs/core/src/editor/ai/engine/types.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/ai/conversation/chat-block-peek.tsx",
+  "libs/core/src/editor/ai/conversation/composer.tsx",
+  "libs/core/src/editor/ai/conversation/conversation-store.ts",
+  "libs/core/src/editor/ai/conversation/index.ts",
+  "libs/core/src/editor/ai/conversation/message-feed.tsx",
+  "libs/core/src/editor/ai/conversation/sidebar-chat-host.tsx",
+  "libs/core/src/editor/ai/conversation/types.ts",
+  "libs/core/src/editor/ai/conversation/workspace-chat-page.tsx",
 ]

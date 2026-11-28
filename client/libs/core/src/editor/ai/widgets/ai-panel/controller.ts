@@ -40,15 +40,15 @@ import {
 } from "@virgultum/editor/widgets/viewport-overlay";
 import { createElement, type ReactNode } from "react";
 
-import { mantineLengthPx } from "../../_common/mantine-length";
+import { mantineLengthPx } from "../../engine";
 import { chatI18n } from "../../components/chat-i18n";
-import type { AIError } from "../../provider";
+import type { AIError } from "../../engine";
 import { NativeAIWidgetUI } from "../native-ui";
 import type {
   AIActionAnswer,
   MyoxusAIPanelState,
   MyoxusAIPanelWidgetConfig,
-} from "./type";
+} from "../../engine";
 import { mergeAIActionAnswer } from "./utils";
 import { AIPanelView } from "./view";
 

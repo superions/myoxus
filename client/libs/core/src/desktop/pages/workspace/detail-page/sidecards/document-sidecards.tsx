@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { ViewContextSurface } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -25,6 +22,10 @@ import { DocumentTagsSidecard } from "../context/document-tags-sidecard";
 const PAGE_VIEW_FAMILY = ["document-page"] as const;
 const DOCUMENT_VIEW_FAMILIES = ["document-page", "document-edgeless"] as const;
 
+/**
+ * Owns the document-specific cards and scopes their shared metadata/versioning
+ * services to those cards instead of the complete editor route.
+ */
 export function DocumentSidecards({
   docId,
   docTitle,

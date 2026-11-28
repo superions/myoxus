@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { Guard } from "@myoxus/core/components/guard";
 import { ExplorerIconService } from "@myoxus/core/modules/explorer-icon/services/explorer-icon";
 import type { DocPermissionActions } from "@myoxus/core/modules/permissions";

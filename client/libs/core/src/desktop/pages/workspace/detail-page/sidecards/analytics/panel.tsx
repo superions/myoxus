@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useQuery } from "@myoxus/core/components/hooks/use-query";
 import { WorkspacePermissionService } from "@myoxus/core/modules/permissions";
 import {
@@ -46,6 +43,7 @@ import {
   MAX_MEMBERS_PAGE_SIZE,
 } from "./utils";
 
+/** Formats an ISO date string as a localised day label for chart axes/tooltips. */
 function formatChartDay(isoDate: string) {
   return i18nTime(isoDate, { absolute: { accuracy: "day" } });
 }
@@ -73,6 +71,34 @@ function PanelLoader() {
   );
 }
 
+/**
+ * EditorAnalyticsPanel — document analytics sidebar tab.
+ *
+ * Displays two sections:
+ *
+ * ### 1. Page-view chart
+ * A Mantine `AreaChart` with two series — total views and unique views — over
+ * a configurable time window (7, 14, 30, 60, or 90 days). All configured
+ * windows are available without plan gating.
+ *
+ * Data comes from `getDocPageAnalyticsQuery`. The query is re-issued when
+ * `workspaceId`, `docId`, `windowDays`, or the browser timezone changes.
+ * `keepPreviousData: true` prevents flash-of-empty-content during window
+ * switches.
+ *
+ * The Y-axis domain is padded to 110 % of the max value (`Math.ceil(max * 1.1)`)
+ * so line peaks never clip at the top of the chart.
+ *
+ * ### 2. Recent viewers list
+ * A paginated list of workspace members who recently accessed the document,
+ * fetched via `getDocLastAccessedMembersQuery`. The first page shows
+ * `INITIAL_MEMBERS_PAGE_SIZE` items; "Show all" loads up to
+ * `MAX_MEMBERS_PAGE_SIZE`. Page size is reset whenever `docId` changes so
+ * switching documents does not carry over a stale expanded state.
+ *
+ * @param workspaceId - The workspace that owns the document.
+ * @param docId       - The document whose analytics are displayed.
+ */
 export function EditorAnalyticsPanel({
   workspaceId,
   docId,

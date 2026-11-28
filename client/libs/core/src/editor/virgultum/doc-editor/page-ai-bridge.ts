@@ -12,8 +12,8 @@ import type { Store } from "@virgultum/core/store";
 import { MarkdownTransformer } from "@virgultum/editor/interchange";
 
 import { chatI18n } from "../../ai/components/chat-i18n";
-import { AIProvider } from "../../ai/provider";
-import { reportResponse } from "../../ai/utils/action-reporter";
+import { AIProvider } from "../../ai/engine";
+import { reportResponse } from "../../ai/engine";
 import { applyPatchToDoc } from "../../ai/utils/apply-model/apply-patch-to-doc";
 import { diffMarkdown } from "../../ai/utils/apply-model/markdown-diff";
 

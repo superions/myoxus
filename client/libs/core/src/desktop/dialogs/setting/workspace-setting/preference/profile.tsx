@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useGuard } from "@myoxus/core/components/guard/use-guard";
 import { useCatchEventCallback } from "@myoxus/core/components/hooks/use-catch-event-hook";
 import { Upload } from "@myoxus/core/components/pure/file-upload";

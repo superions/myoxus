@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useGuard } from "@myoxus/core/components/guard";
 import { useRegisterVirgultumEditorCommands } from "@myoxus/core/components/hooks/myoxus/use-register-virgultum-editor-commands";
 import { useDocumentViewContext } from "@myoxus/core/components/hooks/use-document-view-context";
@@ -132,6 +129,17 @@ function DocumentRouteFailure({ pageId }: { pageId: string }) {
   );
 }
 
+/**
+ * Core document editor component.
+ *
+ * Reads all necessary services from the DI context (workbench, view, editor,
+ * doc, workspace, global context) and renders the full editor UI with all
+ * contextual sidecards.
+ *
+ * This component assumes it is mounted inside a `FrameworkScope` that contains
+ * valid `EditorService` and `DocService` instances (set up by
+ * `<DetailPageWrapper>`).
+ */
 function DocumentEditorView() {
   const {
     editorService,
@@ -275,8 +283,11 @@ function DocumentEditorView() {
   );
 }
 
-// Keep the live Doc/Editor scope mounted while toggling between the editable
-// document view and URL-addressed readonly HistoryView.
+/**
+ * The document route retains its live Doc/Editor scope while switching between
+ * the editable document and readonly URL-addressed history. Each subview mounts
+ * its own Workbench islands; only document mode binds editing commands and tools.
+ */
 function DocumentDetailContent() {
   const navigation = useHistoryNavigation();
   return navigation.state.open ? (
@@ -300,6 +311,14 @@ function DocumentDetailView() {
   );
 }
 
+/**
+ * Lazy route entry point for the document detail page.
+ *
+ * Reads `:pageId` from the URL, checks whether the current user has `Doc_Read`
+ * permission, and renders either the document wrapped in `<DetailPageWrapper>`
+ * or appropriate fallback UIs (skeleton while loading, 404 when not found / no
+ * access).
+ */
 export function Component() {
   const { pageId } = useParams();
   if (!pageId) {

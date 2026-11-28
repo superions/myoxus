@@ -16,7 +16,7 @@ import {
   resolveSignal,
   type LinkedDocContext,
   type LinkedMenuGroup,
-} from "./picker-config";
+} from "./document-link-sources";
 
 /** One input session; providers own search, permissions and document writes. */
 export class DocumentPickerSession implements EditorDocumentPickerControls {

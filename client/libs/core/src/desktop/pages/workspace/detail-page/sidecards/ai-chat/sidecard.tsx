@@ -1,11 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useEnableAI } from "@myoxus/core/components/hooks/myoxus/use-enable-ai";
-import {
-  type AIChatParams,
-  AIProvider,
-} from "@myoxus/core/editor/ai/provider/ai-provider";
+import { type AIChatParams, AIProvider } from "@myoxus/core/editor/ai/engine";
 import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-editor";
 import {
   ViewContextSurface,
@@ -17,7 +11,8 @@ import { useService } from "@myoxus/infra";
 import { lazy, Suspense, useEffect } from "react";
 
 const EditorChatPanel = lazy(async () => ({
-  default: (await import("./panel")).EditorChatPanel,
+  default: (await import("@myoxus/core/editor/ai/conversation"))
+    .SidebarChatHost,
 }));
 
 const DOCUMENT_VIEW_FAMILIES = [
@@ -26,6 +21,10 @@ const DOCUMENT_VIEW_FAMILIES = [
   "journal",
 ] as const;
 
+/**
+ * Owns the complete document-chat integration: capability gating, external
+ * open requests, stable Workbench registration and the chat panel lifecycle.
+ */
 export function AiChatSidecard({
   editor,
 }: {

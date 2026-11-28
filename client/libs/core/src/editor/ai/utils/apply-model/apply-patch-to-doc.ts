@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { Store } from "@virgultum/core/store";
 import type { EditorHost } from "@virgultum/editor/std";
 

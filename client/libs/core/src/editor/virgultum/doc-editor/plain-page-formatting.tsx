@@ -22,7 +22,7 @@ import { GuardService } from "../../../modules/permissions";
 import { WorkspaceServerService } from "../../../modules/server";
 import { TemplateDocService } from "../../../modules/template-doc";
 import { ViewService, WorkbenchService } from "../../../modules/workbench";
-import { AIProvider } from "../../ai/provider/ai-provider";
+import { AIProvider } from "../../ai/engine";
 import { TASK_CAPTURE_TEXT_LIMIT } from "../../view-extensions/editor-config/toolbar/task-capture-selection";
 import { EditorLinkEditor } from "../../view-extensions/editor-view/editor-chrome/link-editor";
 import { EditorSelectionToolbar } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";

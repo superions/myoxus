@@ -47,7 +47,7 @@ import {
   ReadOnlyClipboard,
 } from "@virgultum/editor/blocks/root";
 import { clipboardConfigs } from "@virgultum/editor/foundation/clipboard";
-import { replace as replaceEditorMarkdown } from "../ai/utils/editor-actions";
+import { replace as replaceEditorMarkdown } from "../ai/engine";
 import { applyPatchToDoc } from "../ai/utils/apply-model/apply-patch-to-doc";
 import { createZipFixture } from "../../__tests__/zip-fixture";
 import type {

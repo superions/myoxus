@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { on } from "@virgultum/core/utils";
 import { DefaultTool } from "@virgultum/editor/blocks/surface";
 import { IS_MAC } from "@virgultum/editor/global/env";

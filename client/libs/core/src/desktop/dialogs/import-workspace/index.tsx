@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useMutation } from "@myoxus/core/components/hooks/use-mutation";
 import { useQuery } from "@myoxus/core/components/hooks/use-query";
 import {

@@ -29,7 +29,7 @@ import {
 
 import type { PageAiBridge } from "../../../virgultum/doc-editor/page-ai-bridge";
 import { diffMarkdown } from "../../utils/apply-model/markdown-diff";
-import { copyText } from "../../utils/editor-actions";
+import { copyText } from "../../engine";
 import { DocEditResultView } from "./doc-edit-result-view";
 import { SectionEditResultView } from "./section-edit-result-view";
 
@@ -80,8 +80,7 @@ export function StoredSectionEdit({
       await pageBridge.insertMarkdown(content);
       return;
     }
-    const { PAGE_INSERT, EDGELESS_INSERT } =
-      await import("../../_common/chat-actions-handle");
+    const { PAGE_INSERT, EDGELESS_INSERT } = await import("../../engine");
     if (!host || readOnly || host.store.readonly || owner !== lifetime.current)
       return;
     const current = host.selection.value;
@@ -98,7 +97,7 @@ export function StoredSectionEdit({
       await pageBridge.saveAsDoc(content);
       return;
     }
-    const { SAVE_AS_DOC } = await import("../../_common/chat-actions-handle");
+    const { SAVE_AS_DOC } = await import("../../engine");
     if (host && !readOnly && !host.store.readonly && owner === lifetime.current)
       await SAVE_AS_DOC.handler(host, content);
   };

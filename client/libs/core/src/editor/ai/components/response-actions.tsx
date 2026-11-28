@@ -23,10 +23,10 @@ import {
 } from "react";
 
 import type { PageAiBridge } from "../../virgultum/doc-editor/page-ai-bridge";
-import type { ChatAction } from "../_common/chat-actions-handle";
-import { AIProvider } from "../provider";
-import { copyText } from "../utils/editor-actions";
-import type { CopilotGeneratedFile } from "./ai-chat-messages/type";
+import type { ChatAction } from "../engine";
+import { AIProvider } from "../engine";
+import { copyText } from "../engine";
+import type { CopilotGeneratedFile } from "../conversation/types";
 import {
   ChatMessageActions,
   type ChatMessageActionOption,

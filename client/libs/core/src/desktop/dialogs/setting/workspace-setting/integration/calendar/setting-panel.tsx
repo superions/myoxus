@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { IntegrationService } from "@myoxus/core/modules/integration";
 import { WorkspaceServerService } from "@myoxus/core/modules/server";
 import { useI18n } from "@myoxus/i18n";

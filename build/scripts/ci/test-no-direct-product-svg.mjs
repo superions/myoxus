@@ -44,8 +44,8 @@ const fixtures = new Map([
     'import dark from "./assets/page-detail-loading.dark.svg";\nimport light from "./assets/page-detail-loading.light.svg";',
   ],
   [
-    "client/libs/core/src/desktop/pages/workspace/detail-page/sidecards/journal/assets.ts",
-    "<svg>journal artwork</svg>",
+    "client/libs/core/src/components/myoxus/page-history-modal/empty-history-shape.tsx",
+    "<svg>empty history artwork</svg>",
   ],
 ]);
 
@@ -76,7 +76,9 @@ test("owned artwork and exact renderer geometry are admitted", () => {
 
 test("renderer owners still reject new inline icons, SVG imports and chrome selectors", () => {
   const files = new Map(
-    [...fixtures].filter(([file]) => !file.endsWith("journal/assets.ts")),
+    [...fixtures].filter(
+      ([file]) => !file.endsWith("page-history-modal/empty-history-shape.tsx"),
+    ),
   );
   for (const [file, source] of files) {
     files.set(

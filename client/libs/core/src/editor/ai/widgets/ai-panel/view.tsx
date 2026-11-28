@@ -41,9 +41,12 @@ import {
   isValidElement,
   type ComponentProps,
 } from "react";
-import type { AIItemGroupConfig } from "../../components/ai-item/types";
-import { AIErrorType } from "../../provider";
-import type { MyoxusAIPanelWidgetConfig, MyoxusAIPanelState } from "./type";
+import type { AIItemGroupConfig } from "../../conversation/types";
+import { AIErrorType } from "../../engine";
+import type {
+  MyoxusAIPanelWidgetConfig,
+  MyoxusAIPanelState,
+} from "../../engine";
 import { filterAIItemGroup } from "./utils";
 
 type ActionProps = {

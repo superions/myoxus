@@ -7,10 +7,10 @@ import type { EditorHost } from "@virgultum/editor/std";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { resolveCreateMessageAttachments } from "./request-attachments";
-import { toTextStream } from "./event-source";
-import { textToText } from "./request";
-import type { CopilotClient } from "./copilot-client";
-import { AIProvider } from "./ai-provider";
+import { toTextStream } from "../engine";
+import { textToText } from "../engine";
+import type { CopilotClient } from "../engine";
+import { AIProvider } from "../engine";
 const { capture } = vi.hoisted(() => ({
   capture: vi.fn(() => "unused-event"),
 }));

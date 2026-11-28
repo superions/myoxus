@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { DocsService } from "@myoxus/core/modules/doc";
 import { ShareDocsListService } from "@myoxus/core/modules/share-doc";
 import { WorkspacePropertyService } from "@myoxus/core/modules/workspace-property";

@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { getStoreManager } from "@myoxus/core/editor/manager/store";
 import type { DocxImportAttempt } from "@myoxus/core/modules/doc/services/docs";
 import type { ExplorerIconService } from "@myoxus/core/modules/explorer-icon/services/explorer-icon";

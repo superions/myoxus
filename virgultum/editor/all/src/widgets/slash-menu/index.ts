@@ -4,8 +4,8 @@
 export {
   defaultSlashMenuConfig,
   MYOXUS_SLASH_MENU_WIDGET,
-} from "./slash-config";
-export { SlashMenuExtension } from "./slash-controller";
+} from "./slash-catalog.js";
+export { SlashMenuExtension } from "./slash-host.js";
 export {
   SlashMenuConfigExtension,
   SlashMenuConfigIdentifier,

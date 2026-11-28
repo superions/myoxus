@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useSignOut } from "@myoxus/core/components/hooks/myoxus/use-sign-out";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { useCatchEventCallback } from "@myoxus/core/components/hooks/use-catch-event-hook";

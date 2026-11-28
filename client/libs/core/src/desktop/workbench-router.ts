@@ -49,7 +49,7 @@ export const workbenchRoutes = [
   },
   {
     path: "/chat",
-    lazy: () => import("./pages/workspace/chat/index"),
+    lazy: () => import("../editor/ai/conversation/workspace-chat-page"),
   },
   {
     path: "/search/results",

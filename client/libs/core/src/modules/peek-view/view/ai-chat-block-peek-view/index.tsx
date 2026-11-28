@@ -1,4 +1,4 @@
-import { downloadSavedCopilotFile } from "@myoxus/core/editor/ai/provider/copilot-client";
+import { downloadSavedCopilotFile } from "@myoxus/core/editor/ai/engine";
 import { useEnableAI } from "@myoxus/core/components/hooks/myoxus/use-enable-ai";
 import { readStoredMessages } from "@myoxus/core/editor/ai/blocks/ai-chat-block/ai-chat-block";
 import { StoredChatMessages } from "@myoxus/core/editor/ai/blocks/ai-chat-block/components/stored-chat-messages";

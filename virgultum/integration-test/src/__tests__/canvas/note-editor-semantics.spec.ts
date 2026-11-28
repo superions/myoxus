@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { LinkExtension } from "@virgultum/editor/inlines/link";
 import { textKeymap } from "@virgultum/editor/inlines/preset";
 import type {

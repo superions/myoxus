@@ -5,10 +5,7 @@ import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-he
 import { useGuard } from "@myoxus/core/components/guard";
 import { MyoxusErrorBoundary } from "@myoxus/core/components/myoxus/myoxus-error-boundary";
 import { PageNotFound } from "@myoxus/core/desktop/pages/404";
-import {
-  type AIChatParams,
-  AIProvider,
-} from "@myoxus/core/editor/ai/provider/ai-provider";
+import { type AIChatParams, AIProvider } from "@myoxus/core/editor/ai/engine";
 import { EditorOutlineViewer } from "@myoxus/core/editor/outline-viewer/editor-outline-viewer";
 import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-editor";
 import { EditorService } from "@myoxus/core/modules/editor";

@@ -8,8 +8,8 @@ import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
 import { type BlockSnapshot, nanoid } from "@virgultum/editor/store";
 
 import { markdownToSnapshot } from "../../utils";
-import { AIProvider } from "../provider";
-import { getSurfaceElementFromEditor } from "../utils/selection-utils";
+import { AIProvider } from "../engine";
+import { getSurfaceElementFromEditor } from "../engine";
 import { SLIDE_BACKGROUND_URLS } from "./slide-backgrounds";
 
 export interface SlideSection {

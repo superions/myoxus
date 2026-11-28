@@ -20,8 +20,8 @@ import {
 } from "@myoxus/ui-facade";
 import { useEffect, useState } from "react";
 
-import { AIProvider } from "../../provider";
-import type { DocDisplayConfig } from "../ai-chat-chips";
+import { AIProvider } from "../../engine";
+import type { DocDisplayConfig } from "../../conversation/types";
 
 type RecentSession = VirgultumPresets.AIRecentSession;
 const PAGE_SIZE = 10;

@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { EditorReadingSizeSelect } from "@myoxus/core/components/editor-reading-size";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { DesktopApiService } from "@myoxus/core/modules/desktop-api";

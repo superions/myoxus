@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { FolderLinkType, FolderNode } from "@myoxus/core/modules/organize";
 import type { MyoxusDNDData, MyoxusDNDEntity } from "@myoxus/core/types/dnd";
 import { track } from "@myoxus/track";

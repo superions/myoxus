@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { EditorDocumentOutline } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/document-outline";
 import { createPageOutlineController } from "@myoxus/core/editor/virgultum/doc-editor/page-outline-controller";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";

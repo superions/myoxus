@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { MobileJournalConflictList } from "@myoxus/core/mobile/pages/workspace/detail/menu/journal-conflicts";
 import { type DocRecord, DocService } from "@myoxus/core/modules/doc";
 import { EditorSettingService } from "@myoxus/core/modules/editor-setting";

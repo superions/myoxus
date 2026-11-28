@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { GfxViewInteractionExtension } from "@virgultum/core/runtime/gfx";
 import { NativeGfxBlockComponent } from "@virgultum/editor/blocks/surface";
 import { Peekable } from "@virgultum/editor/components/peek";

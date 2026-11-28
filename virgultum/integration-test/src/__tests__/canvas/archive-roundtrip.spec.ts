@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { SurfaceBlockModel } from "@virgultum/editor/blocks/surface";
 import type { PointLocation } from "@virgultum/editor/global/gfx";
 import { Zip, ZipTransformer } from "@virgultum/editor/interchange";

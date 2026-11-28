@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import { useWorkspaceTagCommands } from "@myoxus/core/components/tags";
 import { GlobalContextService } from "@myoxus/core/modules/global-context";
 import { StructureTreeStateService } from "@myoxus/core/modules/structure-tree";

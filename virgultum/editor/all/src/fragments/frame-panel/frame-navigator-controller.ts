@@ -64,34 +64,8 @@ const DEFAULT_PREVIEW_WIDTH = 280;
 const DEFAULT_PREVIEW_HEIGHT = 166;
 
 const PREVIEW_STYLE_ID = "myoxus-frame-navigator-preview-styles";
-const PREVIEW_STYLES = `
-  .frame-preview-surface-container {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    overflow: hidden;
-  }
-
-  .frame-preview-viewport {
-    max-width: 100%;
-    box-sizing: border-box;
-    margin: 0 auto;
-    position: relative;
-    overflow: hidden;
-    pointer-events: none;
-    user-select: none;
-  }
-
-  .frame-preview-viewport
-    > editor-host
-    > myoxus-edgeless-root-preview
-    > .edgeless-background {
-    background-color: transparent;
-    background-image: none;
-  }
-`;
+const PREVIEW_BACKGROUND_RESET =
+  "[data-frame-preview-viewport] .edgeless-background { background: transparent none; }";
 
 const PREVIEW_DOC_QUERY: Query = {
   mode: "loose",
@@ -132,7 +106,7 @@ function ensurePreviewStyles(doc: Document): void {
   if (!doc.head || doc.getElementById(PREVIEW_STYLE_ID)) return;
   const style = doc.createElement("style");
   style.id = PREVIEW_STYLE_ID;
-  style.textContent = PREVIEW_STYLES;
+  style.textContent = PREVIEW_BACKGROUND_RESET;
   doc.head.append(style);
 }
 
@@ -539,12 +513,25 @@ export class FrameNavigatorController {
     const surfaceHeight = options.height ?? DEFAULT_PREVIEW_HEIGHT;
 
     const surfaceEl = ownerDoc.createElement("div");
-    surfaceEl.className = "frame-preview-surface-container";
-    surfaceEl.style.width = `${surfaceWidth}px`;
-    surfaceEl.style.height = `${surfaceHeight}px`;
+    surfaceEl.dataset.framePreviewSurface = "";
+    Object.assign(surfaceEl.style, {
+      width: `${surfaceWidth}px`,
+      height: `${surfaceHeight}px`,
+      display: "grid",
+      placeItems: "center",
+      position: "relative",
+      overflow: "hidden",
+    });
 
     const viewportEl = ownerDoc.createElement("div");
-    viewportEl.className = "frame-preview-viewport";
+    viewportEl.dataset.framePreviewViewport = "";
+    Object.assign(viewportEl.style, {
+      position: "relative",
+      maxWidth: "100%",
+      overflow: "hidden",
+      pointerEvents: "none",
+      userSelect: "none",
+    });
     surfaceEl.append(viewportEl);
     container.replaceChildren(surfaceEl);
 
@@ -574,30 +561,35 @@ export class FrameNavigatorController {
 
     class FrameThumbnailWatcher extends LifeCycleWatcher {
       static override key = "frame-thumbnail-watcher";
+      private _stopViewSync: (() => void) | null = null;
 
       override mounted() {
-        const std = this.std;
-        std.view.viewUpdated.subscribe((payload) => {
-          if (
-            payload.type !== "block" ||
-            payload.method !== "add" ||
-            payload.view.model.flavour !== "myoxus:page"
-          ) {
-            return;
-          }
-          const viewport = std.get(GfxControllerIdentifier).viewport;
-          const subscription = viewport.sizeUpdated.subscribe(() => {
-            subscription.unsubscribe();
+        const viewSub = this.std.view.viewUpdated.subscribe((event) => {
+          const isPageMount =
+            event.type === "block" &&
+            event.method === "add" &&
+            event.view.model.flavour === "myoxus:page";
+          if (!isPageMount) return;
+          const gfx = this.std.getOptional(GfxControllerIdentifier);
+          if (!gfx) return;
+          const onceSub = gfx.viewport.sizeUpdated.subscribe(() => {
+            onceSub.unsubscribe();
             refreshViewport();
           });
         });
+        this._stopViewSync = () => viewSub.unsubscribe();
+      }
+
+      override unmounted() {
+        this._stopViewSync?.();
+        this._stopViewSync = null;
       }
     }
 
     const viewManager = host.std.get(ViewExtensionManagerIdentifier);
     const docModeService = host.std.get(DocModeProvider);
     const runtimeExtensions: ExtensionType[] = [
-      ViewportElementExtension(".frame-preview-viewport"),
+      ViewportElementExtension("[data-frame-preview-viewport]"),
       FrameThumbnailWatcher,
       DocModeExtension(docModeService),
     ];

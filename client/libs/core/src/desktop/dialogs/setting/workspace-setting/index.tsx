@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { WorkspaceSettingTab } from "@myoxus/core/modules/dialogs/constant";
 import { EmbeddingSettings } from "@myoxus/core/modules/workspace-indexer-embedding";
 import { useI18n } from "@myoxus/i18n";

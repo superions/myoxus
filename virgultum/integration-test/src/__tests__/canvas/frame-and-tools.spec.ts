@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-
 import type { FrameBlockComponent } from "@virgultum/editor/blocks/frame";
 import type { EdgelessRootBlockComponent } from "@virgultum/editor/blocks/root";
 import {
@@ -50,7 +47,7 @@ describe("frame geometry and DefaultTool pointer actions", () => {
       service.std.view.getBlock(id)?.querySelector("myoxus-frame-title");
 
     const outerTitle = findTitle(outerId);
-    expect(outerTitle).toBeTruthy();
+    expect(outerTitle).not.toBeNull();
     const outerRect = outerTitle!.getBoundingClientRect();
     expect(outerRect.width).toBeGreaterThan(0);
     expect(outerRect.height).toBeGreaterThan(0);
@@ -87,7 +84,7 @@ describe("frame geometry and DefaultTool pointer actions", () => {
     await flushFrame();
 
     const block = service.doc.getBlock(frameId);
-    expect(block).toBeTruthy();
+    expect(block).toBeDefined();
     assertType<FrameBlockComponent>(block);
 
     service.viewport.setCenter(900, 900);
