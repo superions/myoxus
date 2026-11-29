@@ -25,8 +25,8 @@ const mocks = vi.hoisted(() => ({
   moveHere: vi.fn(),
   createFolder: vi.fn(),
 }));
-vi.mock("../../tree", async (original) => {
-  const real = await original<typeof import("../../tree")>();
+vi.mock("../../tree-row", async (original) => {
+  const real = await original<typeof import("../../tree-row")>();
   const TreeNode = real.StructureTreeNode;
   return {
     ...real,
@@ -78,7 +78,6 @@ vi.mock("@myoxus/core/modules/workbench", () => ({
   WorkbenchLink: () => null,
   WorkbenchService: class {},
 }));
-vi.mock("../../nodes/folder", () => ({ StructureTreeFolderNode: () => null }));
 vi.mock("../../../../desktop/pages/workspace/overview/introduction", () => ({
   WorkspaceIntroduction: () => null,
 }));
@@ -110,7 +109,7 @@ vi.mock("@myoxus/i18n", () => ({
     ),
 }));
 
-import { StructureTreeOrganizeTree } from "./index";
+import { StructureTreeOrganizeTree } from "../../organize-tree";
 import { WorkspaceOverview } from "../../../../desktop/pages/workspace/overview";
 
 const label = "com.myoxus.workspace-overview.";

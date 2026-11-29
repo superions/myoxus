@@ -2,7 +2,7 @@
 /** @vitest-environment happy-dom */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { BaseStructureTreeNodeProps } from "../../tree/node";
+import type { BaseStructureTreeNodeProps } from "../../tree-model";
 import { LinkedFolderNode } from "./linked-folder";
 
 const state = vi.hoisted(() => ({

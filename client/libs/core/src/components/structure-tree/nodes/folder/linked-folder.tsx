@@ -20,8 +20,10 @@ import { useService } from "@myoxus/infra";
 import { notify } from "@myoxus/ui-facade";
 import { type ComponentType, useEffect, useState } from "react";
 
-import type { BaseStructureTreeNodeProps } from "../../tree/node";
-import type { NodeOperation } from "../../tree/types";
+import type {
+  BaseStructureTreeNodeProps,
+  NodeOperation,
+} from "../../tree-model";
 
 export const CROSS_WORKSPACE_RESOURCE_KINDS = {
   collection: WorkspaceContentResourceKindType.Collection,

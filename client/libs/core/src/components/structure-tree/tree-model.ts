@@ -1,0 +1,259 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import type { ExplorerType } from "@myoxus/core/modules/explorer-icon/store/explorer-icon";
+import type { FolderNode } from "@myoxus/core/modules/organize";
+import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
+import type { useI18n } from "@myoxus/i18n";
+import type {
+  DropTargetDropEvent,
+  DropTargetGetFeedback,
+  DropTargetOptions,
+  DropTargetTreeInstruction,
+  IconData,
+} from "@myoxus/ui-facade";
+import {
+  type ComponentType,
+  createContext,
+  type HTMLAttributes,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import type { To } from "react-router";
+
+/** Action slot rendered inline on a tree row or inside its overflow menu. */
+export type NodeOperation = {
+  index: number;
+  view: ReactNode;
+  inline?: boolean;
+  alwaysVisible?: boolean;
+};
+
+export type StructureTreeNodeIcon = ComponentType<{
+  className?: string;
+  draggedOver?: boolean;
+  treeInstruction?: DropTargetTreeInstruction | null;
+  collapsed?: boolean;
+}>;
+
+export interface StructureTreeNodeDropEffectData {
+  source: DropTargetGetFeedback<MyoxusDNDData>["source"];
+  treeInstruction: DropTargetTreeInstruction | null;
+}
+
+export type StructureTreeNodeDropEffect = (
+  data: StructureTreeNodeDropEffectData,
+) => ReactNode;
+
+export interface ExplorerIconConfig {
+  where: ExplorerType;
+  id: string;
+}
+
+export interface BaseStructureTreeNodeProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  "children" | "onDrop"
+> {
+  children?: ReactNode;
+  icon?: StructureTreeNodeIcon;
+  name?: string;
+  onClick?: () => void;
+  to?: To;
+  active?: boolean;
+  disabled?: boolean;
+  collapsed?: boolean;
+  collapsible?: boolean;
+  extractEmojiAsIcon?: boolean;
+  setCollapsed: (collapsed: boolean) => void;
+  operations?: NodeOperation[];
+  postfix?: ReactNode;
+  childrenOperations?: NodeOperation[];
+  childrenPlaceholder?: ReactNode;
+  linkComponent?: ComponentType<{ to: To; children?: ReactNode }>;
+  renameable?: boolean;
+  renaming?: boolean;
+  onRename?: (newName: string) => void;
+  setRenaming?: (renaming: boolean) => void;
+  explorerIconConfig?: ExplorerIconConfig | null;
+  onIconChange?: (icon?: IconData) => void;
+  onRowClick?: (event: MouseEvent<HTMLElement>) => void;
+}
+
+export interface StructureTreeNodeProps extends Omit<
+  BaseStructureTreeNodeProps,
+  "onDrop" | "setCollapsed"
+> {
+  setCollapsed?: (collapsed: boolean) => void;
+  canDrop?: DropTargetOptions<MyoxusDNDData>["canDrop"];
+  dndData?: MyoxusDNDData;
+  onDrop?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
+  dropEffect?: StructureTreeNodeDropEffect;
+  reorderable?: boolean;
+}
+
+export type GenericStructureTreeNode = Pick<
+  StructureTreeNodeProps,
+  "canDrop" | "dropEffect" | "onDrop" | "operations" | "reorderable"
+> & {
+  parentPath: string[];
+  location?: MyoxusDNDData["draggable"]["from"];
+};
+
+export interface StructureTreeContextValue {
+  level: number;
+  operations: NodeOperation[];
+  registerChild: () => () => void;
+}
+
+export const StructureTreeContext = createContext<StructureTreeContextValue>({
+  level: 0,
+  operations: [],
+  registerChild: () => () => {},
+});
+
+export type TreeNodeKind = "folder" | "doc" | "collection" | "tag";
+
+export interface TreeNodeDescriptor {
+  kind: TreeNodeKind;
+  id: string;
+  name: string;
+  folderNode?: FolderNode;
+  inFolder?: boolean;
+  isFavorite?: boolean;
+  canModify?: boolean;
+  canDelete?: boolean;
+}
+
+export type TreeActionIconKey =
+  | "page"
+  | "folder"
+  | "open-tab"
+  | "favorite"
+  | "favorited"
+  | "edit"
+  | "remove-folder"
+  | "delete";
+
+export interface TreeActionItem {
+  id: string;
+  section: "create" | "manage" | "danger";
+  label: string;
+  icon: TreeActionIconKey;
+  danger?: boolean;
+  testId?: string;
+  onSelect: () => void;
+}
+
+export interface TreeActionRuntime {
+  t: ReturnType<typeof useI18n>;
+  onCreateDoc?: () => void;
+  onCreateSubfolder?: () => void;
+  onOpenNewTab?: () => void;
+  onStartRename?: () => void;
+  onEditCollection?: () => void;
+  onToggleFavorite?: () => void;
+  onRemoveFromFolder?: () => void;
+  onDelete?: () => void;
+}
+
+/**
+ * Resolves the canonical context-menu action descriptors for any workspace
+ * structure-tree node (`folder`, `doc`, `collection`, `tag`) from one table.
+ */
+export function resolveNodeActions(
+  node: TreeNodeDescriptor,
+  ctx: TreeActionRuntime,
+): TreeActionItem[] {
+  const { t } = ctx;
+  const actions: TreeActionItem[] = [];
+
+  if (node.kind === "folder") {
+    if (ctx.onCreateDoc) {
+      actions.push({
+        id: "folder-new-doc",
+        section: "create",
+        label: t["com.myoxus.rootAppSidebar.organize.folder.new-doc"](),
+        icon: "page",
+        onSelect: ctx.onCreateDoc,
+      });
+    }
+    if (ctx.onCreateSubfolder) {
+      actions.push({
+        id: "folder-new-subfolder",
+        section: "create",
+        label:
+          t["com.myoxus.rootAppSidebar.organize.folder.create-subfolder"](),
+        icon: "folder",
+        onSelect: ctx.onCreateSubfolder,
+      });
+    }
+  }
+
+  if (node.kind === "doc" && ctx.onOpenNewTab) {
+    actions.push({
+      id: "doc-open-tab",
+      section: "create",
+      label: t["com.myoxus.all-docs.quick-action.tab"](),
+      icon: "open-tab",
+      onSelect: ctx.onOpenNewTab,
+    });
+  }
+
+  if (ctx.onToggleFavorite) {
+    actions.push({
+      id: `${node.kind}-favorite`,
+      section: "manage",
+      label: node.isFavorite
+        ? t["com.myoxus.rootAppSidebar.organize.folder-rm-favorite"]()
+        : t["com.myoxus.rootAppSidebar.organize.folder-add-favorite"](),
+      icon: node.isFavorite ? "favorited" : "favorite",
+      onSelect: ctx.onToggleFavorite,
+    });
+  }
+
+  if (node.kind === "collection" && ctx.onEditCollection) {
+    actions.push({
+      id: "collection-edit",
+      section: "manage",
+      label: t["Edit"](),
+      icon: "edit",
+      onSelect: ctx.onEditCollection,
+    });
+  }
+
+  if (node.kind !== "doc" && ctx.onStartRename && node.canModify !== false) {
+    actions.push({
+      id: `${node.kind}-rename`,
+      section: "manage",
+      label: t["Rename"](),
+      icon: "edit",
+      onSelect: ctx.onStartRename,
+    });
+  }
+
+  if (node.inFolder && ctx.onRemoveFromFolder) {
+    actions.push({
+      id: `${node.kind}-remove-from-folder`,
+      section: "danger",
+      label: t["com.myoxus.rootAppSidebar.organize.delete-from-folder"](),
+      icon: "remove-folder",
+      onSelect: ctx.onRemoveFromFolder,
+    });
+  }
+
+  if (ctx.onDelete && node.canDelete !== false) {
+    actions.push({
+      id: `${node.kind}-delete`,
+      section: "danger",
+      label:
+        node.kind === "doc"
+          ? t["com.myoxus.moveToTrash.title"]()
+          : t["Delete"](),
+      icon: "delete",
+      danger: true,
+      onSelect: ctx.onDelete,
+    });
+  }
+
+  return actions;
+}

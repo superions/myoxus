@@ -21,6 +21,7 @@ import {
   ViewExtensionProvider,
 } from "@virgultum/editor/ext-loader";
 import { PlainTextClipboardConfig } from "@virgultum/editor/foundation/clipboard";
+import { FoundationViewExtension } from "@virgultum/editor/foundation/view";
 import { LatexInlineSpecExtension } from "@virgultum/editor/inlines/latex";
 import { LatexViewExtension as LatexInlineViewExtension } from "@virgultum/editor/inlines/latex/view";
 import { LinkInlineSpecExtension } from "@virgultum/editor/inlines/link";
@@ -37,6 +38,7 @@ import {
   StrikeInlineSpecExtension,
   UnderlineInlineSpecExtension,
 } from "@virgultum/editor/inlines/preset";
+import { InlinePresetViewExtension } from "@virgultum/editor/inlines/preset/view";
 import { ReferenceInlineSpecExtension } from "@virgultum/editor/inlines/reference";
 import { ReferenceViewExtension } from "@virgultum/editor/inlines/reference/view";
 import {
@@ -73,6 +75,25 @@ export type CommentEditorViewExtensionOptions = z.infer<
 class CommentEditorViewExtensionProvider extends ViewExtensionProvider<CommentEditorViewExtensionOptions> {
   override name = "comment-editor";
   override schema = commentEditorOptionsSchema;
+
+  override effect() {
+    super.effect();
+    // Ensure base custom elements (`editor-host`, `rich-text`, `myoxus-text`)
+    // are defined once when comments open from plain-page mode without Edgeless.
+    for (const Provider of [
+      FoundationViewExtension,
+      InlinePresetViewExtension,
+    ] as const) {
+      const ctor = Provider as unknown as {
+        new (): ViewExtensionProvider;
+        effectRan?: boolean;
+      };
+      if (!ctor.effectRan) {
+        ctor.effectRan = true;
+        new ctor().effect();
+      }
+    }
+  }
 
   override setup(
     context: ViewExtensionContext,

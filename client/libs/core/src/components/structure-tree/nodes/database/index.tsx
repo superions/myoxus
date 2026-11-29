@@ -21,9 +21,11 @@ import { StructureTreeLoading } from "@myoxus/ui-facade";
 import { useMemo, useState } from "react";
 
 import { WorkspaceContentOperationMenuItems } from "../../../workspace-content-operation/menu-items";
-import { StructureTreeNode } from "../../tree";
-import type { StructureTreeNodeIcon } from "../../tree/node";
-import type { GenericStructureTreeNode } from "../types";
+import type {
+  GenericStructureTreeNode,
+  StructureTreeNodeIcon,
+} from "../../tree-model";
+import { StructureTreeNode } from "../../tree-row";
 
 const StructureTreeDatabaseIcon: StructureTreeNodeIcon = ({ className }) => (
   <DatabaseIcon className={className} />

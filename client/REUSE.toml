@@ -2095,7 +2095,6 @@ path = [
   "libs/core/src/components/sign-in/sign-in-facade-contract.spec.ts",
   "libs/core/src/components/structure-tree/index.ts",
   "libs/core/src/components/structure-tree/nodes/database/index.tsx",
-  "libs/core/src/components/structure-tree/tree/index.tsx",
   "libs/core/src/components/system-property-types/all-pages-filter-contract.spec.ts",
   "libs/core/src/components/system-property-types/document-metadata.tsx",
   "libs/core/src/components/system-property-types/page-kind.tsx",
@@ -5703,34 +5702,6 @@ path = [
   "libs/core/src/components/comment/comment-editor/index.tsx",
   "libs/core/src/components/comment/comment-editor/linked-widget-config.ts",
   "libs/core/src/components/comment/comment-editor/specs.ts",
-  "libs/core/src/components/comment/sidebar/comment-composer.tsx",
-  "libs/core/src/components/comment/sidebar/comment-filter-menu.tsx",
-  "libs/core/src/components/comment/sidebar/comment-reply-row.tsx",
-  "libs/core/src/components/comment/sidebar/comment-thread-card.tsx",
-  "libs/core/src/components/comment/sidebar/index.tsx",
-  "libs/core/src/components/structure-tree/layouts/empty-node-children.tsx",
-  "libs/core/src/components/structure-tree/nodes/collection/empty.tsx",
-  "libs/core/src/components/structure-tree/nodes/collection/index.tsx",
-  "libs/core/src/components/structure-tree/nodes/collection/operations.tsx",
-  "libs/core/src/components/structure-tree/nodes/doc/empty.tsx",
-  "libs/core/src/components/structure-tree/nodes/doc/index.tsx",
-  "libs/core/src/components/structure-tree/nodes/doc/operations.tsx",
-  "libs/core/src/components/structure-tree/nodes/folder/cross-workspace-link.tsx",
-  "libs/core/src/components/structure-tree/nodes/folder/dnd.ts",
-  "libs/core/src/components/structure-tree/nodes/folder/index.tsx",
-  "libs/core/src/components/structure-tree/nodes/folder/operations.tsx",
-  "libs/core/src/components/structure-tree/nodes/tag/empty.tsx",
-  "libs/core/src/components/structure-tree/nodes/tag/index.tsx",
-  "libs/core/src/components/structure-tree/nodes/tag/operations.tsx",
-  "libs/core/src/components/structure-tree/nodes/types.ts",
-  "libs/core/src/components/structure-tree/sections/organize/dnd.ts",
-  "libs/core/src/components/structure-tree/sections/organize/index.tsx",
-  "libs/core/src/components/structure-tree/tree/context.tsx",
-  "libs/core/src/components/structure-tree/tree/drop-effect.tsx",
-  "libs/core/src/components/structure-tree/tree/node.tsx",
-  "libs/core/src/components/structure-tree/tree/rename-modal.tsx",
-  "libs/core/src/components/structure-tree/tree/root.tsx",
-  "libs/core/src/components/structure-tree/tree/types.ts",
   "libs/core/src/desktop/dialogs/change-password/index.tsx",
   "libs/core/src/desktop/dialogs/deleted-account/index.tsx",
   "libs/core/src/desktop/dialogs/doc-info/index.tsx",
@@ -5910,4 +5881,26 @@ path = [
   "libs/core/src/components/page-list/preview-surface.tsx",
   "libs/core/src/desktop/pages/workspace/all-page/workspace-all-content.tsx",
   "libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/comment/sidebar/comment-panel.tsx",
+  "libs/core/src/components/comment/sidebar/index.tsx",
+  "libs/core/src/components/comment/sidebar/thread-card.tsx",
+  "libs/core/src/components/comment/sidebar/use-comment-threads.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/structure-tree/organize-tree.tsx",
+  "libs/core/src/components/structure-tree/tree-dnd.ts",
+  "libs/core/src/components/structure-tree/tree-model.ts",
+  "libs/core/src/components/structure-tree/tree-row.tsx",
 ]

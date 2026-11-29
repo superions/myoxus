@@ -8,8 +8,7 @@ import { describe, expect, test } from "vitest";
 const repoRoot = process.cwd();
 
 const navigationConsumers = [
-  "client/libs/core/src/components/structure-tree/nodes/doc/index.tsx",
-  "client/libs/core/src/components/structure-tree/nodes/folder/index.tsx",
+  "client/libs/core/src/components/structure-tree/organize-tree.tsx",
   "client/libs/core/src/mobile/components/navigation/nodes/doc/index.tsx",
   "client/libs/core/src/mobile/components/navigation/nodes/folder/index.tsx",
 ];
@@ -36,7 +35,7 @@ describe("emoji icon feature contract", () => {
 
   test("desktop navigation filters emoji extraction props before DOM forwarding", () => {
     const source = readRepoFile(
-      "client/libs/core/src/components/structure-tree/tree/node.tsx",
+      "client/libs/core/src/components/structure-tree/tree-row.tsx",
     );
 
     expect(source).toMatch(
