@@ -45,7 +45,7 @@ import { type MouseEvent, useCallback, useContext, useState } from "react";
 
 import { IsFavoriteIcon } from "../../pure/icons";
 import { WorkspaceContentOperationMenuItems } from "../../workspace-content-operation/menu-items";
-import { DocExplorerContext } from "../context";
+import { DocExplorerContext } from "./explorer-model";
 import {
   WorkspacePagesExplorerContext,
   type WorkspacePagesExplorerContextValue,

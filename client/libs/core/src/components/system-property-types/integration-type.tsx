@@ -8,9 +8,9 @@ import { IntegrationsIcon, ReadwiseIcon } from "@myoxus/icons/react";
 import { useLiveData } from "@myoxus/infra";
 import { MenuItem } from "@myoxus/ui-facade";
 
-import { PlainTextDocGroupHeader } from "../explorer/docs-view/group-header";
-import { StackProperty } from "../explorer/docs-view/stack-property";
-import type { GroupHeaderProps } from "../explorer/types";
+import { PlainTextDocGroupHeader } from "../explorer/pages-view/explorer-doc-item";
+import { StackProperty } from "../explorer/pages-view/explorer-doc-item";
+import type { GroupHeaderProps } from "../explorer/pages-view/explorer-model";
 import { FilterValueMenu } from "../filter/filter-value-menu";
 
 export const IntegrationTypeFilterValue = ({

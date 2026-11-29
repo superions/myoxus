@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { ExplorerDisplayPreference } from "@myoxus/core/components/explorer/types";
+import type { ExplorerDisplayPreference } from "@myoxus/core/components/explorer/pages-view";
 import {
   ExplorerListGroupFrame,
   type ExplorerListGroupFrameProps,

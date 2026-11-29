@@ -5669,7 +5669,6 @@ SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
-  "libs/core/src/components/page-list/collections/index.ts",
   "libs/core/src/desktop/dialogs/selectors/doc-picker.tsx",
   "libs/core/src/desktop/dialogs/selectors/selector-frame.tsx",
 ]
@@ -5709,38 +5708,6 @@ path = [
   "libs/core/src/components/comment/sidebar/comment-reply-row.tsx",
   "libs/core/src/components/comment/sidebar/comment-thread-card.tsx",
   "libs/core/src/components/comment/sidebar/index.tsx",
-  "libs/core/src/components/explorer/context.ts",
-  "libs/core/src/components/explorer/display-menu/group.tsx",
-  "libs/core/src/components/explorer/display-menu/index.tsx",
-  "libs/core/src/components/explorer/display-menu/order.tsx",
-  "libs/core/src/components/explorer/display-menu/properties.tsx",
-  "libs/core/src/components/explorer/display-menu/quick-actions.tsx",
-  "libs/core/src/components/explorer/display-menu/view-toggle.tsx",
-  "libs/core/src/components/explorer/docs-view/doc-card.tsx",
-  "libs/core/src/components/explorer/docs-view/doc-list-item.tsx",
-  "libs/core/src/components/explorer/docs-view/doc-list-primitives.tsx",
-  "libs/core/src/components/explorer/docs-view/doc-list-row.tsx",
-  "libs/core/src/components/explorer/docs-view/docs-list.tsx",
-  "libs/core/src/components/explorer/docs-view/group-header.tsx",
-  "libs/core/src/components/explorer/docs-view/more-menu.tsx",
-  "libs/core/src/components/explorer/docs-view/properties.tsx",
-  "libs/core/src/components/explorer/docs-view/quick-actions.tsx",
-  "libs/core/src/components/explorer/docs-view/stack-property.tsx",
-  "libs/core/src/components/explorer/properties.ts",
-  "libs/core/src/components/explorer/quick-actions.constants.tsx",
-  "libs/core/src/components/explorer/types.ts",
-  "libs/core/src/components/page-list/__tests__/use-virgultum-page-preview.spec.ts",
-  "libs/core/src/components/page-list/components/favorite-tag.tsx",
-  "libs/core/src/components/page-list/components/floating-toolbar.tsx",
-  "libs/core/src/components/page-list/components/list-floating-toolbar.tsx",
-  "libs/core/src/components/page-list/components/new-page-button.tsx",
-  "libs/core/src/components/page-list/docs/page-list-new-page-button.tsx",
-  "libs/core/src/components/page-list/operation-menu-items/export.tsx",
-  "libs/core/src/components/page-list/operation-menu-items/move-to-trash.tsx",
-  "libs/core/src/components/page-list/page-content-preview.tsx",
-  "libs/core/src/components/page-list/types.ts",
-  "libs/core/src/components/page-list/use-virgultum-page-preview.ts",
-  "libs/core/src/components/page-list/view/collection-operations.tsx",
   "libs/core/src/components/structure-tree/layouts/empty-node-children.tsx",
   "libs/core/src/components/structure-tree/nodes/collection/empty.tsx",
   "libs/core/src/components/structure-tree/nodes/collection/index.tsx",
@@ -5764,11 +5731,6 @@ path = [
   "libs/core/src/components/structure-tree/tree/rename-modal.tsx",
   "libs/core/src/components/structure-tree/tree/root.tsx",
   "libs/core/src/components/structure-tree/tree/types.ts",
-  "libs/core/src/components/workspace-property-types/basic-properties.tsx",
-  "libs/core/src/components/workspace-property-types/doc-meta-properties.tsx",
-  "libs/core/src/components/workspace-property-types/property-kit.tsx",
-  "libs/core/src/components/workspace-property-types/registry.ts",
-  "libs/core/src/components/workspace-property-types/tags-property.tsx",
   "libs/core/src/desktop/dialogs/change-password/index.tsx",
   "libs/core/src/desktop/dialogs/deleted-account/index.tsx",
   "libs/core/src/desktop/dialogs/doc-info/index.tsx",
@@ -5820,9 +5782,6 @@ path = [
   "libs/core/src/desktop/pages/root/index.tsx",
   "libs/core/src/desktop/pages/workspace/all-collection/header.tsx",
   "libs/core/src/desktop/pages/workspace/all-collection/index.tsx",
-  "libs/core/src/desktop/pages/workspace/all-page/all-page-header.tsx",
-  "libs/core/src/desktop/pages/workspace/all-page/all-page.tsx",
-  "libs/core/src/desktop/pages/workspace/all-page/options.ts",
   "libs/core/src/desktop/pages/workspace/attachment/index.tsx",
   "libs/core/src/desktop/pages/workspace/detail-page/detail-page-header.tsx",
   "libs/core/src/desktop/pages/workspace/detail-page/detail-page-wrapper.tsx",
@@ -5841,7 +5800,6 @@ path = [
   "libs/core/src/desktop/pages/workspace/share/share-header.tsx",
   "libs/core/src/desktop/pages/workspace/share/share-page.tsx",
   "libs/core/src/desktop/pages/workspace/tag/index.tsx",
-  "libs/core/src/desktop/pages/workspace/trash-page.tsx",
   "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-block.ts",
   "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-edgeless-block.ts",
   "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-spec.ts",
@@ -5854,24 +5812,6 @@ path = [
   "libs/core/src/editor/ai/tool/copilot-tool.ts",
   "libs/core/src/editor/ai/utils/apply-model/apply-patch-to-doc.ts",
   "libs/core/src/editor/ai/utils/apply-model/markdown-diff.ts",
-]
-precedence = "override"
-
-[[annotations]]
-SPDX-FileCopyrightText = [
-  "2022-2026 TOEVERYTHING PTE. LTD. and its affiliates.",
-  "2026-present Daniel Scharf and Myoxus contributors",
-]
-SPDX-License-Identifier = "MIT"
-X-Myoxus-Origin = "F1"
-X-Myoxus-UpstreamCutoff = "e31cca33540af2737dc9e520b70acac170c0709e"
-X-Myoxus-UpstreamCutoffDate = "2026-03-04"
-path = [
-  "libs/core/src/components/page-list/docs/index.ts",
-  "libs/core/src/components/page-list/index.tsx",
-  "libs/core/src/components/page-list/operation-menu-items/index.ts",
-  "libs/core/src/components/page-list/view/index.ts",
-  "libs/core/src/components/workspace-property-types/index.ts",
 ]
 precedence = "override"
 
@@ -5940,4 +5880,34 @@ path = [
   "libs/core/src/desktop/dialogs/setting/schema-ui/workspace-storage.tsx",
   "libs/core/src/desktop/dialogs/setting/setting-sidebar/index.tsx",
   "libs/core/src/desktop/dialogs/setting/workspace-setting/index.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/workspace-property-types/controls.tsx",
+  "libs/core/src/components/workspace-property-types/definitions.ts",
+  "libs/core/src/components/workspace-property-types/index.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/explorer/pages-view/explorer-actions.tsx",
+  "libs/core/src/components/explorer/pages-view/explorer-display-popover.tsx",
+  "libs/core/src/components/explorer/pages-view/explorer-doc-item.tsx",
+  "libs/core/src/components/explorer/pages-view/explorer-model.ts",
+  "libs/core/src/components/page-list/collection-menu.tsx",
+  "libs/core/src/components/page-list/create-page-menu.tsx",
+  "libs/core/src/components/page-list/explorer-toolbar.tsx",
+  "libs/core/src/components/page-list/export-menu.tsx",
+  "libs/core/src/components/page-list/index.tsx",
+  "libs/core/src/components/page-list/preview-surface.spec.ts",
+  "libs/core/src/components/page-list/preview-surface.tsx",
+  "libs/core/src/desktop/pages/workspace/all-page/workspace-all-content.tsx",
+  "libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
 ]

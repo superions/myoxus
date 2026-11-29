@@ -59,7 +59,7 @@ vi.mock("@myoxus/track", () => ({
 }));
 
 import { __test__ as exportHookTest } from "../components/hooks/myoxus/page-export-actions";
-import { ExportMenuItems } from "../components/page-list/operation-menu-items/export";
+import { ExportMenuItems } from "../components/page-list/export-menu";
 
 function createMermaidExportTestStore(): Store {
   const workspace = new TestWorkspace({

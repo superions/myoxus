@@ -57,7 +57,7 @@ export const workbenchRoutes = [
   },
   {
     path: "/all",
-    lazy: () => import("./pages/workspace/all-page/all-page"),
+    lazy: () => import("./pages/workspace/all-page/workspace-all-content"),
   },
   {
     path: "/collection",
@@ -97,7 +97,7 @@ export const workbenchRoutes = [
   },
   {
     path: "/trash",
-    lazy: () => import("./pages/workspace/trash-page"),
+    lazy: () => import("./pages/workspace/workspace-trash"),
   },
   {
     path: "/:pageId",

@@ -13,9 +13,9 @@ import {
   documentMetadataGroupLabel,
   type DocumentMetadataIndexDisplayMessages,
 } from "../../modules/document-metadata/utils";
-import { PlainTextDocGroupHeader } from "../explorer/docs-view/group-header";
-import { StackProperty } from "../explorer/docs-view/stack-property";
-import type { GroupHeaderProps } from "../explorer/types";
+import { PlainTextDocGroupHeader } from "../explorer/pages-view/explorer-doc-item";
+import { StackProperty } from "../explorer/pages-view/explorer-doc-item";
+import type { GroupHeaderProps } from "../explorer/pages-view/explorer-model";
 import { TextFilterValue } from "../workspace-property-types";
 
 function displayMessages(

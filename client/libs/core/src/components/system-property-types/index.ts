@@ -18,7 +18,7 @@ import {
   TitleIcon,
 } from "@myoxus/icons/react";
 
-import type { GroupHeaderProps } from "../explorer/types";
+import type { GroupHeaderProps } from "../explorer/pages-view/explorer-model";
 import { DateFilterMethod, TextFilterValue } from "../workspace-property-types";
 import {
   CreateAtDocListProperty,

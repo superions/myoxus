@@ -14,10 +14,10 @@ describe("document graph Workbench context ownership", () => {
       "client/libs/core/src/modules/document-graph/view/document-graph-workspace-view.tsx",
     );
     const page = read(
-      "client/libs/core/src/desktop/pages/workspace/all-page/all-page.tsx",
+      "client/libs/core/src/desktop/pages/workspace/all-page/workspace-all-content.tsx",
     );
     const header = read(
-      "client/libs/core/src/desktop/pages/workspace/all-page/all-page-header.tsx",
+      "client/libs/core/src/desktop/pages/workspace/all-page/workspace-all-content.tsx",
     );
 
     expect(page).toContain('viewFamily="graph"');

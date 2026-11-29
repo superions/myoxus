@@ -1,8 +1,8 @@
 import {
   createDocExplorerContext,
   DocExplorerContext,
-} from "@myoxus/core/components/explorer/context";
-import { DocsExplorer } from "@myoxus/core/components/explorer/docs-view/docs-list";
+} from "@myoxus/core/components/explorer/pages-view";
+import { DocsExplorer } from "@myoxus/core/components/explorer/pages-view";
 import { EmptyDocs } from "@myoxus/core/components/myoxus/empty";
 import { CollectionRulesService } from "@myoxus/core/modules/collection-rules";
 import { useLiveData, useService } from "@myoxus/infra";

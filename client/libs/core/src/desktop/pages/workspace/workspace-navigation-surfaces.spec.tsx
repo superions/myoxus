@@ -153,7 +153,7 @@ vi.mock("@myoxus/infra", async (importOriginal) => {
 });
 
 import { DiagramsPage } from "./diagrams";
-import { EmptyTrashState, TrashHeader } from "./trash-page";
+import { EmptyTrashState, TrashHeader } from "./workspace-trash";
 
 const repoRoot = process.cwd();
 const creation$ = new LiveData<{
@@ -373,7 +373,7 @@ describe("workspace navigation surfaces", () => {
       "client/libs/core/src/desktop/pages/workspace/diagrams/index.tsx",
     );
     const trashSource = readRepoFile(
-      "client/libs/core/src/desktop/pages/workspace/trash-page.tsx",
+      "client/libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
     );
 
     for (const removedPath of [

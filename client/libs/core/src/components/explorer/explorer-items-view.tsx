@@ -23,8 +23,8 @@ import {
 } from "react";
 import { Virtuoso } from "react-virtuoso";
 
-import type { DocListItemView } from "./docs-view/doc-list-item";
-import type { ExplorerPreviewSize } from "./types";
+import type { DocListItemView } from "./pages-view/explorer-model";
+import type { ExplorerPreviewSize } from "./pages-view/explorer-model";
 
 export interface ExplorerItemComponentProps {
   groupId: string;

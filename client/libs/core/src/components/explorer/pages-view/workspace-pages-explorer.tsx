@@ -21,11 +21,11 @@ import {
 } from "@myoxus/ui-facade";
 import { useCallback, useContext, useMemo } from "react";
 
-import { DocExplorerContext } from "../context";
+import { DocExplorerContext } from "./explorer-model";
 import {
   ExplorerPropertyGroupActions,
   ExplorerPropertyGroupHeader,
-} from "../docs-view/docs-list";
+} from "./explorer-doc-item";
 import { ExplorerItemsView } from "../explorer-items-view";
 import { WorkspacePagesExplorerContext } from "./context";
 import { WorkspacePageItem } from "./workspace-page-item";

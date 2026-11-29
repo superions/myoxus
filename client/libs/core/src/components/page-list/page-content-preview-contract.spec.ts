@@ -14,15 +14,15 @@ function readRepoFile(path: string): string {
 describe("page content preview fallback contract", () => {
   test("desktop cards can use Virgultum page text as a local fallback", () => {
     const previewSource = readRepoFile(
-      "client/libs/core/src/components/page-list/page-content-preview.tsx",
+      "client/libs/core/src/components/page-list/preview-surface.tsx",
     );
     const cardSource =
       readRepoFile(
-        "client/libs/core/src/components/explorer/docs-view/doc-card.tsx",
+        "client/libs/core/src/components/explorer/pages-view/explorer-doc-item.tsx",
       ) +
       "\n" +
       readRepoFile(
-        "client/libs/core/src/components/explorer/docs-view/doc-list-primitives.tsx",
+        "client/libs/core/src/components/explorer/pages-view/explorer-doc-item.tsx",
       );
 
     expect(previewSource).toContain("useVirgultumPagePreview");

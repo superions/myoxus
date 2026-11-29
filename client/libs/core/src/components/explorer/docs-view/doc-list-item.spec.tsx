@@ -5,8 +5,11 @@ import { LiveData } from "@myoxus/infra";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { createDocExplorerContext, DocExplorerContext } from "../context";
-import { CardViewDoc, ListViewDoc } from "./doc-list-item";
+import {
+  createDocExplorerContext,
+  DocExplorerContext,
+} from "../pages-view/explorer-model";
+import { CardViewDoc, ListViewDoc } from "../pages-view/explorer-doc-item";
 
 const mounts = vi.hoisted(() => ({
   favorite: vi.fn(),
@@ -31,6 +34,8 @@ vi.mock("@myoxus/infra", async (original) => ({
       return { title$: () => title$ };
     if (service.name === "WorkspaceService")
       return { workspace: { flavour: "cloud" } };
+    if (service.name === "WorkspacePropertyService")
+      return { sortedProperties$: new LiveData([]) };
     throw new Error(`Unexpected row service: ${service.name}`);
   },
 }));
@@ -44,18 +49,10 @@ vi.mock("@myoxus/i18n", async (original) => ({
       },
     ),
 }));
-vi.mock("./properties", () => ({
-  ListViewProperties: () => null,
-  CardViewProperties: () => null,
-}));
 vi.mock("./public-status-action", () => ({
   AllDocsPublicStatusAction: () => null,
 }));
-vi.mock("./more-menu", () => ({
-  MoreMenuButton: () => null,
-  MoreMenuContent: () => null,
-}));
-vi.mock("../../page-list/page-content-preview", () => ({
+vi.mock("../../page-list/preview-surface", () => ({
   PagePreview: (props: {
     emptyFallback?: React.ReactNode;
     fallback?: React.ReactNode;
@@ -63,7 +60,7 @@ vi.mock("../../page-list/page-content-preview", () => ({
     return props.emptyFallback ?? props.fallback;
   },
 }));
-vi.mock("../quick-actions.constants", () => {
+vi.mock("../pages-view/explorer-actions", () => {
   const actions = [
     {
       key: "quickFavorite",
@@ -82,7 +79,12 @@ vi.mock("../quick-actions.constants", () => {
       },
     },
   ];
-  return { quickActions: actions, listQuickActions: actions };
+  return {
+    quickActions: actions,
+    listQuickActions: actions,
+    MoreMenuButton: () => null,
+    MoreMenuContent: () => null,
+  };
 });
 afterEach(() => {
   cleanup();

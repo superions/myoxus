@@ -49,7 +49,7 @@ vi.mock("@myoxus/icons/react", () => ({
   FileIconDocxIcon: () => null,
   InformationIcon: () => null,
 }));
-import { ExportMenuItems } from "../components/page-list/operation-menu-items/export";
+import { ExportMenuItems } from "../components/page-list/export-menu";
 
 afterEach(cleanup);
 describe("document export menu", () => {

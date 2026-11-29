@@ -74,7 +74,7 @@ describe("Core filter facade migration contract", () => {
   });
 
   test("keeps all-docs filter creation separate from saved-filter shortcuts", () => {
-    const allPage = read(`${allDocsRoot}/all-page.tsx`);
+    const allPage = read(`${allDocsRoot}/workspace-all-content.tsx`);
     const savedFilters = read(`${allDocsRoot}/saved-filters.tsx`);
     const allDocsModule = read(`${allDocsModuleRoot}/index.ts`);
 

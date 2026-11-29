@@ -90,7 +90,7 @@ describe("web client local workspace exclusion contract", () => {
     }
     expect(
       readRepoFile(
-        "client/libs/core/src/desktop/pages/workspace/all-page/all-page.tsx",
+        "client/libs/core/src/desktop/pages/workspace/all-page/workspace-all-content.tsx",
       ),
     ).not.toContain("MigrationAllDocsDataNotification");
   });

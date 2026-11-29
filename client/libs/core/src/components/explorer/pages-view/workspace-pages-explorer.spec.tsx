@@ -37,7 +37,9 @@ vi.mock("./workspace-pages-selection-toolbar", () => ({
   WorkspacePagesSelectionToolbar: () => null,
 }));
 
-vi.mock("../docs-view/doc-list-item", () => ({
+vi.mock("./explorer-doc-item", () => ({
+  ExplorerPropertyGroupActions: () => null,
+  ExplorerPropertyGroupHeader: () => null,
   DocListItem: ({
     docId,
     groupId,
@@ -71,7 +73,7 @@ vi.mock("./database-page-item", () => ({
   ),
 }));
 
-import { createDocExplorerContext, DocExplorerContext } from "../context";
+import { createDocExplorerContext, DocExplorerContext } from "./explorer-model";
 import { WorkspacePagesExplorer } from "./workspace-pages-explorer";
 import { WorkspacePageItem } from "./workspace-page-item";
 

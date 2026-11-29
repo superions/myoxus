@@ -4,11 +4,11 @@ import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useServices } from "@myoxus/infra";
 import { TagService } from "@myoxus/core/modules/tag";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
-import { DisplayProperties } from "@myoxus/core/components/explorer/display-menu/properties";
+import { DisplayProperties } from "@myoxus/core/components/explorer/pages-view";
 import {
   OrderByList,
   OrderByName,
-} from "@myoxus/core/components/explorer/display-menu/order";
+} from "@myoxus/core/components/explorer/pages-view";
 import {
   Button,
   FormFieldset,

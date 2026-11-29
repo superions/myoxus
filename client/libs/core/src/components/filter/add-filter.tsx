@@ -20,7 +20,7 @@ import {
 } from "@myoxus/ui-facade";
 import { useMemo } from "react";
 
-import { generateExplorerPropertyList } from "../explorer/properties";
+import { generateExplorerPropertyList } from "../explorer/pages-view/explorer-model";
 import { WorkspacePropertyIcon, WorkspacePropertyName } from "../properties";
 import { WorkspacePropertyTypes } from "../workspace-property-types";
 

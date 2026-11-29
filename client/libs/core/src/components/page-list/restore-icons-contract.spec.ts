@@ -14,9 +14,9 @@ function readRepoFile(path: string): string {
 describe("restore icon contract", () => {
   test("trash restore controls use the restore glyph instead of reset", () => {
     for (const path of [
-      "client/libs/core/src/components/page-list/components/list-floating-toolbar.tsx",
+      "client/libs/core/src/components/page-list/explorer-toolbar.tsx",
       "client/libs/core/src/components/pure/trash-page-footer/index.tsx",
-      "client/libs/core/src/components/explorer/docs-view/quick-actions.tsx",
+      "client/libs/core/src/components/explorer/pages-view/explorer-actions.tsx",
     ]) {
       const source = readRepoFile(path);
 

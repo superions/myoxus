@@ -3,7 +3,7 @@
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
 import { isSupportedSystemPropertyType } from "@myoxus/core/components/system-property-types";
-import { OrderByName } from "@myoxus/core/components/explorer/display-menu/order";
+import { OrderByName } from "@myoxus/core/components/explorer/pages-view";
 import { metadataIndexDisplayValue } from "@myoxus/core/modules/document-metadata/utils";
 import { TagItem } from "@myoxus/core/components/tags/tag";
 import type { CanonicalMetadataKey } from "@myoxus/core/modules/document-metadata/types";

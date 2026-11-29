@@ -4,8 +4,8 @@
 import {
   createDocExplorerContext,
   DocExplorerContext,
-} from "@myoxus/core/components/explorer/context";
-import { DocListItemComponent } from "@myoxus/core/components/explorer/docs-view/docs-list";
+} from "@myoxus/core/components/explorer/pages-view";
+import { DocListItemComponent } from "@myoxus/core/components/explorer/pages-view";
 import { Filters } from "@myoxus/core/components/filter";
 import {
   type CollectionInfo,

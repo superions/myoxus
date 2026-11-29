@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { TemplateListMenuContentScrollable } from "@myoxus/core/modules/template-doc/view/template-list-menu";
+import { useI18n } from "@myoxus/i18n";
+import { EdgelessIcon, PageIcon, PlusIcon } from "@myoxus/icons/react";
+import { track } from "@myoxus/track";
+import * as UI from "@myoxus/ui-facade";
+import {
+  type ComponentProps,
+  type HTMLAttributes,
+  type MouseEvent,
+  type PropsWithChildren,
+  useState,
+} from "react";
+
+type TemplateMenuProps = ComponentProps<
+  typeof TemplateListMenuContentScrollable
+>;
+type CreateCallback = (
+  ev?: MouseEvent,
+) => boolean | void | Promise<boolean | void>;
+type TemplateCallback = (
+  id: string,
+) => boolean | void | Promise<boolean | void>;
+
+type DivBase = Omit<HTMLAttributes<HTMLDivElement>, "children" | "onClick">;
+export type PageListNewPageButtonProps = DivBase & {
+  disabled?: boolean;
+  onCreateDoc: CreateCallback;
+  onCreateEdgeless: CreateCallback;
+  onCreateFromTemplate?: TemplateCallback;
+  onCreatePage: CreateCallback;
+  size?: "default" | "small";
+  templateCategoryFilter?: TemplateMenuProps["categoryFilter"];
+  templateSuggestionInput?: TemplateMenuProps["suggestionInput"];
+  templateSuggestionSurface?: TemplateMenuProps["suggestionSurface"];
+};
+
+const ICON_SIZE = "calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))";
+
+/** Split button for creating blank pages, whiteboards, or template-based documents. */
+export function PageListNewPageButton(
+  props: PropsWithChildren<PageListNewPageButtonProps>,
+) {
+  const {
+    children,
+    onCreateDoc,
+    onCreateEdgeless,
+    onCreateFromTemplate,
+    onCreatePage,
+    size: _ignoredSize,
+    templateCategoryFilter,
+    templateSuggestionInput,
+    templateSuggestionSurface,
+    ...wrapperProps
+  } = props;
+  const t = useI18n();
+  const [opened, setOpened] = useState(false);
+  const invoke =
+    <P extends unknown[]>(
+      fn: (...args: P) => boolean | void | Promise<boolean | void>,
+      mode?: "edgeless" | "page",
+    ) =>
+    async (...args: P) => {
+      if ((await fn(...args)) === false) return;
+      setOpened(false);
+      track.allDocs.header.actions.createDoc(mode ? { mode } : undefined);
+    };
+  const onPage = invoke(onCreatePage, "page");
+  const modes = [
+    [
+      "page",
+      "com.myoxus.new.page-mode",
+      "com.myoxus.write_with_a_blank_page",
+      PageIcon,
+      onPage,
+      "new-page-button-in-all-page",
+    ],
+    [
+      "edgeless",
+      "com.myoxus.new_edgeless",
+      "com.myoxus.draw_with_a_blank_whiteboard",
+      EdgelessIcon,
+      invoke(onCreateEdgeless, "edgeless"),
+      "new-edgeless-button-in-all-page",
+    ],
+  ] as const;
+  return (
+    <UI.SplitMenuButton
+      {...wrapperProps}
+      actionIcon={<PlusIcon />}
+      actionTestId="new-page-button-trigger"
+      fluid={false}
+      label={children}
+      menuContentOptions={{
+        align: "end",
+        hideWhenDetached: true,
+        onInteractOutside: () => setOpened(false),
+        panelPadding: "comfortable",
+      }}
+      menuItems={
+        <UI.MenuPanel data-testid="new-page-menu">
+          {modes.map(([mode, title, desc, Icon, run, testId]) => (
+            <UI.BlockCard
+              key={mode}
+              data-testid={testId}
+              desc={t[desc]()}
+              onAuxClick={run}
+              onClick={run}
+              right={<Icon height={ICON_SIZE} width={ICON_SIZE} />}
+              title={t[title]()}
+            />
+          ))}
+          {onCreateFromTemplate && templateSuggestionSurface ? (
+            <>
+              <UI.MenuSeparator />
+              <TemplateListMenuContentScrollable
+                categoryFilter={templateCategoryFilter}
+                onSelect={invoke(onCreateFromTemplate)}
+                suggestionInput={templateSuggestionInput}
+                suggestionSurface={templateSuggestionSurface}
+              />
+            </>
+          ) : null}
+        </UI.MenuPanel>
+      }
+      menuRootOptions={{ onOpenChange: setOpened, open: opened }}
+      menuTestId="new-page-button-menu-trigger"
+      onActionAuxClick={onPage}
+      onClick={invoke(onCreateDoc)}
+      variant="secondary"
+    />
+  );
+}

@@ -13,8 +13,11 @@ import {
 import { act } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { createDocExplorerContext, DocExplorerContext } from "../context";
-import { QuickDeletePermanently } from "./quick-actions";
+import {
+  createDocExplorerContext,
+  DocExplorerContext,
+} from "../pages-view/explorer-model";
+import { QuickDeletePermanently } from "../pages-view/explorer-actions";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }

@@ -14,9 +14,9 @@ import { useCallback, useContext, useEffect, useMemo } from "react";
 import { parseWorkspacePageKey } from "../../../modules/workspace-pages/identity";
 import { DatabasePagesService } from "../../../modules/workspace-pages/database-pages-service";
 import { useMutateQueryResource, useMutation } from "../../hooks/use-mutation";
-import { ListFloatingToolbar } from "../../page-list/components/list-floating-toolbar";
+import { ListFloatingToolbar } from "../../page-list/explorer-toolbar";
 import { WorkspaceContentOperationSelectionMenu } from "../../workspace-content-operation/menu-items";
-import { DocExplorerContext } from "../context";
+import { DocExplorerContext } from "./explorer-model";
 import { WorkspacePagesExplorerContext } from "./context";
 
 export function WorkspacePagesSelectionToolbar() {

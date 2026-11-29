@@ -1,5 +1,5 @@
 import { WorkspacePropertyTypes } from "../../workspace-property-types";
-import type { generateExplorerPropertyList } from "../properties";
+import type { generateExplorerPropertyList } from "../pages-view/explorer-model";
 
 type ExplorerProperty = ReturnType<typeof generateExplorerPropertyList>[number];
 type DocListPlacement = "inline" | "stack";

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CollectionOperations } from "@myoxus/core/components/page-list/view";
+import { CollectionOperations } from "../collection-menu";
 import { allDocsNavigationTo } from "@myoxus/core/modules/all-docs/navigation";
 import {
   type Collection,

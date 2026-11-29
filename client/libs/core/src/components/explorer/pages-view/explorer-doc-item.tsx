@@ -1,0 +1,947 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { type DocRecord, DocsService } from "@myoxus/core/modules/doc";
+import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
+import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
+import { PeekViewService } from "@myoxus/core/modules/peek-view";
+import { ShareDocsListService } from "@myoxus/core/modules/share-doc";
+import { WorkbenchLink } from "@myoxus/core/modules/workbench";
+import { WorkspaceService } from "@myoxus/core/modules/workspace";
+import { WorkspacePropertyService } from "@myoxus/core/modules/workspace-property";
+import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
+import { useI18n } from "@myoxus/i18n";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ViewIcon,
+} from "@myoxus/icons/react";
+import { useLiveData, useService } from "@myoxus/infra";
+import track from "@myoxus/track";
+import * as UI from "@myoxus/ui-facade";
+import {
+  type ComponentProps,
+  type HTMLAttributes,
+  type HTMLProps,
+  type MouseEvent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+} from "react";
+
+import { EmptyDocs } from "../../myoxus/empty";
+import {
+  PagePreview,
+  type PagePreviewProps,
+} from "../../page-list/preview-surface";
+import { SystemPropertyTypes } from "../../system-property-types";
+import { WorkspacePropertyTypes } from "../../workspace-property-types";
+import { getExplorerPropertyDocListPlacement } from "../docs-view/property-placement";
+import { AllDocsPublicStatusAction } from "../docs-view/public-status-action";
+import {
+  type ExplorerItemComponentProps,
+  ExplorerItemsView,
+} from "../explorer-items-view";
+import { ExplorerSelectionToolbar } from "../selection-toolbar";
+import {
+  listQuickActions,
+  MoreMenuButton,
+  MoreMenuContent,
+  type QuickAction,
+  quickActions,
+} from "./explorer-actions";
+import {
+  DocExplorerContext,
+  type DocListItemProps,
+  EXPLORER_MORE_MENU_OFFSET,
+  type ExplorerPropertyEntry,
+  generateExplorerPropertyList,
+  MixId,
+} from "./explorer-model";
+
+export type DocListDensity = "compact" | "medium" | "regular";
+type DivAttrs = HTMLAttributes<HTMLDivElement>;
+const BASE_ITEM = {
+  component: "div",
+  fullHeight: true,
+  fullWidth: true,
+  interactive: true,
+  role: "presentation",
+} as const;
+const toggleItem = (list: readonly string[], item: string) =>
+  list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
+export const StackProperty = ({
+  children,
+  icon,
+}: {
+  children?: ReactNode;
+  icon?: ReactNode | null;
+}) => (
+  <UI.BadgeList>
+    <UI.BadgeListItem>
+      <UI.Badge prefix={icon ?? undefined}>{children}</UI.Badge>
+    </UI.BadgeListItem>
+  </UI.BadgeList>
+);
+
+export const DocGroupSelection = ({ groupId }: { groupId: string }) => {
+  const t = useI18n();
+  const ctx = useContext(DocExplorerContext);
+  const items =
+    useLiveData(ctx.groups$).find((g) => g.key === groupId)?.items ?? [];
+  const sel = useLiveData(ctx.selectedDocIds$);
+  if (items.length === 0) return null;
+  const hits = items.filter((id) => sel.includes(id)).length;
+  const all = hits === items.length;
+  return (
+    <UI.Checkbox
+      aria-label={t[
+        all
+          ? "com.myoxus.common.clear-selection"
+          : "com.myoxus.page.group-header.select-all"
+      ]()}
+      checked={all}
+      data-myoxus-ui-role="surface-list-group-action"
+      indeterminate={hits > 0 && !all}
+      onChange={() => {
+        const cur = ctx.selectedDocIds$.value;
+        const next = all
+          ? cur.filter((id) => !items.includes(id))
+          : [...new Set([...cur, ...items])];
+        ctx.selectedDocIds$.next(next);
+        ctx.selectMode$?.next(next.length > 0);
+      }}
+      onClick={(ev) => ev.stopPropagation()}
+      size="xs"
+    />
+  );
+};
+
+export const PlainTextDocGroupHeader = ({
+  actions,
+  children,
+  className,
+  docCount,
+  groupId,
+  icon,
+  status,
+  ...rest
+}: DivAttrs & {
+  actions?: ReactNode;
+  docCount: number;
+  groupId: string;
+  icon?: ReactNode;
+  status?: ReactNode;
+}) => {
+  const t = useI18n();
+  const ctx = useContext(DocExplorerContext);
+  const grp = useLiveData(ctx.groups$).find((g) => g.key === groupId);
+  const sel = useLiveData(ctx.selectedDocIds$);
+  const collapsed = useLiveData(ctx.collapsedGroups$).includes(groupId);
+  const selecting = useLiveData(ctx.selectMode$);
+  const view = useLiveData(ctx.view$);
+  const counter = selecting ? (
+    <UI.MyoxusText
+      component="span"
+      data-myoxus-ui-role="surface-list-group-meta"
+      tone="secondary"
+      typographySlot="nav"
+    >
+      {grp?.items.filter((id) => sel.includes(id)).length}/{grp?.items.length}
+    </UI.MyoxusText>
+  ) : null;
+  const label = (
+    <>
+      {icon ? (
+        <UI.SurfaceListItemIcon size="sm">{icon}</UI.SurfaceListItemIcon>
+      ) : null}
+      <UI.MyoxusText component="span" tone="secondary" typographySlot="nav">
+        {children ?? groupId}
+      </UI.MyoxusText>
+      {status}
+      <UI.MyoxusText component="span" tone="tertiary" typographySlot="nav">
+        {`· ${docCount}`}
+      </UI.MyoxusText>
+    </>
+  );
+  if (view === "list")
+    return (
+      <UI.Group
+        {...rest}
+        className={className}
+        data-myoxus-ui-role="surface-list-group-label"
+        wrap="nowrap"
+      >
+        <UI.SurfaceListHeaderTitle data-myoxus-ui-role="surface-list-group-title">
+          {label}
+        </UI.SurfaceListHeaderTitle>
+        {counter}
+        {actions ? <UI.SurfaceListSpacer /> : null}
+        {actions}
+      </UI.Group>
+    );
+  const Arrow = collapsed ? ChevronRightIcon : ChevronDownIcon;
+  return (
+    <UI.SurfaceListHeader
+      data-collapsed={collapsed}
+      data-myoxus-ui-role="surface-list-group-header"
+      density="section"
+    >
+      <UI.IconButton
+        aria-expanded={!collapsed}
+        aria-label={t[
+          collapsed ? "admin.common.expand" : "admin.common.collapse"
+        ]()}
+        icon={
+          <Arrow
+            aria-hidden="true"
+            data-myoxus-ui-role="surface-list-group-disclosure"
+          />
+        }
+        onClick={() =>
+          ctx.collapsedGroups$.next(
+            toggleItem(ctx.collapsedGroups$.value, groupId),
+          )
+        }
+        size="small"
+        withoutHover
+      />
+      <UI.SurfaceListHeaderTitle {...rest} className={className}>
+        {label}
+      </UI.SurfaceListHeaderTitle>
+      {counter}
+      <UI.SurfaceListSpacer />
+      {actions}
+      <DocGroupSelection groupId={groupId} />
+    </UI.SurfaceListHeader>
+  );
+};
+
+const useGroupDef = () => {
+  const gb = useLiveData(useContext(DocExplorerContext).groupBy$);
+  const props = useLiveData(
+    useService(WorkspacePropertyService).sortedProperties$,
+  );
+  if (!gb) return null;
+  if (gb.type === "system") return SystemPropertyTypes[gb.key] ?? null;
+  const p = props.find((x) => x.id === gb.key);
+  return p ? (WorkspacePropertyTypes[p.type] ?? null) : null;
+};
+
+export const ExplorerPropertyGroupHeader = (p: {
+  collapsed?: boolean;
+  groupId: string;
+  interactive?: boolean;
+  itemCount: number;
+}) => {
+  const Header = useGroupDef()?.groupHeader;
+  return Header ? (
+    <Header
+      collapsed={Boolean(p.collapsed)}
+      docCount={p.itemCount}
+      groupId={p.groupId}
+      interactive={p.interactive}
+    />
+  ) : null;
+};
+
+export const ExplorerPropertyGroupActions = ({
+  groupId,
+}: {
+  groupId: string;
+}) => {
+  const Actions = useGroupDef()?.groupActions;
+  return Actions ? <Actions groupId={groupId} /> : null;
+};
+
+function PropertyCell({
+  doc,
+  entry,
+}: {
+  doc: DocRecord;
+  entry: ExplorerPropertyEntry;
+}) {
+  const wp = entry.workspaceProperty;
+  const val = useLiveData(wp ? doc.customProperty$(wp.id) : null);
+  const Sys = entry.systemProperty?.showInDocList
+    ? SystemPropertyTypes[entry.systemProperty.type]?.docListProperty
+    : null;
+  if (Sys) return <Sys doc={doc} />;
+  const Custom =
+    wp && WorkspacePropertyTypes[wp.type]?.showInDocList
+      ? WorkspacePropertyTypes[wp.type]?.docListProperty
+      : null;
+  return Custom && wp ? (
+    <Custom doc={doc} propertyInfo={wp} value={val} />
+  ) : null;
+}
+
+const entryKey = (e: ExplorerPropertyEntry) =>
+  e.systemProperty
+    ? `system:${e.systemProperty.type}`
+    : e.workspaceProperty
+      ? `property:${e.workspaceProperty.id}`
+      : "";
+
+const INLINE_ORDER = {
+  card: ["createdBy", "updatedBy", "createdAt", "updatedAt"],
+  list: ["updatedAt"],
+};
+
+function DocProperties({
+  density,
+  docId,
+  view,
+}: {
+  density?: DocListDensity;
+  docId: string;
+  view: "card" | "list";
+}) {
+  const keys = useLiveData(useContext(DocExplorerContext)?.displayProperties$);
+  const doc = useLiveData(useService(DocsService).list.doc$(docId));
+  const props = useLiveData(
+    useService(WorkspacePropertyService).sortedProperties$,
+  );
+  const { inline, stack } = useMemo(() => {
+    const list = generateExplorerPropertyList(props).filter(
+      (e) => e.systemProperty?.type !== "tags",
+    );
+    const rank = (e: ExplorerPropertyEntry) => {
+      const i = INLINE_ORDER[view].indexOf(
+        e.systemProperty?.type ?? e.workspaceProperty?.type ?? "",
+      );
+      return i === -1 ? 999 : i;
+    };
+    return {
+      inline: list
+        .filter((e) => getExplorerPropertyDocListPlacement(e) === "inline")
+        .sort((a, b) => rank(a) - rank(b)),
+      stack: list.filter(
+        (e) => getExplorerPropertyDocListPlacement(e) === "stack",
+      ),
+    };
+  }, [props, view]);
+  if (!doc) return null;
+  const shown = (e: ExplorerPropertyEntry) =>
+    Boolean(keys?.includes(entryKey(e)));
+  const stacked = stack
+    .filter(shown)
+    .map((e) => <PropertyCell doc={doc} entry={e} key={entryKey(e)} />);
+  const Tags = keys?.includes("system:tags")
+    ? SystemPropertyTypes.tags?.docListProperty
+    : null;
+  const tagNode = Tags ? <Tags doc={doc} /> : null;
+  const inlined = inline.filter(shown).map((e) => {
+    const key = entryKey(e);
+    const sp = e.systemProperty;
+    const wp = e.workspaceProperty;
+    if (sp && view === "card")
+      return <PropertyCell doc={doc} entry={e} key={key} />;
+    if (sp && sp.type !== "updatedAt") return null;
+    if (
+      !sp &&
+      (!wp ||
+        !WorkspacePropertyTypes[wp.type] ||
+        (view === "list" && density === "compact"))
+    )
+      return null;
+    const inlineProp = sp ? sp.type : view === "list" ? wp?.type : undefined;
+    return (
+      <UI.SurfaceListMeta
+        data-myoxus-list-inline-property={inlineProp}
+        key={key}
+        layout="inline"
+      >
+        <PropertyCell doc={doc} entry={e} />
+      </UI.SurfaceListMeta>
+    );
+  });
+  if (view === "card")
+    return (
+      <UI.SurfaceListMeta layout="card">
+        {inlined}
+        {stacked}
+        {tagNode}
+      </UI.SurfaceListMeta>
+    );
+  return (
+    <>
+      {density === "regular" ? (
+        <UI.SurfaceListMeta layout="row-cluster">
+          <UI.SurfaceListMeta layout="row-group">{stacked}</UI.SurfaceListMeta>
+          {tagNode ? (
+            <UI.SurfaceListMeta layout="row-group">
+              {tagNode}
+            </UI.SurfaceListMeta>
+          ) : null}
+        </UI.SurfaceListMeta>
+      ) : null}
+      {inlined}
+    </>
+  );
+}
+
+function RawDocIcon({ id, ...p }: HTMLProps<SVGSVGElement>) {
+  const meta = useService(DocDisplayMetaService);
+  const Icon = useLiveData(id ? meta.icon$(id) : null);
+  return Icon ? <Icon {...p} /> : null;
+}
+const RawDocTitle = ({ id }: { id: string }) =>
+  useLiveData(useService(DocDisplayMetaService).title$(id));
+
+const DocDragHandle = (p: {
+  id?: string;
+  placement?: "outside-left-center" | "outside-left-top";
+}) => {
+  const ctx = useContext(DocExplorerContext);
+  const sel = useLiveData(ctx.selectMode$);
+  const show = useLiveData(ctx.showDragHandle$);
+  return sel || !p.id || !show ? null : (
+    <UI.SurfaceListDragHandle placement={p.placement}>
+      <UI.DragHandle />
+    </UI.SurfaceListDragHandle>
+  );
+};
+
+function DocSelectionCheckbox(p: {
+  groupId: string;
+  id?: string;
+  selectionKey?: string;
+  visible?: boolean;
+}) {
+  const t = useI18n();
+  const ctx = useContext(DocExplorerContext);
+  const selectMode = useLiveData(ctx.selectMode$);
+  const sel$ = p.selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$;
+  const selected = useLiveData(sel$);
+  const key = p.selectionKey ?? p.id ?? "";
+  if (!p.id || !key) return null;
+  return (
+    <UI.SurfaceListSelectionSlot
+      active={Boolean(p.visible || selectMode)}
+      data-testid="doc-list-item-select"
+    >
+      <UI.Checkbox
+        aria-label={t["com.myoxus.all-docs.quick-action.select"]()}
+        checked={selected.includes(key)}
+        onChange={() => {
+          const next = toggleItem(sel$.value, key);
+          sel$.next(next);
+          ctx.selectMode$?.next(next.length > 0);
+          ctx.prevCheckAnchorId$?.next(
+            next.length > 0 ? MixId.create(p.groupId, key) : null,
+          );
+        }}
+        onClick={(e) => e.stopPropagation()}
+        size="xs"
+      />
+    </UI.SurfaceListSelectionSlot>
+  );
+}
+
+const DocIcon = ({
+  id,
+  ...p
+}: ComponentProps<typeof UI.SurfaceListItemIcon>) =>
+  useLiveData(useContext(DocExplorerContext).showDocIcon$) ? (
+    <UI.SurfaceListItemIcon {...p}>
+      <RawDocIcon id={id} />
+    </UI.SurfaceListItemIcon>
+  ) : null;
+
+const DocTitle = ({
+  id,
+  kind = "title",
+  ...p
+}: ComponentProps<typeof UI.SurfaceListText> & { id: string }) =>
+  id ? (
+    <UI.SurfaceListText kind={kind} {...p}>
+      <RawDocTitle id={id} />
+    </UI.SurfaceListText>
+  ) : null;
+
+type DocPreviewProps = Pick<
+  PagePreviewProps,
+  | "edgelessFallback"
+  | "emptyFallback"
+  | "enableLocalTextFallback"
+  | "inventoryPreview"
+> & { id?: string; kind?: "description" | "preview" };
+
+function DocPreview(p: DocPreviewProps) {
+  const kind = p.kind ?? "description";
+  const show = useLiveData(useContext(DocExplorerContext).showDocPreview$);
+  const isCloud = useService(WorkspaceService).workspace.flavour !== "local";
+  if (!p.id || !show) return null;
+  const opts: PagePreviewProps = {
+    edgelessFallback: p.edgelessFallback,
+    emptyFallback: p.emptyFallback,
+    enableLocalTextFallback: p.enableLocalTextFallback,
+    pageId: p.id,
+  };
+  if (kind === "preview" && isCloud)
+    return (
+      <PagePreview
+        {...opts}
+        fill
+        inventoryPreview={p.inventoryPreview}
+        variant="image"
+      />
+    );
+  return (
+    <UI.SurfaceListText
+      kind={kind}
+      lineClamp={kind === "preview" ? 6 : undefined}
+      truncate={kind === "preview" ? false : undefined}
+    >
+      <PagePreview
+        {...opts}
+        visibleListSnippet={isCloud && kind === "description"}
+      />
+    </UI.SurfaceListText>
+  );
+}
+
+const resolveListDensity = (width: number): DocListDensity =>
+  width > 0 && width <= 560
+    ? "compact"
+    : width > 0 && width <= 750
+      ? "medium"
+      : "regular";
+
+function QuickActionBar({
+  actions,
+  doc,
+  size,
+}: {
+  actions: QuickAction[];
+  doc: DocRecord;
+  size?: "small";
+}) {
+  const t = useI18n();
+  const prefs = useLiveData(useContext(DocExplorerContext).displayPreference$);
+  return (
+    <>
+      {actions
+        .filter((entry) => Boolean(prefs?.[entry.key]))
+        .map(({ Component, key, name }) => (
+          <UI.Tooltip key={key} content={t.t(name)}>
+            <Component aria-label={t.t(name)} doc={doc} size={size} />
+          </UI.Tooltip>
+        ))}
+    </>
+  );
+}
+
+function DocRowMenuShell({
+  children,
+  docId,
+  ...itemProps
+}: ComponentProps<typeof UI.SurfaceListItem> & { docId: string }) {
+  const allowMore = useLiveData(
+    useContext(DocExplorerContext).showMoreOperation$,
+  );
+  return (
+    <UI.ContextMenu
+      asChild
+      disabled={!allowMore}
+      items={<MoreMenuContent docId={docId} />}
+    >
+      <UI.SurfaceListItem {...BASE_ITEM} {...itemProps}>
+        {children}
+      </UI.SurfaceListItem>
+    </UI.ContextMenu>
+  );
+}
+
+export const ListViewDoc = ({
+  docId,
+  groupId,
+  selectionKey,
+}: DocListItemProps) => {
+  const doc = useLiveData(useService(DocsService).list.doc$(docId));
+  const ctx = useContext(DocExplorerContext);
+  const selected = useLiveData(
+    selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$,
+  );
+  const { ref, width } = UI.useResponsiveElementSize<HTMLDivElement>();
+  if (!doc) return null;
+  const density = resolveListDensity(width);
+  return (
+    <DocRowMenuShell
+      alignItems="center"
+      data-list-density={density}
+      density="compact"
+      docId={docId}
+      layout="row"
+      ref={ref}
+      selected={selected.includes(selectionKey ?? docId)}
+    >
+      <DocDragHandle id={docId} />
+      <DocSelectionCheckbox
+        groupId={groupId}
+        id={docId}
+        selectionKey={selectionKey}
+        visible
+      />
+      <DocIcon id={docId} size="md" />
+      <UI.SurfaceListItemMain compact={density === "compact"} grow>
+        <DocTitle
+          data-myoxus-ui-role="doc-list-title"
+          data-testid="doc-list-item-title"
+          id={docId}
+        />
+        <DocPreview id={docId} />
+      </UI.SurfaceListItemMain>
+      <UI.SurfaceListSpacer />
+      <DocProperties density={density} docId={docId} view="list" />
+      <AllDocsPublicStatusAction docId={docId} />
+      <QuickActionBar actions={listQuickActions} doc={doc} size="small" />
+      <MoreMenuButton
+        contentOptions={EXPLORER_MORE_MENU_OFFSET}
+        docId={docId}
+        iconProps={{ size: "small" }}
+      />
+    </DocRowMenuShell>
+  );
+};
+
+export const CardViewDoc = ({
+  docId,
+  groupId,
+  inventoryPreview,
+  onReading,
+  selectionKey,
+}: DocListItemProps & { onReading?: (el: HTMLElement) => void }) => {
+  const t = useI18n();
+  const ctx = useContext(DocExplorerContext);
+  const selecting = useLiveData(ctx.selectMode$);
+  const selected = useLiveData(
+    selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$,
+  );
+  const docsSvc = useService(DocsService);
+  const metaSvc = useService(DocumentMetadataCacheService);
+  const doc = useLiveData(docsSvc.list.doc$(docId));
+  useLiveData(
+    useMemo(() => docsSvc.list.primaryMode$(docId), [docId, docsSvc]),
+  );
+  const indexState = useLiveData(metaSvc.watchIndexState());
+  const row =
+    indexState.phase === "ready"
+      ? metaSvc.getIndexRowByExternalId(docId)
+      : undefined;
+  const canRead =
+    Boolean(row) &&
+    (docsSvc.list.getPrimaryMode(docId) ?? row?.primaryMode ?? "page") ===
+      "page";
+  if (!doc) return null;
+
+  const previewBlock = (
+    <DocPreview
+      kind="preview"
+      id={docId}
+      inventoryPreview={inventoryPreview}
+      enableLocalTextFallback
+      emptyFallback={t["com.myoxus.selectPage.empty"]()}
+      edgelessFallback={t["com.myoxus.edgelessMode"]()}
+    />
+  );
+  const onSelect = (ev: MouseEvent<HTMLButtonElement>) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    onReading?.(ev.currentTarget);
+  };
+  const readTip = t["com.myoxus.editor.toolbar.preview"]();
+  const actionCluster = (
+    <>
+      {inventoryPreview && canRead && !selecting && onReading ? (
+        <UI.IconButton
+          aria-label={readTip}
+          data-myoxus-ui-role="document-reading-action"
+          icon={<ViewIcon />}
+          onClick={onSelect}
+          onPointerDown={(ev) => ev.stopPropagation()}
+          tooltip={readTip}
+        />
+      ) : null}
+      <AllDocsPublicStatusAction docId={docId} />
+      <QuickActionBar actions={quickActions} doc={doc} />
+      {selecting ? (
+        <DocSelectionCheckbox
+          groupId={groupId}
+          id={docId}
+          selectionKey={selectionKey}
+        />
+      ) : (
+        <MoreMenuButton
+          contentOptions={EXPLORER_MORE_MENU_OFFSET}
+          docId={docId}
+        />
+      )}
+    </>
+  );
+  const titleNode = (
+    <DocTitle
+      data-myoxus-ui-role="doc-card-title"
+      data-testid="doc-list-item-title"
+      id={docId}
+      kind="card-title"
+      lineClamp={inventoryPreview ? 2 : undefined}
+      truncate={inventoryPreview ? false : undefined}
+    />
+  );
+  return (
+    <DocRowMenuShell
+      appearance="card"
+      density="card"
+      docId={docId}
+      layout="column"
+      selected={selected.includes(selectionKey ?? docId)}
+    >
+      <DocDragHandle id={docId} placement="outside-left-top" />
+      {inventoryPreview ? (
+        <>
+          {previewBlock}
+          <UI.SurfaceListCardHeader>{titleNode}</UI.SurfaceListCardHeader>
+          <UI.Group justify="space-between" wrap="wrap">
+            <UI.Group wrap="wrap">
+              <DocIcon id={docId} />
+              <DocProperties docId={docId} view="card" />
+            </UI.Group>
+            <UI.Group wrap="nowrap">{actionCluster}</UI.Group>
+          </UI.Group>
+        </>
+      ) : (
+        <>
+          <UI.SurfaceListCardHeader>
+            <DocIcon id={docId} />
+            {titleNode}
+            {actionCluster}
+          </UI.SurfaceListCardHeader>
+          {previewBlock}
+          <DocProperties docId={docId} view="card" />
+        </>
+      )}
+    </DocRowMenuShell>
+  );
+};
+
+function applySelectionRange(
+  groups: ReadonlyArray<{ items: string[]; key: string }>,
+  current: readonly string[],
+  anchor: string,
+  cursor: string,
+): string[] {
+  const tokens = groups.flatMap((g) =>
+    g.items.map((k) => MixId.create(g.key, k)),
+  );
+  const lo = Math.min(tokens.indexOf(anchor), tokens.indexOf(cursor));
+  const hi = Math.max(tokens.indexOf(anchor), tokens.indexOf(cursor));
+  const next = new Set(current);
+  const seen = new Set<string>();
+  for (let i = lo; i <= hi; i++) {
+    if (tokens[i] === anchor) continue;
+    const { docId, groupId } = MixId.parse(tokens[i]);
+    if (!groupId || !docId || seen.has(docId)) continue;
+    if (next.has(docId)) next.delete(docId);
+    else next.add(docId);
+    seen.add(docId);
+  }
+  return [...next];
+}
+
+export const DocListItem = (props: DocListItemProps) => {
+  const peek = useService(PeekViewService).peekView;
+  const ctx = useContext(DocExplorerContext);
+  const view = useLiveData(ctx.view$) ?? "list";
+  const allGroups = useLiveData(ctx.groups$);
+  const selecting = useLiveData(ctx.selectMode$);
+  const sel$ = props.selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$;
+  const selected = useLiveData(sel$);
+  const key = props.selectionKey ?? props.docId;
+  const dragIds = props.dragSelectionDocIds ?? selected;
+  const anchor = useLiveData(ctx.prevCheckAnchorId$);
+  const onClick = (ev: MouseEvent<Element>) => {
+    const cursor = MixId.create(props.groupId, key);
+    if (selecting || ev.shiftKey) ev.preventDefault();
+    if (selecting) {
+      sel$.next(
+        ev.shiftKey && anchor
+          ? applySelectionRange(
+              props.selectionGroups ?? allGroups,
+              sel$.value,
+              anchor,
+              cursor,
+            )
+          : toggleItem(sel$.value, key),
+      );
+      return ctx.prevCheckAnchorId$?.next(cursor);
+    }
+    if (ev.shiftKey) {
+      ctx.selectMode$?.next(true);
+      sel$.next([key]);
+      return ctx.prevCheckAnchorId$?.next(cursor);
+    }
+    track.allDocs.list.doc.openDoc();
+  };
+  const openReading = (element: HTMLElement) =>
+    void peek
+      .open({ docRef: { docId: props.docId }, element, purpose: "reading" })
+      .catch(console.error);
+  const { CustomDragPreview, dragRef } = UI.useDraggable<MyoxusDNDData>(
+    () => ({
+      canDrag: true,
+      data: {
+        entity: { id: props.docId, type: "doc" },
+        from: { at: "all-docs:list", groupId: props.groupId },
+        selection:
+          dragIds.includes(props.docId) && dragIds.length > 1
+            ? { ids: dragIds, type: "doc" }
+            : undefined,
+      },
+    }),
+    [dragIds, props.docId, props.groupId],
+  );
+  const onKeyDown = (ev: React.KeyboardEvent<HTMLAnchorElement>) => {
+    const plain =
+      ev.key === " " &&
+      !ev.altKey &&
+      !ev.ctrlKey &&
+      !ev.metaKey &&
+      !ev.shiftKey;
+    if (
+      !plain ||
+      !props.inventoryPreview ||
+      selecting ||
+      ev.target !== ev.currentTarget ||
+      !ev.currentTarget.querySelector(
+        '[data-myoxus-ui-role="document-reading-action"]',
+      )
+    )
+      return;
+    ev.preventDefault();
+    openReading(ev.currentTarget);
+  };
+  return (
+    <>
+      <UI.SurfaceListItemFrame
+        component={WorkbenchLink}
+        data-doc-id={props.docId}
+        data-item-key={props.selectionKey}
+        data-myoxus-ui-role="doc-list-row-link"
+        data-selected={selected.includes(key)}
+        data-testid="doc-list-item"
+        draggable={false}
+        onClick={onClick}
+        onKeyDown={onKeyDown}
+        ref={dragRef}
+        to={`/${props.docId}`}
+      >
+        {view === "list" ? (
+          <ListViewDoc {...props} />
+        ) : (
+          <CardViewDoc {...props} onReading={openReading} />
+        )}
+      </UI.SurfaceListItemFrame>
+      <CustomDragPreview>
+        <UI.SurfaceListItem
+          alignItems="center"
+          component="div"
+          data-myoxus-ui-role="surface-list-drag-preview"
+          density="compact"
+          fullWidth
+          layout="row"
+          role="presentation"
+        >
+          <UI.SurfaceListItemIcon>
+            <RawDocIcon id={props.docId} />
+          </UI.SurfaceListItemIcon>
+          <UI.SurfaceListText kind="title">
+            <RawDocTitle id={props.docId} />
+          </UI.SurfaceListText>
+        </UI.SurfaceListItem>
+      </CustomDragPreview>
+    </>
+  );
+};
+
+export const DocListItemComponent = (p: ExplorerItemComponentProps) => (
+  <DocListItem
+    docId={p.itemId}
+    groupId={p.groupId}
+    inventoryPreview={p.inventoryPreview}
+  />
+);
+
+/** Unified document explorer view on `ExplorerItemsView` + `ExplorerSelectionToolbar`. */
+export const DocsExplorer = (
+  opts: Pick<
+    ComponentProps<typeof ExplorerItemsView>,
+    | "className"
+    | "ListGroupFrameComponent"
+    | "listScrollOwner"
+    | "masonryItemWidthMin"
+    | "measuredCards"
+  > &
+    Pick<
+      ComponentProps<typeof ExplorerSelectionToolbar>,
+      "onDelete" | "onRestore"
+    > & {
+      disableMultiDelete?: boolean;
+      disableMultiSelectToolbar?: boolean;
+      excludeTrashedDocs?: boolean;
+      preserveEmptyGroups?: boolean;
+    },
+) => {
+  const excludeTrashed = opts.excludeTrashedDocs ?? true;
+  const ctx = useContext(DocExplorerContext);
+  const shareService = useService(ShareDocsListService);
+  const groupBy = useLiveData(ctx.groupBy$);
+  const allGroups = useLiveData(ctx.groups$);
+  const liveIds = useLiveData(useService(DocsService).list.nonTrashDocsIds$);
+  const view = useLiveData(ctx.view$) ?? "list";
+  const previewSize = useLiveData(ctx.previewSize$);
+  const collapsed = useLiveData(ctx.collapsedGroups$);
+  const visible = useMemo(() => {
+    if (!excludeTrashed) return allGroups;
+    const allowed = new Set(liveIds);
+    return allGroups
+      .map((g) => ({ ...g, items: g.items.filter((id) => allowed.has(id)) }))
+      .filter((g) => Boolean(opts.preserveEmptyGroups) || g.items.length > 0);
+  }, [allGroups, excludeTrashed, liveIds, opts.preserveEmptyGroups]);
+  useEffect(() => shareService.shareDocs?.revalidate(), [shareService]);
+  return (
+    <>
+      <ExplorerItemsView
+        GroupActionsComponent={ExplorerPropertyGroupActions}
+        GroupHeaderComponent={ExplorerPropertyGroupHeader}
+        GroupSelectionComponent={DocGroupSelection}
+        ItemComponent={DocListItemComponent}
+        ListGroupFrameComponent={opts.ListGroupFrameComponent}
+        className={opts.className}
+        collapsedGroups={collapsed}
+        empty={
+          <EmptyDocs
+            allowCreate={false}
+            data-myoxus-ui-role="docs-empty-state"
+          />
+        }
+        groupBy={Boolean(groupBy)}
+        groups={visible}
+        listScrollOwner={opts.listScrollOwner}
+        masonryItemWidthMin={opts.masonryItemWidthMin}
+        measuredCards={Boolean(opts.measuredCards)}
+        onCollapsedGroupsChange={(next) => ctx.collapsedGroups$.next(next)}
+        previewSize={previewSize}
+        view={view}
+      />
+      <ExplorerSelectionToolbar
+        disableDelete={opts.disableMultiDelete}
+        disableToolbar={opts.disableMultiSelectToolbar}
+        onDelete={opts.onDelete}
+        onRestore={opts.onRestore}
+      />
+    </>
+  );
+};

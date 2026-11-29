@@ -1,5 +1,5 @@
 import { useCatchEventCallback } from "@myoxus/core/components/hooks/use-catch-event-hook";
-import { PagePreview } from "@myoxus/core/components/page-list/page-content-preview";
+import { PagePreview } from "@myoxus/core/components/page-list/preview-surface";
 import { IsFavoriteIcon } from "@myoxus/core/components/pure/icons";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { CompatibleFavoriteItemsAdapter } from "@myoxus/core/modules/favorite";

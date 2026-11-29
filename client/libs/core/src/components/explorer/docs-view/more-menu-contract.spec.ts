@@ -14,10 +14,10 @@ function readRepoFile(path: string): string {
 describe("all pages list action menu contract", () => {
   test("the row action trigger opens its popover without navigating the surrounding row link", () => {
     const listItemSource = readRepoFile(
-      "client/libs/core/src/components/explorer/docs-view/doc-list-row.tsx",
+      "client/libs/core/src/components/explorer/pages-view/explorer-doc-item.tsx",
     );
     const menuSource = readRepoFile(
-      "client/libs/core/src/components/explorer/docs-view/more-menu.tsx",
+      "client/libs/core/src/components/explorer/pages-view/explorer-actions.tsx",
     );
 
     expect(listItemSource).toContain("<MoreMenuButton");
@@ -30,10 +30,10 @@ describe("all pages list action menu contract", () => {
 
   test("the document information action lives in the row overflow menu", () => {
     const menuSource = readRepoFile(
-      "client/libs/core/src/components/explorer/docs-view/more-menu.tsx",
+      "client/libs/core/src/components/explorer/pages-view/explorer-actions.tsx",
     );
     const listItemSource = readRepoFile(
-      "client/libs/core/src/components/explorer/docs-view/doc-list-row.tsx",
+      "client/libs/core/src/components/explorer/pages-view/explorer-doc-item.tsx",
     );
 
     expect(menuSource).toContain("const DocInfo");

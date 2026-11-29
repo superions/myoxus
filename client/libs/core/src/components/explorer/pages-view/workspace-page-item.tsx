@@ -2,8 +2,8 @@ import { useLiveData } from "@myoxus/infra";
 import { memo, useContext, useMemo } from "react";
 
 import { parseWorkspacePageKey } from "../../../modules/workspace-pages/identity";
-import { DocExplorerContext } from "../context";
-import { DocListItem } from "../docs-view/doc-list-item";
+import { DocExplorerContext } from "./explorer-model";
+import { DocListItem } from "./explorer-doc-item";
 import type { ExplorerItemComponentProps } from "../explorer-items-view";
 import { DatabasePageItem } from "./database-page-item";
 import { WorkspacePagesExplorerContext } from "./context";

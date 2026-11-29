@@ -11,7 +11,7 @@
  * - `AllDocsSavedFilters` — the full all-docs saved-filter bar.
  */
 import { AddFilterMenu } from "@myoxus/core/components/filter/add-filter";
-import type { ExplorerPreviewSize } from "@myoxus/core/components/explorer/types";
+import type { ExplorerPreviewSize } from "@myoxus/core/components/explorer/pages-view";
 import { useWorkspaceTagCommands } from "@myoxus/core/components/tags";
 import type { AllDocsSavedFilter } from "@myoxus/core/modules/all-docs";
 import type { FilterParams } from "@myoxus/core/modules/collection-rules";

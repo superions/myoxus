@@ -8,7 +8,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { DocService } from "../../modules/doc";
-import { TemplateValue } from "./doc-meta-properties";
+import { TemplateValue } from "./controls";
 
 function renderTemplateValue({
   isTemplate = false,

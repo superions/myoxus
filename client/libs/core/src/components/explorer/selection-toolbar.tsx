@@ -6,8 +6,8 @@ import { useLiveData } from "@myoxus/infra";
 import { PlaceholderText, useConfirmModal } from "@myoxus/ui-facade";
 import { useCallback, useContext, useEffect } from "react";
 
-import { ListFloatingToolbar } from "../page-list/components/list-floating-toolbar";
-import { DocExplorerContext } from "./context";
+import { ListFloatingToolbar } from "../page-list/explorer-toolbar";
+import { DocExplorerContext } from "./pages-view/explorer-model";
 
 type DeleteCallbacks = {
   onFinished?: () => void;

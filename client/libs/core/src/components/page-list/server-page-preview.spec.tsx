@@ -28,7 +28,7 @@ import {
 } from "vitest";
 
 import { DocSummaryStore } from "../../modules/doc-summary/stores/doc-summary";
-import { PagePreview } from "./page-content-preview";
+import { PagePreview } from "./preview-surface";
 import { requestPagePreview } from "./server-page-preview-request";
 
 const observed = new Set<Element>();

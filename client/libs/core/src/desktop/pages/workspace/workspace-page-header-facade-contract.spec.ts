@@ -163,7 +163,7 @@ describe("workspace page header facade contract", () => {
       "client/libs/core/src/desktop/pages/workspace/diagrams/index.tsx",
     );
     const trashSource = readRepoFile(
-      "client/libs/core/src/desktop/pages/workspace/trash-page.tsx",
+      "client/libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
     );
     const sources = [
       [
@@ -171,7 +171,7 @@ describe("workspace page header facade contract", () => {
         diagramsSource,
       ],
       [
-        "client/libs/core/src/desktop/pages/workspace/trash-page.tsx",
+        "client/libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
         trashSource,
       ],
     ] as const;
@@ -236,7 +236,7 @@ describe("workspace page header facade contract", () => {
       "client/libs/core/src/desktop/pages/workspace/all-collection/header.tsx",
       "client/libs/core/src/desktop/pages/workspace/diagrams/index.tsx",
       "client/libs/core/src/modules/tag/view/tag-detail-header.tsx",
-      "client/libs/core/src/desktop/pages/workspace/trash-page.tsx",
+      "client/libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
     ];
     for (const sourcePath of menuFreeHeaders) {
       expect(readRepoFile(sourcePath), sourcePath).not.toContain(
@@ -367,7 +367,7 @@ describe("workspace page header facade contract", () => {
 
   test("all docs body composes facade rails instead of route-local body CSS", () => {
     const sourcePath =
-      "client/libs/core/src/desktop/pages/workspace/all-page/all-page.tsx";
+      "client/libs/core/src/desktop/pages/workspace/all-page/workspace-all-content.tsx";
     const source = readRepoFile(sourcePath);
 
     for (const removedPath of [
