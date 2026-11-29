@@ -177,8 +177,6 @@ export function DocumentHeaderTitleInlineEdit({
 
 export const documentEditorContentClassName = "myoxus-document-editor-content";
 
-export const commentEditorViewportClassName = "myoxus-comment-editor-viewport";
-
 export const DocumentEditorRoot = forwardRef<
   HTMLDivElement,
   RoleBoxProps & {

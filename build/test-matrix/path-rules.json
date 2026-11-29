@@ -1099,7 +1099,7 @@
     "paths": [
       "client/libs/core/src/desktop/pages/workspace/detail-page/history-view.tsx",
       "client/libs/core/src/desktop/pages/workspace/detail-page/detail-page.tsx",
-      "client/libs/core/src/components/document-header-menu/index.tsx",
+      "client/libs/core/src/components/document-header-menu/**",
       "client/libs/core/src/components/hooks/myoxus/use-register-virgultum-editor-commands.tsx",
       "client/libs/core/src/components/hooks/use-document-view-context.ts",
       "client/libs/core/src/modules/doc-versioning/**",

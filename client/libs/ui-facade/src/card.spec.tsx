@@ -16,7 +16,6 @@ import {
   Card,
   ReferenceCard,
   ColorSwatch,
-  commentEditorViewportClassName,
   DisclosureCard,
   DisclosureCardTrigger,
   DocumentEditorBlankGap,
@@ -718,12 +717,6 @@ describe("Surface chrome facade primitives", () => {
     const frame = screen.getByTestId("outline-frame");
     expect(frame.dataset.myoxusUiRole).toBe("editor-outline-floating-frame");
     expect(frame.className).toContain("myoxus-editor-outline-floating-frame");
-  });
-
-  test("comment editor viewport class is facade-owned for Virgultum embedding", () => {
-    expect(commentEditorViewportClassName).toBe(
-      "myoxus-comment-editor-viewport",
-    );
   });
 
   test("DocumentHeaderImage keeps document media sizing in the facade", () => {

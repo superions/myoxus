@@ -11,8 +11,8 @@ import {
   SidebarHeaderMainSlot,
 } from "@myoxus/ui-facade";
 
-import { AppSidebarToggle } from "../../modules/app-sidebar/views/app-sidebar-toggle";
-import { NotificationButton } from "./notification-button";
+import { AppSidebarToggle } from "@myoxus/core/modules/app-sidebar/views";
+import { NotificationButton } from "./sidebar-utilities";
 
 export function WorkspaceSidebarHeader({
   onSearch,

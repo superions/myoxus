@@ -23,7 +23,7 @@ use myoxus_pdf_export::ir::block::{Block, EdgelessSnapshot, EdgelessSnapshotLimi
 use myoxus_pdf_export::ir::{Branding, DocumentMetadata, ExportOptions, IrDocument, ThemeFontSelection};
 use myoxus_pdf_export::{CURRENT_IR_VERSION, RenderError, render_to_pdf_v2};
 
-mod common;
+use crate::common;
 
 fn fonts_dir() -> std::path::PathBuf {
   let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

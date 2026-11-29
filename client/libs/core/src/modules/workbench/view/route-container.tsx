@@ -15,7 +15,7 @@ import { Suspense, useCallback, useRef } from "react";
 import { Outlet } from "react-router";
 
 import { AppSidebarService } from "../../app-sidebar";
-import { AppSidebarToggle } from "../../app-sidebar/views/app-sidebar-toggle";
+import { AppSidebarToggle } from "../../app-sidebar/views";
 import { ViewService } from "../services/view";
 import { WorkbenchService } from "../services/workbench";
 import { WorkbenchContextPanel } from "./context-panel/workbench-context-panel";

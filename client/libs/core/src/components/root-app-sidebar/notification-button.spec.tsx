@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { NotificationButton } from "./notification-button";
+import { NotificationButton } from "./sidebar-utilities";
 
 const mocks = vi.hoisted(() => ({
   count$: { value: 0 },
@@ -29,10 +29,14 @@ vi.mock("@myoxus/core/modules/workbench", () => ({
   WorkbenchService: class WorkbenchService {},
 }));
 
-vi.mock("@myoxus/infra", () => ({
-  useLiveData: () => mocks.count$.value,
-  useService: () => mocks,
-}));
+vi.mock("@myoxus/infra", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@myoxus/infra")>();
+  return {
+    ...actual,
+    useLiveData: () => mocks.count$.value,
+    useService: () => mocks,
+  };
+});
 
 vi.mock("@myoxus/i18n", () => ({
   useI18n: () => ({

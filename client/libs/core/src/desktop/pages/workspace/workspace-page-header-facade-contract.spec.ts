@@ -346,7 +346,7 @@ describe("workspace page header facade contract", () => {
       "client/libs/core/src/modules/workbench/entities/workbench.ts",
     );
     const rootSidebar = readRepoFile(
-      "client/libs/core/src/components/root-app-sidebar/index.tsx",
+      "client/libs/core/src/components/root-app-sidebar/workspace-navigation-sidebar.tsx",
     );
     expect(workbenchRouter).not.toContain('path: "/collection/:collectionId"');
     expect(workbenchRouter).not.toContain(

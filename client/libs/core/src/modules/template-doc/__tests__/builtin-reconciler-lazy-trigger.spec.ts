@@ -40,7 +40,7 @@ describe("builtin template reconciler trigger contract", () => {
 
   test("all declared P6 create surfaces use server suggestion surfaces", () => {
     const sidebarButton = read(
-      "client/libs/core/src/modules/app-sidebar/views/add-page-button/index.tsx",
+      "client/libs/core/src/modules/app-sidebar/views/navigation-chrome.tsx",
     );
     const starterBar = read(
       "client/libs/core/src/editor/virgultum/doc-editor/starter-bar.tsx",

@@ -21,7 +21,7 @@ use myoxus_pdf_export::ir::{
 use myoxus_pdf_export::render_to_pdf_v2;
 use myoxus_pdf_export::typst_engine::ir_to_typst::ir_to_typst_source_v2;
 
-mod common;
+use crate::common;
 
 /// Tests share the same default-template bundle so the cargo test
 /// runner doesn't re-read the files on every test.

@@ -12,7 +12,7 @@ use myoxus_pdf_export::ir::inline::InlineSpan;
 use myoxus_pdf_export::ir::{Branding, DocumentMetadata, ExportOptions, ThemeFontSelection};
 use myoxus_pdf_export::render_to_pdf_v2;
 
-mod common;
+use crate::common;
 
 const TABLE_MARKDOWN: &str = r#"# Storage Contract Table
 

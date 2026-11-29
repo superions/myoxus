@@ -34,7 +34,7 @@ use myoxus_pdf_export::ir::{
 use myoxus_pdf_export::typst_engine::ir_to_typst::ir_to_typst_source_v2;
 use myoxus_pdf_export::{RenderError, render_to_pdf_v2};
 
-mod common;
+use crate::common;
 
 fn fonts_dir() -> std::path::PathBuf {
   let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

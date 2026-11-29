@@ -369,7 +369,9 @@ describe("Database view host conflicts", () => {
         : screen.getByRole("button", { name: "Initial brief" });
       await user.click(richTextTrigger);
       const editor = await waitFor(() => {
-        const element = document.querySelector<HTMLElement>(".ProseMirror");
+        const element = document.querySelector<HTMLElement>(
+          '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+        );
         expect(element).not.toBeNull();
         return element!;
       });
@@ -387,7 +389,14 @@ describe("Database view host conflicts", () => {
       expect(
         await screen.findByTestId("database-conflict-modal"),
       ).not.toBeNull();
-      expect(editor.textContent).toContain("123456");
+      const activeEditor = await waitFor(() => {
+        const element = document.querySelector<HTMLElement>(
+          '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+        );
+        expect(element).not.toBeNull();
+        return element!;
+      });
+      expect(activeEditor.textContent).toContain("123456");
       if (!initialRowId) {
         expect(
           screen.getByRole("dialog", { name: "Description" }),

@@ -144,23 +144,6 @@ html[data-theme="dark"] .myoxus-app-container-root {
   }
 }
 
-.myoxus-comment-editor-viewport {
-  --myoxus-paragraph-margin: 0;
-  --myoxus-font-base: var(--mantine-font-size-nav, var(--mantine-font-size-md));
-}
-
-.myoxus-comment-editor-viewport .myoxus-page-root-block-container {
-  min-height: calc(
-    var(--mantine-spacing-xl) + var(--mantine-spacing-xs) +
-      var(--mantine-spacing-2xs)
-  );
-  padding: var(--mantine-spacing-sm) 0;
-}
-
-.myoxus-comment-editor-viewport .myoxus-paragraph-rich-text-wrapper {
-  margin: 0;
-}
-
 .myoxus-document-header-title-edit[data-editing="true"] {
   -webkit-app-region: no-drag;
 }

@@ -32,7 +32,7 @@ use myoxus_pdf_export::ir::{
 use myoxus_pdf_export::typst_engine::ir_to_typst::ir_to_typst_source_v2;
 use myoxus_pdf_export::{RenderError, RenderReport, render_to_pdf_v2};
 
-mod common;
+use crate::common;
 
 fn render_to_pdf_with_report(doc: &IrDocument, extra_font_dirs: &[PathBuf]) -> Result<RenderReport, RenderError> {
   render_to_pdf_v2(doc, common::default_template_bundle(), extra_font_dirs, usize::MAX)

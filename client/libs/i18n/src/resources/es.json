@@ -11256,5 +11256,8 @@
   "com.myoxus.comment.attachment.upload-failed": "Error al subir",
   "com.myoxus.comment.attachment.upload-failed-description": "No se pudo subir el archivo adjunto",
   "com.myoxus.comment.composer.submit": "Enviar comentario",
-  "com.myoxus.common.list.loaded-items-filter-hint": "Mostrando coincidencias de los elementos cargados"
+  "com.myoxus.common.list.loaded-items-filter-hint": "Mostrando coincidencias de los elementos cargados",
+  "com.myoxus.settings.workspace.state.cloud": "Nube",
+  "com.myoxus.settings.workspace.state.wait-for-upload": "Esperando subida",
+  "com.myoxus.settings.workspace.state.offline": "Sin conexión"
 }

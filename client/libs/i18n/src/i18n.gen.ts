@@ -22415,6 +22415,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.comment.composer.submit"](): string;
   /** Showing matches from loaded items */
   ["com.myoxus.common.list.loaded-items-filter-hint"](): string;
+  /** Cloud */
+  ["com.myoxus.settings.workspace.state.cloud"](): string;
+  /** Wait for upload */
+  ["com.myoxus.settings.workspace.state.wait-for-upload"](): string;
+  /** Offline */
+  ["com.myoxus.settings.workspace.state.offline"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {

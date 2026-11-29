@@ -15,7 +15,7 @@ function readRepoFile(path: string) {
 describe("workspace type badge visible copy", () => {
   test("uses localized labels instead of rendering backend enum values", () => {
     const source = readRepoFile(
-      "client/libs/core/src/components/workspace-selector/workspace-card/index.tsx",
+      "client/libs/core/src/components/workspace-selector/workspace-directory.tsx",
     );
 
     expect(source).toContain("com.myoxus.workspace.type.shared");

@@ -5,8 +5,7 @@
 //! changed_files) using temporary directories with `file://` URLs.
 //! No mocks, no network access required.
 
-#[path = "support/git_https_fixture.rs"]
-mod git_https_fixture;
+use crate::git_https_fixture;
 
 use std::path::Path;
 use std::process::Command;

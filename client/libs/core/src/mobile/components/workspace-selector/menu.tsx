@@ -1,5 +1,5 @@
 import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
-import { MyoxusWorkspaceList } from "@myoxus/core/components/workspace-selector/user-with-workspace-list/workspace-list";
+import { MyoxusWorkspaceList } from "@myoxus/core/components/workspace-selector";
 import {
   type WorkspaceMetadata,
   WorkspaceService,

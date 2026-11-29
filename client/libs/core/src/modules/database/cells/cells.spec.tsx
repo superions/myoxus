@@ -1062,7 +1062,9 @@ describe("Database Cells", () => {
       if (richText) {
         await user.click(screen.getByText("Initial note"));
         const editor = await waitFor(() => {
-          const editor = document.querySelector<HTMLElement>(".ProseMirror");
+          const editor = document.querySelector<HTMLElement>(
+            '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+          );
           if (!editor) throw new Error("RichText editor is not mounted");
           return editor;
         });
@@ -1099,7 +1101,9 @@ describe("Database Cells", () => {
         );
         await user.click(screen.getByText("Initial note"));
         const nextEditor = await waitFor(() => {
-          const editor = document.querySelector<HTMLElement>(".ProseMirror");
+          const editor = document.querySelector<HTMLElement>(
+            '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+          );
           if (!editor) throw new Error("RichText editor is not mounted");
           return editor;
         });

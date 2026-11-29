@@ -1,9 +1,14 @@
 [package]
+autotests         = false
 description       = "Myoxus PDF export: Yjs→IR builder, Typst renderer, template engine"
 edition.workspace = true
 license.workspace = true
 name              = "myoxus-pdf-export"
 version.workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
 
 [dependencies]
 # Private compiler protocol (compact binary assets; public JSON stays arrays).

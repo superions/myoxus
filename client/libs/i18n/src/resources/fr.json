@@ -11256,5 +11256,8 @@
   "com.myoxus.comment.attachment.upload-failed": "Échec du téléversement",
   "com.myoxus.comment.attachment.upload-failed-description": "Impossible de téléverser la pièce jointe",
   "com.myoxus.comment.composer.submit": "Envoyer le commentaire",
-  "com.myoxus.common.list.loaded-items-filter-hint": "Affichage des résultats parmi les éléments chargés"
+  "com.myoxus.common.list.loaded-items-filter-hint": "Affichage des résultats parmi les éléments chargés",
+  "com.myoxus.settings.workspace.state.cloud": "Cloud",
+  "com.myoxus.settings.workspace.state.wait-for-upload": "En attente de téléversement",
+  "com.myoxus.settings.workspace.state.offline": "Hors ligne"
 }

@@ -45,7 +45,7 @@ describe("Workspace navigation", () => {
   });
 
   test("keeps navigation grouped by responsibility", () => {
-    const composition = read("index.tsx");
+    const composition = read("workspace-navigation-sidebar.tsx");
 
     expect(composition).toContain("<SidebarNavPinned>");
     expect(composition).toContain("<PrimaryNavigation />");

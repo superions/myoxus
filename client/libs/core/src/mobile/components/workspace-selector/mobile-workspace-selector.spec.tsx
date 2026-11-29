@@ -33,45 +33,42 @@ vi.mock("@myoxus/core/components/workspace-avatar", () => ({
   ),
 }));
 
-vi.mock(
-  "@myoxus/core/components/workspace-selector/user-with-workspace-list/workspace-list",
-  () => ({
-    MyoxusWorkspaceList: ({
-      onClickWorkspace,
-      onEventEnd,
-    }: {
-      onClickWorkspace?: (workspace: { id: string; flavour: string }) => void;
-      onEventEnd?: () => void;
-    }) => (
-      <div data-testid="shared-workspace-list">
-        <button
-          type="button"
-          onClick={() => {
-            onClickWorkspace?.({
-              id: "workspace-next",
-              flavour: "myoxus-cloud",
-            });
-            onEventEnd?.();
-          }}
-        >
-          Open next workspace
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onClickWorkspace?.({
-              id: "workspace-current",
-              flavour: "myoxus-cloud",
-            });
-            onEventEnd?.();
-          }}
-        >
-          Open current workspace
-        </button>
-      </div>
-    ),
-  }),
-);
+vi.mock("@myoxus/core/components/workspace-selector", () => ({
+  MyoxusWorkspaceList: ({
+    onClickWorkspace,
+    onEventEnd,
+  }: {
+    onClickWorkspace?: (workspace: { id: string; flavour: string }) => void;
+    onEventEnd?: () => void;
+  }) => (
+    <div data-testid="shared-workspace-list">
+      <button
+        type="button"
+        onClick={() => {
+          onClickWorkspace?.({
+            id: "workspace-next",
+            flavour: "myoxus-cloud",
+          });
+          onEventEnd?.();
+        }}
+      >
+        Open next workspace
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onClickWorkspace?.({
+            id: "workspace-current",
+            flavour: "myoxus-cloud",
+          });
+          onEventEnd?.();
+        }}
+      >
+        Open current workspace
+      </button>
+    </div>
+  ),
+}));
 
 vi.mock("@myoxus/core/modules/workspace", () => ({
   WorkspaceService: class WorkspaceService {},

@@ -1,16 +1,9 @@
-import { type Framework } from "@myoxus/infra";
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { GlobalState } from "../storage";
-import { AppSidebar } from "./entities/app-sidebar";
-import { AppSidebarStateImpl } from "./impls/storage";
-import { AppSidebarState } from "./providers/storage";
-import { AppSidebarService } from "./services/app-sidebar";
-
-export * from "./services/app-sidebar";
-
-export function configureAppSidebarModule(framework: Framework) {
-  framework
-    .service(AppSidebarService)
-    .entity(AppSidebar, [AppSidebarState])
-    .impl(AppSidebarState, AppSidebarStateImpl, [GlobalState]);
-}
+export { configureAppSidebarModule } from "./module";
+export {
+  AppSidebar,
+  AppSidebarService,
+  AppSidebarState,
+} from "./sidebar-state";

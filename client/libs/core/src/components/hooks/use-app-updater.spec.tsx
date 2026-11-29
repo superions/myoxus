@@ -60,13 +60,17 @@ vi.mock("jotai", async (importOriginal) => {
       actual.useAtom(unrelatedAsync(value) ? changelog : value, options),
   };
 });
-vi.mock("@myoxus/infra", async () => ({
-  deviceSettingAtom: (await import("jotai")).atom({
-    autoCheckUpdate: true,
-    autoDownloadUpdate: true,
-  }),
-  useService: () => runtime.urls,
-}));
+vi.mock("@myoxus/infra", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@myoxus/infra")>();
+  return {
+    ...actual,
+    deviceSettingAtom: (await import("jotai")).atom({
+      autoCheckUpdate: true,
+      autoDownloadUpdate: true,
+    }),
+    useService: () => runtime.urls,
+  };
+});
 vi.mock("@myoxus/track", () => ({
   track: {
     $: {
@@ -110,11 +114,18 @@ vi.mock("@myoxus/core/desktop/dialogs/setting/primitives", () => ({
     <button {...props}>{children}</button>
   ),
 }));
-vi.mock("@myoxus/core/modules/app-sidebar/views", async () => ({
-  AppUpdaterButton: (
-    await import("@myoxus/core/modules/app-sidebar/views/app-updater-button")
-  ).AppUpdaterButton,
-}));
+vi.mock("@myoxus/core/modules/app-sidebar/views", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@myoxus/core/modules/app-sidebar/views")
+    >();
+  return {
+    ...actual,
+    AppUpdaterButton: (
+      await import("@myoxus/core/modules/app-sidebar/views/desktop-promotions")
+    ).AppUpdaterButton,
+  };
+});
 // Keep both actual Core projections; only their visual primitive rendering
 // is substituted. These are interaction/state contracts, not visual evidence.
 vi.mock("@myoxus/ui-facade", () => ({
@@ -139,7 +150,7 @@ vi.mock("@myoxus/ui-facade", () => ({
 }));
 
 import { useAppUpdater } from "@myoxus/core/components/hooks/use-app-updater";
-import { UpdaterButton } from "@myoxus/core/components/root-app-sidebar/updater-button";
+import { UpdaterButton } from "@myoxus/core/modules/app-sidebar/views/desktop-promotions";
 import { UpdateCheckSection } from "@myoxus/core/desktop/dialogs/setting/general-setting/about/update-check-section";
 
 const meta = { allowAutoUpdate: true, version: "9000.0.1" };

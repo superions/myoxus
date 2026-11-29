@@ -94,7 +94,9 @@ describe("DatabaseRichTextCell", () => {
     expect(screen.queryByTestId("database-rich-text-open")).toBeNull();
     expect(screen.getByLabelText("Acceptance criteria")).not.toBeNull();
     const editor = await waitFor(() => {
-      const element = document.querySelector<HTMLElement>(".ProseMirror");
+      const element = document.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+      );
       expect(element).not.toBeNull();
       return element!;
     });
@@ -123,7 +125,9 @@ describe("DatabaseRichTextCell", () => {
     trigger.focus();
     await user.keyboard("{Enter}");
     const editor = await waitFor(() => {
-      const element = document.querySelector<HTMLElement>(".ProseMirror");
+      const element = document.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+      );
       expect(element).not.toBeNull();
       return element!;
     });
@@ -173,7 +177,9 @@ describe("DatabaseRichTextCell", () => {
     });
     fireEvent.keyDown(trigger, { key: "F2" });
     const editor = await waitFor(() =>
-      document.querySelector<HTMLElement>(".ProseMirror"),
+      document.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+      ),
     );
     expect(editor).not.toBeNull();
     fireEvent.paste(editor!, {
@@ -198,7 +204,9 @@ describe("DatabaseRichTextCell", () => {
 
     fireEvent.click(trigger);
     const reopened = await waitFor(() =>
-      document.querySelector<HTMLElement>(".ProseMirror"),
+      document.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+      ),
     );
     fireEvent.keyDown(reopened!, { key: "Escape" });
     await waitFor(() =>
@@ -230,7 +238,9 @@ describe("DatabaseRichTextCell", () => {
       screen.getByRole("button", { name: "Bold project brief" }),
     );
     const editor = await waitFor(() =>
-      document.querySelector<HTMLElement>(".ProseMirror"),
+      document.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+      ),
     );
     expect(editor).not.toBeNull();
     await user.click(editor!);
@@ -255,7 +265,14 @@ describe("DatabaseRichTextCell", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("dialog", { name: "Description" })).not.toBeNull();
-    expect(editor?.textContent).toContain("123456");
+    const activeEditor = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>(
+        '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+      );
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    expect(activeEditor.textContent).toContain("123456");
   });
 
   test("keeps expanded read-only consumers on the compact projection", () => {
@@ -273,6 +290,10 @@ describe("DatabaseRichTextCell", () => {
     expect(screen.getByText("Bold project brief")).not.toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.querySelector(".ProseMirror")).toBeNull();
+    expect(
+      document.querySelector(
+        '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+      ),
+    ).toBeNull();
   });
 });

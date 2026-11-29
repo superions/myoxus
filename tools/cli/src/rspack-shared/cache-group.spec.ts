@@ -279,14 +279,13 @@ test("BPMN source startup excludes the lazy modeller's emitted JS and CSS", asyn
 
 // Use real package bodies: grouping the scope can deliver widgets even when
 // their modules are absent from the HTML entrypoint's initial chunks.
-test("ordinary async Mantine delivery does not include chart or RichText runtimes", async () => {
+test("ordinary async Mantine delivery does not include optional chart runtime", async () => {
   const root = mkdtempSync(join(tmpdir(), "myoxus-mantine-chunks-"));
   const entry = join(root, "entry.mjs");
   writeFileSync(
     entry,
     `export const controls = () => import('@mantine/core');
-    export const charts = () => import('@mantine/charts');
-    export const richText = () => import('@mantine/tiptap');`,
+    export const charts = () => import('@mantine/charts');`,
   );
   const compiler = rspack({
     mode: "production",
@@ -329,21 +328,15 @@ test("ordinary async Mantine delivery does not include chart or RichText runtime
     const charts = chunks.find((chunk) =>
       chunk.names?.includes("npm-async-@mantine-charts"),
     );
-    const richText = chunks.find((chunk) =>
-      chunk.names?.includes("npm-async-@mantine-tiptap"),
-    );
     expect(controls).toBeDefined();
     expect(charts).toBeDefined();
-    expect(richText).toBeDefined();
     const bodies = (controls!.files ?? [])
       .map((file) => readFileSync(join(root, file), "utf8"))
       .join("\n");
     expect(bodies).not.toContain("Sparkline");
-    expect(bodies).not.toContain("RichTextEditor");
     const load = createRequire(entry)(join(root, "main.cjs"));
     expect(await load.controls()).toHaveProperty("Button");
     expect(await load.charts()).toHaveProperty("Sparkline");
-    expect(await load.richText()).toHaveProperty("RichTextEditor");
   } finally {
     await new Promise<void>((accept, reject) =>
       compiler.close((error) => (error ? reject(error) : accept())),

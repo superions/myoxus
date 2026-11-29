@@ -25,12 +25,16 @@ vi.mock("@myoxus/core/modules/dialogs", () => ({
   GlobalDialogService: Symbol("GlobalDialogService"),
 }));
 
-vi.mock("@myoxus/graphql", () => ({
-  ServerDeploymentType: { Cloud: "Cloud", Standalone: "Standalone" },
-  ServerFeature: {
-    LocalWorkspace: "LocalWorkspace",
-  },
-}));
+vi.mock("@myoxus/graphql", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@myoxus/graphql")>();
+  return {
+    ...actual,
+    ServerDeploymentType: { Cloud: "Cloud", Standalone: "Standalone" },
+    ServerFeature: {
+      LocalWorkspace: "LocalWorkspace",
+    },
+  };
+});
 
 vi.mock("@myoxus/i18n", () => ({
   useI18n: () =>
@@ -72,20 +76,15 @@ vi.mock("@myoxus/infra", async (importOriginal) => {
   };
 });
 
-vi.mock("./add-workspace", () => ({
-  AddWorkspace: ({ onNewWorkspace }: { onNewWorkspace: () => void }) => (
-    <button onClick={onNewWorkspace}>New workspace</button>
-  ),
-}));
-
-vi.mock("./workspace-list", () => ({
+vi.mock("../workspace-directory", () => ({
   MyoxusWorkspaceList: () => null,
+  WorkspaceCard: () => null,
 }));
 
 import { clearBrandIdentityCache } from "@myoxus/ui-facade";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 
-import { SignInItem } from "./index";
+import { SignInItem } from "../workspace-switcher-ui";
 
 function renderWithProvider(ui: ReactElement) {
   return render(<MyoxusUIProvider>{ui}</MyoxusUIProvider>);

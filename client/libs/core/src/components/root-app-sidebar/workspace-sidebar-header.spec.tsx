@@ -93,17 +93,17 @@ describe("WorkspaceSidebarHeader", () => {
   test("keeps product header ownership out of the app sidebar state shell", () => {
     const coreRoot = join(process.cwd(), "client/libs/core/src");
     const composition = readFileSync(
-      join(coreRoot, "components/root-app-sidebar/index.tsx"),
+      join(
+        coreRoot,
+        "components/root-app-sidebar/workspace-navigation-sidebar.tsx",
+      ),
       "utf8",
     );
     const appSidebar = readFileSync(
-      join(coreRoot, "modules/app-sidebar/views/index.tsx"),
+      join(coreRoot, "modules/app-sidebar/views/navigation-chrome.tsx"),
       "utf8",
     );
-    const toggle = readFileSync(
-      join(coreRoot, "modules/app-sidebar/views/app-sidebar-toggle.tsx"),
-      "utf8",
-    );
+    const toggle = appSidebar;
 
     expect(composition).toContain("<WorkspaceSidebarHeader");
     expect(composition).not.toContain("WorkspaceNavigationHeader");

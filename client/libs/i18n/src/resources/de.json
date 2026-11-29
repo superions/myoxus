@@ -11256,5 +11256,8 @@
   "com.myoxus.comment.attachment.upload-failed": "Upload fehlgeschlagen",
   "com.myoxus.comment.attachment.upload-failed-description": "Anhang konnte nicht hochgeladen werden",
   "com.myoxus.comment.composer.submit": "Kommentar senden",
-  "com.myoxus.common.list.loaded-items-filter-hint": "Zeigt Treffer aus den geladenen Einträgen"
+  "com.myoxus.common.list.loaded-items-filter-hint": "Zeigt Treffer aus den geladenen Einträgen",
+  "com.myoxus.settings.workspace.state.cloud": "Cloud",
+  "com.myoxus.settings.workspace.state.wait-for-upload": "Wartet auf Upload",
+  "com.myoxus.settings.workspace.state.offline": "Offline"
 }

@@ -11256,5 +11256,8 @@
   "com.myoxus.comment.attachment.upload-failed": "Upload failed",
   "com.myoxus.comment.attachment.upload-failed-description": "Failed to upload attachment",
   "com.myoxus.comment.composer.submit": "Submit comment",
-  "com.myoxus.common.list.loaded-items-filter-hint": "Showing matches from loaded items"
+  "com.myoxus.common.list.loaded-items-filter-hint": "Showing matches from loaded items",
+  "com.myoxus.settings.workspace.state.cloud": "Cloud",
+  "com.myoxus.settings.workspace.state.wait-for-upload": "Wait for upload",
+  "com.myoxus.settings.workspace.state.offline": "Offline"
 }

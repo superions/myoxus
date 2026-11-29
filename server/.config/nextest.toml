@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Shared cargo-nextest configuration for the Myoxus Rust server workspace.
+# Serializes schema/migration/shared-DB suites while running unit tests and
+# independent integration tests concurrently with bounded per-test timeouts.
+
+[test-groups]
+# Suites that mutate shared PostgreSQL schema, migrations, or global template state.
+db-serial = { max-threads = 1 }
+# Memory- and CPU-heavy Typst/PDF/PDF-A rendering tests.
+pdf-heavy = { max-threads = 4 }
+
+[profile.default]
+fail-fast          = false
+final-status-level = "slow"
+slow-timeout       = { period = "30s", terminate-after = 4 }
+status-level       = "pass"
+
+  [[profile.default.overrides]]
+  filter     = 'package(myoxus-infrastructure) & binary(integration) & (test(/^migration_baseline::/) | test(/^migrations_idempotent::/) | test(/^auth_store_runtime_parity::/) | test(/^pdf_template_engine_migration::/) | test(/^pdf_template_seeding::/) | test(/^pdf_template_registry::/))'
+  test-group = "db-serial"
+
+  [[profile.default.overrides]]
+  filter     = 'package(myoxus-api) & (binary(integration) | binary(integration_quick))'
+  test-group = "db-serial"
+
+  [[profile.default.overrides]]
+  filter     = 'package(myoxus-cli) & binary(integration)'
+  test-group = "db-serial"
+
+  [[profile.default.overrides]]
+  filter     = 'package(myoxus-worker) & kind(lib)'
+  test-group = "db-serial"
+
+  [[profile.default.overrides]]
+  filter     = 'package(myoxus-pdf-export) & binary(integration)'
+  test-group = "pdf-heavy"
+
+[profile.ci]
+fail-fast          = false
+final-status-level = "flaky"
+retries            = 0
+slow-timeout       = { period = "30s", terminate-after = 4 }
+status-level       = "fail"

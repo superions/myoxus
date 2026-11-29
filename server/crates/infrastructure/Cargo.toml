@@ -1,8 +1,17 @@
 [package]
+autotests         = false
 edition.workspace = true
 license.workspace = true
 name              = "myoxus-infrastructure"
 version.workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "storage_minio"
+path = "tests/storage_minio.rs"
 
 [dependencies]
 async-trait.workspace                    = true

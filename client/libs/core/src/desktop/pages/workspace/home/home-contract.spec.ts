@@ -50,7 +50,7 @@ describe("Workspace Home product boundary", () => {
       "client/libs/core/src/desktop/pages/index/index.tsx",
     );
     const sidebar = read(
-      "client/libs/core/src/components/root-app-sidebar/index.tsx",
+      "client/libs/core/src/components/root-app-sidebar/workspace-navigation-sidebar.tsx",
     );
     const home = read(
       "client/libs/core/src/desktop/pages/workspace/home/index.tsx",

@@ -57,10 +57,10 @@ describe("web client local workspace exclusion contract", () => {
     );
     const serverSelector = createDialog;
     const workspaceSelector = readRepoFile(
-      "client/libs/core/src/components/workspace-selector/user-with-workspace-list/index.tsx",
+      "client/libs/core/src/components/workspace-selector/workspace-switcher-ui.tsx",
     );
     const workspaceList = readRepoFile(
-      "client/libs/core/src/components/workspace-selector/user-with-workspace-list/workspace-list/index.tsx",
+      "client/libs/core/src/components/workspace-selector/workspace-directory.tsx",
     );
 
     expect(createDialog).toContain(
@@ -158,7 +158,7 @@ describe("web client local workspace exclusion contract", () => {
 
   test("does not mount the legacy workspace selector in the loading sidebar", () => {
     const appSidebarFallback = readRepoFile(
-      "client/libs/core/src/modules/app-sidebar/views/index.tsx",
+      "client/libs/core/src/modules/app-sidebar/views/navigation-chrome.tsx",
     );
 
     expect(appSidebarFallback).not.toContain("WorkspaceNavigator");

@@ -16,7 +16,7 @@ use myoxus_pdf_export::ir::inline::{InlineSpan, TextMarks};
 use myoxus_pdf_export::ir::{Branding, DocumentMetadata, ExportOptions, IrDocument, ThemeFontSelection};
 use myoxus_pdf_export::{RenderError, RenderReport, render_to_pdf_v2};
 
-mod common;
+use crate::common;
 
 fn render(doc: &IrDocument) -> Result<Vec<u8>, RenderError> {
   render_to_pdf_v2(doc, common::default_template_bundle(), &[], usize::MAX).map(|r| r.pdf_bytes)

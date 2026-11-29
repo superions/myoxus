@@ -17,10 +17,12 @@ import { useLiveData, useService } from "@myoxus/infra";
 import { Menu, MenuScrollableSection, SidebarNavItem } from "@myoxus/ui-facade";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
-import { AddWorkspace } from "../workspace-selector/user-with-workspace-list/add-workspace";
-import { MyoxusWorkspaceList } from "../workspace-selector/user-with-workspace-list/workspace-list";
-import { PureWorkspaceCard } from "../workspace-selector/workspace-card";
-import { InviteMembersButton } from "./invite-members-button";
+import {
+  AddWorkspace,
+  MyoxusWorkspaceList,
+  PureWorkspaceCard,
+} from "../workspace-selector";
+import { InviteMembersButton } from "./workspace-navigation-sidebar";
 
 function workspaceDisplayName(workspace: WorkspaceMetadata) {
   return workspace.name?.trim() || workspace.id;

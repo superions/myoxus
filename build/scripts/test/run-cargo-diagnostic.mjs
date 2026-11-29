@@ -11,7 +11,13 @@ const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const DEFAULT_TIMEOUT_SECONDS = 600;
 const MAX_TIMEOUT_SECONDS = 1800;
 const DEFAULT_CARGO_JOBS = "8";
-const SUPPORTED_COMMANDS = new Set(["build", "check", "clippy", "test"]);
+const SUPPORTED_COMMANDS = new Set([
+  "build",
+  "check",
+  "clippy",
+  "nextest",
+  "test",
+]);
 
 function fail(message) {
   console.error(`cargo diagnostic: ${message}`);
@@ -59,7 +65,7 @@ function parseArguments(argv) {
   if (cargoArgs.length === 0) fail("missing Cargo command");
   if (!SUPPORTED_COMMANDS.has(cargoArgs[0])) {
     fail(
-      `unsupported Cargo command ${cargoArgs[0]}; use build, check, clippy or test`,
+      `unsupported Cargo command ${cargoArgs[0]}; use build, check, clippy, nextest or test`,
     );
   }
   if (timeoutSeconds > MAX_TIMEOUT_SECONDS) {
@@ -72,6 +78,8 @@ function parseArguments(argv) {
         /^-j\d+$/.test(argument) ||
         argument === "--jobs" ||
         argument.startsWith("--jobs=") ||
+        argument === "--build-jobs" ||
+        argument.startsWith("--build-jobs=") ||
         argument === "--config" ||
         argument.startsWith("--config="),
     )

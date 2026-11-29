@@ -10,7 +10,7 @@ const repoRoot = process.cwd();
 
 const activeBrandingFiles = [
   "client/libs/core/src/modules/open-in-app/views/open-in-app-page.tsx",
-  "client/libs/core/src/modules/app-sidebar/views/open-in-app-card/open-in-app-card.tsx",
+  "client/libs/core/src/modules/app-sidebar/views/desktop-promotions.tsx",
   "client/libs/core/src/desktop/dialogs/setting/general-setting/about/index.tsx",
   "client/libs/core/src/utils/channel.ts",
   "client/apps/electron-renderer/src/popup/recording/index.tsx",
@@ -103,7 +103,7 @@ describe("open-in-app branding contract", () => {
     expect(openInAppPage).not.toMatch(/\b(?:width|height)=\{[0-9]/);
     expect(
       readRepoFile(
-        "client/libs/core/src/modules/app-sidebar/views/open-in-app-card/open-in-app-card.tsx",
+        "client/libs/core/src/modules/app-sidebar/views/desktop-promotions.tsx",
       ),
     ).toContain("SidebarPromoProductMark");
     const facadeSource = readRepoFile(
@@ -122,13 +122,13 @@ describe("open-in-app branding contract", () => {
     expect(facadeSource).toContain("BrandAssetImage");
     expect(
       readRepoFile(
-        "client/libs/core/src/modules/app-sidebar/views/open-in-app-card/open-in-app-card.tsx",
+        "client/libs/core/src/modules/app-sidebar/views/desktop-promotions.tsx",
       ),
     ).not.toContain("Logo1Icon");
     expect(sidebarSource).toContain("product-mark.svg");
     expect(
       readRepoFile(
-        "client/libs/core/src/modules/app-sidebar/views/open-in-app-card/open-in-app-card.tsx",
+        "client/libs/core/src/modules/app-sidebar/views/desktop-promotions.tsx",
       ),
     ).not.toContain("MyoxusIcon");
   });

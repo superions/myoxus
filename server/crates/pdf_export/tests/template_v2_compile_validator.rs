@@ -9,7 +9,7 @@ use myoxus_pdf_export::template_v2::compile_validator::{
   render_stub_pdf_bytes_with_timeout, validate_template_compiles_with_timeout,
 };
 
-mod common;
+use crate::common;
 
 /// Slim down the bundled V2 default template to the file pair the compile
 /// validator inspects. Other bundle entries (i18n JSON, `main.typ`) are

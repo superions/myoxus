@@ -61,7 +61,7 @@ describe("Workbench Context Panel contract", () => {
     const view = read(`${core}/entities/view.ts`);
     const resolver = read(`${core}/entities/tool-layout.ts`);
     const menu = read(
-      "client/libs/core/src/components/document-header-menu/index.tsx",
+      "client/libs/core/src/components/document-header-menu/document-actions-menu.tsx",
     );
     const sharedToolsMenu = read(
       "client/libs/core/src/components/workbench-tools-menu/index.tsx",

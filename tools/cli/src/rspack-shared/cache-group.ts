@@ -42,10 +42,10 @@ export const productionCacheGroups = {
         return `npm-async-@shikijs-${shikiEntry[1]}-${shikiEntry[2]}`;
       }
 
-      // Ordinary async Mantine controls must not reunite optional chart or
-      // RichText runtimes with their first-use requests through the scope chunk.
+      // Ordinary async Mantine controls must not reunite the optional chart
+      // runtime with their first-use requests through the scope chunk.
       const optionalMantine = modulePath.match(
-        /[\\/]node_modules[\\/]@mantine[\\/](charts|tiptap)[\\/]/,
+        /[\\/]node_modules[\\/]@mantine[\\/](charts)[\\/]/,
       );
       if (optionalMantine) return `npm-async-@mantine-${optionalMantine[1]}`;
 

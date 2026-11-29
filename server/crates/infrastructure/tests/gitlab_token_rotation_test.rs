@@ -2,8 +2,7 @@
 //! Deterministic HTTPS fixture for GitLab token self-rotation.
 
 #[allow(dead_code)]
-#[path = "support/git_https_fixture.rs"]
-mod git_https_fixture;
+use crate::git_https_fixture;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

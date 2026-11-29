@@ -85,12 +85,12 @@ RUST_MIN_STACK="${RUST_MIN_STACK:-16777216}" \
 # The Database owner exercises references, reminder coupling and initial-state rollback;
 # lib-only infrastructure gates do not execute these SQL targets.
 if [ "$filter_group" = server.database.integration ]; then
-  cargo test -p myoxus-infrastructure --test database_document_references_test --test database_row_reminders_test --test database_delete_test -- --test-threads=1
+  cargo test -p myoxus-infrastructure --test integration -- database_document_references_test:: database_row_reminders_test:: database_delete_test:: --test-threads=1
 fi
 
 # Search's vector/FTS fusion is a SQL target, not an infrastructure library test.
 if [ "$filter_group" = server.search.integration ]; then
-  cargo test -p myoxus-infrastructure --test search_repository_fts_test -- --test-threads=1
+  cargo test -p myoxus-infrastructure --test integration -- search_repository_fts_test:: --test-threads=1
 fi
 
 echo "API integration capability passed."
