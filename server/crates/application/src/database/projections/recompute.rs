@@ -433,7 +433,7 @@ impl DatabaseProjectionService {
       )
     })?;
     let digest = Sha256::digest(bytes);
-    Ok(format!("{digest:x}"))
+    Ok(hex::encode(digest))
   }
 
   #[instrument(skip_all, fields(limit, database_limit, reason))]
@@ -573,7 +573,7 @@ impl DatabaseProjectionService {
 
   fn formula_expression_hash(expression: &str) -> String {
     let digest = Sha256::digest(expression.as_bytes());
-    format!("{digest:x}")
+    hex::encode(digest)
   }
 
   fn formula_source_hash(sources: &[DatabaseFormulaSourceValue]) -> DatabaseResult<String> {
@@ -584,6 +584,6 @@ impl DatabaseProjectionService {
       )
     })?;
     let digest = Sha256::digest(bytes);
-    Ok(format!("{digest:x}"))
+    Ok(hex::encode(digest))
   }
 }

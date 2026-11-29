@@ -49,6 +49,8 @@ export default defineConfig({
     },
   },
   test: {
+    pool: "threads",
+    fsModuleCache: true,
     environmentOptions: {
       happyDOM: {
         settings: {
@@ -59,7 +61,6 @@ export default defineConfig({
     },
     setupFiles: [
       resolve(repoRoot, "build/scripts/test/setup/polyfill.ts"),
-      resolve(repoRoot, "build/scripts/test/setup/lit.ts"),
       resolve(repoRoot, "build/scripts/test/setup/vi-mock.ts"),
       resolve(repoRoot, "build/scripts/test/setup/global.ts"),
     ],

@@ -8,7 +8,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use myoxus_public_render::{
   Block, DocumentBadge, InlineText, NativeTableIdentity, PrivateHtmlRenderOptions, PublicDocIr, PublicList,
   RenderDiagnostic, apply_private_asset_paths, document_from_yjs, is_external_asset_source,

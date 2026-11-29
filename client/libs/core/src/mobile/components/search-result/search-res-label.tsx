@@ -1,5 +1,7 @@
-import type { QuickSearchItem } from "@myoxus/core/modules/quicksearch";
-import { HighlightText } from "@myoxus/core/modules/quicksearch/views/highlight-text";
+import {
+  HighlightText,
+  type QuickSearchItem,
+} from "@myoxus/core/modules/quicksearch";
 import { isI18nString, useI18n } from "@myoxus/i18n";
 
 export interface SearchResLabelProps {

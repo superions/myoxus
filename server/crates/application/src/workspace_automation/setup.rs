@@ -14,7 +14,7 @@ pub fn compile_workspace_setup(
     || source.source.trigger.is_some()
     || source.source.id != source.identity.id
     || source.source.version != source.identity.version
-    || format!("{:x}", Sha256::digest(&source.source_bytes)) != source.identity.digest
+    || hex::encode(Sha256::digest(&source.source_bytes)) != source.identity.digest
     || plan.components.is_empty()
     || plan.components.len() > policy.max_actions_per_run as usize
   {
@@ -122,7 +122,7 @@ pub fn workspace_setup_stage_count(definition: &AcceptedAutomationDefinition) ->
     || workflow.components.len() > definition.policy.max_actions_per_run as usize
     || definition_hash(definition)? != definition.hash
     || workflow.source.binding_version != 1
-    || format!("{:x}", Sha256::digest(&workflow.source.source_bytes)) != workflow.source.identity.digest
+    || hex::encode(Sha256::digest(&workflow.source.source_bytes)) != workflow.source.identity.digest
     || workflow.stages.last() != Some(&ContextDocumentWorkflowStage::Complete)
   {
     return Err(unavailable());

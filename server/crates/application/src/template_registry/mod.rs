@@ -617,7 +617,7 @@ pub trait TemplateRegistryStore: Send + Sync {
 fn compute_content_hash(data: &[u8]) -> String {
   let mut hasher = Sha256::new();
   hasher.update(data);
-  format!("{:x}", hasher.finalize())
+  hex::encode(hasher.finalize())
 }
 
 /// Live source drift retains the existing field-free hash and immutable bundle
@@ -2095,7 +2095,7 @@ impl TemplateRegistryService {
     };
     let mut hasher = Sha256::new();
     hasher.update(content_bytes);
-    let checksum = format!("{:x}", hasher.finalize());
+    let checksum = hex::encode(hasher.finalize());
     if revision.checksum.as_deref() != Some(checksum.as_str()) {
       return Err(AuthError::InvalidInput(
         "stored template content checksum does not match the revision".to_string(),
@@ -5573,7 +5573,7 @@ impl TemplateRegistryService {
     };
     let mut canonical_bundle_hasher = Sha256::new();
     canonical_bundle_hasher.update(&canonical_bundle_bytes);
-    let canonical_bundle_checksum = format!("{:x}", canonical_bundle_hasher.finalize());
+    let canonical_bundle_checksum = hex::encode(canonical_bundle_hasher.finalize());
 
     if let Some(existing_entry) = self
       .store

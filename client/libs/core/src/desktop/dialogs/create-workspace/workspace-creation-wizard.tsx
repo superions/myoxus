@@ -27,26 +27,15 @@ import {
 } from "@myoxus/core/modules/workspace";
 import { canUseLocalWorkspaces } from "@myoxus/core/modules/workspace/local-workspace-capability";
 import { createOperationUuid } from "@myoxus/core/utils/uuid";
-import {
-  AssistanceMode,
-  type CreateWorkspaceInput,
-  prepareWorkspaceAssistantQuery,
-  workspaceAssistantPackagesQuery,
-  workspaceCreationQuery,
-  type WorkspaceCreationResultFragmentFragment,
-  WorkspaceInitialContent,
+import * as GQL from "@myoxus/graphql";
+import type {
+  CreateWorkspaceInput,
+  WorkspaceCreationResultFragmentFragment,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
-import {
-  Button,
-  ConfirmModal,
-  FormSelect,
-  Input,
-  Notice,
-  Stack,
-  useForm,
-} from "@myoxus/ui-facade";
+import * as UI from "@myoxus/ui-facade";
+import { FormSelect } from "@myoxus/ui-facade";
 import {
   type ReactNode,
   useCallback,
@@ -71,36 +60,28 @@ import {
 export type WorkspaceTargetOption = { value: Server["id"]; label: string };
 
 /** Builds selectable workspace target options gated by local runtime capability. */
-export function buildWorkspaceTargetOptions({
-  servers,
-  includeLocal,
-  localLabel,
-}: {
+export function buildWorkspaceTargetOptions(p: {
   servers: Server[];
   includeLocal: boolean;
   localLabel: string;
 }): WorkspaceTargetOption[] {
-  const remote = servers.map((s) => ({
+  const remote = p.servers.map((s) => ({
     value: s.id,
     label: s.config$?.value?.serverName ?? s.id,
   }));
-  return includeLocal
-    ? [{ value: "local", label: localLabel }, ...remote]
+  return p.includeLocal
+    ? [{ value: "local", label: p.localLabel }, ...remote]
     : remote;
 }
 
-function LocalBranch({
-  target,
-  onCancel,
-  onCreated,
-}: {
+function LocalBranch(p: {
   target: ReactNode;
   onCancel: () => void;
   onCreated: (metadata: WorkspaceMetadata) => void;
 }) {
   const t = useI18n();
   const workspaces = useService(WorkspacesService);
-  const form = useForm({ initialValues: { name: "" } });
+  const form = UI.useForm({ initialValues: { name: "" } });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -110,11 +91,11 @@ function LocalBranch({
     setBusy(true);
     setFailed(false);
     try {
-      onCreated(
+      p.onCreated(
         await workspaces.create("local", undefined, {
           kind: "local-empty",
           name: trimmed,
-          assistanceMode: AssistanceMode.Guided,
+          assistanceMode: GQL.AssistanceMode.Guided,
         }),
       );
     } catch {
@@ -123,9 +104,8 @@ function LocalBranch({
       setBusy(false);
     }
   };
-
   return (
-    <ConfirmModal
+    <UI.ConfirmModal
       open
       title={t["com.myoxus.nameWorkspace.title"]()}
       description={t["com.myoxus.nameWorkspace.description"]()}
@@ -139,10 +119,10 @@ function LocalBranch({
       }}
       closeButtonOptions={{ "data-testid": "create-workspace-close-button" }}
       onConfirm={() => void submit()}
-      onCancel={onCancel}
+      onCancel={p.onCancel}
     >
-      <Stack gap="sm">
-        <Input
+      <UI.Stack gap="sm">
+        <UI.Input
           autoFocus
           data-autofocus
           data-testid="create-workspace-input"
@@ -152,14 +132,14 @@ function LocalBranch({
           maxLength={64}
           onChange={(v) => form.setFieldValue("name", v)}
         />
-        {target}
-        {failed ? (
-          <Notice tone="error">
+        {p.target}
+        {failed && (
+          <UI.Notice tone="error">
             {t["com.myoxus.create-workspace.error.message"]()}
-          </Notice>
-        ) : null}
-      </Stack>
-    </ConfirmModal>
+          </UI.Notice>
+        )}
+      </UI.Stack>
+    </UI.ConfirmModal>
   );
 }
 
@@ -182,7 +162,9 @@ function CloudBranch({
   const storageKey = workspaceCreationAttemptKey(server.id, actorId);
 
   const [name, setName] = useState("");
-  const [mode, setMode] = useState<AssistanceMode>(AssistanceMode.Manual);
+  const [mode, setMode] = useState<GQL.AssistanceMode>(
+    GQL.AssistanceMode.Manual,
+  );
   const [retained, setRetained] = useState<
     WorkspaceCreationAttempt | undefined
   >();
@@ -207,7 +189,7 @@ function CloudBranch({
   const lookupReceipt = useCallback(
     async (requestId: string) => {
       const res = await server.gql({
-        query: workspaceCreationQuery,
+        query: GQL.workspaceCreationQuery,
         variables: { requestId },
       });
       if (res.currentUser?.id !== actorId) {
@@ -258,7 +240,9 @@ function CloudBranch({
   const descriptor = useSWR(
     ["workspace-assistant-packages", server.id, actorId],
     async () => {
-      const res = await server.gql({ query: workspaceAssistantPackagesQuery });
+      const res = await server.gql({
+        query: GQL.workspaceAssistantPackagesQuery,
+      });
       return res.currentUser?.id === actorId
         ? (res.currentUser.assistantPackages ?? [])
         : [];
@@ -315,7 +299,7 @@ function CloudBranch({
       }
       const prepared = (
         await server.gql({
-          query: prepareWorkspaceAssistantQuery,
+          query: GQL.prepareWorkspaceAssistantQuery,
           variables: {
             input: {
               identity: descriptor.identity,
@@ -329,7 +313,7 @@ function CloudBranch({
       if (!prepared || !isOwner()) throw new Error("Prepare failed");
       const input: CreateWorkspaceInput = {
         name: prepared.name,
-        initialContent: WorkspaceInitialContent.Empty,
+        initialContent: GQL.WorkspaceInitialContent.Empty,
         assistanceMode: prepared.assistanceMode,
         requestId: createOperationUuid(),
         assistantConfirmation: {
@@ -378,7 +362,7 @@ function CloudBranch({
 
   if (receipt && workspaceCreationReady(receipt)) {
     return (
-      <ConfirmModal
+      <UI.ConfirmModal
         {...baseModal}
         confirmText={t["com.myoxus.workspace-import.open"]()}
         confirmButtonOptions={{
@@ -393,15 +377,15 @@ function CloudBranch({
           );
         }}
       >
-        <Notice tone="success">
+        <UI.Notice tone="success">
           {t["com.myoxus.create-workspace.recovery"]()}
-        </Notice>
-      </ConfirmModal>
+        </UI.Notice>
+      </UI.ConfirmModal>
     );
   }
   if (!descriptor) {
     return (
-      <ConfirmModal
+      <UI.ConfirmModal
         {...baseModal}
         confirmText={t["com.myoxus.nameWorkspace.button.create"]()}
         confirmButtonOptions={{
@@ -410,7 +394,7 @@ function CloudBranch({
         }}
       >
         {target}
-      </ConfirmModal>
+      </UI.ConfirmModal>
     );
   }
 
@@ -430,7 +414,7 @@ function CloudBranch({
       onSubmit={(answers) => void handleSubmit(answers)}
     >
       {(answers, _validate, formNode) => (
-        <ConfirmModal
+        <UI.ConfirmModal
           {...baseModal}
           description={t["com.myoxus.nameWorkspace.description"]()}
           confirmText={
@@ -459,17 +443,17 @@ function CloudBranch({
             } else if (retained) void handleSubmit(answers);
           }}
         >
-          <Stack gap="sm">
+          <UI.Stack gap="sm">
             {formNode}
             {failed ? (
-              <Notice tone="error">
+              <UI.Notice tone="error">
                 {isGone
                   ? t["com.myoxus.create-workspace.source-unavailable"]()
                   : t["com.myoxus.create-workspace.error.message"]()}
-              </Notice>
+              </UI.Notice>
             ) : null}
-          </Stack>
-        </ConfirmModal>
+          </UI.Stack>
+        </UI.ConfirmModal>
       )}
     </WorkspaceCloudForm>
   );
@@ -535,7 +519,7 @@ export function CreateWorkspaceDialog({
     const openSignIn = () =>
       globalDialogs.open("sign-in", { server: activeServer.id });
     return (
-      <ConfirmModal
+      <UI.ConfirmModal
         open
         title={t["com.myoxus.nameWorkspace.title"]()}
         confirmText={t["com.myoxus.auth.sign.in"]()}
@@ -548,13 +532,13 @@ export function CreateWorkspaceDialog({
         onConfirm={openSignIn}
         onCancel={() => close()}
       >
-        <Stack gap="sm">
+        <UI.Stack gap="sm">
           {target}
-          <Button variant="secondary" onClick={openSignIn}>
+          <UI.Button variant="secondary" onClick={openSignIn}>
             {t["com.myoxus.auth.sign.in"]()}
-          </Button>
-        </Stack>
-      </ConfirmModal>
+          </UI.Button>
+        </UI.Stack>
+      </UI.ConfirmModal>
     );
   }
   if (!activeServer || !account) return null;

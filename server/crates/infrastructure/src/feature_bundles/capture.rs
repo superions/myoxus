@@ -135,7 +135,7 @@ pub fn capture_feature_source_with_platform(
       id: component.id,
       kind: component.kind,
       path: component.path,
-      sha256: format!("{:x}", Sha256::digest(bytes)),
+      sha256: hex::encode(Sha256::digest(bytes)),
       native_identity,
       artwork: component.artwork,
     });
@@ -148,7 +148,7 @@ pub fn capture_feature_source_with_platform(
     components,
     files: files
       .iter()
-      .map(|(path, bytes)| (path.clone(), format!("{:x}", Sha256::digest(bytes))))
+      .map(|(path, bytes)| (path.clone(), hex::encode(Sha256::digest(bytes))))
       .collect(),
     links: source.links,
     exports: source.exports,

@@ -281,8 +281,10 @@ export function ConversationComposer({
       activateOnClick={false}
       activateOnKeyboard={false}
       accept={["image/*"]}
-      disabled={disabled || generating}
-      onDrop={(files) => store.addImages(files)}
+      disabled={disabled}
+      onDrop={(files) => {
+        if (!generating) store.addImages(files);
+      }}
     >
       <Stack gap="xs" data-myoxus-ui-role="conversation-composer">
         {chips.length > 0 ? (

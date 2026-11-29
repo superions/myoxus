@@ -395,7 +395,7 @@ pub(crate) async fn prepare_git_export(
         || asset
           .checksum
           .as_ref()
-          .is_some_and(|checksum| *checksum != format!("{:x}", sha2::Sha256::digest(&body)))
+          .is_some_and(|checksum| *checksum != hex::encode(sha2::Sha256::digest(&body)))
       {
         anyhow::bail!("Markdown export asset bytes changed");
       }

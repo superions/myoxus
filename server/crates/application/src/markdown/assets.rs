@@ -141,7 +141,7 @@ pub fn prepare_markdown_data_images(markdown: &str, doc_id: Uuid) -> Result<Prep
         "Markdown images exceed asset byte limit".into(),
       ));
     }
-    let checksum = format!("{:x}", Sha256::digest(&image.bytes));
+    let checksum = hex::encode(Sha256::digest(&image.bytes));
     let blob_key = format!(
       "{DEFAULT_MARKDOWN_ASSET_PREFIX}/{doc_id}/{checksum}.{}",
       image.extension

@@ -268,9 +268,9 @@ mod log_mail_tests {
 
   #[tokio::test]
   async fn authentication_secrets_never_reach_log_mail_events() {
+    let legacy_escape_hatch = legacy_escape_hatch_name();
     // SAFETY: access to this removed, test-only variable is confined to this
     // test and cannot race with production code because no reader remains.
-    let legacy_escape_hatch = legacy_escape_hatch_name();
     unsafe { std::env::set_var(&legacy_escape_hatch, "1") };
     let _guard = LegacyEscapeHatchGuard(legacy_escape_hatch);
     let capture = LogCapture::default();
@@ -347,7 +347,6 @@ mod delivery_tests {
     AuthStore, AuthUser, InMemoryAuthStore, UserPreferenceDefaults, UserPreferencesPatch,
   };
   use myoxus_application::notification::mail::NotificationMailProjector;
-  use myoxus_application::ports::MailTemplate;
   use serde_json::Value;
   use serde_json::json;
   use uuid::Uuid;

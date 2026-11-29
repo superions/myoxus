@@ -890,8 +890,29 @@ const dependencyWorkflowSource = readFileSync(
   "utf8",
 );
 const dependencyWorkflow = parse(dependencyWorkflowSource);
-if (Object.keys(dependencyWorkflow.on).join() !== "workflow_dispatch") {
-  throw new Error("Dependency builds/reports must be explicit, not repeated on source or timer events");
+const dependencyTriggers = Object.keys(dependencyWorkflow.on).sort().join();
+if (dependencyTriggers !== "schedule,workflow_dispatch") {
+  throw new Error(
+    "Dependency health must run only on the nightly schedule and explicit manual dispatch, never on push/PR events",
+  );
+}
+if (
+  !Array.isArray(dependencyWorkflow.on.schedule) ||
+  dependencyWorkflow.on.schedule.length !== 1 ||
+  dependencyWorkflow.on.schedule[0]?.cron !== "17 4 * * *"
+) {
+  throw new Error(
+    "Dependency health must keep a single nightly cron slot at 04:17 UTC after vuln-db and Renovate",
+  );
+}
+if (
+  !String(dependencyWorkflow.jobs["dependency-health"]?.if ?? "").includes(
+    "vars.MYOXUS_AUTOMATION_ENABLED == 'true'",
+  )
+) {
+  throw new Error(
+    "Scheduled dependency-health runs must be gated by MYOXUS_AUTOMATION_ENABLED",
+  );
 }
 const pathRules = JSON.parse(
   readFileSync("build/test-matrix/path-rules.json", "utf8"),

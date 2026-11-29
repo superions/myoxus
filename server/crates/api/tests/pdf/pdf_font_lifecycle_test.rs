@@ -448,7 +448,7 @@ fn inv_font02_auto_detect_ofl_license() {
       use sha2::{Digest, Sha256};
       let mut hasher = Sha256::new();
       hasher.update(&bytes);
-      format!("{:x}", hasher.finalize())
+      hex::encode(hasher.finalize())
     };
     // Make sure no leftover row from a prior crash blocks the upload.
     cleanup_font_by_sha(&pool, &sha256).await;
@@ -552,7 +552,7 @@ fn inv_font03b_real_woff2_upload_rejected_without_db_row() {
       use sha2::{Digest, Sha256};
       let mut hasher = Sha256::new();
       hasher.update(&bytes);
-      format!("{:x}", hasher.finalize())
+      hex::encode(hasher.finalize())
     };
     cleanup_font_by_sha(&pool, &sha256).await;
 
@@ -603,7 +603,7 @@ fn inv_font04_duplicate_sha256_rejected_with_explicit_error() {
       use sha2::{Digest, Sha256};
       let mut hasher = Sha256::new();
       hasher.update(&bytes);
-      format!("{:x}", hasher.finalize())
+      hex::encode(hasher.finalize())
     };
     cleanup_font_by_sha(&pool, &sha256).await;
 
@@ -700,7 +700,7 @@ fn font_audit_failure_rolls_back_upload_status_and_delete_without_losing_bytes()
     let (app, pool, auth, blobs, dir) = setup_app_with_fonts().await;
     let (admin, session) = helpers::seed_admin(&pool, &auth).await;
     let bytes = load_lato_regular();
-    let sha = format!("{:x}", sha2::Sha256::digest(&bytes));
+    let sha = hex::encode(sha2::Sha256::digest(&bytes));
     cleanup_font_by_sha(&pool, &sha).await;
     let constraint = format!("font_audit_{}", admin.simple());
     let result=std::panic::AssertUnwindSafe(async {
@@ -797,7 +797,7 @@ fn icc_audit_failure_and_duplicate_upload_preserve_bytes_and_default_references(
     let mut profile = moxcms::ColorProfile::new_srgb();
     profile.description = Some(moxcms::ProfileText::PlainString(name.clone()));
     let bytes = profile.encode().expect("encode genuine unique sRGB profile");
-    let sha = format!("{:x}", sha2::Sha256::digest(&bytes));
+    let sha = hex::encode(sha2::Sha256::digest(&bytes));
     let constraint = format!("icc_audit_{}", admin.simple());
     let result=std::panic::AssertUnwindSafe(async {
       sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE admin_audit_log ADD CONSTRAINT {constraint} CHECK(actor_user_id IS DISTINCT FROM '{admin}') NOT VALID"))).execute(&pool).await.unwrap();

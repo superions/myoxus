@@ -441,7 +441,7 @@ class AppUpdater extends events_1.EventEmitter {
         }
         if (this.downloadPromise != null) {
             this._logger.info("Downloading update (already in progress)");
-            return this.downloadPromise;
+            return this.downloadPromise.then(toDownloadedFilesArray);
         }
         this._logger.info(`Downloading update from ${(0, builder_util_runtime_1.asArray)(updateInfoAndProvider.info.files)
             .map(it => it.url)
@@ -471,7 +471,7 @@ class AppUpdater extends events_1.EventEmitter {
             .finally(() => {
             this.downloadPromise = null;
         });
-        return this.downloadPromise;
+        return this.downloadPromise.then(toDownloadedFilesArray);
     }
     dispatchError(e) {
         this.emit("error", e, (e.stack || e).toString());
@@ -588,17 +588,25 @@ class AppUpdater extends events_1.EventEmitter {
         const updateFileName = getCacheUpdateFileName();
         let updateFile = path.join(cacheDir, updateFileName);
         const packageFile = packageInfo == null ? null : path.join(cacheDir, `package-${version}${path.extname(packageInfo.path) || ".7z"}`);
+        const pendingBlockMapFile = path.join(cacheDir, "current.blockmap");
+        const cachedBlockMapFile = path.join(downloadedUpdateHelper.cacheDir, "current.blockmap");
         const done = async (isSaveCache) => {
             await downloadedUpdateHelper.setDownloadedFile(updateFile, packageFile, updateInfo, fileInfo, updateFileName, isSaveCache);
             await taskOptions.done({
                 ...updateInfo,
                 downloadedFile: updateFile,
             });
-            const currentBlockMapFile = path.join(cacheDir, "current.blockmap");
-            if (await (0, fs_extra_1.pathExists)(currentBlockMapFile)) {
-                await (0, fs_extra_1.copyFile)(currentBlockMapFile, path.join(downloadedUpdateHelper.cacheDir, "current.blockmap"));
+            if (await (0, fs_extra_1.pathExists)(pendingBlockMapFile)) {
+                await (0, fs_extra_1.copyFile)(pendingBlockMapFile, cachedBlockMapFile);
             }
-            return packageFile == null ? [updateFile] : [updateFile, packageFile];
+            else if (!taskOptions.downloadUpdateOptions.disableDifferentialDownload) {
+                // this download did not produce a blockmap, but `taskOptions.done` above refreshes the cached installer —
+                // remove the cached blockmap too, so a stale one cannot sit next to a fresh file and poison the next
+                // differential download with a wrong copy plan (https://github.com/electron-userland/electron-builder/issues/10097).
+                // The differential downloader re-fetches the old blockmap from the server when no cached one exists.
+                await (0, fs_extra_1.remove)(cachedBlockMapFile);
+            }
+            return packageFile == null ? { updateFile } : { updateFile, packageFile };
         };
         const log = this._logger;
         const cachedUpdateFile = await downloadedUpdateHelper.validateDownloadedPath(updateFile, updateInfo, fileInfo, log);
@@ -614,6 +622,10 @@ class AppUpdater extends events_1.EventEmitter {
                 // ignore
             });
         };
+        // a fresh download starts — drop any blockmap left over from a previous update round, so that when this round
+        // does not produce a new one (e.g. the differential download is skipped), the leftover cannot be promoted to the
+        // cache next to a file it does not describe
+        await (0, fs_extra_1.remove)(pendingBlockMapFile);
         const tempUpdateFile = await (0, DownloadedUpdateHelper_1.createTempUpdateFile)(`temp-${updateFileName}`, cacheDir, log);
         try {
             await taskOptions.task(tempUpdateFile, downloadOptions, packageFile, removeFileIfAny);
@@ -635,12 +647,18 @@ class AppUpdater extends events_1.EventEmitter {
                 log.info("cancelled");
                 this.emit("update-cancelled", updateInfo);
             }
+            else if (e.code === "ERR_CHECKSUM_MISMATCH") {
+                // a differential-download failure never escapes the task (it falls back to a full download),
+                // so a checksum mismatch here means the fully downloaded file itself failed verification
+                log.warn(`sha512 checksum mismatch after full download of ${updateFileName}: the downloaded file is corrupted or the published update metadata does not match the uploaded file`);
+            }
             throw e;
         }
         log.info(`New version ${version} has been downloaded to ${updateFile}`);
         return await done(true);
     }
     async differentialDownloadInstaller(fileInfo, downloadUpdateOptions, installerPath, provider, oldInstallerFileName) {
+        let isOldBlockMapFromCache = false;
         try {
             if (this._testOnlyOptions != null && !this._testOnlyOptions.isUseDifferentialDownload) {
                 return true;
@@ -695,13 +713,18 @@ class AppUpdater extends events_1.EventEmitter {
             await saveBlockMapToCacheDir(newBlockMapData, this.downloadedUpdateHelper.cacheDirForPendingUpdate);
             // get old blockmap from cache dir first, if not found, download it
             let oldBlockMapData = await getBlockMapFromCacheDir(this.downloadedUpdateHelper.cacheDir);
+            isOldBlockMapFromCache = oldBlockMapData != null;
             if (oldBlockMapData == null) {
+                this._logger.info(`No cached blockmap for the old installer, downloading it from "${blockmapFileUrls[0]}"`);
                 oldBlockMapData = await downloadBlockMap(blockmapFileUrls[0]);
             }
             await new GenericDifferentialDownloader_1.GenericDifferentialDownloader(fileInfo.info, this.httpExecutor, downloadOptions).download(oldBlockMapData, newBlockMapData);
             return false;
         }
         catch (e) {
+            if (e.code === "ERR_CHECKSUM_MISMATCH") {
+                this._logger.warn(`sha512 checksum mismatch after differential download (old blockmap ${isOldBlockMapFromCache ? "was read from the local cache" : "was downloaded from the server"}): cached "${oldInstallerFileName}" is likely out of sync with the old blockmap, e.g. because one of them was replaced or evicted independently of the other`);
+            }
             this._logger.error(`Cannot download differentially, fallback to full download: ${e.stack || e}`);
             if (this._testOnlyOptions != null) {
                 // test mode
@@ -732,4 +755,7 @@ class NoOpLogger {
     }
 }
 exports.NoOpLogger = NoOpLogger;
+function toDownloadedFilesArray({ updateFile, packageFile }) {
+    return packageFile == null ? [updateFile] : [updateFile, packageFile];
+}
 //# sourceMappingURL=AppUpdater.js.map

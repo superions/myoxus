@@ -21,11 +21,12 @@ export declare class DataSplitter extends Writable {
     private transferred;
     private delta;
     partIndex: number;
-    private headerListBuffer;
+    private headerListTail;
     private readState;
     private ignoreByteCount;
     private remainingPartDataCount;
-    private readonly boundaryLength;
+    private readonly boundaryTextLength;
+    private boundaryLength;
     constructor(out: Writable, options: PartListDataTask, partIndexToTaskIndex: Map<number, number>, boundary: string, partIndexToLength: Array<number>, finishHandler: () => any, grandTotalBytes: number, onProgress?: ((info: ProgressInfo) => any) | undefined);
     get isFinished(): boolean;
     _write(data: Buffer, encoding: string, callback: (error?: Error) => void): void;

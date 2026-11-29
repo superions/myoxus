@@ -56,7 +56,7 @@ fn admission_templates() -> DatabaseStarterTemplateCatalog {
       spec,
     }],
   };
-  let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&definition).unwrap()));
+  let digest = hex::encode(Sha256::digest(serde_json::to_vec(&definition).unwrap()));
   DatabaseStarterTemplateCatalog::from_sources(
     DatabaseTemplateCatalogSource {
       format_version: 1,
@@ -94,7 +94,7 @@ fn admission_templates() -> DatabaseStarterTemplateCatalog {
   .unwrap()
 }
 fn admit_task_source(source: AssistantPackageSource) -> Result<AssistantPackageCatalog, String> {
-  let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&source).unwrap()));
+  let digest = hex::encode(Sha256::digest(serde_json::to_vec(&source).unwrap()));
   let pointer = AssistantPackageCatalogSource {
     format_version: 1,
     packages: vec![AssistantPackageCatalogEntry {

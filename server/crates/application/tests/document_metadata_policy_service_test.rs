@@ -981,7 +981,7 @@ impl DocumentMetadataRepository for RacingProjectionRepo {
     tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     if self
       .fail_projection_reads
-      .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| remaining.checked_sub(1))
+      .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| remaining.checked_sub(1))
       .is_ok()
     {
       return Err(RepositoryError::Storage("controlled projection failure".to_string()));

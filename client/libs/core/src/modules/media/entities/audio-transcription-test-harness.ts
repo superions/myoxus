@@ -10,7 +10,7 @@ import {
   submitAudioTranscriptionMutation,
 } from "@myoxus/graphql";
 import { Framework, LiveData } from "@myoxus/infra";
-import { expect, vi } from "vitest";
+import { expect, vi, type Mock } from "vitest";
 
 import { DefaultServerService, WorkspaceServerService } from "../../server";
 import { WorkspaceService } from "../../workspace";
@@ -33,7 +33,7 @@ export function audioJobHarness(configure?: (framework: Framework) => void) {
       },
     ],
   };
-  const gql = vi.fn(async ({ query, variables }: any): Promise<any> => {
+  const gql: Mock = vi.fn(async ({ query, variables }: any): Promise<any> => {
     if (query === audioTranscriptionCapabilityQuery)
       return {
         serverConfig: {
@@ -103,7 +103,7 @@ export function audioJobHarness(configure?: (framework: Framework) => void) {
     }
     throw new Error("Unexpected request");
   });
-  const foreignGql = vi.fn();
+  const foreignGql: Mock = vi.fn();
   const framework = new Framework();
   framework
     .service(WorkspaceService, {

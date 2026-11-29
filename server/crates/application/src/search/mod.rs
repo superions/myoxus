@@ -224,7 +224,7 @@ impl<'a> SearchContinuation<'a> {
   }
 
   fn mac(&self, position: i64) -> hmac::Hmac<sha2::Sha256> {
-    use hmac::Mac;
+    use hmac::{KeyInit, Mac};
     let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(self.key).expect("HMAC accepts arbitrary key lengths");
     mac.update(b"myoxus.search-continuation.1");
     mac.update(self.user_id.as_bytes());

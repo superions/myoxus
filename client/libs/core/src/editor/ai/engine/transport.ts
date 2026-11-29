@@ -299,10 +299,14 @@ export function toTextStream(
   };
 }
 
-/** Parses a standard `text/event-stream` Response body via ReadableStream. */
+/**
+ * Parses a standard `text/event-stream` Response body via ReadableStream with
+ * deterministic per-chunk idle timeout, abort wakeup, and reader cleanup.
+ */
 export async function* streamFetchSse(
   response: Response,
   options?: {
+    timeout?: number | null;
     signal?: AbortSignal;
     onRetrievalStatus?: (available: boolean) => void;
   },
@@ -313,10 +317,43 @@ export async function* streamFetchSse(
   }
   const reader = response.body?.getReader();
   if (!reader) return;
+  const timeoutMs = options?.timeout === undefined ? 60_000 : options.timeout;
+  const signal = options?.signal;
   const decoder = new TextDecoder();
   let carry = "";
   let kind = "message";
   let linesBuf: string[] = [];
+
+  const readNextChunk = async (): Promise<
+    ReadableStreamReadResult<Uint8Array>
+  > => {
+    if (signal?.aborted) throw makeAbortError(signal.reason);
+    const readPromise = reader.read();
+    const needsTimer = timeoutMs !== null && timeoutMs > 0;
+    if (!signal && !needsTimer) return readPromise;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let onAbort: (() => void) | null = null;
+    const guardPromise = new Promise<never>((_resolve, reject) => {
+      if (signal) {
+        onAbort = () => reject(makeAbortError(signal.reason));
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      if (needsTimer) {
+        timer = setTimeout(() => reject(new RequestTimeoutError()), timeoutMs);
+      }
+    });
+    // Prevent unhandled rejection if the losing branch settles later.
+    readPromise.catch(() => {});
+    guardPromise.catch(() => {});
+
+    try {
+      return await Promise.race([readPromise, guardPromise]);
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+    }
+  };
 
   const emitFrame = (): StreamFrame | "done" | null => {
     const currentKind = kind;
@@ -346,8 +383,7 @@ export async function* streamFetchSse(
 
   try {
     while (true) {
-      if (options?.signal?.aborted) throw makeAbortError(options.signal.reason);
-      const { done, value } = await reader.read();
+      const { done, value } = await readNextChunk();
       if (done) break;
       carry += decoder.decode(value, { stream: true });
       const parts = carry.split(/\r?\n/);
@@ -360,7 +396,9 @@ export async function* streamFetchSse(
         } else if (line.startsWith("event:")) {
           kind = line.slice(6).trim();
         } else if (line.startsWith("data:")) {
-          linesBuf.push(line.slice(5).trimStart());
+          linesBuf.push(
+            line.startsWith("data: ") ? line.slice(6) : line.slice(5),
+          );
         }
       }
     }
@@ -866,11 +904,11 @@ export function textToText(
     const effectiveTimeout =
       streamTimeout === undefined ? timeout : streamTimeout;
     if (
-      typeof client.chatTextStream === "function" &&
-      (client.eventSource || !client.fetchFile)
+      typeof client.fetchTextStream === "function" &&
+      Boolean(client.fetchFile)
     ) {
-      const es = client.chatTextStream(reqParams, endpoint);
-      for await (const frame of toTextStream(es, {
+      const res = await client.fetchTextStream(reqParams, endpoint, signal);
+      for await (const frame of streamFetchSse(res, {
         timeout: effectiveTimeout,
         signal,
         onRetrievalStatus,
@@ -880,8 +918,9 @@ export function textToText(
       return;
     }
 
-    const res = await client.fetchTextStream(reqParams, endpoint, signal);
-    for await (const frame of streamFetchSse(res, {
+    const es = client.chatTextStream(reqParams, endpoint);
+    for await (const frame of toTextStream(es, {
+      timeout: effectiveTimeout,
       signal,
       onRetrievalStatus,
     })) {

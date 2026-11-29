@@ -4,8 +4,8 @@
 import {
   createDocExplorerContext,
   DocExplorerContext,
+  DocListItemComponent,
 } from "@myoxus/core/components/explorer/pages-view";
-import { DocListItemComponent } from "@myoxus/core/components/explorer/pages-view";
 import { Filters } from "@myoxus/core/components/filter";
 import {
   type CollectionInfo,
@@ -24,38 +24,10 @@ import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { Trans, useI18n } from "@myoxus/i18n";
 import { EdgelessIcon, PageIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
-import {
-  Accordion,
-  AccordionControl,
-  AccordionItem,
-  AccordionPanel,
-  BadgeList,
-  BadgeListItem,
-  Button,
-  DialogFooter,
-  DialogFooterActions,
-  Divider,
-  EmptyState,
-  Flex,
-  Group,
-  Modal,
-  MyoxusText,
-  RemovableBadge,
-  Scrollable,
-  Stack,
-  SurfaceListHeader,
-  SurfaceListHeaderTitle,
-  SurfaceListItemIcon,
-  SurfaceListText,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-  useForm,
-} from "@myoxus/ui-facade";
+import * as UI from "@myoxus/ui-facade";
 import { useEffect, useMemo, useState } from "react";
 
-import { DocPicker } from "../selectors/doc-picker";
+import { WorkspaceDocPicker } from "../selectors/workspace-doc-picker";
 
 function IncludedDocChip({
   id,
@@ -71,40 +43,33 @@ function IncludedDocChip({
   const label =
     useLiveData(useService(DocDisplayMetaService).title$(id)) ||
     t["Untitled"]();
+  const icon = (
+    <UI.SurfaceListItemIcon>
+      {mode === "edgeless" ? <EdgelessIcon /> : <PageIcon />}
+    </UI.SurfaceListItemIcon>
+  );
 
   return (
-    <BadgeListItem>
-      <RemovableBadge
-        prefix={
-          <SurfaceListItemIcon>
-            {mode === "edgeless" ? <EdgelessIcon /> : <PageIcon />}
-          </SurfaceListItemIcon>
-        }
+    <UI.BadgeListItem>
+      <UI.RemovableBadge
+        prefix={icon}
         removeLabel={t["com.myoxus.common.remove-item"]({ item: label })}
         onRemove={onRemove}
       >
-        <SurfaceListText
+        <UI.SurfaceListText
           data-myoxus-ui-role="collection-rules-include-title"
           kind="title"
           component="span"
           strikethrough={Boolean(trash)}
         >
           {label}
-        </SurfaceListText>
-      </RemovableBadge>
-    </BadgeListItem>
+        </UI.SurfaceListText>
+      </UI.RemovableBadge>
+    </UI.BadgeListItem>
   );
 }
 
-function RulesWorkbench({
-  filters,
-  allowList,
-  onFilters,
-  onAllowList,
-  onManual,
-  onCancel,
-  onSave,
-}: {
+function RulesWorkbench(p: {
   filters: FilterParams[];
   allowList: string[];
   onFilters: (next: FilterParams[]) => void;
@@ -120,92 +85,91 @@ function RulesWorkbench({
   const ctx = useMemo(() => createDocExplorerContext({ view: "list" }), []);
 
   useEffect(() => {
-    if (!filters.length) return setMatched([]);
-    const sub = rulesSvc.watch({ filters }).subscribe({
+    if (!p.filters.length) return setMatched([]);
+    const sub = rulesSvc.watch({ filters: p.filters }).subscribe({
       next: (res) => setMatched(res.groups.flatMap((g) => g.items)),
       error: () => setMatched([]),
     });
     return () => sub.unsubscribe();
-  }, [filters, rulesSvc]);
+  }, [p.filters, rulesSvc]);
 
   const previewIds = useMemo(
-    () => Array.from(new Set([...matched, ...allowList])),
-    [allowList, matched],
+    () => Array.from(new Set([...matched, ...p.allowList])),
+    [p.allowList, matched],
   );
-  const emptyRules = filters.length === 0;
+  const emptyRules = p.filters.length === 0;
 
   return (
-    <Stack
+    <UI.Stack
       data-myoxus-ui-role="collection-rules-mode"
       flex="1 1 0"
       gap="sm"
       mih={0}
     >
-      <Flex direction="column" gap="xs">
-        <Group justify="space-between" wrap="wrap">
-          <MyoxusText typographySlot="body-small" tone="secondary">
+      <UI.Flex direction="column" gap="xs">
+        <UI.Group justify="space-between" wrap="wrap">
+          <UI.MyoxusText typographySlot="body-small" tone="secondary">
             {t["com.myoxus.editCollection.rules"]()}
-          </MyoxusText>
-          <Button
+          </UI.MyoxusText>
+          <UI.Button
             variant={showPreview ? "primary" : "secondary"}
             onClick={() => setShowPreview((v) => !v)}
           >
             {t["com.myoxus.editCollection.rules.preview"]()}
-          </Button>
-        </Group>
-        <Filters filters={filters} onChange={onFilters} />
-      </Flex>
+          </UI.Button>
+        </UI.Group>
+        <Filters filters={p.filters} onChange={p.onFilters} />
+      </UI.Flex>
 
-      {allowList.length > 0 ? (
-        <Accordion>
-          <AccordionItem value="included-docs">
-            <AccordionControl>
-              <MyoxusText typographySlot="body-small">
-                {t["com.myoxus.editCollection.rules.include.title"]()} (
-                {allowList.length})
-              </MyoxusText>
-            </AccordionControl>
-            <AccordionPanel>
-              <BadgeList>
-                {allowList.map((id) => (
+      {p.allowList.length > 0 && (
+        <UI.Accordion>
+          <UI.AccordionItem value="included-docs">
+            <UI.AccordionControl>
+              <UI.MyoxusText typographySlot="body-small">
+                {`${t["com.myoxus.editCollection.rules.include.title"]()} (${p.allowList.length})`}
+              </UI.MyoxusText>
+            </UI.AccordionControl>
+            <UI.AccordionPanel>
+              <UI.BadgeList>
+                {p.allowList.map((id) => (
                   <IncludedDocChip
                     key={id}
                     id={id}
                     onRemove={() =>
-                      onAllowList(allowList.filter((x) => x !== id))
+                      p.onAllowList(p.allowList.filter((x) => x !== id))
                     }
                   />
                 ))}
-              </BadgeList>
-            </AccordionPanel>
-          </AccordionItem>
-        </Accordion>
-      ) : null}
+              </UI.BadgeList>
+            </UI.AccordionPanel>
+          </UI.AccordionItem>
+        </UI.Accordion>
+      )}
 
-      <Divider space="none" />
+      <UI.Divider space="none" />
 
       {showPreview ? (
-        <Stack flex="1 1 0" gap="xs" mih={0}>
-          <SurfaceListHeader>
-            <SurfaceListHeaderTitle>
+        <UI.Stack flex="1 1 0" gap="xs" mih={0}>
+          <UI.SurfaceListHeader>
+            <UI.SurfaceListHeaderTitle>
               <Trans
                 i18nKey="com.myoxus.editCollection.rules.countTips"
                 values={{
-                  selectedCount: allowList.length,
+                  selectedCount: p.allowList.length,
                   filteredCount: matched.length,
                 }}
                 components={{ 1: <strong />, 3: <strong /> }}
               />
-            </SurfaceListHeaderTitle>
-          </SurfaceListHeader>
+            </UI.SurfaceListHeaderTitle>
+          </UI.SurfaceListHeader>
           {previewIds.length === 0 ? (
-            <EmptyState
+            <UI.EmptyState
               data-myoxus-ui-role="collection-rules-empty"
-              title={
+              title={t[
                 emptyRules
-                  ? t["com.myoxus.editCollection.rules.empty.noRules"]()
-                  : t["com.myoxus.editCollection.rules.empty.noResults"]()
-              }
+                  ? "com.myoxus.editCollection.rules.empty.noRules"
+                  : "com.myoxus.editCollection.rules.empty.noResults"
+              ]()}
               description={
                 emptyRules ? (
                   <Trans i18nKey="com.myoxus.editCollection.rules.empty.noRules.tips">
@@ -215,17 +179,17 @@ function RulesWorkbench({
                 ) : undefined
               }
               cta={
-                emptyRules ? (
-                  <Button variant="secondary" onClick={onManual}>
+                emptyRules && (
+                  <UI.Button variant="secondary" onClick={p.onManual}>
                     {t["com.myoxus.editCollection.pages"]()}
-                  </Button>
-                ) : undefined
+                  </UI.Button>
+                )
               }
             />
           ) : (
             <DocExplorerContext.Provider value={ctx}>
-              <Scrollable.Viewport fill scrollbars="y">
-                <Stack gap={0}>
+              <UI.Scrollable.Viewport fill scrollbars="y">
+                <UI.Stack gap={0}>
                   {previewIds.map((id) => (
                     <DocListItemComponent
                       key={id}
@@ -233,33 +197,33 @@ function RulesWorkbench({
                       itemId={id}
                     />
                   ))}
-                </Stack>
-              </Scrollable.Viewport>
+                </UI.Stack>
+              </UI.Scrollable.Viewport>
             </DocExplorerContext.Provider>
           )}
-        </Stack>
+        </UI.Stack>
       ) : null}
 
-      <DialogFooter>
-        <DialogFooterActions data-myoxus-ui-role="collection-editor-actions">
-          <Button onClick={onCancel}>{t["Cancel"]()}</Button>
-          <Button variant="primary" onClick={onSave}>
+      <UI.DialogFooter>
+        <UI.DialogFooterActions data-myoxus-ui-role="collection-editor-actions">
+          <UI.Button onClick={p.onCancel}>{t["Cancel"]()}</UI.Button>
+          <UI.Button variant="primary" onClick={p.onSave}>
             {t["com.myoxus.editCollection.save"]()}
-          </Button>
-        </DialogFooterActions>
-      </DialogFooter>
-    </Stack>
+          </UI.Button>
+        </UI.DialogFooterActions>
+      </UI.DialogFooter>
+    </UI.Stack>
   );
 }
 
-/** Collection editor modal powered by Mantine `useForm`, `Tabs`, and `DocPicker`. */
+/** Collection editor modal powered by Mantine `useForm`, `Tabs`, and `WorkspaceDocPicker`. */
 export function CollectionEditorDialog({
   close,
   collectionId,
   mode,
   returnFocusRef,
 }: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA["collection-editor"]>) {
-  const t = useI18n();
+  const i18n = useI18n();
   const svc = useService(CollectionService);
   const entry = useLiveData(svc.collection$(collectionId));
   const data = useLiveData(entry?.info$);
@@ -268,7 +232,7 @@ export function CollectionEditorDialog({
   const [tab, setTab] = useState<"page" | "rule">(
     () => mode ?? (data && data.rules.filters.length > 0 ? "rule" : "page"),
   );
-  const form = useForm<{ allowList: string[]; filters: FilterParams[] }>({
+  const form = UI.useForm<{ allowList: string[]; filters: FilterParams[] }>({
     initialValues: {
       allowList: data?.allowList ?? [],
       filters: data?.rules.filters ?? [],
@@ -284,42 +248,47 @@ export function CollectionEditorDialog({
   };
 
   return (
-    <Modal
+    <UI.Modal
       open={visible}
       returnFocusRef={returnFocusRef}
       onExitTransitionEnd={() => close()}
       onOpenChange={(next) => !next && setVisible(false)}
-      title={data.name?.trim() || t["Untitled"]()}
+      title={data.name?.trim() || i18n["Untitled"]()}
       width="xl"
       height="80%"
       contentOptions={{ bodyOverflow: "hidden" }}
     >
-      <Stack data-myoxus-ui-role="collection-editor" gap="sm" h="100%" mih={0}>
-        <Tabs
+      <UI.Stack
+        data-myoxus-ui-role="collection-editor"
+        gap="sm"
+        h="100%"
+        mih={0}
+      >
+        <UI.Tabs
           fill
           value={tab}
           onChange={(val) => (val === "page" || val === "rule") && setTab(val)}
         >
-          <TabsList data-myoxus-ui-role="collection-editor-tabs">
-            <TabsTrigger value="page">
-              {t["com.myoxus.editCollection.pages"]()}
-            </TabsTrigger>
-            <TabsTrigger value="rule">
-              {t["com.myoxus.editCollection.rules"]()}
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="page" fill layout="stack">
-            <DocPicker
-              init={form.values.allowList}
-              multiple
+          <UI.TabsList data-myoxus-ui-role="collection-editor-tabs">
+            <UI.TabsTrigger value="page">
+              {i18n["com.myoxus.editCollection.pages"]()}
+            </UI.TabsTrigger>
+            <UI.TabsTrigger value="rule">
+              {i18n["com.myoxus.editCollection.rules"]()}
+            </UI.TabsTrigger>
+          </UI.TabsList>
+          <UI.TabsContent value="page" fill layout="stack">
+            <WorkspaceDocPicker
+              initialIds={form.values.allowList}
+              multiSelect
               onCancel={() => setVisible(false)}
               onConfirm={(ids) => {
                 form.setFieldValue("allowList", ids);
                 persist(ids, form.values.filters);
               }}
             />
-          </TabsContent>
-          <TabsContent value="rule" fill layout="stack">
+          </UI.TabsContent>
+          <UI.TabsContent value="rule" fill layout="stack">
             <RulesWorkbench
               filters={form.values.filters}
               allowList={form.values.allowList}
@@ -329,9 +298,9 @@ export function CollectionEditorDialog({
               onCancel={() => setVisible(false)}
               onSave={() => persist(form.values.allowList, form.values.filters)}
             />
-          </TabsContent>
-        </Tabs>
-      </Stack>
-    </Modal>
+          </UI.TabsContent>
+        </UI.Tabs>
+      </UI.Stack>
+    </UI.Modal>
   );
 }

@@ -23,7 +23,7 @@ fn optional(id: &str) -> CapturedFeatureBundle {
   // Optional providers cannot own the platform Task core. This fixture only
   // measures ordered provider retention; use the implemented static asset kind.
   let bytes = br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><path d="M0 0L12 8"/></svg>"#.to_vec();
-  let sha256 = format!("{:x}", Sha256::digest(&bytes));
+  let sha256 = hex::encode(Sha256::digest(&bytes));
   let manifest = FeatureBundleManifest {
     format_version: 1,
     id: id.into(),

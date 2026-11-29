@@ -713,29 +713,6 @@ path = [
   "libs/core/src/modules/permissions/stores/member-search.ts",
   "libs/core/src/modules/permissions/stores/members.ts",
   "libs/core/src/modules/permissions/stores/permission.ts",
-  "libs/core/src/modules/quicksearch/entities/quick-search.ts",
-  "libs/core/src/modules/quicksearch/impls/collections.ts",
-  "libs/core/src/modules/quicksearch/impls/commands.ts",
-  "libs/core/src/modules/quicksearch/impls/creation.ts",
-  "libs/core/src/modules/quicksearch/impls/docs.ts",
-  "libs/core/src/modules/quicksearch/impls/external-links.ts",
-  "libs/core/src/modules/quicksearch/impls/journals.ts",
-  "libs/core/src/modules/quicksearch/impls/links.ts",
-  "libs/core/src/modules/quicksearch/impls/recent-docs.ts",
-  "libs/core/src/modules/quicksearch/impls/tags.ts",
-  "libs/core/src/modules/quicksearch/index.ts",
-  "libs/core/src/modules/quicksearch/providers/quick-search-provider.ts",
-  "libs/core/src/modules/quicksearch/services/cmdk.ts",
-  "libs/core/src/modules/quicksearch/services/quick-search.ts",
-  "libs/core/src/modules/quicksearch/types/group.ts",
-  "libs/core/src/modules/quicksearch/types/item.ts",
-  "libs/core/src/modules/quicksearch/types/options.ts",
-  "libs/core/src/modules/quicksearch/utils/highlighter.ts",
-  "libs/core/src/modules/quicksearch/views/cmdk.tsx",
-  "libs/core/src/modules/quicksearch/views/container.tsx",
-  "libs/core/src/modules/quicksearch/views/highlight-text.tsx",
-  "libs/core/src/modules/quicksearch/views/modal.tsx",
-  "libs/core/src/modules/quicksearch/views/tag-icon.tsx",
   "libs/core/src/modules/quota/entities/quota.ts",
   "libs/core/src/modules/quota/index.ts",
   "libs/core/src/modules/quota/services/quota.ts",
@@ -5668,15 +5645,6 @@ SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
-  "libs/core/src/desktop/dialogs/selectors/doc-picker.tsx",
-  "libs/core/src/desktop/dialogs/selectors/selector-frame.tsx",
-]
-
-[[annotations]]
-SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin = "M0"
-path = [
   "libs/core/src/desktop/dialogs/setting/general-setting/editor/edgeless/preview.tsx",
 ]
 
@@ -5903,4 +5871,34 @@ path = [
   "libs/core/src/components/structure-tree/tree-dnd.ts",
   "libs/core/src/components/structure-tree/tree-model.ts",
   "libs/core/src/components/structure-tree/tree-row.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/dialogs/selectors/selector-shell.tsx",
+  "libs/core/src/desktop/dialogs/selectors/workspace-doc-picker.tsx",
+  "libs/core/src/editor/ai/conversation/conversation-host-surface.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin         = "M0"
+path                    = ["libs/ui-facade/src/selection-control.spec.tsx"]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/modules/quicksearch/contracts.ts",
+  "libs/core/src/modules/quicksearch/engine.ts",
+  "libs/core/src/modules/quicksearch/highlight.tsx",
+  "libs/core/src/modules/quicksearch/index.ts",
+  "libs/core/src/modules/quicksearch/module.ts",
+  "libs/core/src/modules/quicksearch/palette-views.tsx",
+  "libs/core/src/modules/quicksearch/sources.tsx",
 ]

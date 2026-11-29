@@ -31,10 +31,9 @@ impl PreparedWorkspaceAssistant {
   /// Bind confirmation to the person who prepared it. Browser cookies may
   /// change before a client-side account observable reports the new owner.
   pub fn plan_digest(&self, actor: UserId) -> String {
-    format!(
-      "{:x}",
-      Sha256::digest(serde_json::to_vec(&(actor, self)).expect("typed actor-bound Workspace plan serializes"))
-    )
+    hex::encode(Sha256::digest(
+      serde_json::to_vec(&(actor, self)).expect("typed actor-bound Workspace plan serializes"),
+    ))
   }
 }
 pub struct AssistantAppliedProject {
@@ -870,10 +869,9 @@ pub(super) fn prepare_workspace_source(
 }
 
 pub fn plan_digest(plan: &AssistantPreparedProject) -> String {
-  format!(
-    "{:x}",
-    Sha256::digest(serde_json::to_vec(plan).expect("typed prepared plan serializes"))
-  )
+  hex::encode(Sha256::digest(
+    serde_json::to_vec(plan).expect("typed prepared plan serializes"),
+  ))
 }
 fn same_value(left: &AssistantValue, right: &AssistantValue) -> bool {
   serde_json::to_value(left).expect("typed value serializes")
@@ -1017,25 +1015,22 @@ pub fn review_project_admission(
       )
     }))
     .collect::<Vec<_>>();
-  let effects_digest = format!(
-    "{:x}",
-    Sha256::digest(
-      serde_json::to_vec(&(
-        &spec,
-        &manifest,
-        &plan.title,
-        &plan.description,
-        &plan.setup,
-        &plan.counts,
-        &plan.default_currency,
-        &plan.initial_view_key,
-        &plan.locale,
-        &sources,
-        &plan.folder
-      ))
-      .expect("native reviewed effects")
-    )
-  );
+  let effects_digest = hex::encode(Sha256::digest(
+    serde_json::to_vec(&(
+      &spec,
+      &manifest,
+      &plan.title,
+      &plan.description,
+      &plan.setup,
+      &plan.counts,
+      &plan.default_currency,
+      &plan.initial_view_key,
+      &plan.locale,
+      &sources,
+      &plan.folder,
+    ))
+    .expect("native reviewed effects"),
+  ));
   Ok(crate::workspace::ProjectStarterAdmission {
     template_id: plan.template_id.clone(),
     version: plan.template_version.clone(),

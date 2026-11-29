@@ -522,8 +522,8 @@ fn folder_preflight_reconciles_organizer_targets_for_move_and_extract() {
       assert_eq!(offline_plan.choice, myoxus_application::workspace_content_operation::WorkspaceContentGitSyncChoice::Move);
       assert!(offline.authorization_options.git_sync_blockers.contains(&WorkspaceContentBlocker::GitSyncOwnershipUnproven));
       let overview_path = format!("{}/README.md", offline_plan.target_root);
-      let overview_hash = format!("{:x}", sha2::Sha256::digest(b"generated overview"));
-      let body_hash = format!("{:x}", sha2::Sha256::digest(b"bound document"));
+      let overview_hash = hex::encode(sha2::Sha256::digest(b"generated overview"));
+      let body_hash = hex::encode(sha2::Sha256::digest(b"bound document"));
       let manifest = GitSyncManifest::new(
         source_workspace_id,
         "recorded".into(),
@@ -545,7 +545,7 @@ fn folder_preflight_reconciles_organizer_targets_for_move_and_extract() {
         observed_paths: BTreeSet::from([overview_path.clone(), bound_path.into()]),
         path_hashes: [(overview_path, overview_hash), (bound_path.into(), body_hash)]
           .into_iter().collect(),
-        document_body_hashes: [(bound_path.into(), format!("{:x}", Sha256::digest(b"bound document")))].into_iter().collect(),
+        document_body_hashes: [(bound_path.into(), hex::encode(Sha256::digest(b"bound document")))].into_iter().collect(),
       };
       let git_source = PgWorkspaceContentGraphSource::new(pool.clone(), doc_service.clone())
         .with_git_capture(Arc::new(ExtractBranchFixture(captured.clone())));
@@ -560,7 +560,7 @@ fn folder_preflight_reconciles_organizer_targets_for_move_and_extract() {
       assert!(unowned.authorization_options.git_sync_blockers.contains(&WorkspaceContentBlocker::GitSyncOwnershipUnproven),
         "an authored file absent from both bindings and generated manifest outputs cannot cross ownership boundaries");
       let mut changed_body = captured.clone();
-      changed_body.document_body_hashes.insert(bound_path.into(), format!("{:x}", Sha256::digest(b"changed document")));
+      changed_body.document_body_hashes.insert(bound_path.into(), hex::encode(Sha256::digest(b"changed document")));
       let changed_source = PgWorkspaceContentGraphSource::new(pool.clone(), doc_service.clone())
         .with_git_capture(Arc::new(ExtractBranchFixture(changed_body)));
       let changed = changed_source.prepare(actor_id, Uuid::new_v4(), &request, Vec::new()).await.unwrap();
@@ -584,10 +584,10 @@ fn folder_preflight_reconciles_organizer_targets_for_move_and_extract() {
         organizer_id: empty_folder_id.clone(), parent_organizer_id: Some(root_folder_id.clone()),
         name: "Empty".into(), organizer_path: vec![root_folder_id, empty_folder_id.clone()],
         path: vec!["Folder preflight root".into(), "Empty".into()],
-        overview: Some(GitSyncManifestOverview { repo_path: empty_overview.clone(), content_hash: format!("{:x}", Sha256::digest(b"empty overview")) }),
+        overview: Some(GitSyncManifestOverview { repo_path: empty_overview.clone(), content_hash: hex::encode(Sha256::digest(b"empty overview")) }),
       });
       empty_capture.observed_paths.insert(empty_overview.clone());
-      empty_capture.path_hashes.insert(empty_overview, format!("{:x}", Sha256::digest(b"empty overview")));
+      empty_capture.path_hashes.insert(empty_overview, hex::encode(Sha256::digest(b"empty overview")));
       let empty_source = PgWorkspaceContentGraphSource::new(pool.clone(), doc_service.clone())
         .with_git_capture(Arc::new(ExtractBranchFixture(empty_capture)));
       let empty_request = WorkspaceContentOperationRequest {
@@ -6962,7 +6962,7 @@ fn exercise_extract_publication(
         .bind(binding_id).bind(profile_id).bind(source_workspace_id).bind(document_id).bind(sync_id).bind(path)
         .execute(&pool).await.unwrap();
       let file_id = Uuid::new_v4();
-      let file_hash = format!("{:x}", Sha256::digest(&blob_bytes));
+      let file_hash = hex::encode(Sha256::digest(&blob_bytes));
       sqlx::query("INSERT INTO git_sync_file_bindings (id,profile_id,workspace_id,blob_key,repo_path,content_hash)
         VALUES ($1,$2,$3,$4,'content/extracted-folder/attachment.bin',$5)")
         .bind(file_id).bind(profile_id).bind(source_workspace_id).bind(blob_key).bind(&file_hash)
@@ -6984,16 +6984,16 @@ fn exercise_extract_publication(
       let mut manifest=GitSyncManifest::new(source_workspace_id,"captured".into(),vec![GitSyncManifestFolder {
         organizer_id:folder_id.clone(),parent_organizer_id:None,name:"Extracted Folder".into(),
         organizer_path:vec![folder_id.clone()],path:vec!["Extracted Folder".into()],
-        overview:Some(GitSyncManifestOverview {repo_path:"content/extracted-folder/README.md".into(),content_hash:format!("{:x}",Sha256::digest(target_overview.as_bytes()))}),
+        overview:Some(GitSyncManifestOverview {repo_path:"content/extracted-folder/README.md".into(),content_hash:hex::encode(Sha256::digest(target_overview.as_bytes()))}),
       }],vec![GitSyncManifestDocument {doc_id:document_id,organizer_entry_id:None,organizer_folder_ids:vec![folder_id.clone()],
-        repo_path:path.into(),title:"Extracted document".into(),content_hash:format!("{:x}",Sha256::digest(body.as_bytes()))}]);
-      manifest.overview=Some(GitSyncManifestOverview {repo_path:"content/README.md".into(),content_hash:format!("{:x}",Sha256::digest(source_overview.as_bytes()))});
+        repo_path:path.into(),title:"Extracted document".into(),content_hash:hex::encode(Sha256::digest(body.as_bytes()))}]);
+      manifest.overview=Some(GitSyncManifestOverview {repo_path:"content/README.md".into(),content_hash:hex::encode(Sha256::digest(source_overview.as_bytes()))});
       if disconnect && !undo {
         for child in ["edited","delegated"] {
           manifest.folders.push(GitSyncManifestFolder {organizer_id:child.into(),parent_organizer_id:Some(folder_id.clone()),
             organizer_path:vec![folder_id.clone(),child.into()],path:vec!["Extracted Folder".into(),child.into()],name:child.into(),
             overview:Some(GitSyncManifestOverview {repo_path:format!("content/extracted-folder/{child}/README.md"),
-              content_hash:format!("{:x}",Sha256::digest(b"generated child"))})});
+              content_hash:hex::encode(Sha256::digest(b"generated child"))})});
         }
       }
       let mut files=std::collections::BTreeMap::from([
@@ -7023,10 +7023,10 @@ fn exercise_extract_publication(
       let tree=local.find_tree(index.write_tree().unwrap()).unwrap();
       let signature=git2::Signature::now("Git fixture","fixture@myoxus.test").unwrap();
       let oid=local.commit(Some("HEAD"),&signature,&signature,"accepted capture",&tree,&[]).unwrap();
-      let baseline_hash=if disconnect {format!("{:x}",Sha256::digest(body.as_bytes()))} else {
+      let baseline_hash=if disconnect {hex::encode(Sha256::digest(body.as_bytes()))} else {
         let imported=myoxus_application::markdown::markdown_to_yjs("Extracted document",body).unwrap();
         let normalized=myoxus_application::markdown::yjs_to_markdown(&imported).unwrap().unwrap();
-        format!("{:x}",Sha256::digest(normalized.markdown.as_bytes()))
+        hex::encode(Sha256::digest(normalized.markdown.as_bytes()))
       };
       sqlx::query("UPDATE git_sync_document_bindings
          SET (baseline_content_hash, baseline_commit_oid, baseline_myoxus_updated_at, baseline_captured_at) = ($2,$3,now(),now())
@@ -7071,7 +7071,7 @@ fn exercise_extract_publication(
         repository: source.repo_url, branch: source.branch, source_root: source.root_path,
         source_manifest: source.manifest_path, target_root: "content/extracted-folder".into(),
         target_manifest: "content/extracted-folder/.myoxus/git-sync-manifest.json".into(),
-        remote_oid: Some(oid.to_string()), observed_hashes: files.iter().map(|(path,bytes)|(path.clone(),format!("{:x}",Sha256::digest(bytes)))).collect(), manifest_inventory: Some(serde_json::to_value(manifest).unwrap()),
+        remote_oid: Some(oid.to_string()), observed_hashes: files.iter().map(|(path,bytes)|(path.clone(),hex::encode(Sha256::digest(bytes)))).collect(), manifest_inventory: Some(serde_json::to_value(manifest).unwrap()),
         documents: vec![myoxus_application::workspace_content_operation::WorkspaceContentGitSyncDocument {
           binding_id, doc_id: document_id, sync_id, repo_path: path.into(), content_hash: None,
           baseline_hash: Some(baseline_hash),
@@ -7079,7 +7079,7 @@ fn exercise_extract_publication(
           binding_id: file_id, blob_key: blob_key.into(), repo_path: "content/extracted-folder/attachment.bin".into(), content_hash: file_hash,
         }], shared_files: vec![myoxus_application::workspace_content_operation::WorkspaceContentGitSyncSharedFile {
           source:myoxus_application::workspace_content_operation::WorkspaceContentGitSyncFile {
-            binding_id:shared_id,blob_key:equal_blob_key.into(),repo_path:"content/shared.bin".into(),content_hash:format!("{:x}",Sha256::digest(&blob_bytes)),
+            binding_id:shared_id,blob_key:equal_blob_key.into(),repo_path:"content/shared.bin".into(),content_hash:hex::encode(Sha256::digest(&blob_bytes)),
           },target_blob_key:shared_target_key.clone(),target_repo_path:shared_path,mime_type:"application/octet-stream".into(),file_size:blob_bytes.len() as i64,
         }], delegated_descendants: if let Some((_,fence))=&git_descendant {vec![myoxus_application::workspace_content_operation::WorkspaceContentGitSyncDelegation {
           repo_path:fence.repo_path.as_str().into(),is_directory:true,destination_profile_id:fence.destination_profile_id,
@@ -7571,7 +7571,7 @@ fn exercise_extract_publication(
       let retained_id=Uuid::new_v4();
       let mut evolved=source_manifest.clone();
       evolved.documents.push(GitSyncManifestDocument {doc_id:retained_id,organizer_entry_id:None,organizer_folder_ids:vec![],
-        repo_path:"content/retained.md".into(),title:"New retained sibling".into(),content_hash:format!("{:x}",Sha256::digest(b"new sibling body"))});
+        repo_path:"content/retained.md".into(),title:"New retained sibling".into(),content_hash:hex::encode(Sha256::digest(b"new sibling body"))});
       std::fs::write(sibling.workdir().unwrap().join(&source.manifest_path),evolved.to_json().unwrap()).unwrap();
       std::fs::write(sibling.workdir().unwrap().join("content/retained.md"),b"new sibling body").unwrap();
       let mut index=sibling.index().unwrap();index.add_all(["*"],git2::IndexAddOption::DEFAULT,None).unwrap();index.write().unwrap();

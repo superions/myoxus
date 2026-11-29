@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[3]
 DESTINATION = ROOT / ".yarn/vendor/electron-updater"
 PACKAGE_ARCHIVE = ROOT / ".yarn/vendor/electron-updater.tgz"
 PROVENANCE = ROOT / "build/dependencies/electron-updater-source.json"
-URL = "https://registry.npmjs.org/electron-updater/-/electron-updater-6.8.9.tgz"
-INTEGRITY = "sha512-ZhVxM9iGONUpZGI1FxdMRgJjUFXi7AYGVa5PwKlO1tV1/4zDxQmfKpXOHVztKrd6L9rLcFjERvi1Mf2vxyTkig=="
+URL = "https://registry.npmjs.org/electron-updater/-/electron-updater-6.8.11.tgz"
+INTEGRITY = "sha512-12U/mbzaIKQS3Q543aQ7DjyAZMXeVJy1Wpu0qdq5ne4RXpIQDpWYm25zRjgXngAoo6swMrm4C4owGyiIipelsg=="
 
 
 def require(condition, message):
@@ -43,7 +43,7 @@ def materialize(check, archive_only=False):
             files[str(PurePosixPath(*path.parts[1:]))] = archive.extractfile(member).read()
     upstream_hashes = {path: hashlib.sha256(data).hexdigest() for path, data in sorted(files.items())}
     manifest = json.loads(files["package.json"])
-    require(manifest["name"] == "electron-updater" and manifest["version"] == "6.8.9", "package identity mismatch")
+    require(manifest["name"] == "electron-updater" and manifest["version"] == "6.8.11", "package identity mismatch")
     require(manifest["dependencies"].pop("lodash.isequal") == "^4.5.0", "runtime dependency drift")
     require(manifest["devDependencies"].pop("@types/lodash.isequal") == "4.5.5", "type dependency drift")
     manifest["private"] = True
@@ -71,7 +71,7 @@ def materialize(check, archive_only=False):
                 archive.addfile(entry, io.BytesIO(data))
     package_bytes = output.getvalue()
     provenance = {
-        "upstream": {"name": "electron-updater", "version": "6.8.9", "url": URL, "integrity": INTEGRITY},
+        "upstream": {"name": "electron-updater", "version": "6.8.11", "url": URL, "integrity": INTEGRITY},
         "upstreamFiles": upstream_hashes,
         "files": hashes,
         "archive": {
@@ -104,7 +104,7 @@ def materialize(check, archive_only=False):
         PROVENANCE.parent.mkdir(parents=True, exist_ok=True)
         PROVENANCE.write_bytes(provenance_bytes)
         PACKAGE_ARCHIVE.write_bytes(package_bytes)
-    print(f"Verified electron-updater 6.8.9: {len(files)} files, native metadata equality, no Lodash edge")
+    print(f"Verified electron-updater 6.8.11: {len(files)} files, native metadata equality, no Lodash edge")
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ fn named_bytes_reject_missing_tampered_duplicate_unknown_and_unbounded_sources()
           let original = std::str::from_utf8(&files[&reference.path]).unwrap();
           assert_eq!(original.matches(&core.sha256).count(), 1);
           let bytes = original.replacen(&core.sha256, &"0".repeat(64), 1).into_bytes();
-          reference.sha256 = format!("{:x}", Sha256::digest(&bytes));
+          reference.sha256 = hex::encode(Sha256::digest(&bytes));
           conflicting_pin.insert(reference.path.clone(), bytes);
         }
       }
@@ -93,7 +93,7 @@ fn named_bytes_reject_missing_tampered_duplicate_unknown_and_unbounded_sources()
   .unwrap();
   definition["variants"][0]["spec"]["fields"][0]["config"]["Direct"]["unknownNativeKey"] = true.into();
   let bytes = encode_config_yaml(&definition).unwrap().into_bytes();
-  let digest = format!("{:x}", Sha256::digest(&bytes));
+  let digest = hex::encode(Sha256::digest(&bytes));
   unknown.insert(definition_path.into(), bytes);
   let mut pointer = decode_config_document(
     std::str::from_utf8(&unknown["catalog.yaml"]).unwrap(),

@@ -127,7 +127,7 @@ impl NativeExecution<'_> {
         .ok_or_else(|| {
           WorkspaceAutomationServiceError::new(ERR_AUTOMATION_FORBIDDEN, "webhook signing source unavailable")
         })?;
-      if format!("sha256:{:x}", Sha256::digest(actual.as_bytes())) != *expected {
+      if format!("sha256:{}", hex::encode(Sha256::digest(actual.as_bytes()))) != *expected {
         return Err(WorkspaceAutomationServiceError::new(
           ERR_AUTOMATION_FORBIDDEN,
           "webhook signing source changed",

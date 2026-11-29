@@ -189,7 +189,7 @@ impl TranscriptionService {
     self
       .concurrency
       .0
-      .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+      .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
         (active < limit).then_some(active + 1)
       })
       .map_err(|_| ProviderError::RateLimited("speech concurrency limit reached".into()))?;

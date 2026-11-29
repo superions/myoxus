@@ -57,7 +57,7 @@ fn alter_current(root: &Path, id: &str, change: impl FnOnce(&mut Value)) -> Assi
   assert_eq!(source["version"], version);
   change(&mut source);
   write(&source_path, &source);
-  let digest = format!("{:x}", Sha256::digest(std::fs::read(source_path).unwrap()));
+  let digest = hex::encode(Sha256::digest(std::fs::read(source_path).unwrap()));
   reference["sha256"] = digest.clone().into();
   write(&catalog_path, &catalog);
   AssistantPackageIdentity {

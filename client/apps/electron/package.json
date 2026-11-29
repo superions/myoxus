@@ -34,8 +34,8 @@
     "@myoxus/local-store": "workspace:*",
     "@myoxus/media-capture": "workspace:*",
     "@myoxus/storage": "workspace:*",
-    "@sentry/bundler-plugins": "11.10.0",
-    "@sentry/electron": "8.4.0",
+    "@sentry/bundler-plugins": "11.16.0",
+    "@sentry/electron": "8.5.0",
     "builder-util-runtime": "9.7.0",
     "cross-env": "^10.1.0",
     "electron": "45.5.0",
@@ -45,17 +45,17 @@
     "nanoid": "6.0.1",
     "rxjs": "^7.8.2",
     "typescript": "7.0.2",
-    "vitest": "4.1.12",
+    "vitest": "5.1.2",
     "zod": "4.6.7"
   },
   "dependencies": {
     "@myoxus/desktop-api-contract": "workspace:*",
     "async-call-rpc": "^6.4.2",
-    "electron-updater": "6.8.9",
+    "electron-updater": "6.8.11",
     "semver": "7.8.5",
     "set-cookie-parser": "3.1.2",
     "yaml": "2.9.1",
-    "yjs": "patch:yjs@npm%3A13.6.32#~/.yarn/patches/yjs-npm-13.6.32-abd1e6b538.patch"
+    "yjs": "patch:yjs@npm%3A13.6.33#~/.yarn/patches/yjs-npm-13.6.33-uint53.patch"
   },
   "license": "MIT AND AGPL-3.0-or-later"
 }

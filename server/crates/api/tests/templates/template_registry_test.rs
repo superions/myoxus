@@ -1284,10 +1284,9 @@ async fn inv_native_release_selection_preserves_content_policies_pins_and_restar
       native_revision.id
     };
     let instance_id = Uuid::new_v4();
-    let actual = format!(
-      "{:x}",
-      Sha256::digest(documents.load_full_doc_consistent(workspace, source.id).await.unwrap())
-    );
+    let actual = hex::encode(Sha256::digest(
+      documents.load_full_doc_consistent(workspace, source.id).await.unwrap(),
+    ));
     sqlx::query("INSERT INTO workspace_template_instances(id,workspace_id,template_id,revision_id,workspace_doc_id,workspace_doc_key,state,current_hash,last_applied_hash,locale_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
       .bind(instance_id).bind(workspace).bind(original.id).bind(applied_revision)
       .bind((index!=1).then_some(source.id)).bind((index!=1).then_some(source.external_id.as_str()))
@@ -1455,7 +1454,7 @@ async fn inv_native_release_selection_preserves_content_policies_pins_and_restar
       }
     );
     let bytes = documents.load_full_doc_consistent(*workspace, *source).await.unwrap();
-    let actual = format!("{:x}", Sha256::digest(&bytes));
+    let actual = hex::encode(Sha256::digest(&bytes));
     assert_eq!(instance.current_hash.as_deref(), Some(actual.as_str()));
     assert_eq!(
       instance.last_applied_hash.as_deref(),
@@ -5813,7 +5812,7 @@ async fn inv_multilingual_focus_preserves_recorded_source_locale_and_full_revisi
     let mut mutated = parsed.localized_contents.clone();
     mutated.insert("es".into(), parsed.localized_contents["en"].clone());
     let mut changed_manifest = parsed.manifest.clone();
-    changed_manifest.localized_contents.get_mut("es").unwrap().sha256 = format!("{:x}", Sha256::digest(&mutated["es"]));
+    changed_manifest.localized_contents.get_mut("es").unwrap().sha256 = hex::encode(Sha256::digest(&mutated["es"]));
     let changed = bundle::create_export_bundle(&changed_manifest, &parsed.content_bytes, None, &mutated).unwrap();
     assert_eq!(bundle::parse_bundle(&changed).unwrap().content_checksum, parsed.content_checksum);
     let error = service.register_shipped_bundle(&changed, &filename).await.err().expect("immutable variant rejected");
@@ -5829,7 +5828,7 @@ async fn inv_multilingual_focus_preserves_recorded_source_locale_and_full_revisi
     next_manifest.version = "1.2.0".into();
     next_manifest.locale = Some("es".into());
     let spanish = parsed.localized_contents["es"].clone();
-    next_manifest.checksum = Some(format!("{:x}", Sha256::digest(&spanish)));
+    next_manifest.checksum = Some(hex::encode(Sha256::digest(&spanish)));
     let mut next_locales = parsed.localized_contents.clone();
     next_locales.remove("es");
     next_manifest.localized_contents.remove("es");
@@ -5992,7 +5991,7 @@ async fn inv_configured_guides_seed_once_and_preserve_reader_copies(pool: PgPool
     let native = documents.load_full_doc(workspace_id, doc_id).await.unwrap();
     assert_eq!(
       instance.last_applied_hash.as_deref(),
-      Some(format!("{:x}", Sha256::digest(&native)).as_str())
+      Some(hex::encode(Sha256::digest(&native)).as_str())
     );
     let revision = restarted
       .store()
@@ -6374,10 +6373,9 @@ async fn inv_meeting_notes_retirement_preserves_choices_custom_sources_and_worki
       .await
       .unwrap();
     let instance_id = Uuid::new_v4();
-    let hash = format!(
-      "{:x}",
-      Sha256::digest(documents.load_full_doc_consistent(workspace, source.id).await.unwrap())
-    );
+    let hash = hex::encode(Sha256::digest(
+      documents.load_full_doc_consistent(workspace, source.id).await.unwrap(),
+    ));
     sqlx::query("INSERT INTO workspace_template_instances(id,workspace_id,template_id,revision_id,workspace_doc_id,workspace_doc_key,state,current_hash,last_applied_hash,locale_hash) VALUES($1,$2,$3,$4,$5,$6,'ok',$7,$7,'de')")
       .bind(instance_id).bind(workspace).bind(original.id).bind(baseline.id).bind(source.id).bind(&source.external_id).bind(hash)
       .execute(&pool).await.unwrap();

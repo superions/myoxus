@@ -81,7 +81,7 @@ pub fn validate_feature_manifest(
       || bytes.is_empty()
       || bytes.len() > 50 * 1024 * 1024
       || total > 200 * 1024 * 1024
-      || format!("{:x}", Sha256::digest(bytes)) != *digest
+      || hex::encode(Sha256::digest(bytes)) != *digest
     {
       return Err(format!("Feature Bundle invalid file or SHA-256: {path}"));
     }

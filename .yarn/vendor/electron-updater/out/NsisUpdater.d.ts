@@ -1,6 +1,6 @@
 import { AllPublishOptions } from "builder-util-runtime";
 import { AppAdapter } from "./AppAdapter";
-import { DownloadUpdateOptions } from "./AppUpdater";
+import { DownloadExecutorResult, DownloadUpdateOptions } from "./AppUpdater";
 import { BaseUpdater, InstallOptions } from "./BaseUpdater";
 import { VerifyUpdateCodeSignature } from "./main";
 export declare class NsisUpdater extends BaseUpdater {
@@ -18,7 +18,7 @@ export declare class NsisUpdater extends BaseUpdater {
     get verifyUpdateCodeSignature(): VerifyUpdateCodeSignature;
     set verifyUpdateCodeSignature(value: VerifyUpdateCodeSignature);
     /*** @private */
-    protected doDownloadUpdate(downloadUpdateOptions: DownloadUpdateOptions): Promise<Array<string>>;
+    protected doDownloadUpdate(downloadUpdateOptions: DownloadUpdateOptions): Promise<DownloadExecutorResult>;
     private verifySignature;
     protected doInstall(options: InstallOptions): boolean;
     private differentialDownloadWebPackage;

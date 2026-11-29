@@ -1163,7 +1163,7 @@ async fn classify_file_objects(
     // Compute content hash
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
-    let content_hash = format!("{:x}", hasher.finalize());
+    let content_hash = hex::encode(hasher.finalize());
 
     items.push(LoadedFileItem {
       repo_path: rel_path.clone(),

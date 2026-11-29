@@ -430,7 +430,7 @@ async fn inv_repo06_blob_store_roundtrip() {
 
   let mut hasher = Sha256::new();
   hasher.update(payload);
-  let expected_sha = format!("{:x}", hasher.finalize());
+  let expected_sha = hex::encode(hasher.finalize());
   assert_eq!(
     sha_returned, expected_sha,
     "INV-REPO-06: returned sha256 must match hand-computed digest"

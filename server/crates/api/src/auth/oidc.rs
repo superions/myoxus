@@ -755,5 +755,5 @@ fn group_pseudonym(salt: Uuid, group: &str) -> String {
   let mut hash = Sha256::new();
   hash.update(salt.as_bytes());
   hash.update(group.as_bytes());
-  format!("{:x}", hash.finalize())[..24].to_string()
+  hex::encode(hash.finalize())[..24].to_string()
 }

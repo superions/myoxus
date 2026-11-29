@@ -3,17 +3,22 @@
  * @vitest-environment happy-dom
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
+  CloseButton,
+  Highlight,
+  ListPaginationBar,
+  Mark,
+  PillsInput,
   Table,
   TableBody,
   TableCell,
   TableRow,
   TableScrollContainer,
 } from "./index";
-import { MyoxusUIProvider } from "./provider";
+import { myoxusMantineTheme, MyoxusUIProvider } from "./provider";
 
 describe("facade table", () => {
   afterEach(cleanup);
@@ -37,5 +42,114 @@ describe("facade table", () => {
     expect(scrollContainer.dataset.myoxusUiRole).toBe("table-scroll-container");
     expect(scrollContainer.style.minWidth).toMatch(/^0(?:rem)?$/);
     expect(scrollContainer.style.width).toBe("100%");
+  });
+
+  test("ListPaginationBar supports numbered pages mode with summary", () => {
+    const onPageChange = vi.fn();
+    render(
+      <MyoxusUIProvider>
+        <ListPaginationBar
+          mode="pages"
+          totalCount={45}
+          countPerPage={20}
+          pageNum={0}
+          onPageChange={onPageChange}
+          summary="Showing 1-20 of 45"
+          previousLabel="Previous"
+          nextLabel="Next"
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.getByText("Showing 1-20 of 45")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "2" }));
+    expect(onPageChange).toHaveBeenCalledWith(20, 1);
+  });
+
+  test("ListPaginationBar supports step/cursor mode without totalCount", () => {
+    const onPrevious = vi.fn();
+    const onNext = vi.fn();
+    render(
+      <MyoxusUIProvider>
+        <ListPaginationBar
+          mode="step"
+          previousLabel="Previous"
+          onPrevious={onPrevious}
+          canGoPrevious={false}
+          nextLabel="Next"
+          onNext={onNext}
+          canGoNext
+          pageLabel="Page 1"
+          summary="20 loaded"
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const prev = screen.getByRole("button", {
+      name: "Previous",
+    }) as HTMLButtonElement;
+    const next = screen.getByRole("button", {
+      name: "Next",
+    }) as HTMLButtonElement;
+    expect(prev.disabled).toBe(true);
+    expect(next.disabled).toBe(false);
+    expect(screen.getByText("Page 1")).toBeTruthy();
+
+    fireEvent.click(next);
+    expect(onNext).toHaveBeenCalledOnce();
+    expect(onPrevious).not.toHaveBeenCalled();
+  });
+
+  test("ListPaginationBar supports loadMore mode and omits empty footer", () => {
+    const onLoadMore = vi.fn();
+    const { rerender, container } = render(
+      <MyoxusUIProvider>
+        <ListPaginationBar
+          mode="loadMore"
+          hasMore
+          onLoadMore={onLoadMore}
+          loadMoreLabel="Load more"
+          summary="Showing 25"
+        />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(onLoadMore).toHaveBeenCalledOnce();
+
+    rerender(
+      <MyoxusUIProvider>
+        <ListPaginationBar
+          mode="loadMore"
+          hasMore={false}
+          onLoadMore={onLoadMore}
+          loadMoreLabel="Load more"
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      container.querySelector('[data-myoxus-ui-role="list-pagination-bar"]'),
+    ).toBeNull();
+  });
+
+  test("projects PillsInput, Pagination, CloseButton, Highlight, and Mark onto Myoxus server theme tokens", () => {
+    expect(myoxusMantineTheme.components?.PillsInput).toBeDefined();
+    expect(myoxusMantineTheme.components?.Pagination).toBeDefined();
+    expect(myoxusMantineTheme.components?.CloseButton).toBeDefined();
+    expect(myoxusMantineTheme.components?.Highlight).toBeDefined();
+    expect(myoxusMantineTheme.components?.Mark).toBeDefined();
+
+    render(
+      <MyoxusUIProvider>
+        <CloseButton aria-label="Dismiss" />
+        <PillsInput aria-label="Selected tags" />
+        <Highlight highlight="wave">Wave 2 harmonization</Highlight>
+        <Mark data-testid="themed-mark">Matched</Mark>
+      </MyoxusUIProvider>,
+    );
+
+    const mark = screen.getByTestId("themed-mark");
+    expect(mark.style.color).not.toContain("--mantine-color-black");
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
   });
 });

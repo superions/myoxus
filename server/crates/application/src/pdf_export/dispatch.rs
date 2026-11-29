@@ -295,7 +295,7 @@ pub(crate) fn compute_render_inputs_hash(
   .to_string();
   let mut hasher = Sha256::new();
   hasher.update(raw.as_bytes());
-  format!("{:x}", hasher.finalize())
+  hex::encode(hasher.finalize())
 }
 
 pub(crate) fn build_render_inputs(input: &PdfExportDispatchInput, theme: &PdfThemeContext) -> serde_json::Value {
@@ -453,7 +453,7 @@ pub(crate) fn canonical_json(value: &serde_json::Value) -> String {
 pub(crate) fn stable_hash_value(value: &serde_json::Value) -> String {
   let mut hasher = Sha256::new();
   hasher.update(canonical_json(value).as_bytes());
-  format!("{:x}", hasher.finalize())
+  hex::encode(hasher.finalize())
 }
 
 /// Identify the validated DB/blob bundle independently of its stable ID and
@@ -462,7 +462,7 @@ pub(crate) fn template_bundle_digest(template: &myoxus_pdf_export::template_v2::
   let files: std::collections::BTreeMap<_, _> = template
     .files
     .iter()
-    .map(|(path, bytes)| (path, format!("{:x}", Sha256::digest(bytes))))
+    .map(|(path, bytes)| (path, hex::encode(Sha256::digest(bytes))))
     .collect();
   stable_hash_value(&serde_json::json!({ "manifest": &template.manifest, "files": files }))
 }

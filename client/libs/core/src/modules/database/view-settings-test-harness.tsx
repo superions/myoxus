@@ -17,7 +17,7 @@ import { type FrameworkProvider, FrameworkRoot, LiveData } from "@myoxus/infra";
 import { ConfirmModalProvider } from "@myoxus/ui-facade";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { render } from "@testing-library/react";
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 
 import { DatabaseConflictProvider } from "./presence/conflict-controller";
 import { record as defaultRecord } from "./test-fixtures";
@@ -76,23 +76,25 @@ export function renderDatabaseViewSettings(options: {
     ...options.effectiveState,
   };
   const customGql = options.gql;
-  const gql = vi.fn((request: { mutation?: unknown; query?: unknown }) => {
-    const operation = request.query ?? request.mutation;
-    if (customGql) return customGql(request);
-    if (operation === updateDatabaseViewMutation) {
-      return { updateDatabaseView: view };
-    }
-    if (operation === upsertDatabaseViewUserStateMutation) {
-      return { upsertDatabaseViewUserState: { editRevision: 2 } };
-    }
-    if (operation === resetDatabaseViewUserStateMutation) {
-      return { resetDatabaseViewUserState: true };
-    }
-    if (operation === saveDatabaseViewUserStateMutation) {
-      return { saveDatabaseViewUserState: view };
-    }
-    return {};
-  });
+  const gql: Mock = vi.fn(
+    (request: { mutation?: unknown; query?: unknown }) => {
+      const operation = request.query ?? request.mutation;
+      if (customGql) return customGql(request);
+      if (operation === updateDatabaseViewMutation) {
+        return { updateDatabaseView: view };
+      }
+      if (operation === upsertDatabaseViewUserStateMutation) {
+        return { upsertDatabaseViewUserState: { editRevision: 2 } };
+      }
+      if (operation === resetDatabaseViewUserStateMutation) {
+        return { resetDatabaseViewUserState: true };
+      }
+      if (operation === saveDatabaseViewUserStateMutation) {
+        return { saveDatabaseViewUserState: view };
+      }
+      return {};
+    },
+  );
   const tagService =
     options.tagService ??
     ({
@@ -109,10 +111,10 @@ export function renderDatabaseViewSettings(options: {
       return undefined;
     },
   } as unknown as FrameworkProvider;
-  const onChanged = vi.fn(async () => {});
-  const onClose = vi.fn();
-  const onEditScopeChange = vi.fn();
-  const onEffectiveStateChanged = vi.fn(async () => {});
+  const onChanged: Mock = vi.fn(async () => {});
+  const onClose: Mock = vi.fn();
+  const onEditScopeChange: Mock = vi.fn();
+  const onEffectiveStateChanged: Mock = vi.fn(async () => {});
 
   render(
     <FrameworkRoot framework={framework}>

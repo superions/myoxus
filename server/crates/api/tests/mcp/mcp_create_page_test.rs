@@ -1294,7 +1294,7 @@ impl WorkspaceDocumentBroadcastPublisher for RecordingBroadcastPublisher {
   async fn publish(&self, workspace_id: Uuid, document_key: &str, update: &[u8], editor: Uuid) -> Result<(), String> {
     if self
       .failures_remaining
-      .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| remaining.checked_sub(1))
+      .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| remaining.checked_sub(1))
       .is_ok()
     {
       return Err("injected transport failure".to_string());

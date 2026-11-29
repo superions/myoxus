@@ -71,7 +71,7 @@ describe("Virgultum outline parity", () => {
     }
   });
 
-  test("removes only the duplicate Workbench consumer and preserves Share and Peek", () => {
+  test("removes the duplicate Workbench consumer and preserves Share outline parity", () => {
     const detailPage = readSource(
       "client/libs/core/src/desktop/pages/workspace/detail-page/detail-page.tsx",
     );
@@ -81,9 +81,6 @@ describe("Virgultum outline parity", () => {
     const sharePage = readSource(
       "client/libs/core/src/desktop/pages/workspace/share/share-page.tsx",
     );
-    const peekView = readSource(
-      "client/libs/core/src/modules/peek-view/view/doc-preview/doc-peek-view.tsx",
-    );
     const viewer = readSource(
       "client/libs/core/src/editor/outline-viewer/editor-outline-viewer.tsx",
     );
@@ -91,6 +88,17 @@ describe("Virgultum outline parity", () => {
     expect(detailPage).not.toContain("EditorOutlineViewer");
     expect(documentSidecards).toContain("DocumentOutlineToolBody");
     expect(sharePage).toContain("EditorOutlineViewer");
+    expect(viewer).toContain("export const EditorOutlineViewer");
+  });
+
+  test("preserves Doc Peek View outline parity", () => {
+    const peekView = readSource(
+      "client/libs/core/src/modules/peek-view/view/doc-preview/doc-peek-view.tsx",
+    );
+    const viewer = readSource(
+      "client/libs/core/src/editor/outline-viewer/editor-outline-viewer.tsx",
+    );
+
     expect(peekView).toContain("EditorOutlineViewer");
     expect(viewer).toContain("export const EditorOutlineViewer");
   });

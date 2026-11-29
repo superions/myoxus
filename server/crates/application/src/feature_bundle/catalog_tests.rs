@@ -102,7 +102,7 @@ fn database(id: &str) -> (DatabaseTemplateDefinitionSource, DatabaseTemplateCata
   entry.definitions = vec![DatabaseTemplateFileReference {
     version: definition.version.clone(),
     path: format!("{id}/1.0.0.yaml"),
-    sha256: format!("{:x}", Sha256::digest(serde_json::to_vec(&definition).unwrap())),
+    sha256: hex::encode(Sha256::digest(serde_json::to_vec(&definition).unwrap())),
     selections,
   }];
   (definition, entry)
@@ -147,7 +147,7 @@ fn bundle(id: &str, version: &str, base: bool, include_assets: bool) -> Captured
     id: "databases".into(),
     kind: FeatureComponentKind::DatabaseCatalog,
     path: "databases/catalog.yaml".into(),
-    sha256: format!("{:x}", Sha256::digest(&files["databases/catalog.yaml"])),
+    sha256: hex::encode(Sha256::digest(&files["databases/catalog.yaml"])),
     native_identity: None,
     artwork: None,
   }];
@@ -180,11 +180,7 @@ fn bundle(id: &str, version: &str, base: bool, include_assets: bool) -> Captured
     for entry in &catalog.packages {
       for reference in &entry.definitions {
         let bytes = std::fs::read(root.join(&reference.path)).unwrap();
-        assert_eq!(
-          format!("{:x}", Sha256::digest(&bytes)),
-          reference.sha256,
-          "real source pin"
-        );
+        assert_eq!(hex::encode(Sha256::digest(&bytes)), reference.sha256, "real source pin");
         let package: AssistantPackageSource =
           myoxus_contracts::config_document::decode_typed_yaml_document(std::str::from_utf8(&bytes).unwrap()).unwrap();
         files.insert(format!("assistants/{}", reference.path), bytes);
@@ -231,7 +227,7 @@ fn bundle(id: &str, version: &str, base: bool, include_assets: bool) -> Captured
       id: "assistants".into(),
       kind: FeatureComponentKind::AssistantCatalog,
       path: "assistants/catalog.yaml".into(),
-      sha256: format!("{:x}", Sha256::digest(&files["assistants/catalog.yaml"])),
+      sha256: hex::encode(Sha256::digest(&files["assistants/catalog.yaml"])),
       native_identity: None,
       artwork: None,
     });
@@ -268,7 +264,7 @@ fn bundle(id: &str, version: &str, base: bool, include_assets: bool) -> Captured
           id: declared.id.clone(),
           kind: declared.kind,
           path: declared.path.clone(),
-          sha256: format!("{:x}", Sha256::digest(&bytes)),
+          sha256: hex::encode(Sha256::digest(&bytes)),
           native_identity: Some(FeatureBundleIdentity {
             id: native_id.into(),
             version: native_version.into(),
@@ -318,7 +314,7 @@ fn bundle(id: &str, version: &str, base: bool, include_assets: bool) -> Captured
     components,
     files: files
       .iter()
-      .map(|(path, bytes)| (path.clone(), format!("{:x}", Sha256::digest(bytes))))
+      .map(|(path, bytes)| (path.clone(), hex::encode(Sha256::digest(bytes))))
       .collect(),
     links,
     exports,
@@ -427,12 +423,12 @@ fn refresh(bundle: &mut CapturedFeatureBundle) {
     }
   }
   for component in &mut inventory.manifest.components {
-    component.sha256 = format!("{:x}", Sha256::digest(&inventory.files[&component.path]));
+    component.sha256 = hex::encode(Sha256::digest(&inventory.files[&component.path]));
   }
   inventory.manifest.files = inventory
     .files
     .iter()
-    .map(|(path, bytes)| (path.clone(), format!("{:x}", Sha256::digest(bytes))))
+    .map(|(path, bytes)| (path.clone(), hex::encode(Sha256::digest(bytes))))
     .collect();
   bundle.archive = FeatureArchive::new(serde_json::to_vec(&inventory.manifest).unwrap());
   bundle.inventory = inventory.validate().unwrap();
@@ -681,12 +677,12 @@ fn explicit_base_optional_and_retained_frames_have_distinct_native_selection() {
     serde_json::to_vec(&next.assistants["assistants"].catalog).unwrap(),
   );
   for component in &mut inventory.manifest.components {
-    component.sha256 = format!("{:x}", Sha256::digest(&inventory.files[&component.path]));
+    component.sha256 = hex::encode(Sha256::digest(&inventory.files[&component.path]));
   }
   inventory.manifest.files = inventory
     .files
     .iter()
-    .map(|(path, bytes)| (path.clone(), format!("{:x}", Sha256::digest(bytes))))
+    .map(|(path, bytes)| (path.clone(), hex::encode(Sha256::digest(bytes))))
     .collect();
   next.archive = FeatureArchive::new(serde_json::to_vec(&inventory.manifest).unwrap());
   next.inventory = inventory.validate().unwrap();

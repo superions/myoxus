@@ -120,7 +120,7 @@ async fn source_in(conn: &mut PgConnection, event: Uuid) -> RepoResult<Option<So
     "timing":timing.as_ref().map(|timing|serde_json::json!({"id":timing.id,"revision":timing.revision,"zone":String::from(timing.zone),"lifecycle":timing.lifecycle,"paused":timing.paused_at,"pauses":timing.pauses,"end":timing.ends_before,"rule":timing.rule,"blocked":timing.blocked_reason})),
     "parentCancelled":parent_cancelled,"parentTiming":parent_timing.as_ref().map(|timing|serde_json::json!([timing.id,timing.revision,timing.paused_at,timing.ends_before,timing.pauses])),
     "exceptions":exceptions.iter().map(|instance|serde_json::json!([instance.instance_start,instance.instance_end,instance.is_cancelled,instance.override_payload,child_ids.get(&instance.instance_start)])).collect::<Vec<_>>()});
-  let fingerprint = format!("{:x}", Sha256::digest(serde_json::to_vec(&signature).map_err(storage)?));
+  let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&signature).map_err(storage)?));
   Ok(Some(Source {
     event,
     timing,
@@ -157,10 +157,9 @@ fn definition_fingerprint(source: &Source, definition: &sqlx::postgres::PgRow) -
     definition.get::<i32, _>("minutes_before"),
     definition.get::<DateTime<Utc>, _>("scheduled_for")
   ]);
-  Ok(format!(
-    "{:x}",
-    Sha256::digest(serde_json::to_vec(&value).map_err(storage)?)
-  ))
+  Ok(hex::encode(Sha256::digest(
+    serde_json::to_vec(&value).map_err(storage)?,
+  )))
 }
 
 fn suppresses_accepted(source: &Source, key: DateTime<Utc>) -> RepoResult<bool> {

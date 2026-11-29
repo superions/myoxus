@@ -198,12 +198,13 @@ placement, update order and rollback behavior explicitly.
 
 ## Services in `docker-compose.selfhost.yml`
 
-| Service    | Image                                                              | Role                                                                               |
-| ---------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| `postgres` | `pgvector/pgvector:pg16`                                           | Primary database                                                                   |
-| `redis`    | `valkey/valkey:9`                                                  | Valkey 9 (Redis-compatible) session/cache/queue/locking                            |
-| `api`      | Built from `build/server/Dockerfile` or the published server image | Myoxus Rust API server                                                             |
-| `frontend` | `${MYOXUS_NGINX_IMAGE}`                                            | Operator-owned Nginx serving materialized Web/Admin files and proxying API traffic |
+| Service    | Image                                                              | Role                                                                                     |
+| ---------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `postgres` | `pgvector/pgvector:pg16` (overridable via `POSTGRES_IMAGE_TAG`)    | Primary database (default `pg16`; `0.8.7-pg18-trixie` opt-in with `POSTGRES_DATA_MOUNT`) |
+| `redis`    | `valkey/valkey:9`                                                  | Valkey 9 (Redis-compatible) session/cache/queue/locking                                  |
+| `verapdf`  | `verapdf/rest:v1.30.4@sha256:09ce9242...` (profile `pdfa`)         | Optional digest-pinned PDF/A validator (`MYOXUS_VERAPDF_IMAGE`)                          |
+| `api`      | Built from `build/server/Dockerfile` or the published server image | Myoxus Rust API server                                                                   |
+| `frontend` | `${MYOXUS_NGINX_IMAGE}`                                            | Operator-owned Nginx serving materialized Web/Admin files and proxying API traffic       |
 
 Startup order is enforced via `depends_on` health checks:
 `postgres` + `redis` → `api` → `frontend`.
@@ -217,37 +218,39 @@ migration runner before readiness can pass.
 
 The compose file uses shell environment variables (with defaults) to control container behavior. You can pass them on the command line or export them in your shell.
 
-| Variable                         | Default                                | Description                                                                                                                                                                          |
-| -------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POSTGRES_USER`                  | `myoxus`                               | PostgreSQL user                                                                                                                                                                      |
-| `POSTGRES_PASSWORD`              | `myoxus`                               | Development-only value used by the wrapper when creating a missing password secret                                                                                                   |
-| `MYOXUS_POSTGRES_PASSWORD_FILE`  | `./runtime-secrets/postgres_password`  | Host file used as the PostgreSQL password secret                                                                                                                                     |
-| `MYOXUS_CRYPTO_PRIVATE_KEY_FILE` | `./runtime-secrets/crypto_private_key` | Host file used as the application crypto secret                                                                                                                                      |
-| `POSTGRES_DB`                    | `myoxus`                               | Database name                                                                                                                                                                        |
-| `POSTGRES_PORT`                  | `5432`                                 | Host port for PostgreSQL                                                                                                                                                             |
-| `POSTGRES_DATA_VOLUME`           | `myoxus-postgres-data`                 | Docker volume for Postgres data                                                                                                                                                      |
-| `REDIS_PORT`                     | `6379`                                 | Host port for Redis                                                                                                                                                                  |
-| `REDIS_DATA_VOLUME`              | `myoxus-redis-data`                    | Docker volume for Redis data                                                                                                                                                         |
-| `RUN_MODE`                       | `development`                          | Config mode: loads `server/config/${RUN_MODE}.yaml` if present                                                                                                                       |
-| `MYOXUS_SERVER_PORT`             | `3001`                                 | API listen port inside container                                                                                                                                                     |
-| `MYOXUS_PUBLIC_PORT`             | `3001`                                 | API port exposed on the host                                                                                                                                                         |
-| `MYOXUS_SERVER_ORIGIN`           | `http://192.168.30.10:3010`            | Public URL override. **This default is a local development address. MUST be set to your real public URL in production.**                                                             |
-| `MYOXUS_API_USER`                | `1000:1000`                            | UID:GID for API container process                                                                                                                                                    |
-| `MYOXUS_DATA_DIR`                | `./data`                               | Host directory for all runtime data (storage, logs, git-sync). Mounted at `/opt/myoxus/data` inside the container.                                                                   |
-| `MYOXUS_RUNTIME_CONFIG_DIR`      | `./runtime-config`                     | Writable host directory mounted at `/opt/myoxus/runtime-config`; contains the Admin writeback mirror                                                                                 |
-| `MYOXUS_TEMPLATE_HOST_DIR`       | `./templates`                          | Complete template root mounted read-only at `/opt/myoxus/templates`                                                                                                                  |
-| `MYOXUS_STORAGE_ROOT`            | `/opt/myoxus/data/storage`             | Blob storage path inside container (override if using custom layout)                                                                                                                 |
-| `MYOXUS_LOG_FILE_PATH`           | `/opt/myoxus/data/logs/myoxus.log`     | Log file path inside container                                                                                                                                                       |
-| `MYOXUS_GIT_SYNC_REPO_BASE_DIR`  | `/opt/myoxus/data/git-sync`            | Git-sync mirror repo directory inside container                                                                                                                                      |
-| `MYOXUS_FRONTEND_PORT`           | `3010`                                 | Public frontend port exposed on the host                                                                                                                                             |
-| `CARGO_BUILD_JOBS`               | `8`                                    | Cargo parallelism for source-built API images. Lower this on memory-constrained hosts; higher values require a dedicated builder or explicit host approval (dev-01: 16; dev-02: 24). |
-| `MYOXUS_FRONTEND_ASSET_ROOT`     | `./runtime-frontends/current`          | Materialized Web/Admin/deployment directory mounted read-only in Nginx                                                                                                               |
-| `MYOXUS_NGINX_IMAGE`             | `nginx:stable-alpine`                  | Operator-selected Nginx image, updated independently from Myoxus                                                                                                                     |
-| `MYOXUS_FRONTEND_BASE_PATH`      | _(empty)_                              | Optional base path prefix (e.g. `/myoxus`)                                                                                                                                           |
-| `MYOXUS_STYLE_HOST_DIR`          | `../../client/branding`                | Host directory for operator branding assets; writable by API and read-only in Nginx                                                                                                  |
-| `POSTGRES_IMAGE_TAG`             | `pg16`                                 | PostgreSQL image tag (e.g. `pg16`, `pg17`)                                                                                                                                           |
-| `REDIS_IMAGE`                    | `valkey/valkey:${REDIS_IMAGE_TAG:-9}`  | Full Valkey/Redis-compatible image override (e.g. `valkey/valkey:9-alpine`, `redis:8`, or a mirrored digest)                                                                         |
-| `REDIS_IMAGE_TAG`                | `9`                                    | Valkey image tag used when `REDIS_IMAGE` is unset (e.g. `9`, `9-alpine`)                                                                                                             |
+| Variable                         | Default                                                                                        | Description                                                                                                                                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POSTGRES_USER`                  | `myoxus`                                                                                       | PostgreSQL user                                                                                                                                                                      |
+| `POSTGRES_PASSWORD`              | `myoxus`                                                                                       | Development-only value used by the wrapper when creating a missing password secret                                                                                                   |
+| `MYOXUS_POSTGRES_PASSWORD_FILE`  | `./runtime-secrets/postgres_password`                                                          | Host file used as the PostgreSQL password secret                                                                                                                                     |
+| `MYOXUS_CRYPTO_PRIVATE_KEY_FILE` | `./runtime-secrets/crypto_private_key`                                                         | Host file used as the application crypto secret                                                                                                                                      |
+| `POSTGRES_DB`                    | `myoxus`                                                                                       | Database name                                                                                                                                                                        |
+| `POSTGRES_PORT`                  | `5432`                                                                                         | Host port for PostgreSQL                                                                                                                                                             |
+| `POSTGRES_DATA_VOLUME`           | `myoxus-postgres-data`                                                                         | Docker volume for Postgres data                                                                                                                                                      |
+| `REDIS_PORT`                     | `6379`                                                                                         | Host port for Redis                                                                                                                                                                  |
+| `REDIS_DATA_VOLUME`              | `myoxus-redis-data`                                                                            | Docker volume for Redis data                                                                                                                                                         |
+| `RUN_MODE`                       | `development`                                                                                  | Config mode: loads `server/config/${RUN_MODE}.yaml` if present                                                                                                                       |
+| `MYOXUS_SERVER_PORT`             | `3001`                                                                                         | API listen port inside container                                                                                                                                                     |
+| `MYOXUS_PUBLIC_PORT`             | `3001`                                                                                         | API port exposed on the host                                                                                                                                                         |
+| `MYOXUS_SERVER_ORIGIN`           | `http://192.168.30.10:3010`                                                                    | Public URL override. **This default is a local development address. MUST be set to your real public URL in production.**                                                             |
+| `MYOXUS_API_USER`                | `1000:1000`                                                                                    | UID:GID for API container process                                                                                                                                                    |
+| `MYOXUS_DATA_DIR`                | `./data`                                                                                       | Host directory for all runtime data (storage, logs, git-sync). Mounted at `/opt/myoxus/data` inside the container.                                                                   |
+| `MYOXUS_RUNTIME_CONFIG_DIR`      | `./runtime-config`                                                                             | Writable host directory mounted at `/opt/myoxus/runtime-config`; contains the Admin writeback mirror                                                                                 |
+| `MYOXUS_TEMPLATE_HOST_DIR`       | `./templates`                                                                                  | Complete template root mounted read-only at `/opt/myoxus/templates`                                                                                                                  |
+| `MYOXUS_STORAGE_ROOT`            | `/opt/myoxus/data/storage`                                                                     | Blob storage path inside container (override if using custom layout)                                                                                                                 |
+| `MYOXUS_LOG_FILE_PATH`           | `/opt/myoxus/data/logs/myoxus.log`                                                             | Log file path inside container                                                                                                                                                       |
+| `MYOXUS_GIT_SYNC_REPO_BASE_DIR`  | `/opt/myoxus/data/git-sync`                                                                    | Git-sync mirror repo directory inside container                                                                                                                                      |
+| `MYOXUS_FRONTEND_PORT`           | `3010`                                                                                         | Public frontend port exposed on the host                                                                                                                                             |
+| `CARGO_BUILD_JOBS`               | `8`                                                                                            | Cargo parallelism for source-built API images. Lower this on memory-constrained hosts; higher values require a dedicated builder or explicit host approval (dev-01: 16; dev-02: 16). |
+| `MYOXUS_FRONTEND_ASSET_ROOT`     | `./runtime-frontends/current`                                                                  | Materialized Web/Admin/deployment directory mounted read-only in Nginx                                                                                                               |
+| `MYOXUS_NGINX_IMAGE`             | `nginx:stable-alpine`                                                                          | Operator-selected Nginx image, updated independently from Myoxus                                                                                                                     |
+| `MYOXUS_VERAPDF_IMAGE`           | `verapdf/rest:v1.30.4@sha256:09ce9242f5ea27bfb464334cee5e984ef50d7b1f6f7d7e51fe6e933cfdd8d49d` | Digest-pinned optional PDF/A validator image (`--profile pdfa`)                                                                                                                      |
+| `MYOXUS_FRONTEND_BASE_PATH`      | _(empty)_                                                                                      | Optional base path prefix (e.g. `/myoxus`)                                                                                                                                           |
+| `MYOXUS_STYLE_HOST_DIR`          | `../../client/branding`                                                                        | Host directory for operator branding assets; writable by API and read-only in Nginx                                                                                                  |
+| `POSTGRES_IMAGE_TAG`             | `pg16`                                                                                         | PostgreSQL image tag (e.g. `pg16`, `pg17`, or `0.8.7-pg18-trixie`)                                                                                                                   |
+| `POSTGRES_DATA_MOUNT`            | `/var/lib/postgresql/data`                                                                     | In-container mount path for `POSTGRES_DATA_VOLUME`. Keep `/var/lib/postgresql/data` for PostgreSQL 16/17; set `/var/lib/postgresql` when opting into PostgreSQL 18+.                 |
+| `REDIS_IMAGE`                    | `valkey/valkey:${REDIS_IMAGE_TAG:-9}`                                                          | Full Valkey/Redis-compatible image override (e.g. `valkey/valkey:9-alpine`, `redis:8`, or a mirrored digest)                                                                         |
+| `REDIS_IMAGE_TAG`                | `9`                                                                                            | Valkey image tag used when `REDIS_IMAGE` is unset (e.g. `9`, `9-alpine`)                                                                                                             |
 
 For production deployments, set `RUN_MODE=production` explicitly.
 
@@ -410,6 +413,37 @@ Log files on the host are at `${MYOXUS_DATA_DIR}/logs/` (default: `build/server/
 
 Database migrations run automatically during API startup. The API remains
 unready until migration validation completes.
+
+### PostgreSQL major upgrade (`pg16` → `pg18`)
+
+The selfhost Compose and Swarm stacks intentionally default to `pgvector/pgvector:pg16`
+mounted at `/var/lib/postgresql/data` so existing PG 16 volumes stay compatible
+across Myoxus releases. Ephemeral CI/test stacks already validate against
+`pgvector/pgvector:0.8.7-pg18-trixie`.
+
+PostgreSQL 18 official container images store `PGDATA` under
+`/var/lib/postgresql/18/docker` and require mounting the persistent volume at
+`/var/lib/postgresql` rather than `/var/lib/postgresql/data`. Upgrading from
+PG 16 to PG 18 requires an explicit logical dump/restore window:
+
+1. Quiesce writes (`docker compose ... stop api`) and create a verified full
+   checkpoint (`myoxus-cli backup create` + blob and PDF-font backup) plus a
+   logical SQL dump (`pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom`)
+   before touching the volume.
+2. Stop `postgres` and provision a fresh PG 18 data volume or directory (keep
+   the PG 16 volume untouched until the restored PG 18 instance passes readiness
+   and verification).
+3. Set both environment overrides in the operator environment file:
+
+   ```bash
+   export POSTGRES_IMAGE_TAG=0.8.7-pg18-trixie
+   export POSTGRES_DATA_MOUNT=/var/lib/postgresql
+   ```
+
+4. Start only `postgres`, restore the verified logical dump into the empty PG 18
+   database, and run `ANALYZE`.
+5. Start `api` and `frontend`, confirm `/health` readiness and application
+   smoke checks, and only then retire the old PG 16 volume.
 
 ---
 

@@ -28,7 +28,7 @@ services:
     volumes:
       - type: bind
         source: ${MYOXUS_SWARM_STATE_ROOT:?Set MYOXUS_SWARM_STATE_ROOT to an absolute path on the labelled state node}/postgres
-        target: /var/lib/postgresql/data
+        target: ${POSTGRES_DATA_MOUNT:-/var/lib/postgresql/data}
     networks:
       - internal
     stop_grace_period: 60s

@@ -128,7 +128,7 @@ pub fn compute_builtin_expected_hash(slug: &str, builder_version: u32, locale: &
   h.update(builder_version.to_string().as_bytes());
   h.update(b"|");
   h.update(locale.as_bytes());
-  format!("{:x}", h.finalize())
+  hex::encode(h.finalize())
 }
 
 /// Lifecycle status of a template catalog entry.

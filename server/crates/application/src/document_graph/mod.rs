@@ -1161,7 +1161,7 @@ fn map_yjs_link_kind(kind: yjs::DocumentReferenceLinkKind) -> DocumentGraphLinkK
 fn params_key(value: &Value) -> String {
   let serialized = serde_json::to_vec(value).unwrap_or_default();
   let digest = Sha256::digest(serialized);
-  format!("{digest:x}")
+  hex::encode(digest)
 }
 
 fn canonical_json(value: Value) -> Value {

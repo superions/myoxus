@@ -3,9 +3,11 @@ import { Entity, LiveData } from "@myoxus/infra";
 
 import type { WorkspaceServerService } from "../../server";
 import type { WorkspaceService } from "../../workspace";
-import type { QuickSearchSession } from "../providers/quick-search-provider";
-import type { QuickSearchGroup } from "../types/group";
-import type { QuickSearchItem } from "../types/item";
+import type {
+  QuickSearchGroup,
+  QuickSearchItem,
+  QuickSearchSession,
+} from "../contracts";
 import {
   databaseRowRoute,
   findDatabaseRows,

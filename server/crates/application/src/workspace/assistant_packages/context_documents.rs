@@ -22,18 +22,16 @@ fn context_permission_error(message: &str) -> DatabaseServiceError {
 }
 
 pub fn context_documents_digest(plan: &AssistantPreparedContextDocuments) -> String {
-  format!(
-    "{:x}",
-    Sha256::digest(serde_json::to_vec(&(plan.actor_id, plan)).expect("typed contextual review"))
-  )
+  hex::encode(Sha256::digest(
+    serde_json::to_vec(&(plan.actor_id, plan)).expect("typed contextual review"),
+  ))
 }
 pub fn context_documents_admission(plan: &AssistantPreparedContextDocuments) -> ContextDocumentAdmission {
   // The existing container has no creation effects. A metadata-only managed
   // upgrade changes its write fence, never the original document fingerprint.
-  let effects_digest = format!(
-    "{:x}",
-    Sha256::digest(serde_json::to_vec(&(&plan.target, &plan.documents, &plan.folder)).expect("typed document effects"))
-  );
+  let effects_digest = hex::encode(Sha256::digest(
+    serde_json::to_vec(&(&plan.target, &plan.documents, &plan.folder)).expect("typed document effects"),
+  ));
   ContextDocumentAdmission {
     installation: plan.installation.clone(),
     effects_digest,

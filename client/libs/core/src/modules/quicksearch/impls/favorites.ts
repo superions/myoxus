@@ -8,9 +8,11 @@ import type { FavoriteService } from "../../favorite";
 import type { WorkspaceServerService } from "../../server";
 import type { TagService } from "../../tag";
 import type { WorkspaceService } from "../../workspace";
-import type { QuickSearchSession } from "../providers/quick-search-provider";
-import type { QuickSearchGroup } from "../types/group";
-import type { QuickSearchItem } from "../types/item";
+import type {
+  QuickSearchGroup,
+  QuickSearchItem,
+  QuickSearchSession,
+} from "../contracts";
 import { databaseRoute, findDatabases } from "./database-discovery";
 
 const FAVORITE_RESULT_LIMIT = 6;

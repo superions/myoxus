@@ -911,7 +911,7 @@ fn insert_entry(
 fn entry_report(path: &str, bytes: &[u8]) -> VaultExportEntryReport {
   VaultExportEntryReport {
     path: path.to_string(),
-    sha256: format!("{:x}", Sha256::digest(bytes)),
+    sha256: hex::encode(Sha256::digest(bytes)),
     size_bytes: bytes.len(),
   }
 }
@@ -1077,7 +1077,7 @@ mod tests {
     .unwrap();
     assert_eq!(archive.entries.len(), 2);
     assert_eq!(archive.entries[0].path, "Unicode/Original.md");
-    assert_eq!(archive.entries[0].sha256, format!("{:x}", Sha256::digest(b"source")));
+    assert_eq!(archive.entries[0].sha256, hex::encode(Sha256::digest(b"source")));
     let mut zip = zip::ZipArchive::new(Cursor::new(archive.bytes)).unwrap();
     let names = (0..zip.len())
       .map(|index| zip.by_index(index).unwrap().name().unwrap().into_owned())

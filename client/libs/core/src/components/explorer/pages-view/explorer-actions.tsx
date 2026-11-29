@@ -278,7 +278,7 @@ export const listQuickActions = quickActions.filter(
 );
 
 const DocInfo = ({ docId }: { docId: string }) => {
-  const t = useI18n();
+  const i18n = useI18n();
   const workspaceDialogService = useService(WorkspaceDialogService);
   return (
     <UI.MenuItem
@@ -290,7 +290,7 @@ const DocInfo = ({ docId }: { docId: string }) => {
       }}
       prefixIcon={<InformationIcon />}
     >
-      {t["com.myoxus.page-properties.page-info.view"]()}
+      {i18n["com.myoxus.page-properties.page-info.view"]()}
     </UI.MenuItem>
   );
 };
@@ -298,7 +298,7 @@ const DocInfo = ({ docId }: { docId: string }) => {
 /** Overflow menu items for document rows and cards in the unified explorer. */
 export const MoreMenuContent = (props: { docId: string }) => {
   const { docId } = props;
-  const t = useI18n();
+  const i18n = useI18n();
   const fav = useService(CompatibleFavoriteItemsAdapter);
   const wb = useService(WorkbenchService).workbench;
   const doc = useLiveData(useService(DocsService).list.doc$(docId));
@@ -317,7 +317,7 @@ export const MoreMenuContent = (props: { docId: string }) => {
         }}
         prefixIcon={<IsFavoriteIcon favorite={starred} />}
       >
-        {t[
+        {i18n[
           starred
             ? "com.myoxus.favoritePageOperation.remove"
             : "com.myoxus.favoritePageOperation.add"
@@ -328,14 +328,14 @@ export const MoreMenuContent = (props: { docId: string }) => {
         onClick={() => openAt("new-tab")}
         prefixIcon={<OpenInNewIcon />}
       >
-        {t["com.myoxus.workbench.tab.page-menu-open"]()}
+        {i18n["com.myoxus.workbench.tab.page-menu-open"]()}
       </UI.MenuItem>
       {BUILD_CONFIG.isElectron ? (
         <UI.MenuItem
           onClick={() => openAt("tail")}
           prefixIcon={<SplitViewIcon />}
         >
-          {t["com.myoxus.workbench.split-view.page-menu-open"]()}
+          {i18n["com.myoxus.workbench.split-view.page-menu-open"]()}
         </UI.MenuItem>
       ) : null}
       <UI.MenuItem
@@ -345,7 +345,7 @@ export const MoreMenuContent = (props: { docId: string }) => {
         }}
         prefixIcon={<DuplicateIcon />}
       >
-        {t["com.myoxus.header.option.duplicate"]()}
+        {i18n["com.myoxus.header.option.duplicate"]()}
       </UI.MenuItem>
       <WorkspaceContentOperationMenuItems
         selection={{
@@ -360,13 +360,13 @@ export const MoreMenuContent = (props: { docId: string }) => {
         disabled={!canTrash}
         onClick={() =>
           doc &&
-          askTrashModal(doc, t, openConfirmModal, async () => {
+          askTrashModal(doc, i18n, openConfirmModal, async () => {
             await moveToTrash(doc);
           })
         }
         prefixIcon={<DeleteIcon />}
       >
-        {t["com.myoxus.moveToTrash.title"]()}
+        {i18n["com.myoxus.moveToTrash.title"]()}
       </UI.MenuItem>
     </>
   );

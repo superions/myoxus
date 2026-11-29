@@ -115,7 +115,7 @@ async fn seed(pool: &PgPool, storage: &TempDir) -> Result<(Uuid, Uuid, String)> 
     .bind(template_id)
     .bind(path)
     .bind(key)
-    .bind(format!("{:x}", Sha256::digest(body)))
+    .bind(hex::encode(Sha256::digest(body)))
     .execute(pool)
     .await?;
   }

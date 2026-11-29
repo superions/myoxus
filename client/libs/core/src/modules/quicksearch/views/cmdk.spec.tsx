@@ -8,9 +8,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import type { QuickSearchItem } from "../types/item";
-import { CMDK } from "./cmdk";
-import { QuickSearchModal } from "./modal";
+import type { QuickSearchItem } from "../contracts";
+import { CMDK, QuickSearchModal } from "../palette-views";
 
 vi.mock("@myoxus/i18n", async (importActual) => {
   const actual = await importActual<Record<string, unknown>>();
@@ -22,6 +21,7 @@ vi.mock("@myoxus/i18n", async (importActual) => {
       "com.myoxus.common.operation-failed": () =>
         "com.myoxus.common.operation-failed",
       "com.myoxus.error.retry": () => "com.myoxus.error.retry",
+      "com.myoxus.keyboardShortcuts.quickSearch": () => "Quick search",
       "com.myoxus.loading": () => "com.myoxus.loading",
       "com.myoxus.search.results.open": () => "Open search results",
       t: (value: unknown) => {

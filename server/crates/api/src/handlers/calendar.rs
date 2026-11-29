@@ -14,7 +14,7 @@ use axum::{
   response::{Html, IntoResponse, Json},
 };
 use base64::Engine as _;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use myoxus_application::calendar::{CalendarEventUpsert, RsvpStatus};
 use myoxus_application::doc::DocSpaceKind;
 use myoxus_application::permission::{AccessController, WorkspaceResource};

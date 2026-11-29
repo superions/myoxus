@@ -7,7 +7,7 @@ import type { EditorHost } from "@virgultum/editor/std";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { resolveCreateMessageAttachments } from "./request-attachments";
-import { toTextStream } from "../engine";
+import { streamFetchSse, toTextStream } from "../engine";
 import { textToText } from "../engine";
 import type { CopilotClient } from "../engine";
 import { AIProvider } from "../engine";
@@ -263,6 +263,145 @@ describe("AI request stream lifecycle", () => {
     await vi.advanceTimersByTimeAsync(20);
     await rejected;
     expect(source.close).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("prefers fetchTextStream + streamFetchSse over legacy EventSource when fetchFile is wired", async () => {
+    const encoder = new TextEncoder();
+    const ssePayload = [
+      'event: retrieval-status\ndata: {"available":true}\n\n',
+      "data: Hello\n\n",
+      "data:  world\n\n",
+      "event: attachment\ndata: blob-9\n\n",
+      "event: done\ndata: {}\n\n",
+      "data: must-not-yield-after-done\n\n",
+    ];
+    let idx = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (idx < ssePayload.length) {
+          controller.enqueue(encoder.encode(ssePayload[idx++]));
+        } else {
+          controller.close();
+        }
+      },
+    });
+    const fetchFile = vi.fn(
+      async () =>
+        new Response(body, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        }),
+    );
+    const fetchTextStream = vi.fn(async () => fetchFile());
+    const chatTextStream = vi.fn(() => {
+      throw new Error(
+        "legacy EventSource must not be used when fetchFile exists",
+      );
+    });
+    const retrievalStatus = vi.fn();
+    const client = {
+      fetchFile,
+      eventSource: vi.fn(),
+      createMessage: vi.fn(async () => "msg-fetch"),
+      fetchTextStream,
+      chatTextStream,
+    } as unknown as CopilotClient;
+
+    const req = textToText({
+      client,
+      sessionId: "sess-fetch",
+      content: "stream via fetch",
+      stream: true,
+      streamTimeout: 5000,
+      onRetrievalStatus: retrievalStatus,
+    });
+    const chunks: string[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+
+    expect(fetchTextStream).toHaveBeenCalledOnce();
+    expect(chatTextStream).not.toHaveBeenCalled();
+    expect(retrievalStatus).toHaveBeenCalledExactlyOnceWith(true);
+    expect(chunks).toEqual(["Hello", " world", "blob-9"]);
+  });
+
+  test("streamFetchSse handles error frames, AbortSignal, and idle timeout with clean timer disposal", async () => {
+    vi.useFakeTimers();
+    const encoder = new TextEncoder();
+
+    // Structured error frame after partial output.
+    const errRes = new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(
+            encoder.encode(
+              'data: partial\n\nevent: error\ndata: {"code":"COPILOT_PROVIDER_SIDE_ERROR","message":"Upstream down"}\n\n',
+            ),
+          );
+          c.close();
+        },
+      }),
+      { status: 200 },
+    );
+    const errIter = streamFetchSse(errRes, { timeout: 5000 })[
+      Symbol.asyncIterator
+    ]();
+    expect(await errIter.next()).toEqual({
+      done: false,
+      value: { type: "message", data: "partial" },
+    });
+    await expect(errIter.next()).rejects.toThrow(
+      "COPILOT_PROVIDER_SIDE_ERROR: Upstream down",
+    );
+    expect(vi.getTimerCount()).toBe(0);
+
+    // AbortSignal wakeup on a stalled ReadableStream.
+    const abortCancel = vi.fn();
+    const abortController = new AbortController();
+    const stalledAbortRes = new Response(
+      new ReadableStream<Uint8Array>({ cancel: abortCancel }),
+      { status: 200 },
+    );
+    const abortIter = streamFetchSse(stalledAbortRes, {
+      signal: abortController.signal,
+      timeout: 5000,
+    })[Symbol.asyncIterator]();
+    const abortPending = expect(abortIter.next()).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    abortController.abort();
+    await abortPending;
+    expect(abortCancel).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Idle timeout resets on chunk arrival and fires when the next chunk stalls.
+    let pushChunk!: (text: string) => void;
+    const timeoutCancel = vi.fn();
+    const timeoutRes = new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          pushChunk = (text) => c.enqueue(encoder.encode(text));
+        },
+        cancel: timeoutCancel,
+      }),
+      { status: 200 },
+    );
+    const timeoutIter = streamFetchSse(timeoutRes, { timeout: 50 })[
+      Symbol.asyncIterator
+    ]();
+    const firstRead = timeoutIter.next();
+    await vi.advanceTimersByTimeAsync(30);
+    pushChunk("data: alive\n\n");
+    expect(await firstRead).toEqual({
+      done: false,
+      value: { type: "message", data: "alive" },
+    });
+    const stalledRead = expect(timeoutIter.next()).rejects.toThrow(
+      "Request timeout",
+    );
+    await vi.advanceTimersByTimeAsync(50);
+    await stalledRead;
+    expect(timeoutCancel).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
 });

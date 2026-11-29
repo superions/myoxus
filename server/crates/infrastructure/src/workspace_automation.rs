@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use async_trait::async_trait;
 #[cfg(test)]
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use myoxus_application::workspace_automation::webhook::{
   WorkspaceAutomationWebhookError, WorkspaceAutomationWebhookPort, WorkspaceAutomationWebhookRequest,
   WorkspaceAutomationWebhookResponse,

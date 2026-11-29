@@ -115,7 +115,7 @@ pub async fn seed_system_icc_profiles(
 
     let mut hasher = Sha256::new();
     hasher.update(profile.bytes);
-    let sha256 = format!("{:x}", hasher.finalize());
+    let sha256 = hex::encode(hasher.finalize());
     let blob_key = blob_store.put_icc_profile(&sha256, profile.bytes).await?;
 
     match repo

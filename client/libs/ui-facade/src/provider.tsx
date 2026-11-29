@@ -28,6 +28,7 @@ import {
   Button,
   Card,
   Checkbox,
+  CloseButton,
   Combobox,
   createTheme,
   type CSSVariablesResolver,
@@ -35,14 +36,18 @@ import {
   getDefaultZIndex,
   Divider,
   Drawer,
+  Highlight,
   MantineProvider,
+  Mark,
   Menu,
   Modal,
   MultiSelect,
   NavLink,
   Notification,
   NumberInput,
+  Pagination,
   PasswordInput,
+  PillsInput,
   Popover,
   Radio,
   SegmentedControl,
@@ -816,6 +821,16 @@ export const myoxusMantineTheme = createTheme({
         };
       },
     }),
+    CloseButton: CloseButton.extend({
+      defaultProps: {
+        radius: "md",
+      },
+      styles: {
+        root: {
+          color: cssVar("iconColor"),
+        },
+      },
+    }),
     Combobox: Combobox.extend({
       defaultProps: {
         radius: "md",
@@ -852,6 +867,23 @@ export const myoxusMantineTheme = createTheme({
           background: cssVar("backgroundPrimaryColor"),
         },
         title: modalTitleStyle,
+      },
+    }),
+    Highlight: Highlight.extend({
+      defaultProps: {
+        c: "myoxus-text-primary",
+        color: "myoxus",
+      },
+    }),
+    Mark: Mark.extend({
+      defaultProps: {
+        color: "myoxus",
+      },
+      styles: {
+        root: {
+          backgroundColor: MYOXUS_PRIMARY_SOFT_HOVER_BG,
+          color: MYOXUS_TEXT_PRIMARY,
+        },
       },
     }),
     Menu: Menu.extend({
@@ -953,7 +985,34 @@ export const myoxusMantineTheme = createTheme({
         label: controlLabelStyle,
       },
     }),
+    Pagination: Pagination.extend({
+      defaultProps: {
+        autoContrast: true,
+        color: "myoxus",
+        radius: "md",
+      },
+      styles: {
+        control: {
+          ...buttonTextStyle,
+          borderColor: MYOXUS_BORDER,
+        },
+        dots: {
+          color: MYOXUS_TEXT_SECONDARY,
+        },
+      },
+    }),
     PasswordInput: PasswordInput.extend({
+      defaultProps: {
+        radius: "md",
+      },
+      styles: {
+        description: controlDescriptionStyle,
+        error: controlDescriptionStyle,
+        input: controlInputStyle,
+        label: controlLabelStyle,
+      },
+    }),
+    PillsInput: PillsInput.extend({
       defaultProps: {
         radius: "md",
       },

@@ -332,7 +332,7 @@ fn inv_gql08_upload_logo_sanitizes_svg() {
     );
     let mut hasher = Sha256::new();
     hasher.update(stored.to_vec().as_slice());
-    let expected_sha = format!("{:x}", hasher.finalize());
+    let expected_sha = hex::encode(hasher.finalize());
     let stored_sha: String = sqlx::query_scalar(
       "SELECT sha256 FROM brand_assets WHERE scope = 'workspace' AND workspace_id = $1 AND slot = 'logo' AND variant = 'large' AND quality_class = 'print'",
     )
@@ -927,7 +927,7 @@ fn workspace_pdf_mutations_are_atomic_and_logo_captures_are_immutable() {
         assert!(response.get("errors").is_none(), "concurrent upload: {response}");
         // Resolver readback can observe the later committed writer; audit owns
         // each operation's actual immutable key and serialized previous key.
-        let hash = format!("{:x}",Sha256::digest(bytes));
+        let hash = hex::encode(Sha256::digest(bytes));
         let key:String=sqlx::query_scalar("SELECT new_value->>'blobKey' FROM admin_audit_log WHERE target_id=$1 AND event_key='document_branding.upload_logo' AND new_value->>'sha256'=$2")
           .bind(ws.to_string()).bind(hash).fetch_one(&pool).await.unwrap();
         assert_eq!(storage.operator().read(&key).await.unwrap().to_vec(),bytes,"committed writer bytes remain readable");

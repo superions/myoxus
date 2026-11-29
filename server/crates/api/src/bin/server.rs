@@ -6055,7 +6055,7 @@ mod tests {
   use myoxus_infrastructure::storage::StorageAdapter;
   use uuid::Uuid;
 
-  use super::{CopilotQueueHandler, cleanup_moved_source_blobs};
+  use super::cleanup_moved_source_blobs;
 
   #[tokio::test]
   async fn legacy_move_source_cleanup_rejects_foreign_workspace() {

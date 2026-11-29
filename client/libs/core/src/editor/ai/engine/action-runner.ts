@@ -5,7 +5,6 @@ import { NotificationProvider } from "@virgultum/editor/shared/services";
 import type { EditorHost } from "@virgultum/editor/std";
 import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
 import { Bound } from "@virgultum/editor/global/gfx";
-import { createElement } from "react";
 
 import type { AIItemGroupConfig } from "../conversation/types";
 import { chatI18n } from "../components/chat-i18n";
@@ -430,25 +429,21 @@ export function executeCopilotAction(
   panel.toggle(target, "generate");
 }
 
+const FREE_PROMPT_SPEC: CopilotActionSpec = {
+  id: "free-prompt",
+  group: "draft",
+  scopes: ["note", "canvas"],
+  label: "Ask AI",
+  testId: "action-free-prompt",
+  icon: "AiIcon",
+  actionKey: "chat",
+  promptKey: "Chat With Myoxus AI",
+  outputMode: "insert",
+};
+
 /** Builds default free-prompt panel config for Edgeless Space / Copilot Dock input. */
 export function buildDefaultPanelConfig(
   host: EditorHost,
 ): MyoxusAIPanelWidgetConfig {
-  const panel = host.std.getOptional(AIPanelControllerIdentifier);
-  return {
-    answerRenderer: (answer, state) =>
-      createElement("div", null, renderMarkdownAnswer(host, answer, state)),
-    generatingStateConfig: {
-      generatingIcon: "AiIcon",
-    },
-    finishStateConfig: {
-      responses: [],
-      actions: [],
-    },
-    errorStateConfig: {
-      login: () => AIProvider.slots.requestLogin.next(),
-      cancel: () => panel?.hide(),
-      responses: [],
-    },
-  };
+  return buildPanelConfigForAction(host, FREE_PROMPT_SPEC);
 }

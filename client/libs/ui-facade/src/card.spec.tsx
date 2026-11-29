@@ -33,6 +33,7 @@ import {
   FilterChip,
   FilterChipSegment,
   FilterChipTrigger,
+  ListViewToolbar,
   FilterChipValueSlot,
   FloatingActionDock,
   FloatingActionTrigger,
@@ -930,5 +931,49 @@ describe("Surface chrome facade primitives", () => {
     expect(trigger.className).not.toContain(
       "myoxus-ui-disclosure-card-trigger",
     );
+  });
+
+  test("ListViewToolbar composes primary/secondary slots and renders activeFilters row only when populated", () => {
+    const { rerender } = render(
+      <MyoxusUIProvider>
+        <ListViewToolbar
+          data-testid="list-toolbar"
+          search={<span>Search slot</span>}
+          scope={<span>Scope slot</span>}
+          filters={<span>Filters slot</span>}
+          sort={<span>Sort slot</span>}
+          meta={<span>12 items</span>}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const toolbar = screen.getByTestId("list-toolbar");
+    expect(toolbar.dataset.myoxusUiRole).toBe("list-view-toolbar");
+    expect(screen.getByText("Search slot")).toBeTruthy();
+    expect(screen.getByText("Scope slot")).toBeTruthy();
+    expect(screen.getByText("Filters slot")).toBeTruthy();
+    expect(screen.getByText("Sort slot")).toBeTruthy();
+    expect(screen.getByText("12 items")).toBeTruthy();
+    expect(
+      toolbar.querySelector(
+        '[data-myoxus-ui-role="list-view-toolbar-active-filters"]',
+      ),
+    ).toBeNull();
+
+    rerender(
+      <MyoxusUIProvider>
+        <ListViewToolbar
+          data-testid="list-toolbar"
+          search={<span>Search slot</span>}
+          activeFilters={<span>Tag: Release</span>}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const activeRow = toolbar.querySelector(
+      '[data-myoxus-ui-role="list-view-toolbar-active-filters"]',
+    );
+    expect(activeRow).not.toBeNull();
+    expect(screen.getByText("Tag: Release")).toBeTruthy();
   });
 });

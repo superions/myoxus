@@ -344,7 +344,7 @@ function OrganizeDocRow({
           }),
           confirmText: t["com.myoxus.moveToTrash.confirmModal.confirm"](),
           cancelText: t["com.myoxus.moveToTrash.confirmModal.cancel"](),
-          confirmButtonOptions: { variant: "error" },
+          confirmButtonOptions: { variant: "error" as const },
           onConfirm: () => {
             docRecord?.moveToTrash();
           },
@@ -467,7 +467,7 @@ function OrganizeCollectionRow({
             title: t["Delete"](),
             confirmText: t["Delete"](),
             cancelText: t["Cancel"](),
-            confirmButtonOptions: { variant: "error" },
+            confirmButtonOptions: { variant: "error" as const },
             onConfirm: () => {
               collectionService.deleteCollection(collectionId);
             },
@@ -585,7 +585,7 @@ function OrganizeTagRow({
             title: t["Delete"](),
             confirmText: t["Delete"](),
             cancelText: t["Cancel"](),
-            confirmButtonOptions: { variant: "error" },
+            confirmButtonOptions: { variant: "error" as const },
             onConfirm: () => {
               tagService.tagList.deleteTagPermanently(tagId);
             },
@@ -754,7 +754,9 @@ function OrganizeFolderBranch({
       icon={FolderClosedIcon}
       collapsed={collapsed}
       setCollapsed={setCollapsed}
-      onClick={() => setCollapsed(!collapsed)}
+      onClick={() => {
+        setCollapsed(!collapsed);
+      }}
       extractEmojiAsIcon
       renameable
       renaming={renaming}
@@ -1028,8 +1030,8 @@ export function StructureTreeOrganizeTree({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={t["com.myoxus.workspace-overview.public-status.globe"]()}
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
+      onClick={(ev) => ev.stopPropagation()}
+      onKeyDown={(ev) => ev.stopPropagation()}
     >
       <WebIcon />
     </a>

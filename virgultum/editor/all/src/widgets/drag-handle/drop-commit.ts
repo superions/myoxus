@@ -427,9 +427,8 @@ export function commitEdgelessDrop(ctx: Hit.DropCtx) {
     return void std.selection.clear(["block"]);
   }
   const firstId = snap.content[0]?.id;
-  const srcNote = firstId
-    ? U.findNoteBlockModel(st.getModelById(firstId)!)
-    : null;
+  const firstModel = firstId ? st.getModelById(firstId) : null;
+  const srcNote = firstModel ? U.findNoteBlockModel(firstModel) : null;
   const xywh = xy(M.DEFAULT_NOTE_WIDTH, M.DEFAULT_NOTE_HEIGHT);
   const pos = srcNote?.children[0]?.id === firstId ? "before" : "after";
   const nid = srcNote

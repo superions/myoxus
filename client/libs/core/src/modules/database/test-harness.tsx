@@ -51,7 +51,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, expect, vi, type Mock } from "vitest";
 import { SWRConfig } from "swr";
 
 import { WorkspaceDialogService } from "../dialogs";
@@ -210,7 +210,7 @@ export function renderDatabaseViewHost(
   const customGql = options.gql;
   const account$ = new LiveData({ id: "database-test-actor" });
   const personalStateAcknowledgements: number[] = [];
-  const gql = vi.fn(
+  const gql: Mock = vi.fn(
     (request: {
       mutation?: unknown;
       query?: unknown;
@@ -384,8 +384,8 @@ export function renderDatabaseViewHost(
       });
       if (visibleToolIds.length === 0) contextPanelOpen$.next(false);
     },
-    toggleToolCollapsed: vi.fn(),
-    moveTool: vi.fn(),
+    toggleToolCollapsed: vi.fn() as Mock,
+    moveTool: vi.fn() as Mock,
   };
   const contextPanelOpen$ = new LiveData(options.contextPanelOpen ?? false);
   const workbench = {
@@ -441,11 +441,13 @@ export function renderDatabaseViewHost(
       return undefined;
     },
   } as unknown as FrameworkProvider;
-  const onChanged = vi.fn(async () => {});
-  const onOpenDoc = vi.fn();
-  const onActiveViewChange = options.onActiveViewChange ?? vi.fn();
+  const onChanged: Mock = vi.fn(async () => {});
+  const onOpenDoc: Mock = vi.fn();
+  const onActiveViewChange: DatabaseViewHostProps["onActiveViewChange"] =
+    options.onActiveViewChange ?? (vi.fn() as Mock);
   const onCopyRowLink = options.onCopyRowLink;
-  const onCopyViewLink = options.onCopyViewLink ?? vi.fn(async () => true);
+  const onCopyViewLink: DatabaseViewHostProps["onCopyViewLink"] =
+    options.onCopyViewLink ?? (vi.fn(async () => true) as Mock);
 
   // Keep each fixture independent while retaining its cache across rerenders.
   const queryCache = new Map();

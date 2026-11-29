@@ -31,3 +31,6 @@ yjs                  = { path = "../yjs" }
 [dev-dependencies]
 tower.workspace = true
 yrs.workspace   = true
+
+[lints]
+workspace = true

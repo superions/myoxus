@@ -22,10 +22,9 @@ fn database_error(error: crate::database::DatabaseServiceError) -> WorkspaceAuto
   }
 }
 pub fn task_maintenance_digest(plan: &PreparedTaskMaintenance) -> WorkspaceAutomationResult<String> {
-  Ok(format!(
-    "{:x}",
-    Sha256::digest(serde_json::to_vec(plan).map_err(|_| invalid())?)
-  ))
+  Ok(hex::encode(Sha256::digest(
+    serde_json::to_vec(plan).map_err(|_| invalid())?,
+  )))
 }
 pub fn compile_maintenance_definition(
   plan: &PreparedTaskMaintenance,
@@ -36,7 +35,7 @@ pub fn compile_maintenance_definition(
     || source.source.format_version != 1
     || source.source.id != source.identity.id
     || source.source.version != source.identity.version
-    || format!("{:x}", Sha256::digest(&source.source_bytes)) != source.identity.digest
+    || hex::encode(Sha256::digest(&source.source_bytes)) != source.identity.digest
     || policy.max_actions_per_run < 2
     || source.source.nodes.len() != 3
     || source.source.capability_versions
@@ -162,10 +161,9 @@ impl WorkspaceAutomationService {
     if input.request_id.is_nil() {
       return Err(invalid());
     }
-    let fingerprint = format!(
-      "{:x}",
-      Sha256::digest(serde_json::to_vec(&(actor, workspace, &target, &input)).map_err(|_| invalid())?)
-    );
+    let fingerprint = hex::encode(Sha256::digest(
+      serde_json::to_vec(&(actor, workspace, &target, &input)).map_err(|_| invalid())?,
+    ));
     let run = if let Some(run) = self
       .repo
       .get_task_maintenance_request(actor, workspace, input.request_id)

@@ -17,3 +17,6 @@ path = "src/lib.rs"
 # in the agent report for P-PDF-TPL-02.
 [dev-dependencies]
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

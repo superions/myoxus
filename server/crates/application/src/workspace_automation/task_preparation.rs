@@ -10,10 +10,9 @@ fn invalid() -> WorkspaceAutomationServiceError {
   )
 }
 pub fn task_preparation_digest(plan: &PreparedTaskPreparation) -> WorkspaceAutomationResult<String> {
-  Ok(format!(
-    "{:x}",
-    Sha256::digest(serde_json::to_vec(plan).map_err(|_| invalid())?)
-  ))
+  Ok(hex::encode(Sha256::digest(
+    serde_json::to_vec(plan).map_err(|_| invalid())?,
+  )))
 }
 impl WorkspaceAutomationService {
   #[instrument(skip_all)]
@@ -451,12 +450,9 @@ impl WorkspaceAutomationService {
           return Err(invalid());
         };
         let wait_id = wait_id.clone();
-        let fingerprint = format!(
-          "{:x}",
-          Sha256::digest(
-            serde_json::to_vec(&(rule.id, rule.execution_revision, event, &plan.proposal)).map_err(|_| invalid())?
-          )
-        );
+        let fingerprint = hex::encode(Sha256::digest(
+          serde_json::to_vec(&(rule.id, rule.execution_revision, event, &plan.proposal)).map_err(|_| invalid())?,
+        ));
         Ok(Some((
           definition,
           Some(AcceptedTaskMaintenance {

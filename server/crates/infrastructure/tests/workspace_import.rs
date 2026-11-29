@@ -427,7 +427,7 @@ async fn stage_bytes(
     .create_upload_as(actor, selected_format)
     .await
     .expect("create upload");
-  let hash = format!("{:x}", Sha256::digest(&source));
+  let hash = hex::encode(Sha256::digest(&source));
   service
     .upload_part(actor, upload.import_id, 1, &hash, Bytes::from(source.clone()))
     .await

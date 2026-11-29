@@ -629,14 +629,17 @@ mod tests {
       std::env::set_var("MYOXUS__TLS__ADDITIONAL_CA_BUNDLE_PATH", "different.pem");
     }
     let conflict = load();
+    // SAFETY: serialized by ENV_LOCK in this configuration-only test.
     unsafe {
       std::env::remove_var("MYOXUS__TLS__ADDITIONAL_CA_BUNDLE_PATH");
     }
     assert!(conflict.is_err());
+    // SAFETY: serialized by ENV_LOCK in this configuration-only test.
     unsafe {
       std::env::set_var("MYOXUS__GIT_SYNC__HTTPS_CA_BUNDLE_PATH", "ca/env.pem");
     }
     let legacy_environment = load();
+    // SAFETY: serialized by ENV_LOCK in this configuration-only test.
     unsafe {
       std::env::remove_var("MYOXUS__GIT_SYNC__HTTPS_CA_BUNDLE_PATH");
     }
@@ -750,6 +753,7 @@ mod tests {
     fs::write(&db_secret, "secret-db\n").expect("database secret");
     fs::write(&crypto_secret, "secret-crypto\n").expect("crypto secret");
 
+    // SAFETY: ENV_LOCK serializes this configuration-only test with no concurrent env readers.
     unsafe {
       std::env::set_var("MYOXUS__OFFICE_TEST__VALUE", "environment");
       std::env::set_var(DATABASE_URL_FILE_ENV, &db_secret);
@@ -765,6 +769,7 @@ mod tests {
       .0
       .try_deserialize()
       .expect("deserialize source stack");
+    // SAFETY: ENV_LOCK serializes this configuration-only test; restore env before assertions.
     unsafe {
       std::env::remove_var("MYOXUS__OFFICE_TEST__VALUE");
       std::env::remove_var(DATABASE_URL_FILE_ENV);
@@ -864,6 +869,7 @@ mod tests {
 
     let resolved = build_source_stack(&paths, "development", RuntimeOverlayInput::ConfiguredPath)
       .and_then(|(config, _)| config.try_deserialize::<serde_json::Value>());
+    // SAFETY: ENV_LOCK serializes this configuration-only test; restore env before assertions.
     unsafe {
       std::env::remove_var("MYOXUS__OAUTH__PROVIDERS__OIDC__CLIENT_ID");
       std::env::remove_var("MYOXUS__OAUTH__PROVIDERS__OIDC__GROUP_DIRECTORY__CLIENT_SECRET");
@@ -920,8 +926,10 @@ mod tests {
     let environment = dir.path().join("environment");
     fs::write(&explicit, "postgres://explicit\n").expect("explicit secret");
     fs::write(&environment, "postgres://environment\n").expect("environment secret");
+    // SAFETY: ENV_LOCK serializes this configuration-only test.
     unsafe { std::env::set_var(DATABASE_URL_FILE_ENV, &environment) };
     let resolved = load_cli_database_url(Some(&explicit)).expect("resolve database URL");
+    // SAFETY: ENV_LOCK serializes this configuration-only test.
     unsafe { std::env::remove_var(DATABASE_URL_FILE_ENV) };
     assert_eq!(resolved, "postgres://explicit");
   }

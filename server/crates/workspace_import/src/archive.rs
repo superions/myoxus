@@ -326,7 +326,7 @@ fn hash_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str, limit: u6
     }
     hasher.update(&buffer[..read]);
   }
-  Ok(format!("{:x}", hasher.finalize()))
+  Ok(hex::encode(hasher.finalize()))
 }
 
 pub(crate) fn normalize_asset_key(name: &str) -> Option<String> {

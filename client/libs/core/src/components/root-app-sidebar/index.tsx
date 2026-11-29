@@ -7,7 +7,7 @@ import {
   GlobalDialogService,
   WorkspaceDialogService,
 } from "@myoxus/core/modules/dialogs";
-import { CMDKQuickSearchService } from "@myoxus/core/modules/quicksearch/services/cmdk";
+import { CMDKQuickSearchService } from "@myoxus/core/modules/quicksearch";
 import { AuthService, DefaultServerService } from "@myoxus/core/modules/server";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { type WorkspaceMetadata } from "@myoxus/core/modules/workspace";

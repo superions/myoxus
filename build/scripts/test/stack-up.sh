@@ -106,7 +106,38 @@ for i in $(seq 1 30); do
   fi
   if [ "$PG" = "healthy" ] && [ "$RD" = "healthy" ] && [ "$MN" = "healthy" ]; then
     if [ "$WITH_MINIO" -eq 1 ]; then
-      docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.test.yml --profile minio run --rm minio-init
+      node --input-type=module - <<'NODE'
+import { createHash, createHmac } from "node:crypto";
+const endpoint = process.env.MINIO_ENDPOINT || "http://127.0.0.1:9000";
+const bucket = process.env.MINIO_BUCKET || "myoxus-ci";
+const accessKey = process.env.MINIO_ACCESS_KEY || "minioadmin";
+const secretKey = process.env.MINIO_SECRET_KEY || "minioadmin";
+const region = process.env.MINIO_REGION || "us-east-1";
+const url = new URL(`/${bucket}`, endpoint);
+const now = new Date();
+const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+const dateStamp = amzDate.slice(0, 8);
+const payloadHash = createHash("sha256").update("").digest("hex");
+const canonicalHeaders = `host:${url.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+const canonicalRequest = ["PUT", url.pathname, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
+const stringToSign = ["AWS4-HMAC-SHA256", amzDate, credentialScope, createHash("sha256").update(canonicalRequest).digest("hex")].join("\n");
+const hmac = (k, d) => createHmac("sha256", k).update(d).digest();
+const signingKey = hmac(hmac(hmac(hmac(`AWS4${secretKey}`, dateStamp), region), "s3"), "aws4_request");
+const signature = createHmac("sha256", signingKey).update(stringToSign).digest("hex");
+const res = await fetch(url, {
+  method: "PUT",
+  headers: {
+    "x-amz-content-sha256": payloadHash,
+    "x-amz-date": amzDate,
+    Authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+  },
+});
+if (res.status !== 200 && res.status !== 409) {
+  throw new Error(`Failed to initialize test S3 bucket ${bucket}: HTTP ${res.status} ${await res.text()}`);
+}
+NODE
     fi
     if [ "$WITH_TRANSCRIPTION" -eq 1 ]; then
       start_transcription_fixture

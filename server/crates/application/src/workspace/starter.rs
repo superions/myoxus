@@ -54,14 +54,11 @@ pub struct WorkspaceStarterInput {
 }
 impl WorkspaceStarterInput {
   pub fn fingerprint(&self) -> String {
-    format!(
-      "{:x}",
-      Sha256::digest({
-        let mut original = self.clone();
-        original.admission_confirmation = None;
-        serde_json::to_vec(&original).expect("typed Workspace request serializes")
-      })
-    )
+    hex::encode(Sha256::digest({
+      let mut original = self.clone();
+      original.admission_confirmation = None;
+      serde_json::to_vec(&original).expect("typed Workspace request serializes")
+    }))
   }
 }
 #[derive(Debug, Clone)]

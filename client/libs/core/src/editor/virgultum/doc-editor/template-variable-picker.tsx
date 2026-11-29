@@ -27,7 +27,7 @@ import { DocumentFieldSchema, type DocumentField } from "@virgultum/core/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { templateVariableCapabilities } from "../../../modules/doc/services/template-variables";
-import { CMDK } from "../../../modules/quicksearch/views/cmdk";
+import { CMDK } from "../../../modules/quicksearch";
 import {
   GraphQLService,
   WorkspaceServerService,

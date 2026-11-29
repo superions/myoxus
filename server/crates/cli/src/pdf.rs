@@ -308,7 +308,7 @@ async fn templates_upload(args: TemplatesUploadArgs, pool: &PgPool, json: bool) 
     })?;
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
-    let sha = format!("{:x}", hasher.finalize());
+    let sha = hex::encode(hasher.finalize());
     staged.push((asset_path.clone(), bytes, sha));
   }
 
@@ -1034,7 +1034,7 @@ async fn fonts_upload(args: FontsUploadArgs, pool: &PgPool, json: bool) -> anyho
 
   let mut hasher = Sha256::new();
   hasher.update(&raw);
-  let sha256 = format!("{:x}", hasher.finalize());
+  let sha256 = hex::encode(hasher.finalize());
 
   let repo: Arc<dyn PdfFontRepository> = Arc::new(PgPdfFontRepository::new(pool.clone()));
   if let Some(existing) = repo.get_by_sha256(&sha256).await? {

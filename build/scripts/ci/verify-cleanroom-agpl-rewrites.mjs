@@ -44,6 +44,7 @@ import { fileURLToPath } from "node:url";
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = resolve(SCRIPT_DIR, "../../..");
 export const DEFAULT_BASELINE_COMMIT = "ecee1effc";
+export const WAVE2_BASELINE_COMMIT = "4b78e32f7";
 
 const CLIENT_REUSE_PATH = "client/REUSE.toml";
 const VIRGULTUM_SOURCES_PATH = "virgultum/provenance/sources.json";
@@ -69,6 +70,28 @@ export const CLIENT_MONITORED_SUBTREES = [
   "client/libs/core/src/components/comment/",
 ];
 
+export const CLIENT_WAVE2_MONITORED_SUBTREES = [
+  "client/libs/core/src/components/tags/",
+  "client/libs/core/src/components/properties/",
+  "client/libs/core/src/components/filter/",
+  "client/libs/core/src/components/system-property-types/",
+  "client/libs/core/src/components/member-selector/",
+  "client/libs/core/src/components/notification/",
+  "client/libs/core/src/components/myoxus/empty/",
+  "client/libs/core/src/components/cloud/",
+  "client/libs/core/src/components/root-app-sidebar/",
+  "client/libs/core/src/components/workspace-selector/",
+  "client/libs/core/src/components/document-header-menu/",
+  "client/libs/core/src/modules/notification/",
+  "client/libs/core/src/modules/share-menu/",
+  "client/libs/core/src/modules/app-sidebar/",
+  "client/libs/core/src/modules/quicksearch/",
+  "client/libs/core/src/modules/peek-view/",
+  "client/libs/core/src/editor/attachment-viewer/",
+  "client/libs/core/src/editor/view-extensions/editor-config/toolbar/",
+  "client/libs/core/src/editor/view-extensions/edgeless-block-header/",
+];
+
 export const VIRGULTUM_MONITORED_SUBTREES = [
   "virgultum/editor/all/src/fragments/outline/",
   "virgultum/editor/all/src/fragments/frame-panel/",
@@ -76,6 +99,13 @@ export const VIRGULTUM_MONITORED_SUBTREES = [
   "virgultum/editor/all/src/widgets/slash-menu/",
   "virgultum/editor/all/src/widgets/drag-handle/",
   "virgultum/integration-test/src/",
+];
+
+export const VIRGULTUM_WAVE2_MONITORED_SUBTREES = [
+  "virgultum/editor/all/src/widgets/toolbar/",
+  "virgultum/core/src/services/toolbar-service/",
+  "virgultum/editor/all/src/blocks/root/configs/",
+  "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/",
 ];
 
 const JS_TS_KEYWORDS = new Set([
@@ -750,54 +780,100 @@ function prepareBaselineFile(path, content) {
   };
 }
 
-function loadBaselineSubtreeData(
+function scopeForPath(filePath) {
+  return filePath.startsWith("client/")
+    ? "client"
+    : filePath.startsWith("virgultum/")
+      ? "virgultum"
+      : null;
+}
+
+function loadBaselineManifestResolver(
   repoRoot,
   baseline,
-  subtrees,
-  resolveBaseline,
+  checkClient,
+  checkVirgultum,
 ) {
-  const bySubtree = new Map();
-  const allPaths = [];
-  const pathToSubtree = new Map();
-
-  for (const subtree of subtrees) {
-    bySubtree.set(subtree, { files: [], unionNonTrivial: new Set() });
-    let tracked = [];
+  let resolveBaselineClient = () => null;
+  if (checkClient) {
     try {
-      tracked = git(repoRoot, [
-        "ls-tree",
-        "-r",
-        "--name-only",
-        "-z",
-        baseline,
-        "--",
-        subtree,
-      ])
-        .split("\0")
-        .filter(Boolean);
+      const baseReuse = git(repoRoot, [
+        "show",
+        `${baseline}:${CLIENT_REUSE_PATH}`,
+      ]);
+      resolveBaselineClient = buildClientMatcher(parseReuseTomlText(baseReuse));
     } catch {
-      tracked = [];
-    }
-    for (const file of tracked) {
-      if (!CODE_EXTENSIONS.has(extname(file))) continue;
-      const entry = resolveBaseline(file);
-      if (!isMitOrigin(entry)) continue;
-      allPaths.push(file);
-      pathToSubtree.set(file, subtree);
+      resolveBaselineClient = () => null;
     }
   }
+  let baselineVirgultumMap = new Map();
+  if (checkVirgultum) {
+    try {
+      const baseSources = JSON.parse(
+        git(repoRoot, ["show", `${baseline}:${VIRGULTUM_SOURCES_PATH}`]),
+      );
+      baselineVirgultumMap = buildVirgultumMap(baseSources);
+    } catch {
+      baselineVirgultumMap = new Map();
+    }
+  }
+  return (file) =>
+    file.startsWith("client/")
+      ? resolveBaselineClient(file)
+      : file.startsWith("virgultum/")
+        ? (baselineVirgultumMap.get(file) ?? null)
+        : null;
+}
 
-  const contents = batchReadGitObjects(repoRoot, baseline, allPaths);
-  for (const [path, content] of contents.entries()) {
-    const subtree = pathToSubtree.get(path);
-    const bucket = bySubtree.get(subtree);
-    const prepared = prepareBaselineFile(path, content);
-    bucket.files.push(prepared);
-    for (const l of prepared.nonTrivialLines) {
-      bucket.unionNonTrivial.add(l);
+function loadBaselineScopeData(repoRoot, waveSpecs) {
+  const byScope = new Map([
+    ["client", { files: [], unionNonTrivial: new Set() }],
+    ["virgultum", { files: [], unionNonTrivial: new Set() }],
+  ]);
+  const seenPaths = new Set();
+
+  for (const { baseline, subtrees, resolveBaseline } of waveSpecs) {
+    const wavePaths = [];
+    for (const subtree of subtrees) {
+      let tracked = [];
+      try {
+        tracked = git(repoRoot, [
+          "ls-tree",
+          "-r",
+          "--name-only",
+          "-z",
+          baseline,
+          "--",
+          subtree,
+        ])
+          .split("\0")
+          .filter(Boolean);
+      } catch {
+        tracked = [];
+      }
+      for (const file of tracked) {
+        if (seenPaths.has(file)) continue;
+        if (!CODE_EXTENSIONS.has(extname(file))) continue;
+        const entry = resolveBaseline(file);
+        if (!isMitOrigin(entry)) continue;
+        seenPaths.add(file);
+        wavePaths.push(file);
+      }
+    }
+
+    const contents = batchReadGitObjects(repoRoot, baseline, wavePaths);
+    for (const [path, content] of contents.entries()) {
+      const scopeKey = scopeForPath(path);
+      const bucket = scopeKey ? byScope.get(scopeKey) : null;
+      if (!bucket) continue;
+      const prepared = prepareBaselineFile(path, content);
+      bucket.files.push(prepared);
+      for (const l of prepared.nonTrivialLines) {
+        bucket.unionNonTrivial.add(l);
+      }
     }
   }
-  return bySubtree;
+  return byScope;
 }
 
 export function verifyCleanroom({
@@ -805,6 +881,9 @@ export function verifyCleanroom({
   scope = "all",
   headersOnly = false,
   baseline = DEFAULT_BASELINE_COMMIT,
+  wave2Baseline = baseline === DEFAULT_BASELINE_COMMIT
+    ? WAVE2_BASELINE_COMMIT
+    : baseline,
 } = {}) {
   if (!["client", "virgultum", "all"].includes(scope)) {
     throw new Error(
@@ -884,49 +963,57 @@ export function verifyCleanroom({
       `Cleanroom baseline commit '${baseline}' is missing from Git history (shallow clone?). Fetch commit '${baseline}' or use --headers-only for archive header verification.`,
     );
   }
-
-  // Load baseline manifests from `baseline`.
-  let resolveBaselineClient = () => null;
-  if (checkClient) {
-    try {
-      const baseReuse = git(repoRoot, [
-        "show",
-        `${baseline}:${CLIENT_REUSE_PATH}`,
-      ]);
-      resolveBaselineClient = buildClientMatcher(parseReuseTomlText(baseReuse));
-    } catch {
-      resolveBaselineClient = () => null;
-    }
+  if (wave2Baseline !== baseline && !hasGitBaseline(repoRoot, wave2Baseline)) {
+    throw new Error(
+      `Cleanroom Wave-2 baseline commit '${wave2Baseline}' is missing from Git history (shallow clone?). Fetch commit '${wave2Baseline}' or use --headers-only for archive header verification.`,
+    );
   }
-  let baselineVirgultumMap = new Map();
-  if (checkVirgultum) {
-    try {
-      const baseSources = JSON.parse(
-        git(repoRoot, ["show", `${baseline}:${VIRGULTUM_SOURCES_PATH}`]),
-      );
-      baselineVirgultumMap = buildVirgultumMap(baseSources);
-    } catch {
-      baselineVirgultumMap = new Map();
-    }
-  }
-  const resolveBaseline = (file) =>
-    file.startsWith("client/")
-      ? resolveBaselineClient(file)
-      : file.startsWith("virgultum/")
-        ? (baselineVirgultumMap.get(file) ?? null)
-        : null;
 
-  const activeSubtrees = [
+  const resolveWave1Baseline = loadBaselineManifestResolver(
+    repoRoot,
+    baseline,
+    checkClient,
+    checkVirgultum,
+  );
+  const resolveWave2Baseline =
+    wave2Baseline === baseline
+      ? resolveWave1Baseline
+      : loadBaselineManifestResolver(
+          repoRoot,
+          wave2Baseline,
+          checkClient,
+          checkVirgultum,
+        );
+
+  const wave1Subtrees = [
     ...(checkClient ? CLIENT_MONITORED_SUBTREES : []),
     ...(checkVirgultum ? VIRGULTUM_MONITORED_SUBTREES : []),
   ];
+  const wave2Subtrees = [
+    ...(checkClient ? CLIENT_WAVE2_MONITORED_SUBTREES : []),
+    ...(checkVirgultum ? VIRGULTUM_WAVE2_MONITORED_SUBTREES : []),
+  ];
+  const activeSubtrees = [...wave1Subtrees, ...wave2Subtrees];
+  // Per-wave baseline resolution: Wave-2 subtrees use wave2Baseline for both
+  // Rule 2 (isMitOrigin) and the existing-AGPL exemption (isAgplOrigin), while
+  // Wave-1 subtrees remain pinned to baseline.
+  const resolveBaseline = (file) =>
+    wave2Subtrees.some((prefix) => file.startsWith(prefix))
+      ? resolveWave2Baseline(file)
+      : resolveWave1Baseline(file);
 
-  const baselineBySubtree = loadBaselineSubtreeData(
-    repoRoot,
-    baseline,
-    activeSubtrees,
-    resolveBaseline,
-  );
+  const baselinePool = loadBaselineScopeData(repoRoot, [
+    {
+      baseline,
+      subtrees: wave1Subtrees,
+      resolveBaseline: resolveWave1Baseline,
+    },
+    {
+      baseline: wave2Baseline,
+      subtrees: wave2Subtrees,
+      resolveBaseline: resolveWave2Baseline,
+    },
+  ]);
 
   const subtreeFiles = listCurrentFiles(repoRoot, activeSubtrees);
   let auditedCount = 0;
@@ -968,9 +1055,11 @@ export function verifyCleanroom({
       continue;
     }
 
-    // Rule 3: New M0/C0 AGPL file inside a monitored subtree — check against
-    // all baseline F1/F2 MIT files in the same subtree.
-    const bucket = baselineBySubtree.get(subtree);
+    // Rule 3: New M0/C0 AGPL file inside a monitored subtree — check scope-wide
+    // against all baseline F1/F2 MIT files across all monitored subtrees of the
+    // same scope (client or virgultum) to catch cross-subtree ports as well.
+    const fileScope = scopeForPath(file);
+    const bucket = fileScope ? baselinePool.get(fileScope) : null;
     if (!bucket || bucket.files.length === 0) continue;
 
     const noComments = stripCommentsPreserveStrings(sourceText);
@@ -1444,6 +1533,47 @@ function runSelfTest() {
       "Expected copy-paste split to fail Rule 3b",
     );
 
+    // Case F2: Rule 3 cross-subtree port — copying baseline MIT code from
+    // desktop/dialogs/ into a different monitored client subtree must fail.
+    const crossSubtreePath =
+      "client/libs/core/src/components/page-list/cross-subtree-port.ts";
+    write(
+      crossSubtreePath,
+      [
+        "// SPDX-License-Identifier: AGPL-3.0-or-later",
+        "export function crossSubtreeChunk(sorted: Array<{ id: string; score: number }>) {",
+        "  const grouped = new Map<string, number>();",
+        "  for (const currentItem of sorted) {",
+        "    const bucketKey = currentItem.id.slice(0, 4).toUpperCase();",
+        "    const previousScore = grouped.get(bucketKey) ?? 0;",
+        "    grouped.set(bucketKey, previousScore + currentItem.score * 2);",
+        "  }",
+        "  const summaryRows: Array<{ key: string; total: number }> = [];",
+        "  return summaryRows;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    writeReuse(
+      [inPlacePath],
+      [cssPath, barrelPath, cleanNewPath, crossSubtreePath],
+    );
+    git(root, ["add", crossSubtreePath]);
+    res = verifyCleanroom({
+      repoRoot: root,
+      scope: "client",
+      baseline: baselineSha,
+    });
+    assert.ok(
+      res.violations.some(
+        (v) =>
+          v.file === crossSubtreePath &&
+          v.baselineFile === inPlacePath &&
+          v.rule.includes("Rule 3b"),
+      ),
+      "Expected cross-subtree MIT port to fail Rule 3 against baseline MIT pool",
+    );
+
     // Case G: Rule 3a — short-file git mv (virgultum scope).
     const movedShortPath = "virgultum/integration-test/src/new-worker.ts";
     write(
@@ -1474,6 +1604,133 @@ function runSelfTest() {
         }),
       /missing from Git history/,
     );
+
+    // Case I: Multi-wave baseline — Wave-2 subtrees resolve against wave2Baseline
+    // for both Rule 2 and existing-AGPL exemption, while feeding the shared
+    // scope-wide MIT pool for Rule 3.
+    const wave2MitPath = "client/libs/core/src/components/tags/legacy-tag.ts";
+    const wave2ExistingAgplPath =
+      "client/libs/core/src/components/tags/existing-agpl.ts";
+    const wave2MitSource = [
+      "export function collectActiveTags(tags: Array<{ id: string; label: string; archived?: boolean }>) {",
+      "  const visible = tags.filter((tag) => !tag.archived && tag.label.trim().length > 0);",
+      "  const index = new Map<string, string>();",
+      "  for (const tag of visible) {",
+      "    const normalized = tag.label.trim().toLowerCase();",
+      "    if (!index.has(normalized)) {",
+      "      index.set(normalized, tag.id);",
+      "    }",
+      "  }",
+      "  return [...index.entries()].map(([name, id]) => ({ id, name }));",
+      "}",
+      "",
+    ].join("\n");
+    const wave2ExistingAgplSource = [
+      "// SPDX-License-Identifier: AGPL-3.0-or-later",
+      "export const PREEXISTING_WAVE2_TAG_COLORS = ['blue', 'green', 'amber'] as const;",
+      "",
+    ].join("\n");
+
+    // Reset clean state and commit a second baseline commit (wave2BaselineSha).
+    rmSync(join(root, renamedPath), { force: true });
+    rmSync(join(root, splitPath), { force: true });
+    rmSync(join(root, crossSubtreePath), { force: true });
+    rmSync(join(root, movedShortPath), { force: true });
+    write(inPlacePath, mitSource);
+    write(wave2MitPath, wave2MitSource);
+    write(wave2ExistingAgplPath, wave2ExistingAgplSource);
+    writeReuse(
+      [inPlacePath, wave2MitPath],
+      [cssPath, barrelPath, cleanNewPath, wave2ExistingAgplPath],
+    );
+    writeVirgultumSources([shortMitPath], []);
+    git(root, ["add", "-A"]);
+    git(root, ["commit", "-q", "-m", "wave2-baseline"]);
+    const wave2BaselineSha = git(root, ["rev-parse", "HEAD"]).trim();
+
+    // I1: Clean state with pre-existing Wave-2 AGPL file (created after baselineSha)
+    // passes with 0 violations.
+    res = verifyCleanroom({
+      repoRoot: root,
+      scope: "all",
+      baseline: baselineSha,
+      wave2Baseline: wave2BaselineSha,
+    });
+    assert.equal(
+      res.violations.length,
+      0,
+      `Expected clean multi-wave state, got: ${formatViolations(res.violations)}`,
+    );
+
+    // I2: In-place MIT -> AGPL header swap on a Wave-2 subtree file fails Rule 2.
+    write(
+      wave2MitPath,
+      "// SPDX-License-Identifier: AGPL-3.0-or-later\n" + wave2MitSource,
+    );
+    writeReuse(
+      [inPlacePath],
+      [cssPath, barrelPath, cleanNewPath, wave2ExistingAgplPath, wave2MitPath],
+    );
+    res = verifyCleanroom({
+      repoRoot: root,
+      scope: "client",
+      baseline: baselineSha,
+      wave2Baseline: wave2BaselineSha,
+    });
+    assert.ok(
+      res.violations.some(
+        (v) => v.file === wave2MitPath && v.rule.includes("Rule 2"),
+      ),
+      "Expected Wave-2 in-place MIT -> AGPL swap to fail Rule 2",
+    );
+
+    // I3: Copying Wave-2 MIT code into a Wave-1 subtree AGPL file fails Rule 3
+    // via the shared scope-wide baselinePool.
+    const crossWavePortPath =
+      "client/libs/core/src/desktop/dialogs/cross-wave-port.ts";
+    write(wave2MitPath, wave2MitSource);
+    write(
+      crossWavePortPath,
+      "// SPDX-License-Identifier: AGPL-3.0-or-later\n" + wave2MitSource,
+    );
+    writeReuse(
+      [inPlacePath, wave2MitPath],
+      [
+        cssPath,
+        barrelPath,
+        cleanNewPath,
+        wave2ExistingAgplPath,
+        crossWavePortPath,
+      ],
+    );
+    git(root, ["add", crossWavePortPath]);
+    res = verifyCleanroom({
+      repoRoot: root,
+      scope: "client",
+      baseline: baselineSha,
+      wave2Baseline: wave2BaselineSha,
+    });
+    assert.ok(
+      res.violations.some(
+        (v) =>
+          v.file === crossWavePortPath &&
+          v.baselineFile === wave2MitPath &&
+          v.rule.includes("Rule 3"),
+      ),
+      "Expected cross-wave MIT copy into Wave-1 subtree to fail Rule 3",
+    );
+
+    // I4: Missing wave2Baseline commit must fail closed.
+    assert.throws(
+      () =>
+        verifyCleanroom({
+          repoRoot: root,
+          scope: "all",
+          baseline: baselineSha,
+          wave2Baseline: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+        }),
+      /Wave-2 baseline commit.*missing from Git history/,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -1484,6 +1741,7 @@ function parseCliArgs(argv) {
   let headersOnly = false;
   let selfTest = false;
   let baseline = DEFAULT_BASELINE_COMMIT;
+  let wave2Baseline;
   let repoRoot = DEFAULT_REPO_ROOT;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -1499,6 +1757,10 @@ function parseCliArgs(argv) {
       baseline = argv[++i];
     } else if (arg.startsWith("--baseline=")) {
       baseline = arg.slice("--baseline=".length);
+    } else if (arg === "--wave2-baseline") {
+      wave2Baseline = argv[++i];
+    } else if (arg.startsWith("--wave2-baseline=")) {
+      wave2Baseline = arg.slice("--wave2-baseline=".length);
     } else if (arg === "--repo") {
       repoRoot = resolve(argv[++i]);
     } else if (arg.startsWith("--repo=")) {
@@ -1507,7 +1769,7 @@ function parseCliArgs(argv) {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  return { scope, headersOnly, selfTest, baseline, repoRoot };
+  return { scope, headersOnly, selfTest, baseline, wave2Baseline, repoRoot };
 }
 
 if (

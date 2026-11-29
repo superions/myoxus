@@ -635,7 +635,7 @@ fn read_assets(
       hasher.update(&buffer[..read]);
     }
     let source_key = canonical_asset_key(&source_key)?;
-    let content_hash = format!("{:x}", hasher.finalize());
+    let content_hash = hex::encode(hasher.finalize());
     if let Some(existing) = assets.get(&source_key) {
       if existing.content_hash != content_hash {
         return Err(diagnostic(

@@ -85,7 +85,7 @@ impl WorkspaceImportPolicy {
     // Conversion semantics are part of the confirmation contract, not just
     // resource limits. Old previews must not apply under the new native mapping.
     let material = format!("native-selected-embeds-2026-11-13:{material}");
-    format!("{:x}", Sha256::digest(material.as_bytes()))
+    hex::encode(Sha256::digest(material.as_bytes()))
   }
 }
 
@@ -538,7 +538,7 @@ impl WorkspaceImportService {
           .to_string(),
       ));
     }
-    let content_hash = format!("{:x}", Sha256::digest(&body));
+    let content_hash = hex::encode(Sha256::digest(&body));
     if content_hash != declared_hash {
       return Err(AuthError::InvalidInput(
         "workspace import part hash does not match".to_string(),
@@ -614,7 +614,7 @@ impl WorkspaceImportService {
         .await
         .map_err(|error| AuthError::Storage(error.to_string()))?;
       if response.data.len() as i64 != part.size_bytes
-        || format!("{:x}", Sha256::digest(&response.data)) != part.content_hash
+        || hex::encode(Sha256::digest(&response.data)) != part.content_hash
       {
         return Err(AuthError::InvalidInput(
           "workspace import staged part verification failed".to_string(),
@@ -625,7 +625,7 @@ impl WorkspaceImportService {
         .ok_or_else(|| AuthError::InvalidInput("workspace import size overflow".to_string()))?;
       hasher.update(&response.data);
     }
-    if size != expected_size_bytes || format!("{:x}", hasher.finalize()) != expected_hash {
+    if size != expected_size_bytes || hex::encode(hasher.finalize()) != expected_hash {
       return Err(AuthError::InvalidInput(
         "workspace import whole-file fingerprint does not match".to_string(),
       ));
@@ -1176,7 +1176,7 @@ impl WorkspaceImportService {
           .write_all(bytes)
           .and_then(|_| temp.flush())
           .map_err(|error| AuthError::Storage(error.to_string()))?;
-        let checksum = format!("{:x}", Sha256::digest(bytes));
+        let checksum = hex::encode(Sha256::digest(bytes));
         self
           .blobs
           .upload_blob_from_path(
@@ -1558,7 +1558,7 @@ impl WorkspaceImportService {
         .map_err(|error| AuthError::Storage(error.to_string()))?;
       if response.data.len() > WORKSPACE_IMPORT_PART_BYTES
         || response.data.len() as i64 != part.size_bytes
-        || format!("{:x}", Sha256::digest(&response.data)) != part.content_hash
+        || hex::encode(Sha256::digest(&response.data)) != part.content_hash
       {
         return Err(AuthError::InvalidInput(
           "workspace import staged part changed after completion".to_string(),
@@ -1571,7 +1571,7 @@ impl WorkspaceImportService {
       total += part.size_bytes;
     }
     temp.flush().map_err(|error| AuthError::Storage(error.to_string()))?;
-    if total != record.source_size_bytes || format!("{:x}", hasher.finalize()) != record.source_hash {
+    if total != record.source_size_bytes || hex::encode(hasher.finalize()) != record.source_hash {
       return Err(AuthError::InvalidInput(
         "workspace import staged source fingerprint changed".to_string(),
       ));
@@ -1806,7 +1806,7 @@ fn hash_file(path: &Path) -> AuthResult<String> {
     }
     hasher.update(&buffer[..read]);
   }
-  Ok(format!("{:x}", hasher.finalize()))
+  Ok(hex::encode(hasher.finalize()))
 }
 
 fn build_preview(

@@ -21,3 +21,6 @@ byteorder     = { workspace = true }
 log           = { workspace = true }
 ordered-float = { workspace = true }
 thiserror     = { workspace = true }
+
+[lints]
+workspace = true

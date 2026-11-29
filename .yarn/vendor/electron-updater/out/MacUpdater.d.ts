@@ -1,6 +1,6 @@
 import { AllPublishOptions } from "builder-util-runtime";
 import { AppAdapter } from "./AppAdapter";
-import { AppUpdater, DownloadUpdateOptions } from "./AppUpdater";
+import { AppUpdater, DownloadExecutorResult, DownloadUpdateOptions } from "./AppUpdater";
 import { ResolvedUpdateFileInfo } from "./main";
 export declare class MacUpdater extends AppUpdater {
     private readonly nativeUpdater;
@@ -13,7 +13,7 @@ export declare class MacUpdater extends AppUpdater {
     protected static filterFilesForArch(files: ResolvedUpdateFileInfo[], isArm64Mac: boolean): ResolvedUpdateFileInfo[];
     private debug;
     private closeServerIfExists;
-    protected doDownloadUpdate(downloadUpdateOptions: DownloadUpdateOptions): Promise<Array<string>>;
+    protected doDownloadUpdate(downloadUpdateOptions: DownloadUpdateOptions): Promise<DownloadExecutorResult>;
     private updateDownloaded;
     private handleUpdateDownloaded;
     quitAndInstall(): void;

@@ -27,7 +27,7 @@ pub fn compile_context_workflow(
       != Some(&1)
     || source.source.id != source.identity.id
     || source.source.version != source.identity.version
-    || format!("{:x}", Sha256::digest(&source.source_bytes)) != source.identity.digest
+    || hex::encode(Sha256::digest(&source.source_bytes)) != source.identity.digest
   {
     return Err(runtime::unavailable());
   }
@@ -98,7 +98,7 @@ pub fn context_stage_count(definition: &AcceptedAutomationDefinition) -> Runtime
       != Some(&1)
     || workflow.source.source.id != workflow.source.identity.id
     || workflow.source.source.version != workflow.source.identity.version
-    || format!("{:x}", Sha256::digest(&workflow.source.source_bytes)) != workflow.source.identity.digest
+    || hex::encode(Sha256::digest(&workflow.source.source_bytes)) != workflow.source.identity.digest
   {
     return Err(runtime::unavailable());
   }

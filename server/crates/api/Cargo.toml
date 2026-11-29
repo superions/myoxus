@@ -92,3 +92,6 @@ path = "tests/integration_quick.rs"
 [[test]]
 name = "sync_load_protocol"
 path = "tests/sync_load_protocol.rs"
+
+[lints]
+workspace = true

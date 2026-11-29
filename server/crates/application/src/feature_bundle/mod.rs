@@ -80,7 +80,7 @@ pub struct FeatureArchive {
 impl FeatureArchive {
   pub fn new(bytes: Vec<u8>) -> Self {
     Self {
-      sha256: format!("{:x}", Sha256::digest(&bytes)),
+      sha256: hex::encode(Sha256::digest(&bytes)),
       bytes: Arc::new(bytes),
     }
   }

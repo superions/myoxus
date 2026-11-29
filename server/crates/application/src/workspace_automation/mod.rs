@@ -1070,7 +1070,7 @@ impl WorkspaceAutomationService {
       )
     })?;
     let digest = Sha256::digest(bytes);
-    Ok(format!("{digest:x}"))
+    Ok(hex::encode(digest))
   }
 
   #[instrument(skip_all, fields(run_id = %run_id))]

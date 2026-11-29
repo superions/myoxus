@@ -414,13 +414,13 @@ export function ConversationFeed({
       <Card withBorder padding="sm">
         <Stack h="100%" mih={0} gap="xs">
           <Group justify="space-between" wrap="nowrap">
-            <Group gap="xs" wrap="nowrap">
+            <Group gap="xs" align="center" wrap="nowrap">
               {activePreview.data.icon}
               <MyoxusText typographySlot="body-small">
                 {activePreview.data.title}
               </MyoxusText>
             </Group>
-            <Group gap="xs" wrap="nowrap">
+            <Group gap="xs" align="center" wrap="nowrap">
               {activePreview.data.controls}
               <IconButton
                 size="small"
@@ -496,7 +496,7 @@ export function ConversationFeed({
               messages.length > 0 &&
               status !== "loading" &&
               status !== "transmitting" ? (
-                <Group justify="flex-end">
+                <Group justify="flex-end" align="center">
                   <Button
                     variant="plain"
                     prefix={<DeleteIcon />}

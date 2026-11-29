@@ -501,7 +501,7 @@ struct SeedDocState {
 }
 
 fn seed_content_hash(content: &str) -> String {
-  format!("{:x}", Sha256::digest(content.as_bytes()))
+  hex::encode(Sha256::digest(content.as_bytes()))
 }
 
 async fn load_seed_doc_state(pool: &PgPool, doc_id: Uuid, workspace_id: Uuid) -> anyhow::Result<Option<SeedDocState>> {

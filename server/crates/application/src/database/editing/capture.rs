@@ -143,13 +143,10 @@ impl DatabaseEditingService {
     }
     let key = myoxus_domain::document_key::DocumentKey::parse(input.source_external_id.clone())
       .map_err(|_| DatabaseServiceError::new(ERR_ROW_INVALID, "invalid source document key"))?;
-    let fingerprint = format!(
-      "{:x}",
-      Sha256::digest(
-        serde_json::to_vec(&input)
-          .map_err(|_| DatabaseServiceError::new(ERR_ROW_INVALID, "invalid capture payload"))?
-      )
-    );
+    let fingerprint =
+      hex::encode(Sha256::digest(serde_json::to_vec(&input).map_err(|_| {
+        DatabaseServiceError::new(ERR_ROW_INVALID, "invalid capture payload")
+      })?));
     if let Some(result) = self
       .task_capture_receipt(actor, input.workspace_id, input.request_id)
       .await?

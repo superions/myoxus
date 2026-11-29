@@ -50,12 +50,12 @@ export function PageListNewPageButton(
     onCreateFromTemplate,
     onCreatePage,
     size: _ignoredSize,
-    templateCategoryFilter,
-    templateSuggestionInput,
-    templateSuggestionSurface,
+    templateCategoryFilter: categoryFilter,
+    templateSuggestionInput: suggestionInput,
+    templateSuggestionSurface: suggestionSurface,
     ...wrapperProps
   } = props;
-  const t = useI18n();
+  const i18n = useI18n();
   const [opened, setOpened] = useState(false);
   const invoke =
     <P extends unknown[]>(
@@ -105,21 +105,21 @@ export function PageListNewPageButton(
             <UI.BlockCard
               key={mode}
               data-testid={testId}
-              desc={t[desc]()}
+              desc={i18n[desc]()}
               onAuxClick={run}
               onClick={run}
               right={<Icon height={ICON_SIZE} width={ICON_SIZE} />}
-              title={t[title]()}
+              title={i18n[title]()}
             />
           ))}
-          {onCreateFromTemplate && templateSuggestionSurface ? (
+          {onCreateFromTemplate && suggestionSurface ? (
             <>
               <UI.MenuSeparator />
               <TemplateListMenuContentScrollable
-                categoryFilter={templateCategoryFilter}
+                categoryFilter={categoryFilter}
                 onSelect={invoke(onCreateFromTemplate)}
-                suggestionInput={templateSuggestionInput}
-                suggestionSurface={templateSuggestionSurface}
+                suggestionInput={suggestionInput}
+                suggestionSurface={suggestionSurface}
               />
             </>
           ) : null}

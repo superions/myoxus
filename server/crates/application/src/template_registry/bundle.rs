@@ -440,7 +440,7 @@ pub fn parse_bundle_with_filename_and_limits(
   // Compute content checksum
   let mut content_hasher = Sha256::new();
   content_hasher.update(&normalized.content_bytes);
-  let content_checksum = format!("{:x}", content_hasher.finalize());
+  let content_checksum = hex::encode(content_hasher.finalize());
 
   debug!(
     format = format.as_str(),
@@ -515,7 +515,7 @@ fn open_template_input(
   // Compute bundle-level checksum.
   let mut bundle_hasher = Sha256::new();
   bundle_hasher.update(data);
-  let bundle_checksum = format!("{:x}", bundle_hasher.finalize());
+  let bundle_checksum = hex::encode(bundle_hasher.finalize());
 
   Ok((
     archive,
@@ -727,7 +727,7 @@ fn normalize_template_input_from_archive(
     }
     let bytes = extract_file_optional(archive, &variant.path)
       .ok_or_else(|| template_input_error("LOCALIZED_CONTENT_MISSING", "declared localized payload is missing"))?;
-    if format!("{:x}", Sha256::digest(&bytes)) != variant.sha256 {
+    if hex::encode(Sha256::digest(&bytes)) != variant.sha256 {
       return Err(template_input_error(
         "CHECKSUM_MISMATCH",
         "localized payload checksum does not match manifest",
@@ -1005,7 +1005,7 @@ pub fn create_export_bundle(
           "export requires every declared locale payload",
         )
       })?;
-      if format!("{:x}", Sha256::digest(bytes)) != variant.sha256 {
+      if hex::encode(Sha256::digest(bytes)) != variant.sha256 {
         return Err(template_input_error(
           "CHECKSUM_MISMATCH",
           "export locale checksum does not match manifest",
@@ -1125,7 +1125,7 @@ mod tests {
   fn sha256_hex(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(data);
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
   }
 
   fn zip_entry_names(bytes: &[u8]) -> Vec<String> {

@@ -42,8 +42,8 @@ export RENOVATE_AUTODISCOVER="false"
 
 cd "$REPO_ROOT"
 
-echo "Running: npx --yes renovate@37 ..."
-npx --yes renovate@37 2>&1 | tee "$LOG_FILE"
+echo "Running: npx --yes renovate@43.278.3 ..."
+npx --yes renovate@43.278.3 2>&1 | tee "$LOG_FILE"
 
 # Count update candidates from the log
 CANDIDATE_COUNT=$(grep -c "update" "$LOG_FILE" 2>/dev/null || true)

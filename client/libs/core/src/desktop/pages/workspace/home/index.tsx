@@ -10,7 +10,7 @@ import { DatabaseTaskLifecycle, DatabaseTaskScope } from "@myoxus/graphql";
 import { DocsService } from "@myoxus/core/modules/doc";
 import { CollectionRulesService } from "@myoxus/core/modules/collection-rules";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
-import { getCuratedCommands } from "@myoxus/core/modules/quicksearch/impls/commands";
+import { getCuratedCommands } from "@myoxus/core/modules/quicksearch";
 import { GlobalState } from "@myoxus/core/modules/storage";
 import { WorkspaceHomeAssistance } from "./assistance";
 import {

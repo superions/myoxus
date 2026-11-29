@@ -7,13 +7,9 @@ use sha2::{Digest, Sha256};
 pub fn task_correction_proposal_digest(proposal: &TaskCorrectionProposal) -> DatabaseResult<String> {
   let mut input = proposal.clone();
   input.digest.clear();
-  Ok(format!(
-    "{:x}",
-    Sha256::digest(
-      serde_json::to_vec(&input)
-        .map_err(|_| DatabaseServiceError::new(ERR_CELL_INVALID, "correction proposal unavailable"))?
-    )
-  ))
+  Ok(hex::encode(Sha256::digest(serde_json::to_vec(&input).map_err(
+    |_| DatabaseServiceError::new(ERR_CELL_INVALID, "correction proposal unavailable"),
+  )?)))
 }
 impl DatabaseEditingService {
   #[instrument(skip_all)]

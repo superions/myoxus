@@ -35,19 +35,19 @@ const builtins = new Set([
 const exactVersions = new Map([
   ["electron", "45.5.0"],
   ["@electron/packager", "20.3.0"],
-  ["@sentry/electron", "8.4.0"],
-  ["@sentry/bundler-plugins", "11.10.0"],
-  ["vitest", "4.1.12"],
-  ["@vitest/browser-playwright", "4.1.12"],
-  ["@vitest/coverage-istanbul", "4.1.12"],
-  ["@vitest/ui", "4.1.12"],
-  ["vite", "8.3.8"],
+  ["@sentry/electron", "8.5.0"],
+  ["@sentry/bundler-plugins", "11.16.0"],
+  ["vitest", "5.1.2"],
+  ["@vitest/browser-playwright", "5.1.2"],
+  ["@vitest/coverage-istanbul", "5.1.2"],
+  ["@vitest/ui", "5.1.2"],
+  ["vite", "8.4.0"],
   ["vite-plugin-wasm", "3.6.0"],
   ["typescript", "7.0.2"],
   ["lodash-es", "4.18.1"],
   ["builder-util-runtime", "9.7.0"],
   ["electron-log", "5.4.4"],
-  ["electron-updater", "6.8.9"],
+  ["electron-updater", "6.8.11"],
 ]);
 const prohibitedDirectDependencies = new Set([
   "app-builder-lib",
@@ -62,7 +62,7 @@ const exactRootResolutions = new Map([
   ["js-yaml@npm:^4.1.0", "npm:4.3.2"],
   ["js-yaml@npm:^4.2.0", "npm:4.3.2"],
   ["nanoid@npm:^3.3.16", "npm:3.3.18"],
-  ["vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0", "npm:8.3.8"],
+  ["vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0", "npm:8.4.0"],
 ]);
 const prohibitedPolicyKeys = new Set([
   "advisoryAllowlist",
@@ -468,13 +468,13 @@ function verifyManifests() {
 
 function verifyToolchainLock(graph) {
   const allowed = new Map([
-    ["@vitest/browser", "4.1.12"],
-    ["@vitest/browser-playwright", "4.1.12"],
-    ["@vitest/coverage-istanbul", "4.1.12"],
-    ["@vitest/ui", "4.1.12"],
+    ["@vitest/browser", "5.1.2"],
+    ["@vitest/browser-playwright", "5.1.2"],
+    ["@vitest/coverage-istanbul", "5.1.2"],
+    ["@vitest/ui", "5.1.2"],
     ["typescript", "7.0.2"],
-    ["vite", "8.3.8"],
-    ["vitest", "4.1.12"],
+    ["vite", "8.4.0"],
+    ["vitest", "5.1.2"],
   ]);
   const findings = [];
   for (const entry of graph.entries) {
@@ -782,12 +782,12 @@ function runSelfTests() {
     expectManifestFixtureFailure(
       "vite-7",
       { vite: "7.3.6" },
-      /vite.*must be exactly 8\.3\.8/,
+      /vite.*must be exactly 8\.4\.0/,
     ),
     expectManifestFixtureFailure(
       "vitest-3",
       { vitest: "3.2.7" },
-      /vitest.*must be exactly 4\.1\.12/,
+      /vitest.*must be exactly 5\.1\.2/,
     ),
     expectManifestFixtureFailure(
       "retired-vitest-browser",
@@ -797,7 +797,7 @@ function runSelfTests() {
     expectManifestFixtureFailure(
       "mismatched-vitest-family",
       { "@vitest/ui": "4.1.9" },
-      /@vitest\/ui.*must be exactly 4\.1\.12/,
+      /@vitest\/ui.*must be exactly 5\.1\.2/,
     ),
     expectManifestFixtureFailure(
       "typescript-alias",

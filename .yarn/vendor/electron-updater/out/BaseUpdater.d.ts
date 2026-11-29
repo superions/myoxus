@@ -1,13 +1,13 @@
 import { AllPublishOptions } from "builder-util-runtime";
 import { StdioOptions } from "child_process";
 import { AppAdapter } from "./AppAdapter";
-import { AppUpdater, DownloadExecutorTask } from "./AppUpdater";
+import { AppUpdater, DownloadExecutorResult, DownloadExecutorTask } from "./AppUpdater";
 export declare abstract class BaseUpdater extends AppUpdater {
     protected quitAndInstallCalled: boolean;
     private quitHandlerAdded;
     protected constructor(options?: AllPublishOptions | null, app?: AppAdapter);
     quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
-    protected executeDownload(taskOptions: DownloadExecutorTask): Promise<Array<string>>;
+    protected executeDownload(taskOptions: DownloadExecutorTask): Promise<DownloadExecutorResult>;
     protected get installerPath(): string | null;
     protected abstract doInstall(options: InstallOptions): boolean;
     install(isSilent?: boolean, isForceRunAfter?: boolean): boolean;

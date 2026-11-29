@@ -14,6 +14,7 @@ import {
   MultiSelect,
   MyoxusSelect,
   PasswordInput,
+  SearchInput,
   TagsInput,
 } from "./index";
 import { MyoxusUIProvider } from "./provider";
@@ -408,5 +409,92 @@ describe("Facade Input", () => {
 
     expect(onClear).toHaveBeenCalledOnce();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("SearchInput renders role=searchbox with clickable clear button and hides clear when disabled or readOnly", () => {
+    const onChange = vi.fn();
+    const onClear = vi.fn();
+    const { rerender } = render(
+      <MyoxusUIProvider>
+        <SearchInput
+          aria-label="Filter documents"
+          value="roadmap"
+          onChange={onChange}
+          onClear={onClear}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const searchbox = screen.getByRole("searchbox", {
+      name: "Filter documents",
+    }) as HTMLInputElement;
+    expect(searchbox.dataset.myoxusUiRole).toBe("search-input");
+    const wrapper = searchbox.parentElement as HTMLElement | null;
+    expect(wrapper?.getAttribute("style")).toContain(
+      "--input-right-section-pointer-events: auto",
+    );
+
+    const clearBtn = screen.getByRole("button", {
+      name: /Clear search|com\.myoxus\.database\.view\.clear-search/,
+    });
+    fireEvent.click(clearBtn);
+    expect(onChange).toHaveBeenCalledWith("");
+    expect(onClear).toHaveBeenCalledOnce();
+
+    rerender(
+      <MyoxusUIProvider>
+        <SearchInput
+          aria-label="Filter documents"
+          value="roadmap"
+          disabled
+          onChange={onChange}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: /Clear search|com\.myoxus\.database\.view\.clear-search/,
+      }),
+    ).toBeNull();
+
+    rerender(
+      <MyoxusUIProvider>
+        <SearchInput
+          aria-label="Filter documents"
+          value="roadmap"
+          readOnly
+          onChange={onChange}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: /Clear search|com\.myoxus\.database\.view\.clear-search/,
+      }),
+    ).toBeNull();
+  });
+
+  test("SearchInput clears uncontrolled defaultValue state and emits empty value", () => {
+    const onChange = vi.fn();
+    render(
+      <MyoxusUIProvider>
+        <SearchInput
+          aria-label="Quick filter"
+          clearLabel="Reset filter"
+          defaultValue="alpha"
+          onChange={onChange}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const searchbox = screen.getByRole("searchbox", {
+      name: "Quick filter",
+    }) as HTMLInputElement;
+    expect(searchbox.value).toBe("alpha");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset filter" }));
+    expect(searchbox.value).toBe("");
+    expect(onChange).toHaveBeenCalledWith("");
+    expect(screen.queryByRole("button", { name: "Reset filter" })).toBeNull();
   });
 });

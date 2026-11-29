@@ -120,7 +120,7 @@ pub(crate) fn decode_yaml<T: DeserializeOwned + serde::Serialize>(bytes: &[u8]) 
 pub(crate) fn verify_sha256(bytes: &[u8], digest: &str) -> Result<(), String> {
   if digest.len() != 64
     || !digest.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-    || format!("{:x}", Sha256::digest(bytes)) != digest
+    || hex::encode(Sha256::digest(bytes)) != digest
   {
     return Err("SHA-256 mismatch".into());
   }

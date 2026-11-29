@@ -1165,7 +1165,7 @@ impl<'a> Mapper<'a> {
                   start = offset + character.len_utf8();
                   continue;
                 }
-                let checksum = format!("{:x}", Sha256::digest(bytes.as_ref()));
+                let checksum = hex::encode(Sha256::digest(bytes.as_ref()));
                 let key = format!("docx-import/{checksum}.{ext}");
                 if !self.assets.contains_key(&key) {
                   self.asset_bytes = self

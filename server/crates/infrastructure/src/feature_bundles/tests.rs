@@ -107,7 +107,7 @@ fn fixture() -> tempfile::TempDir {
   root
 }
 fn digest(bytes: &[u8]) -> String {
-  format!("{:x}", Sha256::digest(bytes))
+  hex::encode(Sha256::digest(bytes))
 }
 #[test]
 fn tampered_undeclared_or_wrong_native_components_fail_before_any_publication() {

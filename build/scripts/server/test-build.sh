@@ -331,7 +331,7 @@ docker run -d --name "$POSTGRES_CONTAINER" --network "$NETWORK" --network-alias 
   -e POSTGRES_DB=myoxus \
   -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password \
   -v "$FIXTURE_ROOT/secrets/postgres_password:/run/secrets/postgres_password:ro" \
-  pgvector/pgvector:pg16 >/dev/null
+  pgvector/pgvector:0.8.7-pg18-trixie >/dev/null
 docker run -d --name "$REDIS_CONTAINER" --network "$NETWORK" --network-alias redis valkey/valkey:9 >/dev/null
 
 # The image's temporary init server accepts Unix sockets before restarting.

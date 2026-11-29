@@ -19,6 +19,7 @@ import {
   renderMermaidSvg,
 } from "@virgultum/block-mermaid/renderer";
 import type { EditorCodePreviewControls } from "@virgultum/editor/shared/services";
+import DOMPurify from "dompurify";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { HtmlCodePreview } from "./html-preview";
 import { CodePreviewStatus } from "./status-view";
@@ -27,6 +28,51 @@ import { ensureTypstReady, getTypst } from "./typst";
 
 type VectorLanguage = "mermaid" | "typst";
 type VectorResult = { svg: string } | { detail: string };
+
+/** Defense-in-depth SVG sanitization for Typst preview markup before DOM injection. */
+export function sanitizeTypstSvg(svg: string): string {
+  if (!DOMPurify.isSupported) {
+    throw new Error("SVG sanitizer unavailable in this environment");
+  }
+  if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(svg)) {
+    throw new Error("Rejected Typst SVG with XML declaration payload");
+  }
+  // `typst-ts-renderer` embeds an inline `<script>` helper and `<foreignObject>`
+  // text overlay alongside vector paths, so pass the SVG markup directly to
+  // DOMPurify rather than strict XML parsing, then validate the sanitized root.
+  const fragment = DOMPurify.sanitize(svg, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    ADD_TAGS: ["style", "use"],
+    ADD_ATTR: ["xlink:href", "xmlns:xlink", "target", "rel"],
+    FORBID_TAGS: ["script", "foreignObject"],
+    RETURN_DOM_FRAGMENT: true,
+  });
+  const sanitized = fragment.firstElementChild;
+  if (
+    !(sanitized instanceof SVGElement) ||
+    sanitized.namespaceURI !== "http://www.w3.org/2000/svg" ||
+    sanitized.localName !== "svg"
+  ) {
+    throw new Error("Invalid sanitized Typst SVG output");
+  }
+  // Typst reuses glyph definitions via local `<use xlink:href="#...">`.
+  // Strip any `<use>` referencing an external resource.
+  for (const useElement of sanitized.querySelectorAll("use")) {
+    const href = useElement.getAttribute("href");
+    const xlinkHref = useElement.getAttribute("xlink:href");
+    if (
+      (href !== null && !href.startsWith("#")) ||
+      (xlinkHref !== null && !xlinkHref.startsWith("#")) ||
+      (href === null && xlinkHref === null)
+    ) {
+      useElement.remove();
+    }
+  }
+  for (const anchor of sanitized.querySelectorAll("a[target='_blank']")) {
+    anchor.setAttribute("rel", "noopener noreferrer");
+  }
+  return new XMLSerializer().serializeToString(sanitized);
+}
 
 export function EditorCodePreview({
   controls,
@@ -97,7 +143,9 @@ function VectorCodePreview({
           }));
         } else {
           await ensureTypstReady();
-          svg = await (await getTypst()).svg({ mainContent: code });
+          svg = sanitizeTypstSvg(
+            await (await getTypst()).svg({ mainContent: code }),
+          );
         }
         if (active) setResult({ svg });
       } catch (error) {

@@ -61,7 +61,7 @@ pub(super) fn snapshot_document_segment(key: &str) -> String {
 }
 
 fn hex_hash(value: &str) -> String {
-  format!("{:x}", Sha256::digest(value.as_bytes()))
+  hex::encode(Sha256::digest(value.as_bytes()))
 }
 
 fn folder_segment(id: &str) -> String {

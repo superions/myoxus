@@ -5,10 +5,12 @@ import type { DocsService } from "../../doc";
 import type { DocDisplayMetaService } from "../../doc-display-meta";
 import type { WorkspaceServerService } from "../../server";
 import type { WorkspaceService } from "../../workspace";
-import type { QuickSearchSession } from "../providers/quick-search-provider";
+import type {
+  QuickSearchGroup,
+  QuickSearchItem,
+  QuickSearchSession,
+} from "../contracts";
 import type { RecentWorkspaceItemsService } from "../services/recent-workspace-items";
-import type { QuickSearchGroup } from "../types/group";
-import type { QuickSearchItem } from "../types/item";
 import { databaseRoute, findDatabases } from "./database-discovery";
 
 const RECENT_RESULT_LIMIT = 6;

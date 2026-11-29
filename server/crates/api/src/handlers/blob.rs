@@ -245,7 +245,7 @@ pub(crate) async fn blob_upload_part_handler(
 
   let mut hasher = Sha256::new();
   hasher.update(&body);
-  let etag = format!("\"{:x}\"", hasher.finalize());
+  let etag = format!("\"{}\"", hex::encode(hasher.finalize()));
   state
     .blob()
     .upsert_multipart_part(workspace_id, &params.key, &params.upload_id, params.part_number, &etag)
@@ -390,7 +390,7 @@ pub(crate) async fn storage_multipart_part_handler(
 
   let mut hasher = Sha256::new();
   hasher.update(&body);
-  let etag = format!("\"{:x}\"", hasher.finalize());
+  let etag = format!("\"{}\"", hex::encode(hasher.finalize()));
   state
     .blob()
     .upsert_multipart_part(workspace_id, &params.key, &params.upload_id, params.part_number, &etag)

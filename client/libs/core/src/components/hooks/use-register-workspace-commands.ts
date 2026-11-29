@@ -29,7 +29,7 @@ import {
 } from "../../commands";
 import { usePageHelper } from "../../editor/virgultum/page-list/utils";
 import { EditorSettingService } from "../../modules/editor-setting";
-import { CMDKQuickSearchService } from "../../modules/quicksearch/services/cmdk";
+import { CMDKQuickSearchService } from "../../modules/quicksearch";
 import { useGuard } from "../guard/use-guard";
 import { useNavigateHelper } from "./use-navigate-helper";
 

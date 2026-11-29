@@ -20,24 +20,30 @@ import { DocsSearchService } from "../../docs-search";
 import { GlobalContextService } from "../../global-context";
 import { WorkbenchService } from "../../workbench";
 import { WorkspaceLocalState, WorkspaceService } from "../../workspace";
-import { QuickSearch } from "../entities/quick-search";
-import { CollectionsQuickSearchSession } from "../impls/collections";
-import { CommandsQuickSearchSession } from "../impls/commands";
-import { CreationQuickSearchSession } from "../impls/creation";
+import type {
+  QuickSearchItem,
+  QuickSearchOptions,
+  QuickSearchSession,
+} from "../contracts";
+import {
+  CMDKQuickSearchService,
+  QuickSearch,
+  QuickSearchService,
+} from "../engine";
 import { DatabaseRowsQuickSearchSession } from "../impls/database-rows";
 import { DatabasesQuickSearchSession } from "../impls/databases";
-import { DocsQuickSearchSession } from "../impls/docs";
-import { ExternalLinksQuickSearchSession } from "../impls/external-links";
 import { FavoritesQuickSearchSession } from "../impls/favorites";
-import { RecentDocsQuickSearchSession } from "../impls/recent-docs";
 import { RecentTargetsQuickSearchSession } from "../impls/recent-targets";
-import { TagsQuickSearchSession } from "../impls/tags";
-import type { QuickSearchSession } from "../providers/quick-search-provider";
-import { CMDKQuickSearchService } from "../services/cmdk";
-import { QuickSearchService } from "../services/quick-search";
 import { RecentWorkspaceItemsService } from "../services/recent-workspace-items";
-import type { QuickSearchItem } from "../types/item";
-import type { QuickSearchOptions } from "../types/options";
+import {
+  CollectionsQuickSearchSession,
+  CommandsQuickSearchSession,
+  CreationQuickSearchSession,
+  DocsQuickSearchSession,
+  ExternalLinksQuickSearchSession,
+  RecentDocsQuickSearchSession,
+  TagsQuickSearchSession,
+} from "../sources";
 
 function createSession(items: QuickSearchItem[]): QuickSearchSession<
   "test",

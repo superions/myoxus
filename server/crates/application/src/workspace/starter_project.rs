@@ -41,19 +41,16 @@ pub struct ProjectStarterInput {
 }
 impl ProjectStarterInput {
   pub fn fingerprint(&self, workspace: WorkspaceId) -> String {
-    format!(
-      "{:x}",
-      Sha256::digest(
-        serde_json::to_vec(&(
-          workspace,
-          &self.package,
-          &self.answers,
-          &self.locale,
-          self.client_version
-        ))
-        .expect("typed Project input")
-      )
-    )
+    hex::encode(Sha256::digest(
+      serde_json::to_vec(&(
+        workspace,
+        &self.package,
+        &self.answers,
+        &self.locale,
+        self.client_version,
+      ))
+      .expect("typed Project input"),
+    ))
   }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -104,9 +104,10 @@ class DownloadedUpdateHelper {
             logger.info(message);
             return null;
         }
-        const isCachedInfoFileNameValid = (cachedInfo === null || cachedInfo === void 0 ? void 0 : cachedInfo.fileName) !== null;
+        const cachedFileName = cachedInfo === null || cachedInfo === void 0 ? void 0 : cachedInfo.fileName;
+        const isCachedInfoFileNameValid = typeof cachedFileName === "string" && cachedFileName.length > 0 && path.basename(cachedFileName) === cachedFileName;
         if (!isCachedInfoFileNameValid) {
-            logger.warn(`Cached update info is corrupted: no fileName, directory for cached update will be cleaned`);
+            logger.warn(`Cached update info is corrupted: invalid fileName, directory for cached update will be cleaned`);
             await this.cleanCacheDirForPendingUpdate();
             return null;
         }
@@ -115,7 +116,7 @@ class DownloadedUpdateHelper {
             await this.cleanCacheDirForPendingUpdate();
             return null;
         }
-        const updateFile = path.join(this.cacheDirForPendingUpdate, cachedInfo.fileName);
+        const updateFile = path.join(this.cacheDirForPendingUpdate, cachedFileName);
         if (!(await (0, fs_extra_1.pathExists)(updateFile))) {
             logger.info("Cached update file doesn't exist");
             return null;

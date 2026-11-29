@@ -22,10 +22,9 @@ fn database_error(error: crate::database::DatabaseServiceError) -> WorkspaceAuto
   }
 }
 pub fn task_handover_digest(plan: &PreparedTaskHandover) -> WorkspaceAutomationResult<String> {
-  Ok(format!(
-    "{:x}",
-    Sha256::digest(serde_json::to_vec(plan).map_err(|_| runtime::unavailable())?)
-  ))
+  Ok(hex::encode(Sha256::digest(
+    serde_json::to_vec(plan).map_err(|_| runtime::unavailable())?,
+  )))
 }
 pub fn handover_wait_id(definition: &AcceptedAutomationDefinition, index: usize) -> WorkspaceAutomationResult<String> {
   let workflow = definition.workflow.as_ref().ok_or_else(invalid)?;
@@ -67,7 +66,7 @@ pub fn compile_handover_definition(
     || source.source.format_version != 1
     || source.source.id != source.identity.id
     || source.source.version != source.identity.version
-    || format!("{:x}", Sha256::digest(&source.source_bytes)) != source.identity.digest
+    || hex::encode(Sha256::digest(&source.source_bytes)) != source.identity.digest
     || source.source.nodes.len() != 2
     || source.source.capability_versions
       != BTreeMap::from([
@@ -194,21 +193,18 @@ impl WorkspaceAutomationService {
     target: ContextDocumentTarget,
     input: TaskHandoverStartInput,
   ) -> WorkspaceAutomationResult<TaskHandoverView> {
-    let fingerprint = format!(
-      "{:x}",
-      Sha256::digest(
-        serde_json::to_vec(&(
-          actor,
-          workspace,
-          &target,
-          &input.package,
-          &input.answers,
-          &input.locale,
-          input.client_version
-        ))
-        .map_err(|_| invalid())?
-      )
-    );
+    let fingerprint = hex::encode(Sha256::digest(
+      serde_json::to_vec(&(
+        actor,
+        workspace,
+        &target,
+        &input.package,
+        &input.answers,
+        &input.locale,
+        input.client_version,
+      ))
+      .map_err(|_| invalid())?,
+    ));
     let run = if let Some(run) = self
       .repo
       .get_task_handover_request(actor, workspace, input.request_id)

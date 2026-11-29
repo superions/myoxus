@@ -198,7 +198,7 @@ impl PdfIccMutationRoot {
 
     let mut hasher = Sha256::new();
     hasher.update(&data);
-    let sha256 = format!("{:x}", hasher.finalize());
+    let sha256 = hex::encode(hasher.finalize());
 
     let blob_store = require_blob_store(state)?;
     let repo = require_icc_repo(state)?;

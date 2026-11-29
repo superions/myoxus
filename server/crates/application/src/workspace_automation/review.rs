@@ -6,10 +6,9 @@ use myoxus_domain::{assistant_package::*, database::*, permission::*, workspace_
 use std::collections::BTreeMap;
 
 pub fn document_review_digest(plan: &PreparedDocumentReview) -> WorkspaceAutomationResult<String> {
-  Ok(format!(
-    "{:x}",
-    Sha256::digest(serde_json::to_vec(plan).map_err(|_| runtime::unavailable())?)
-  ))
+  Ok(hex::encode(Sha256::digest(
+    serde_json::to_vec(plan).map_err(|_| runtime::unavailable())?,
+  )))
 }
 fn invalid() -> WorkspaceAutomationServiceError {
   WorkspaceAutomationServiceError::new(ERR_AUTOMATION_ACTION_INVALID, "Document review input unavailable")
@@ -28,20 +27,17 @@ impl WorkspaceAutomationService {
       return Err(invalid());
     }
     let occurrence = myoxus_domain::scheduling::document_review_occurrence_id(plan.source_document_id, source_deadline);
-    let fingerprint = format!(
-      "{:x}",
-      Sha256::digest(
-        serde_json::to_vec(&(
-          "metadata-document-review",
-          plan.actor_id,
-          plan.workspace_id,
-          plan.source_document_id,
-          source_deadline,
-          &plan.package
-        ))
-        .map_err(|_| invalid())?
-      )
-    );
+    let fingerprint = hex::encode(Sha256::digest(
+      serde_json::to_vec(&(
+        "metadata-document-review",
+        plan.actor_id,
+        plan.workspace_id,
+        plan.source_document_id,
+        source_deadline,
+        &plan.package,
+      ))
+      .map_err(|_| invalid())?,
+    ));
     let definition = compile_review_definition(&plan, self.review_policy()?)?;
     let wait_id = review_wait(&definition)?.0.to_owned();
     Ok(AcceptedAutomationRun {
@@ -225,21 +221,18 @@ impl WorkspaceAutomationService {
     target: ContextDocumentTarget,
     input: DocumentReviewStartInput,
   ) -> WorkspaceAutomationResult<DocumentReviewView> {
-    let fingerprint = format!(
-      "{:x}",
-      Sha256::digest(
-        serde_json::to_vec(&(
-          actor,
-          workspace,
-          &target,
-          &input.package,
-          &input.answers,
-          &input.locale,
-          input.client_version
-        ))
-        .map_err(|_| invalid())?
-      )
-    );
+    let fingerprint = hex::encode(Sha256::digest(
+      serde_json::to_vec(&(
+        actor,
+        workspace,
+        &target,
+        &input.package,
+        &input.answers,
+        &input.locale,
+        input.client_version,
+      ))
+      .map_err(|_| invalid())?,
+    ));
     // Receipt first: a retired package, lost reply, or deleted result cannot
     // reinterpret an accepted request or allocate another Task.
     let run = if let Some(run) = self
@@ -661,7 +654,7 @@ pub fn compile_review_definition(
     || source.source.format_version != 1
     || source.identity.id != source.source.id
     || source.identity.version != source.source.version
-    || format!("{:x}", Sha256::digest(&source.source_bytes)) != source.identity.digest
+    || hex::encode(Sha256::digest(&source.source_bytes)) != source.identity.digest
   {
     return Err(invalid());
   }

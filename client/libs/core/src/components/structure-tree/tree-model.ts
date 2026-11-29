@@ -79,11 +79,13 @@ export interface BaseStructureTreeNodeProps extends Omit<
   onRowClick?: (event: MouseEvent<HTMLElement>) => void;
 }
 
+export type CollapseChangeHandler = (nextCollapsed: boolean) => void;
+
 export interface StructureTreeNodeProps extends Omit<
   BaseStructureTreeNodeProps,
   "onDrop" | "setCollapsed"
 > {
-  setCollapsed?: (collapsed: boolean) => void;
+  setCollapsed?: CollapseChangeHandler;
   canDrop?: DropTargetOptions<MyoxusDNDData>["canDrop"];
   dndData?: MyoxusDNDData;
   onDrop?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;

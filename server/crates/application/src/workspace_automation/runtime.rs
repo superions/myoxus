@@ -92,7 +92,7 @@ pub fn freeze_definition(
       ..
     } = &mut action.config
     {
-      *secret = format!("sha256:{:x}", Sha256::digest(secret.as_bytes()));
+      *secret = format!("sha256:{}", hex::encode(Sha256::digest(secret.as_bytes())));
     }
   }
   let capability_versions = actions
@@ -117,51 +117,42 @@ pub fn definition_hash(definition: &AcceptedAutomationDefinition) -> RuntimeResu
   use sha2::{Digest, Sha256};
   if let Some(workflow) = &definition.workflow {
     if !definition.actions.is_empty() {
-      return Ok(format!(
-        "{:x}",
-        Sha256::digest(
-          serde_json::to_vec(&(
-            "source-backed-personal-rule",
-            definition.format_version,
-            definition.runtime_schema_version,
-            &definition.policy,
-            &definition.capability_versions,
-            workflow,
-            &definition.actions
-          ))
-          .map_err(|_| unavailable())?
-        )
-      ));
-    }
-    return Ok(format!(
-      "{:x}",
-      Sha256::digest(
+      return Ok(hex::encode(Sha256::digest(
         serde_json::to_vec(&(
-          "confirmed-context-documents",
+          "source-backed-personal-rule",
           definition.format_version,
           definition.runtime_schema_version,
           &definition.policy,
           &definition.capability_versions,
           workflow,
+          &definition.actions,
         ))
-        .map_err(|_| unavailable())?
-      )
-    ));
-  }
-
-  Ok(format!(
-    "{:x}",
-    Sha256::digest(
+        .map_err(|_| unavailable())?,
+      )));
+    }
+    return Ok(hex::encode(Sha256::digest(
       serde_json::to_vec(&(
+        "confirmed-context-documents",
         definition.format_version,
         definition.runtime_schema_version,
         &definition.policy,
         &definition.capability_versions,
-        &definition.actions
+        workflow,
       ))
-      .map_err(|_| unavailable())?
-    )
-  ))
+      .map_err(|_| unavailable())?,
+    )));
+  }
+
+  Ok(hex::encode(Sha256::digest(
+    serde_json::to_vec(&(
+      definition.format_version,
+      definition.runtime_schema_version,
+      &definition.policy,
+      &definition.capability_versions,
+      &definition.actions,
+    ))
+    .map_err(|_| unavailable())?,
+  )))
 }
 pub fn effect_input_fingerprint(
   run: &AcceptedAutomationRun,
@@ -202,8 +193,7 @@ pub fn effect_input_fingerprint(
   if !exists {
     return Err(unavailable());
   }
-  Ok(format!(
-    "{:x}",
-    Sha256::digest(serde_json::to_vec(&(run, node_key, effect_key)).map_err(|_| unavailable())?)
-  ))
+  Ok(hex::encode(Sha256::digest(
+    serde_json::to_vec(&(run, node_key, effect_key)).map_err(|_| unavailable())?,
+  )))
 }

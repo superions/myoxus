@@ -10,6 +10,7 @@ import {
   Fieldset as MantineFieldset,
   Stack,
   Box,
+  CloseButton,
   ColorInput as MantineColorInput,
   ColorPicker as MantineColorPicker,
   type ColorPickerProps as MantineColorPickerProps,
@@ -17,6 +18,7 @@ import {
   TextInput,
   type TextInputProps,
 } from "@mantine/core";
+import { SearchIcon } from "@myoxus/icons/react";
 import {
   type CSSProperties,
   forwardRef,
@@ -25,6 +27,7 @@ import {
   type ReactNode,
   type FocusEvent,
   type KeyboardEventHandler,
+  useCallback,
   useRef,
   useState,
 } from "react";
@@ -136,7 +139,159 @@ export const Input = forwardRef(function Input(
 export const RowInput = Input;
 export type RowInputProps = MyoxusInputProps;
 export const MyoxusTextInput = Input;
-export const SearchInput = Input;
+
+export type SearchInputProps = MyoxusInputProps & {
+  clearable?: boolean;
+  clearLabel?: string;
+  onClear?: () => void;
+};
+
+function resolveSearchClearLabel(t?: ReturnType<typeof useI18n>): string {
+  const fromHook = t?.["com.myoxus.database.view.clear-search"];
+  if (typeof fromHook === "function") return fromHook();
+  return "Clear search";
+}
+
+/**
+ * Search field with leading search icon and localized clear CloseButton.
+ * Supports controlled and uncontrolled values while keeping native TextInput sizing.
+ */
+export const SearchInput = forwardRef(function SearchInput(
+  {
+    "data-myoxus-ui-role": uiRole,
+    type = "search",
+    value,
+    defaultValue,
+    onChange,
+    onClear,
+    onEnter,
+    onKeyDown,
+    onFocus,
+    inputStyle,
+    inputClassName,
+    preFix,
+    endFix,
+    leftSection,
+    rightSection,
+    rightSectionPointerEvents,
+    clearable = true,
+    clearLabel,
+    status = "default",
+    size = "default",
+    noBorder = false,
+    autoSelect,
+    mono = false,
+    block = false,
+    disabled,
+    readOnly,
+    error,
+    style,
+    ...props
+  }: SearchInputProps,
+  ref: ForwardedRef<HTMLInputElement>,
+) {
+  const i18n = useI18n();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [uncontrolledValue, setUncontrolledValue] = useState(() =>
+    defaultValue == null ? "" : String(defaultValue),
+  );
+  const isControlled = value !== undefined;
+  const currentValue = isControlled ? String(value ?? "") : uncontrolledValue;
+
+  const setMergedRef = useCallback(
+    (node: HTMLInputElement | null) => {
+      inputRef.current = node;
+      if (typeof ref === "function") {
+        ref(node);
+      } else if (ref) {
+        ref.current = node;
+      }
+    },
+    [ref],
+  );
+
+  const handleKeyDown = createInputKeyDownHandler(onKeyDown, onEnter);
+  const handleClear = useCallback(() => {
+    if (!isControlled) {
+      setUncontrolledValue("");
+      if (inputRef.current) {
+        inputRef.current.value = "";
+      }
+    }
+    onChange?.("");
+    onClear?.();
+    inputRef.current?.focus();
+  }, [isControlled, onChange, onClear]);
+
+  const showClearButton =
+    clearable && !disabled && !readOnly && currentValue.length > 0;
+  const resolvedClearLabel = clearLabel ?? resolveSearchClearLabel(i18n);
+  const clearButton = showClearButton ? (
+    <CloseButton
+      size="sm"
+      aria-label={resolvedClearLabel}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={handleClear}
+    />
+  ) : null;
+  const resolvedRightSection = endFix ?? rightSection ?? clearButton;
+  const usesBuiltInClear =
+    endFix === undefined && rightSection === undefined && clearButton !== null;
+
+  return (
+    <TextInput
+      {...props}
+      ref={setMergedRef}
+      type={type}
+      value={isControlled ? value : uncontrolledValue}
+      disabled={disabled}
+      readOnly={readOnly}
+      leftSection={preFix ?? leftSection ?? <SearchIcon aria-hidden="true" />}
+      rightSection={resolvedRightSection}
+      rightSectionPointerEvents={
+        usesBuiltInClear
+          ? (rightSectionPointerEvents ?? "auto")
+          : rightSectionPointerEvents
+      }
+      size={size === "extraLarge" ? "lg" : size === "large" ? "md" : "sm"}
+      error={error ?? (status === "error" ? true : undefined)}
+      style={{
+        width: block ? "100%" : undefined,
+        ...style,
+      }}
+      data-myoxus-ui-role={uiRole ?? "search-input"}
+      classNames={{
+        input: inputClassName,
+      }}
+      onChange={(event) => {
+        const nextValue = event.currentTarget.value;
+        if (!isControlled) {
+          setUncontrolledValue(nextValue);
+        }
+        onChange?.(nextValue);
+      }}
+      onKeyDown={handleKeyDown}
+      onFocus={(event) => {
+        if (autoSelect) event.currentTarget.select();
+        onFocus?.(event);
+      }}
+      styles={{
+        input: {
+          width: block ? "100%" : undefined,
+          ...(noBorder
+            ? {
+                background: "transparent",
+                borderColor: "transparent",
+                boxShadow: "none",
+              }
+            : null),
+          fontFamily: mono ? "var(--mantine-font-family-monospace)" : undefined,
+          ...inputStyle,
+        },
+      }}
+    />
+  );
+});
 
 export type MyoxusPasswordInputProps = Omit<
   ComponentProps<typeof MantinePasswordInput>,

@@ -68,3 +68,6 @@ tokio       = { workspace = true, features = ["rt-multi-thread", "macros"] }
 # Test fixtures can derive temporary TTF bytes from bundled browser WOFF2 files;
 # the production renderer must not decode or index WOFF2 on the PDF hotpath.
 woff2-patched = "0.4"
+
+[lints]
+workspace = true

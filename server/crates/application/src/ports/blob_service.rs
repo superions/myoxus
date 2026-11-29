@@ -11,7 +11,7 @@ use crate::ports::blob::{BlobGcCandidate, BlobKey, BlobMetadata, BlobStatus, Blo
 use crate::ports::{BlobPathWriteRequest, BlobStoragePort, BlobWriteRequest};
 use base64::Engine;
 use bytes::Bytes;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 

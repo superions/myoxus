@@ -417,7 +417,7 @@ fn classify_action(version: &str, from: &str, to: &str) -> Option<TemplateEngine
 }
 
 fn sha256(bytes: &[u8]) -> String {
-  format!("{:x}", Sha256::digest(bytes))
+  hex::encode(Sha256::digest(bytes))
 }
 
 fn sha256_json(value: &serde_json::Value) -> String {

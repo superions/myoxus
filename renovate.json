@@ -3,6 +3,7 @@
   "extends": ["config:best-practices"],
   "configMigration": true,
   "automerge": false,
+  "minimumReleaseAge": "3 days",
   "labels": ["dependencies"],
   "schedule": ["before 6am"],
   "osvVulnerabilityAlerts": true,
@@ -45,20 +46,77 @@
       "automerge": false
     },
     {
-      "description": "Group Yjs and yrs together — must be upgraded in lockstep",
-      "matchPackageNames": ["yjs", "y-protocols", "y-indexeddb"],
-      "groupName": "Yjs packages"
+      "description": "Group CRDT packages together — Yjs and myoxus-yrs must be reviewed in lockstep",
+      "matchPackageNames": ["yjs", "y-protocols", "lib0", "myoxus-yrs"],
+      "groupName": "CRDT packages (Yjs / myoxus-yrs)",
+      "automerge": false
+    },
+    {
+      "description": "Group Mantine UI framework packages",
+      "matchPackageNames": ["@mantine/*"],
+      "groupName": "Mantine packages",
+      "automerge": false
+    },
+    {
+      "description": "Group TipTap rich-text packages",
+      "matchPackageNames": ["@tiptap/*"],
+      "groupName": "TipTap packages",
+      "automerge": false
+    },
+    {
+      "description": "Group Sentry SDKs so Electron, React and bundler-plugin versions stay aligned",
+      "matchPackageNames": ["@sentry/*"],
+      "groupName": "Sentry packages",
+      "automerge": false
+    },
+    {
+      "description": "Group Capacitor mobile bridge packages",
+      "matchPackageNames": ["@capacitor/*"],
+      "groupName": "Capacitor packages",
+      "automerge": false
+    },
+    {
+      "description": "Group Vitest and Vite test/build tooling",
+      "matchPackageNames": ["vitest", "@vitest/*", "vite", "@vitejs/*"],
+      "groupName": "Vitest and Vite packages",
+      "automerge": false
+    },
+    {
+      "description": "Group Rspack and SWC bundler/compiler packages",
+      "matchPackageNames": ["@rspack/*", "@swc/*"],
+      "groupName": "Rspack and SWC packages",
+      "automerge": false
+    },
+    {
+      "description": "Group Glirulus workflow engine and SQLx database crates",
+      "matchPackageNames": ["glirulus-*", "sqlx", "sqlx-*"],
+      "groupName": "Glirulus and SQLx crates",
+      "automerge": false
+    },
+    {
+      "description": "Group Typst, Krilla and SVG rendering crates",
+      "matchPackageNames": [
+        "typst",
+        "typst-*",
+        "krilla",
+        "krilla-*",
+        "resvg",
+        "usvg"
+      ],
+      "groupName": "Typst rendering crates",
+      "automerge": false
+    },
+    {
+      "description": "Group linting, formatting and TypeScript type definitions",
+      "matchUpdateTypes": ["patch", "minor"],
+      "matchPackageNames": ["oxlint", "oxlint-*", "prettier", "@types/*"],
+      "groupName": "Linting, formatting and type definitions",
+      "automerge": false
     },
     {
       "description": "Label major updates for explicit migration review",
       "matchUpdateTypes": ["major"],
       "labels": ["dependencies", "major-update"],
-      "automerge": false
-    },
-    {
-      "description": "Review patch updates for development tooling",
-      "matchUpdateTypes": ["patch"],
-      "matchPackageNames": ["eslint-*", "prettier", "@types/*", "vitest"],
       "automerge": false
     },
     {

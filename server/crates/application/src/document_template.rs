@@ -1420,7 +1420,7 @@ impl DocumentTemplateService {
       DocumentTemplateVariable::String(path.last().cloned().unwrap_or_default()),
     );
     variables.insert("folder.path".into(), DocumentTemplateVariable::String(path.join("/")));
-    if accepted.is_none() && format!("{:x}", sha2::Sha256::digest(delivered)) != source.digest {
+    if accepted.is_none() && hex::encode(sha2::Sha256::digest(delivered)) != source.digest {
       return Err(DocumentTemplateError::Content);
     }
     let captured = match (accepted, metadata) {
@@ -2282,7 +2282,7 @@ impl DocumentTemplateService {
     client_version: u32,
     variables: &std::collections::BTreeMap<String, String>,
   ) -> Result<myoxus_domain::workspace_automation::AutomationDocumentSourceSetup, DocumentTemplateError> {
-    if format!("{:x}", sha2::Sha256::digest(delivered)) != source.digest {
+    if hex::encode(sha2::Sha256::digest(delivered)) != source.digest {
       return Err(DocumentTemplateError::Content);
     }
     let captured = registry

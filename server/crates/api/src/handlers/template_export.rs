@@ -242,7 +242,7 @@ fn source_export_failure(status: StatusCode, code: &str, message: &str, path: Op
 fn sha256_hex(bytes: &[u8]) -> String {
   let mut hasher = Sha256::new();
   hasher.update(bytes);
-  format!("{:x}", hasher.finalize())
+  hex::encode(hasher.finalize())
 }
 
 /// `GET /api/admin/templates/export/{revision_id}` — export a template revision as a ZIP bundle.

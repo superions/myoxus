@@ -54,7 +54,7 @@ fn contextual_document_api_preserves_native_identity_context_and_current_access(
       let mut source = bundle::parse_bundle(&inventory.files[path]).unwrap();
       source.manifest.template_id = slug.clone();
       let bytes = bundle::create_export_bundle(&source.manifest, &source.content_bytes, None, &source.localized_contents).unwrap();
-      let digest = format!("{:x}", Sha256::digest(&bytes));
+      let digest = hex::encode(Sha256::digest(&bytes));
       inventory.files.insert(path.into(), bytes.clone());
       inventory.manifest.files.insert(path.into(), digest.clone());
       let component = inventory.manifest.components.iter_mut().find(|component| component.path == path).unwrap();
@@ -85,7 +85,7 @@ fn contextual_document_api_preserves_native_identity_context_and_current_access(
       contextual.enabled = true;
       contextual.default_for = vec![AssistantPackageContext::TaskContainerAssistance];
       let selection_bytes = yaml_serde::to_string(&selection).unwrap().into_bytes();
-      let selection_digest = format!("{:x}", Sha256::digest(&selection_bytes));
+      let selection_digest = hex::encode(Sha256::digest(&selection_bytes));
       inventory.manifest.files.insert(catalog_path.into(), selection_digest.clone());
       inventory.manifest.components.iter_mut().find(|component| component.path == catalog_path).unwrap().sha256 = selection_digest;
       inventory.files.insert(catalog_path.into(), selection_bytes);
@@ -1284,7 +1284,7 @@ fn feature_artwork_http_revalidates_actor_and_retained_workspace_acceptance() {
       assert!(b_artwork.contains("</svg>"));
       b_artwork = b_artwork.replace("</svg>", "<!-- immutable wrapper B artwork -->\n</svg>");
       b_files.insert(artwork.path.clone(), b_artwork.into_bytes());
-      let b_digest = format!("{:x}", Sha256::digest(&b_files[&artwork.path]));
+      let b_digest = hex::encode(Sha256::digest(&b_files[&artwork.path]));
       b_manifest.files.insert(artwork.path.clone(), b_digest.clone());
       b_manifest.components.iter_mut().find(|component| component.id == artwork.id).unwrap().sha256 = b_digest.clone();
       let project_packages = shipped.resolved.assistants.list(AssistantPackageContext::ProjectCreation);
@@ -1326,7 +1326,7 @@ fn feature_artwork_http_revalidates_actor_and_retained_workspace_acceptance() {
         !(from.component == *assistant_component && from.export.starts_with(&format!("{}@", removed.id)))
       });
       for path in [&database_catalog_path, &assistant_catalog_path] {
-        let digest = format!("{:x}", Sha256::digest(&b_files[path]));
+        let digest = hex::encode(Sha256::digest(&b_files[path]));
         b_manifest.files.insert(path.clone(), digest.clone());
         b_manifest.components.iter_mut().find(|component| component.path == *path).unwrap().sha256 = digest;
       }
@@ -1747,7 +1747,7 @@ fn project_setup_creates_full_native_brief_and_preserves_its_acknowledged_copy()
         &parsed.localized_contents,
       )
       .unwrap();
-      let digest = format!("{:x}", Sha256::digest(&bytes));
+      let digest = hex::encode(Sha256::digest(&bytes));
       inventory.files.insert(path.into(), bytes.clone());
       inventory.manifest.files.insert(path.into(), digest.clone());
       let component = inventory

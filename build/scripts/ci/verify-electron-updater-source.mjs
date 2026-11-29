@@ -28,10 +28,10 @@ function fileInventory(directory, prefix = "") {
 
 assert.deepEqual(provenance.upstream, {
   name: "electron-updater",
-  version: "6.8.9",
-  url: "https://registry.npmjs.org/electron-updater/-/electron-updater-6.8.9.tgz",
+  version: "6.8.11",
+  url: "https://registry.npmjs.org/electron-updater/-/electron-updater-6.8.11.tgz",
   integrity:
-    "sha512-ZhVxM9iGONUpZGI1FxdMRgJjUFXi7AYGVa5PwKlO1tV1/4zDxQmfKpXOHVztKrd6L9rLcFjERvi1Mf2vxyTkig==",
+    "sha512-12U/mbzaIKQS3Q543aQ7DjyAZMXeVJy1Wpu0qdq5ne4RXpIQDpWYm25zRjgXngAoo6swMrm4C4owGyiIipelsg==",
 });
 assert.deepEqual(
   Object.keys(provenance.files).filter(
@@ -56,7 +56,7 @@ for (const [path, expected] of Object.entries(provenance.files)) {
 }
 const rootManifest = JSON.parse(readFileSync(join(root, "package.json")));
 assert.equal(
-  rootManifest.resolutions["electron-updater@npm:6.8.9"],
+  rootManifest.resolutions["electron-updater@npm:6.8.11"],
   "file:./.yarn/vendor/electron-updater.tgz",
 );
 assert.equal(provenance.archive.path, ".yarn/vendor/electron-updater.tgz");

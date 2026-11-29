@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { MyoxusIconExportName } from "@myoxus/icons/names";
 import {
+  ActionPlacement,
+  type ToolbarActions,
   type ToolbarContext,
   type ToolbarModuleConfig,
   ToolbarRegistryIdentifier,
@@ -332,35 +335,58 @@ function buildToolbarModuleForScope(
   scope: CopilotActionScope,
 ): ToolbarModuleConfig {
   const groups = buildActionGroupsForScope(scope);
+  const toMenuItems = (ctx: ToolbarContext): ToolbarActions =>
+    groups
+      .map((group, groupIdx) => ({
+        id: `${id}:${groupIdx}:${group.name}`,
+        actions: group.items
+          .filter(
+            (item) =>
+              !item.showWhen || item.showWhen(ctx.chain, "edgeless", ctx.host),
+          )
+          .map((item) =>
+            item.subItem?.length
+              ? {
+                  id: item.testId ?? item.name,
+                  label: item.name,
+                  icon: (item.iconName ?? "AiIcon") as MyoxusIconExportName,
+                  control: {
+                    type: "menu" as const,
+                    items: item.subItem.map((sub) => ({
+                      id: sub.testId ?? sub.type,
+                      label: sub.type,
+                      run: (runCtx: ToolbarContext) =>
+                        sub.handler?.(runCtx.host),
+                    })),
+                  },
+                }
+              : {
+                  id: item.testId ?? item.name,
+                  label: item.name,
+                  icon: (item.iconName ?? "AiIcon") as MyoxusIconExportName,
+                  run: (runCtx: ToolbarContext) => item.handler?.(runCtx.host),
+                },
+          ),
+      }))
+      .filter((group) => group.actions.length > 0);
+
   return {
     actions: [
       {
         id,
+        placement: ActionPlacement.Start,
         score: 10,
-        content: (ctx: ToolbarContext) => ({
-          id,
-          label: "Ask AI",
-          icon: "AiIcon",
-          disabled: ctx.store.readonly,
-          groups: groups.map((group) => ({
-            id: group.name,
-            label: group.name,
-            items: group.items.map((item) => ({
-              id: item.testId ?? item.name,
-              label: item.name,
-              icon: item.iconName ?? "AiIcon",
-              run: () => item.handler?.(ctx.host),
-              subItems: item.subItem?.map((sub) => ({
-                id: sub.testId ?? sub.type,
-                label: sub.type,
-                run: () => sub.handler?.(ctx.host),
-              })),
-            })),
-          })),
+        label: "Ask AI",
+        showLabel: true,
+        icon: "AiIcon",
+        when: (ctx: ToolbarContext) => !ctx.store.readonly,
+        control: (ctx: ToolbarContext) => ({
+          type: "menu" as const,
+          items: toMenuItems(ctx),
         }),
       },
     ],
-  } as unknown as ToolbarModuleConfig;
+  };
 }
 
 export function toolbarAIEntryConfig(): ToolbarModuleConfig {

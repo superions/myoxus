@@ -20,7 +20,7 @@ use std::{
 
 use argon2::{
   Argon2,
-  password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
+  password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -1627,9 +1627,8 @@ impl InMemoryAuthStore {
 /// stored directly in the database.
 pub fn hash_password(password: &str) -> AuthResult<String> {
   trace!("hashing password");
-  let salt = SaltString::generate(&mut OsRng);
   Argon2::default()
-    .hash_password(password.as_bytes(), &salt)
+    .hash_password(password.as_bytes())
     .map(|hash| hash.to_string())
     .map_err(|err| {
       error!(error = %err, "password hashing failed");

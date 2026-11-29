@@ -27,7 +27,7 @@ export type MyoxusSegmentedControlProps = {
   disabled?: boolean;
   onChange: (value: string) => void;
   testId?: string;
-  layout?: "settings" | "fluid" | "sidebar";
+  layout?: "settings" | "fluid" | "sidebar" | "inline";
   "aria-label"?: string;
   "data-myoxus-ui-role"?: string;
 };
@@ -43,6 +43,7 @@ export function MyoxusSegmentedControl({
   "data-myoxus-ui-role": uiRole,
 }: MyoxusSegmentedControlProps) {
   const isSidebarLayout = layout === "sidebar";
+  const isInlineLayout = layout === "inline";
   const hasFluidWidth = layout === "fluid" || isSidebarLayout;
   const selectedValue = value ?? data[0]?.value;
 
@@ -55,7 +56,9 @@ export function MyoxusSegmentedControl({
         uiRole ??
         (isSidebarLayout
           ? "sidebar-segmented-control"
-          : "settings-segmented-control")
+          : isInlineLayout
+            ? "inline-segmented-control"
+            : "settings-segmented-control")
       }
       value={value}
       data={data.map(({ value: itemValue, label, testId }) => {
@@ -78,7 +81,7 @@ export function MyoxusSegmentedControl({
         };
       })}
       onChange={onChange}
-      fullWidth
+      fullWidth={!isInlineLayout}
       attributes={{
         label: {
           "data-myoxus-ui-role": "settings-segmented-label",
@@ -86,8 +89,12 @@ export function MyoxusSegmentedControl({
       }}
       styles={{
         root: {
-          width: "100%",
-          maxWidth: hasFluidWidth ? undefined : settingsControlWideWidth,
+          ...(isInlineLayout
+            ? null
+            : {
+                width: "100%",
+                maxWidth: hasFluidWidth ? undefined : settingsControlWideWidth,
+              }),
           background: cssVar("backgroundSecondaryColor"),
           borderColor: cssVar("borderColor"),
           color: cssVar("textPrimaryColor"),

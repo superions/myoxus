@@ -19,7 +19,7 @@
     "@myoxus/s3-compat": "workspace:*",
     "@rspack/core": "^2.3.4",
     "@rspack/dev-server": "^2.2.2",
-    "@sentry/bundler-plugins": "11.10.0",
+    "@sentry/bundler-plugins": "11.16.0",
     "@swc/core": "1.16.22",
     "@swc/helpers": "^0.5.24",
     "clipanion": "^3.2.1",
@@ -38,6 +38,6 @@
     "@types/mime-types": "^3.0.0",
     "@types/node": "^26.6.7",
     "@virgultum/content": "workspace:*",
-    "vitest": "4.1.12"
+    "vitest": "5.1.2"
   }
 }

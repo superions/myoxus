@@ -29,20 +29,17 @@ pub struct ContextDocumentStarterInput {
 }
 impl ContextDocumentStarterInput {
   pub fn fingerprint(&self, workspace: WorkspaceId, target: &ContextDocumentTarget) -> String {
-    format!(
-      "{:x}",
-      Sha256::digest(
-        serde_json::to_vec(&(
-          workspace,
-          target,
-          &self.package,
-          &self.answers,
-          &self.locale,
-          self.client_version
-        ))
-        .expect("typed document request")
-      )
-    )
+    hex::encode(Sha256::digest(
+      serde_json::to_vec(&(
+        workspace,
+        target,
+        &self.package,
+        &self.answers,
+        &self.locale,
+        self.client_version,
+      ))
+      .expect("typed document request"),
+    ))
   }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

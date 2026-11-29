@@ -169,7 +169,7 @@ fn pdf_template_preview_content_hash(
     hasher.update(bytes);
   }
 
-  Ok(format!("{:x}", hasher.finalize()))
+  Ok(hex::encode(hasher.finalize()))
 }
 
 fn preview_cache_error_to_gql(err: &PreviewCacheLoadError) -> async_graphql::Error {

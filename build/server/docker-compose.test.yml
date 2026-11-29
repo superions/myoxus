@@ -1,8 +1,8 @@
 # Isolated test infrastructure — separate from dev stack.
 #
 # Provides Postgres (port 5434) and Valkey 9 (Redis-compatible, port 6380) for integration tests.
-# With the `minio` profile it also provides MinIO (port 9000) plus a bucket
-# initializer for S3-compatible storage tests.
+# With the `minio` profile it also provides RustFS (S3-compatible, port 9000)
+# for S3-compatible storage tests.
 # Does NOT start the API container — tests run via `cargo test` directly.
 #
 # Usage:
@@ -16,7 +16,7 @@
 
 services:
   postgres-test:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg18-trixie
     container_name: myoxus-test-postgres
     command: ["postgres", "-c", "max_connections=500"]
     environment:
@@ -31,7 +31,7 @@ services:
     ports:
       - "5434:5432"
     volumes:
-      - myoxus-test-postgres-data:/var/lib/postgresql/data
+      - myoxus-test-postgres-data:/var/lib/postgresql
     restart: "no"
 
   redis-test:
@@ -49,20 +49,23 @@ services:
       - /data
     restart: "no"
 
+  # S3-compatible test fixture backed by RustFS (replaces archived MinIO/mc).
+  # Keeps the `minio-test` service/profile/container names for matrix compatibility.
   minio-test:
     profiles: ["minio"]
-    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     container_name: myoxus-test-minio
-    command:
-      ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_CONSOLE_ADDRESS: "0.0.0.0:9001"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: minioadmin
+      RUSTFS_SECRET_KEY: minioadmin
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "curl -fsS http://localhost:9000/minio/health/ready >/dev/null || exit 1",
+          "curl -fsS http://localhost:9000/health >/dev/null || exit 1",
         ]
       interval: 5s
       timeout: 3s
@@ -74,22 +77,9 @@ services:
       - myoxus-test-minio-data:/data
     restart: "no"
 
-  minio-init:
-    profiles: ["minio"]
-    image: quay.io/minio/mc:RELEASE.2025-04-16T18-13-26Z
-    depends_on:
-      minio-test:
-        condition: service_healthy
-    entrypoint:
-      - /bin/sh
-      - -lc
-      - |
-        mc alias set local http://minio-test:9000 minioadmin minioadmin
-        mc mb --ignore-existing local/myoxus-ci
-
   verapdf:
     profiles: ["pdfa"]
-    image: verapdf/rest:latest
+    image: verapdf/rest:v1.30.4@sha256:09ce9242f5ea27bfb464334cee5e984ef50d7b1f6f7d7e51fe6e933cfdd8d49d
     mem_limit: 1g
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api || exit 1"]

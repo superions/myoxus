@@ -135,7 +135,7 @@ pub fn structure_hash(repo_path: &str, title: &str) -> String {
   hasher.update(path_len.to_le_bytes());
   hasher.update(repo_path.as_bytes());
   hasher.update(title.as_bytes());
-  format!("{:x}", hasher.finalize())
+  hex::encode(hasher.finalize())
 }
 
 #[cfg(test)]

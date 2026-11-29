@@ -83,11 +83,20 @@ pub(crate) fn decode_vault(
       });
     } else {
       let mut hasher = Sha256::new();
-      std::io::copy(&mut source, &mut hasher).map_err(|_| invalid("Obsidian attachment cannot be read"))?;
+      let mut buffer = [0u8; 8192];
+      loop {
+        let read = source
+          .read(&mut buffer)
+          .map_err(|_| invalid("Obsidian attachment cannot be read"))?;
+        if read == 0 {
+          break;
+        }
+        hasher.update(&buffer[..read]);
+      }
       assets.push(DecodedAsset {
         source_key: entry.name.clone(),
         size_bytes: entry.size_bytes,
-        content_hash: format!("{:x}", hasher.finalize()),
+        content_hash: hex::encode(hasher.finalize()),
       });
     }
   }

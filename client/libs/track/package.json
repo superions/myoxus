@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@myoxus/debug": "workspace:*",
-    "@sentry/react": "11.10.0",
+    "@sentry/react": "11.16.0",
     "nanoid": "6.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@types/react": "^19.3.1",
-    "vitest": "4.1.12"
+    "vitest": "5.1.2"
   },
   "peerDependencies": {
     "react": "^19.2.1",

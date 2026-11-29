@@ -711,13 +711,13 @@ fn successor_sources(incompatible_config: bool) -> tempfile::TempDir {
     std::fs::write(temp.path().join(path), &bytes).expect("fixture core");
     source["task_core"]["version"] = serde_json::json!("1.99.0");
     source["task_core"]["path"] = serde_json::json!(path);
-    source["task_core"]["sha256"] = serde_json::json!(format!("{:x}", Sha256::digest(&bytes)));
+    source["task_core"]["sha256"] = serde_json::json!(hex::encode(Sha256::digest(&bytes)));
   }
   // JSON is a YAML subset. The production confined loader still performs the
   // same typed decoding and pin checks as shipped sources.
   let bytes = serde_json::to_vec(&source).expect("successor source");
   std::fs::write(temp.path().join(format!("{id}/1.99.0.yaml")), &bytes).expect("successor fixture");
-  let digest = format!("{:x}", Sha256::digest(&bytes));
+  let digest = hex::encode(Sha256::digest(&bytes));
   let original = std::fs::read_to_string(temp.path().join("catalog.yaml")).expect("catalog");
   let mut catalog = decode_config_document(&original, ConfigDocumentFormat::Yaml).expect("catalog YAML");
   let entry = catalog["templates"]
@@ -754,7 +754,7 @@ fn successor_sources(incompatible_config: bool) -> tempfile::TempDir {
     .as_array_mut()
     .expect("update references")
     .push(serde_json::json!({
-    "from":current,"to":"1.99.0","path":update_path,"sha256":format!("{:x}",Sha256::digest(&update_bytes))}));
+    "from":current,"to":"1.99.0","path":update_path,"sha256":hex::encode(Sha256::digest(&update_bytes))}));
   entry["current"] = serde_json::json!("1.99.0");
   entry["definitions"].as_array_mut().expect("versions").push(
     serde_json::json!({"version":"1.99.0","path":format!("{id}/1.99.0.yaml"),"sha256":digest,"selections":selections}),
@@ -1448,7 +1448,7 @@ fn repin_fixture_update_targets(root: &std::path::Path) {
       }
       let bytes = serde_json::to_vec(&update).expect("repinned edge");
       std::fs::write(root.join(path), &bytes).expect("write future edge");
-      reference["sha256"] = serde_json::json!(format!("{:x}", Sha256::digest(&bytes)));
+      reference["sha256"] = serde_json::json!(hex::encode(Sha256::digest(&bytes)));
     }
   }
   std::fs::write(
@@ -1488,7 +1488,7 @@ fn chained_successor_catalog() -> (tempfile::TempDir, Arc<DatabaseStarterTemplat
     .find(|reference| reference["version"] == "1.99.0")
     .expect("middle pin")
     .clone();
-  let digest = format!("{:x}", Sha256::digest(&bytes));
+  let digest = hex::encode(Sha256::digest(&bytes));
   entry["definitions"]
     .as_array_mut()
     .expect("versions")
@@ -1497,9 +1497,10 @@ fn chained_successor_catalog() -> (tempfile::TempDir, Arc<DatabaseStarterTemplat
   let update = serde_json::json!({"format_version":1,"template_id":id,"source":{"version":"1.99.0","sha256":from["sha256"]},"target":{"version":"1.99.1","sha256":digest},"operations":[]});
   let bytes = serde_json::to_vec(&update).expect("second edge");
   std::fs::write(temp.path().join(&path), &bytes).expect("second edge source");
-  entry["updates"].as_array_mut().expect("edges").push(
-    serde_json::json!({"from":"1.99.0","to":"1.99.1","path":path,"sha256":format!("{:x}",Sha256::digest(&bytes))}),
-  );
+  entry["updates"]
+    .as_array_mut()
+    .expect("edges")
+    .push(serde_json::json!({"from":"1.99.0","to":"1.99.1","path":path,"sha256":hex::encode(Sha256::digest(&bytes))}));
   entry["current"] = serde_json::json!("1.99.1");
   std::fs::write(
     temp.path().join("catalog.yaml"),
@@ -1717,7 +1718,7 @@ fn successor_catalog_with_formula() -> (tempfile::TempDir, Arc<DatabaseStarterTe
     .iter_mut()
     .find(|entry| entry["version"] == "1.99.0")
     .expect("future reference");
-  reference["sha256"] = serde_json::json!(format!("{:x}", Sha256::digest(&bytes)));
+  reference["sha256"] = serde_json::json!(hex::encode(Sha256::digest(&bytes)));
   std::fs::write(
     temp.path().join("catalog.yaml"),
     serde_json::to_vec(&catalog).expect("catalog bytes"),
@@ -2005,7 +2006,7 @@ fn select_conversion_catalogs() -> (
     .iter_mut()
     .find(|reference| reference["version"] == "1.99.0")
     .expect("source pin");
-  reference["sha256"] = serde_json::json!(format!("{:x}", Sha256::digest(&source_bytes)));
+  reference["sha256"] = serde_json::json!(hex::encode(Sha256::digest(&source_bytes)));
   std::fs::write(
     temp.path().join("catalog.yaml"),
     serde_json::to_vec(&catalog).expect("catalog bytes"),
@@ -2022,7 +2023,7 @@ fn select_conversion_catalogs() -> (
     }
   }
   let bytes = serde_json::to_vec(&source).expect("target source");
-  let digest = format!("{:x}", Sha256::digest(&bytes));
+  let digest = hex::encode(Sha256::digest(&bytes));
   std::fs::write(temp.path().join(format!("{id}/1.99.1.yaml")), &bytes).expect("native target definition");
   let mut catalog: serde_json::Value =
     serde_json::from_slice(&std::fs::read(temp.path().join("catalog.yaml")).expect("source catalog")).expect("catalog");
@@ -2044,9 +2045,10 @@ fn select_conversion_catalogs() -> (
   let update = serde_json::json!({"format_version":1,"template_id":id,"source":{"version":"1.99.0","sha256":from["sha256"]},"target":{"version":"1.99.1","sha256":digest},"operations":[{"kind":"map_select_options","field_key":"fixture_select","mapping":{"a":"b","b":"c"}},{"kind":"map_select_options","field_key":"fixture_multi","mapping":{"a":"b","b":"c"}}]});
   let bytes = serde_json::to_vec(&update).expect("typed Select edge");
   std::fs::write(temp.path().join(&path), &bytes).expect("native edge");
-  entry["updates"].as_array_mut().expect("edges").push(
-    serde_json::json!({"from":"1.99.0","to":"1.99.1","path":path,"sha256":format!("{:x}",Sha256::digest(&bytes))}),
-  );
+  entry["updates"]
+    .as_array_mut()
+    .expect("edges")
+    .push(serde_json::json!({"from":"1.99.0","to":"1.99.1","path":path,"sha256":hex::encode(Sha256::digest(&bytes))}));
   entry["current"] = serde_json::json!("1.99.1");
   std::fs::write(
     temp.path().join("catalog.yaml"),

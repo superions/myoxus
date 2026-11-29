@@ -11,14 +11,14 @@ const read = (file) => readFileSync(path.join(root, file), "utf8");
 const source = JSON.parse(read("build/dependencies/yrs-source.json"));
 if (
   source.package !== "myoxus-yrs" ||
-  source.version !== "0.28.0-myoxus.1" ||
+  source.version !== "0.28.2-myoxus.1" ||
   source.repository !== "https://github.com/superions/myoxus-yrs" ||
   !/^[0-9a-f]{40}$/.test(source.revision) ||
   source.registry !== "registry+https://github.com/rust-lang/crates.io-index" ||
   !/^[0-9a-f]{64}$/.test(source.crateSha256) ||
-  source.upstreamVersion !== "0.28.0" ||
+  source.upstreamVersion !== "0.28.2" ||
   source.upstreamSha256 !==
-    "52c70dc8beca8666c77612a96889106ca3cd65318609721f464624ff79685da9"
+    "66d201de14c6b37b866118d07877abb471f07959c2c6a5cfb0f94235944804d3"
 ) {
   throw new Error("Unreviewed Myoxus Yrs release source");
 }

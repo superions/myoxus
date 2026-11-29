@@ -4,7 +4,7 @@
  * Provides reusable mock factories so individual test files stay DRY.
  */
 import { fireEvent, within } from "@testing-library/react";
-import { vi } from "vitest";
+import { type Mock, vi } from "vitest";
 
 // ---------------------------------------------------------------------------
 // i18n mock factory
@@ -26,8 +26,8 @@ import { vi } from "vitest";
  * });
  * ```
  */
-export function createI18nMock(tFn?: ReturnType<typeof vi.fn>) {
-  const t = tFn ?? vi.fn((key: string) => key);
+export function createI18nMock(tFn?: Mock) {
+  const t: Mock = tFn ?? vi.fn((key: string) => key);
   return {
     useI18n: () => ({
       t,
@@ -51,12 +51,12 @@ export function createAppConfigMock(overrides: Record<string, unknown> = {}) {
   return {
     appConfig: {},
     patchedAppConfig: {},
-    update: vi.fn(),
-    saveGroup: vi.fn().mockResolvedValue(undefined),
-    resetGroup: vi.fn(),
-    isGroupDirty: vi.fn().mockReturnValue(false),
-    isGroupSaving: vi.fn().mockReturnValue(false),
-    getGroupVersion: vi.fn().mockReturnValue(0),
+    update: vi.fn() as Mock,
+    saveGroup: vi.fn().mockResolvedValue(undefined) as Mock,
+    resetGroup: vi.fn() as Mock,
+    isGroupDirty: vi.fn().mockReturnValue(false) as Mock,
+    isGroupSaving: vi.fn().mockReturnValue(false) as Mock,
+    getGroupVersion: vi.fn().mockReturnValue(0) as Mock,
     ...overrides,
   };
 }

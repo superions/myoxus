@@ -60,3 +60,6 @@ tiktoken-rs = { version = "0.7", optional = true }
 
 [dev-dependencies]
 lopdf = "0.42.0"
+
+[lints]
+workspace = true

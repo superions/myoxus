@@ -25,9 +25,9 @@ resolver = "2"
   version = "0.42.8"
 
   [workspace.dependencies]
-  aes-gcm = "0.10"
+  aes-gcm = "0.11"
   anyhow  = "1"
-  argon2  = "0.5"
+  argon2  = "0.6"
   # Keep the static schema, Playground and file-backed multipart uploads.
   async-graphql = { version = "7.2.1", default-features = false, features = [
     "uuid",
@@ -59,7 +59,7 @@ resolver = "2"
     "json",
   ] }
   hex = "0.4"
-  hmac = "0.12"
+  hmac = "0.13"
   http = "1"
   http-body-util = "0.1"
   lettre = { version = "0.11.24", default-features = false, features = [
@@ -123,7 +123,7 @@ resolver = "2"
   serde = { version = "1", features = ["derive"] }
   serde_json = "1"
   serde_path_to_error = "0.1.20"
-  sha2 = "0.10"
+  sha2 = "0.11"
   similar = { version = "2.7", features = ["unicode"] }
   socketioxide = { version = "0.18.9", features = ["state"] }
   sqlx = { version = "0.9", default-features = false, features = [
@@ -179,7 +179,7 @@ resolver = "2"
   uuid = { version = "1", features = ["serde", "v4", "v5"] }
   v_htmlescape = "0.15"
   yaml_serde = "=0.10.7"
-  yrs = { package = "myoxus-yrs", version = "=0.28.0-myoxus.1" }
+  yrs = { package = "myoxus-yrs", version = "=0.28.2-myoxus.1" }
   # Yjs v1 codec dependencies
   async-stream = "0.3"
   byteorder = "1"
@@ -222,9 +222,10 @@ resolver = "2"
   ] }
 
   [workspace.lints.clippy]
-  # Warn when a Result or other #[must_use] type is silently dropped via `let _ = …`.
-  # This prevents future regressions where error handling is accidentally omitted.
-  let_underscore_must_use = "warn"
+  # Require explicit SAFETY invariant comments on every `unsafe` block and catch
+  # blocking std locks held across `.await` points across all workspace crates.
+  await_holding_lock         = "warn"
+  undocumented_unsafe_blocks = "warn"
 
 [patch.crates-io]
 # Published sources with only their retired macro dependency replaced by pastey.
@@ -247,9 +248,16 @@ citationberg = { git = "https://github.com/typst/citationberg.git", rev = "072ae
 debug = 0
 strip = "debuginfo"
 
-  # Feature admission hashes archives, decodes artwork and processes native template ZIPs.
-  # These dependencies dominate release recovery even in a normal development build.
-  [profile.dev.package."sha2@0.10"]
+  # Feature admission hashes archives, decodes artwork, processes native template
+  # ZIPs, and hashes passwords in dev/test runs. Keeping these hot inner loops
+  # optimized avoids multi-hundred-millisecond debug stalls in auth and template tests.
+  [profile.dev.package.argon2]
+  opt-level = 3
+
+  [profile.dev.package.blake2]
+  opt-level = 3
+
+  [profile.dev.package."sha2@0.11"]
   opt-level = 3
 
   [profile.dev.package.image-webp]

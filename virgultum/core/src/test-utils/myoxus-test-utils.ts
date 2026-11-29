@@ -2,8 +2,8 @@ import type { BlockModel, Store } from "../store/index";
 import { expect } from "vitest";
 
 declare module "vitest" {
-  interface Assertion<T = any> {
-    toEqualDoc(expected: Store, options?: { compareId?: boolean }): T;
+  interface Assertion<R extends void | Promise<void> = void, T = unknown> {
+    toEqualDoc(expected: Store, options?: { compareId?: boolean }): R;
   }
 }
 

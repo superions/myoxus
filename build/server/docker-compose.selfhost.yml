@@ -26,7 +26,7 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - ${POSTGRES_DATA_VOLUME:-myoxus-postgres-data}:/var/lib/postgresql/data
+      - ${POSTGRES_DATA_VOLUME:-myoxus-postgres-data}:${POSTGRES_DATA_MOUNT:-/var/lib/postgresql/data}
     secrets:
       - postgres_password
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-4g}
@@ -54,7 +54,7 @@ services:
 
   verapdf:
     profiles: ["pdfa"]
-    image: verapdf/rest:latest
+    image: ${MYOXUS_VERAPDF_IMAGE:-verapdf/rest:v1.30.4@sha256:09ce9242f5ea27bfb464334cee5e984ef50d7b1f6f7d7e51fe6e933cfdd8d49d}
     mem_limit: 1g
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api || exit 1"]

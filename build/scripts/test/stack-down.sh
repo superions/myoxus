@@ -46,10 +46,10 @@ if [ "$TRANSCRIPTION_ONLY" -eq 1 ]; then
   done <<< "$project_volumes"
   echo "✓ Test transcription fixture and its model cache removed"
 elif [ "$WITH_TRANSCRIPTION" -eq 1 ]; then
-  bounded_docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.test.yml --profile transcription \
+  bounded_docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.test.yml --profile transcription --profile minio \
     down --volumes "${COMPOSE_ARGS[@]}"
   echo "✓ Test infrastructure stopped"
 else
-  docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.test.yml down --volumes "${COMPOSE_ARGS[@]}"
+  docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.test.yml --profile minio down --volumes "${COMPOSE_ARGS[@]}"
   echo "✓ Test infrastructure stopped"
 fi

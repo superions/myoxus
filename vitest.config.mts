@@ -17,12 +17,7 @@ export default defineConfig({
   server: {
     watch: {
       // Exclude large directories that are not test sources to avoid hitting inotify limits
-      ignored: [
-        "**/target/**",
-        "**/.git/**",
-        "**/virgultum/**",
-        "**/packages/**",
-      ],
+      ignored: ["**/target/**", "**/.git/**", "**/virgultum/**"],
     },
   },
   resolve: {
@@ -44,11 +39,13 @@ export default defineConfig({
     },
   },
   test: {
+    fsModuleCache: true,
     projects: [
       {
         extends: true,
         test: {
           name: "frontend-unit",
+          pool: "threads",
           include: [
             "{client/libs,client/apps,client/admin/workspaces/admin,client/web/workspaces/web,client/branding}/**/*.spec.{ts,tsx}",
             "virgultum/editor/all/src/widgets/**/*.unit.spec.ts",
@@ -72,6 +69,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "virgultum-annotations",
+          pool: "threads",
           include: [
             "virgultum/editor/all/src/__tests__/annotation-model.unit.spec.ts",
             "virgultum/editor/all/src/__tests__/callout-model.unit.spec.ts",
@@ -96,6 +94,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "virgultum-markdown",
+          pool: "threads",
           include: [
             "virgultum/editor/all/src/__tests__/adapters/markdown.unit.spec.ts",
             "virgultum/editor/all/src/__tests__/adapters/html.unit.spec.ts",
@@ -120,7 +119,7 @@ export default defineConfig({
     },
     setupFiles: [
       resolve(rootDir, "./build/scripts/test/setup/polyfill.ts"),
-      resolve(rootDir, "./build/scripts/test/setup/lit.ts"),
+      resolve(rootDir, "./build/scripts/test/setup/custom-elements.ts"),
       resolve(rootDir, "./build/scripts/test/setup/vi-mock.ts"),
       resolve(rootDir, "./build/scripts/test/setup/global.ts"),
     ],

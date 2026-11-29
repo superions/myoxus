@@ -5,4 +5,6 @@
 export {
   Combobox as CommandCombobox,
   useCombobox as useCommandCombobox,
+  type ComboboxProps,
+  type ComboboxStore,
 } from "@mantine/core";

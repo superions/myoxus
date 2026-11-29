@@ -29,3 +29,6 @@ uuid.workspace       = true
 myoxus-api            = { path = "../api" }
 myoxus-application    = { path = "../application" }
 myoxus-infrastructure = { path = "../infrastructure" }
+
+[lints]
+workspace = true

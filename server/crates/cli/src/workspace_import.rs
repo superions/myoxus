@@ -145,7 +145,7 @@ async fn stage_file(
     whole_size = whole_size
       .checked_add(read as i64)
       .context("workspace import source size overflow")?;
-    let part_hash = format!("{:x}", Sha256::digest(&buffer));
+    let part_hash = hex::encode(Sha256::digest(&buffer));
     service
       .upload_part(actor_id, upload.import_id, part_number, &part_hash, Bytes::from(buffer))
       .await?;
@@ -153,7 +153,7 @@ async fn stage_file(
       .checked_add(1)
       .context("workspace import has too many parts")?;
   }
-  let source_hash = format!("{:x}", whole_hash.finalize());
+  let source_hash = hex::encode(whole_hash.finalize());
   service
     .complete_upload(actor_id, upload.import_id, whole_size, &source_hash)
     .await?;

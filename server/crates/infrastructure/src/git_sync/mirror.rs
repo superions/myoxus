@@ -619,6 +619,8 @@ fn rename_directory_noreplace(source: &Path, destination: &Path) -> Result<(), M
     .map_err(|_| MirrorStorageError::Unsafe("staging path contains a NUL byte".to_string()))?;
   let destination = CString::new(destination.as_os_str().as_bytes())
     .map_err(|_| MirrorStorageError::Unsafe("destination path contains a NUL byte".to_string()))?;
+  // SAFETY: both `source` and `destination` are valid NUL-terminated C strings
+  // that stay alive for the duration of the synchronous `renameat2` syscall.
   let result = unsafe {
     libc::renameat2(
       libc::AT_FDCWD,

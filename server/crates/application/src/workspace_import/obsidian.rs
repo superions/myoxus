@@ -465,7 +465,7 @@ pub(super) fn plan_fingerprint(
   hasher.update(policy_fingerprint.as_bytes());
   hasher.update([0]);
   hasher.update(plan);
-  format!("{:x}", hasher.finalize())
+  hex::encode(hasher.finalize())
 }
 
 #[derive(Debug)]
@@ -928,7 +928,7 @@ fn blocked_document_plan(
     aliases: Vec::new(),
     properties: JsonValue::Object(JsonMap::new()),
     tags: Vec::new(),
-    prepared_content_hash: format!("{:x}", Sha256::digest(source.as_bytes())),
+    prepared_content_hash: hex::encode(Sha256::digest(source.as_bytes())),
     recovery_source_required: true,
     recovery_source_asset_id: Some(target_id(import_id, "recovery-source", &document.source_id)),
     prepared_yjs: Vec::new(),
@@ -947,7 +947,7 @@ fn prepared_source_hash(title: &str, markdown: &str, attachments: &[yjs::Importe
     hasher.update(attachment.mime.as_bytes());
     hasher.update(attachment.size.to_le_bytes());
   }
-  format!("{:x}", hasher.finalize())
+  hex::encode(hasher.finalize())
 }
 
 fn parent_paths(path: &str) -> Vec<String> {

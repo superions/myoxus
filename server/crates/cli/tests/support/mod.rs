@@ -178,7 +178,7 @@ pub fn add_assistant_feature(
       definitions: vec![AssistantPackageFileReference {
         version: package.version.clone(),
         path: relative,
-        sha256: format!("{:x}", Sha256::digest(&bytes)),
+        sha256: hex::encode(Sha256::digest(&bytes)),
       }],
     }],
   };

@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-import { type ComponentProps } from "react";
 import {
+  type ComponentProps,
+  type HTMLAttributes,
+  type ReactNode,
+} from "react";
+import {
+  Group,
   Table as MantineTable,
   Pagination as MantinePagination,
 } from "@mantine/core";
 import { cssVar, cssTypographyVar } from "@myoxus/theme";
+import { Button } from "./button";
+import { MyoxusText } from "./typography";
 
 type MyoxusTableProps = ComponentProps<typeof MantineTable> & {
   "data-myoxus-ui-role"?: string;
@@ -188,5 +195,182 @@ export function Pagination({
       }
       data-myoxus-ui-role="settings-pagination"
     />
+  );
+}
+
+type ListPaginationBarBaseProps = Omit<
+  HTMLAttributes<HTMLDivElement>,
+  "children"
+> & {
+  summary?: ReactNode;
+  disabled?: boolean;
+  "data-myoxus-ui-role"?: string;
+};
+
+export type ListPaginationBarProps =
+  | (ListPaginationBarBaseProps & {
+      mode: "pages";
+      totalCount: number;
+      pageNum?: number;
+      countPerPage: number;
+      onPageChange: (skip: number, pageNum: number) => void;
+      withEdges?: boolean;
+      previousLabel?: string;
+      nextLabel?: string;
+    })
+  | (ListPaginationBarBaseProps & {
+      mode: "step";
+      previousLabel: string;
+      onPrevious: () => void;
+      canGoPrevious: boolean;
+      nextLabel: string;
+      onNext: () => void;
+      canGoNext: boolean;
+      pageLabel?: ReactNode;
+    })
+  | (ListPaginationBarBaseProps & {
+      mode: "loadMore";
+      hasMore: boolean;
+      loading?: boolean;
+      onLoadMore: () => void;
+      loadMoreLabel: string;
+    });
+
+/**
+ * Shared footer pagination bar supporting numbered pages, step/cursor paging
+ * without total counts, and cursor-based load-more lists.
+ */
+export function ListPaginationBar(props: ListPaginationBarProps) {
+  const {
+    summary,
+    disabled = false,
+    "data-myoxus-ui-role": uiRole = "list-pagination-bar",
+    mode,
+  } = props;
+
+  let controls: ReactNode = null;
+  let restProps: HTMLAttributes<HTMLDivElement>;
+
+  if (props.mode === "pages") {
+    const {
+      mode: _mode,
+      summary: _summary,
+      disabled: _disabled,
+      "data-myoxus-ui-role": _role,
+      totalCount,
+      pageNum,
+      countPerPage,
+      onPageChange,
+      withEdges,
+      previousLabel,
+      nextLabel,
+      ...rest
+    } = props;
+    restProps = rest;
+    controls = (
+      <Pagination
+        totalCount={totalCount}
+        pageNum={pageNum}
+        countPerPage={countPerPage}
+        onPageChange={onPageChange}
+        disabled={disabled}
+        withEdges={withEdges}
+        previousLabel={previousLabel}
+        nextLabel={nextLabel}
+      />
+    );
+  } else if (props.mode === "step") {
+    const {
+      mode: _mode,
+      summary: _summary,
+      disabled: _disabled,
+      "data-myoxus-ui-role": _role,
+      previousLabel,
+      onPrevious,
+      canGoPrevious,
+      nextLabel,
+      onNext,
+      canGoNext,
+      pageLabel,
+      ...rest
+    } = props;
+    restProps = rest;
+    controls = (
+      <Group gap="xs" align="center" wrap="nowrap">
+        <Button
+          variant="secondary"
+          disabled={disabled || !canGoPrevious}
+          onClick={onPrevious}
+        >
+          {previousLabel}
+        </Button>
+        {pageLabel ? (
+          <MyoxusText
+            tone="secondary"
+            typographySlot="body-small"
+            data-myoxus-ui-role="list-pagination-page-label"
+          >
+            {pageLabel}
+          </MyoxusText>
+        ) : null}
+        <Button
+          variant="secondary"
+          disabled={disabled || !canGoNext}
+          onClick={onNext}
+        >
+          {nextLabel}
+        </Button>
+      </Group>
+    );
+  } else {
+    const {
+      mode: _mode,
+      summary: _summary,
+      disabled: _disabled,
+      "data-myoxus-ui-role": _role,
+      hasMore,
+      loading = false,
+      onLoadMore,
+      loadMoreLabel,
+      ...rest
+    } = props;
+    restProps = rest;
+    controls = hasMore ? (
+      <Button
+        variant="secondary"
+        loading={loading}
+        disabled={disabled || loading}
+        onClick={onLoadMore}
+      >
+        {loadMoreLabel}
+      </Button>
+    ) : null;
+  }
+
+  if (!summary && !controls) {
+    return null;
+  }
+
+  return (
+    <Group
+      {...restProps}
+      justify={summary ? "space-between" : "center"}
+      align="center"
+      wrap="wrap"
+      gap="sm"
+      data-myoxus-ui-role={uiRole}
+      data-pagination-mode={mode}
+    >
+      {summary ? (
+        <MyoxusText
+          tone="secondary"
+          typographySlot="body-small"
+          data-myoxus-ui-role="list-pagination-summary"
+        >
+          {summary}
+        </MyoxusText>
+      ) : null}
+      {controls}
+    </Group>
   );
 }

@@ -199,7 +199,7 @@ pub fn project_document_in_batch_with_images(
 pub fn content_hash(markdown: &str) -> String {
   let mut hasher = Sha256::new();
   hasher.update(markdown.as_bytes());
-  format!("{:x}", hasher.finalize())
+  hex::encode(hasher.finalize())
 }
 
 #[cfg(test)]

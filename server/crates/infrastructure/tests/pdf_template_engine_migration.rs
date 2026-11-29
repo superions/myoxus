@@ -156,7 +156,7 @@ async fn insert_template(
     .bind(template_id)
     .bind(path)
     .bind(key)
-    .bind(format!("{:x}", Sha256::digest(body)))
+    .bind(hex::encode(Sha256::digest(body)))
     .execute(pool)
     .await
     .expect("insert template file row");

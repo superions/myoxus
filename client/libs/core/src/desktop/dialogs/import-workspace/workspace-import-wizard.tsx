@@ -11,59 +11,16 @@ import {
   type WorkspaceMetadata,
   WorkspacesService,
 } from "@myoxus/core/modules/workspace";
-import {
-  applyWorkspaceImportMutation,
-  cancelWorkspaceImportMutation,
-  completeWorkspaceImportUploadMutation,
-  createWorkspaceImportUploadMutation,
-  previewWorkspaceImportMutation,
-  type WorkspaceImportProjectionFragment,
-  workspaceImportQuery,
-  WorkspaceImportSourceFormatInput,
-} from "@myoxus/graphql";
+import * as GQL from "@myoxus/graphql";
+import type { WorkspaceImportProjectionFragment } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { useService } from "@myoxus/infra";
-import {
-  Accordion,
-  AccordionControl,
-  AccordionItem,
-  AccordionPanel,
-  Badge,
-  Button,
-  Checkbox,
-  DialogFooterActions,
-  Group,
-  Modal,
-  MyoxusText,
-  MyoxusTitle,
-  Progress,
-  RadioGroup,
-  SettingsNotice,
-  SimpleGrid,
-  Stack,
-  StatCell,
-  StatGrid,
-  Stepper,
-  StepperStep,
-  UploadTarget,
-} from "@myoxus/ui-facade";
+import * as UI from "@myoxus/ui-facade";
 import { useEffect, useRef, useState } from "react";
 
-import {
-  getWorkspaceImportDiagnosticText,
-  getWorkspaceImportDiagnosticTitle,
-  getWorkspaceImportFormatText,
-  workspaceImportRequiresConfirmation,
-} from "./diagnostics";
+import * as Diag from "./diagnostics";
 import { workspaceImportSessionStore } from "./session-store";
-import {
-  isWorkspaceImportPollingStatus,
-  prepareWorkspaceImport,
-  uploadWorkspaceImportParts,
-  WORKSPACE_IMPORT_PART_BYTES,
-  workspaceImportDiagnosticSourcePath,
-  workspaceImportProgress,
-} from "./workspace-import";
+import * as Imp from "./workspace-import";
 
 // Keep historical archive extensions here so active-path contracts and user
 // archive pickers accept existing backup formats.
@@ -82,21 +39,21 @@ type UploadPhase = "idle" | "preparing" | "uploading" | "completing" | "error";
 
 const stepIndex = (
   phase: UploadPhase,
-  record?: WorkspaceImportProjectionFragment,
+  r?: WorkspaceImportProjectionFragment,
 ) =>
-  !record
+  !r
     ? phase === "idle"
       ? 0
       : 1
-    : record.status === "previewed" ||
-        record.status === "staged" ||
-        (record.status === "queued" && record.queuedOperation === "preview")
+    : r.status === "previewed" ||
+        r.status === "staged" ||
+        (r.status === "queued" && r.queuedOperation === "preview")
       ? 1
       : 2;
 
 /**
- * Server-backed workspace import wizard built on Mantine `Stepper` and
- * `UploadTarget` over AGPL `workspace-import.ts`, `diagnostics.ts`, and `session-store.ts`.
+ * Server-backed workspace import wizard built on Mantine `UI.Stepper` and
+ * `UI.UploadTarget` over AGPL `workspace-import.ts`, `diagnostics.ts`, and `session-store.ts`.
  */
 export function ImportWorkspaceDialog({
   close,
@@ -132,27 +89,33 @@ export function ImportWorkspaceDialog({
     });
 
   const createUpload = useMutation({
-    mutation: createWorkspaceImportUploadMutation,
+    mutation: GQL.createWorkspaceImportUploadMutation,
   });
   const completeUpload = useMutation({
-    mutation: completeWorkspaceImportUploadMutation,
+    mutation: GQL.completeWorkspaceImportUploadMutation,
   });
   const previewImport = useMutation({
-    mutation: previewWorkspaceImportMutation,
+    mutation: GQL.previewWorkspaceImportMutation,
   });
-  const applyImport = useMutation({ mutation: applyWorkspaceImportMutation });
-  const cancelImport = useMutation({ mutation: cancelWorkspaceImportMutation });
+  const applyImport = useMutation({
+    mutation: GQL.applyWorkspaceImportMutation,
+  });
+  const cancelImport = useMutation({
+    mutation: GQL.cancelWorkspaceImportMutation,
+  });
 
   const query = useQuery(
     state.importId
       ? {
-          query: workspaceImportQuery,
+          query: GQL.workspaceImportQuery,
           variables: { workspaceImportId: state.importId },
         }
       : undefined,
     {
       refreshInterval: (d) =>
-        isWorkspaceImportPollingStatus(d?.workspaceImport?.status) ? 1500 : 0,
+        Imp.isWorkspaceImportPollingStatus(d?.workspaceImport?.status)
+          ? 1500
+          : 0,
     },
   );
   const record = query.data?.workspaceImport;
@@ -164,8 +127,8 @@ export function ImportWorkspaceDialog({
     abortRef.current = ac;
     patch({ phase: "preparing", progress: 0, hasError: false });
     try {
-      const prepared = await prepareWorkspaceImport(file, {
-        partSizeBytes: WORKSPACE_IMPORT_PART_BYTES,
+      const prepared = await Imp.prepareWorkspaceImport(file, {
+        partSizeBytes: Imp.WORKSPACE_IMPORT_PART_BYTES,
         signal: ac.signal,
         onProgress: (done, total) =>
           patch({
@@ -177,14 +140,14 @@ export function ImportWorkspaceDialog({
         await createUpload.trigger({
           sourceFormat:
             state.source === "obsidian-vault"
-              ? WorkspaceImportSourceFormatInput.ObsidianZip
+              ? GQL.WorkspaceImportSourceFormatInput.ObsidianZip
               : undefined,
           sourceHash: prepared.sourceHash,
           sourceSizeBytes: prepared.sourceSizeBytes,
           parts: prepared.parts,
         });
       workspaceImportSessionStore.set({ importId: upload.workspaceImportId });
-      await uploadWorkspaceImportParts(file, upload.parts, {
+      await Imp.uploadWorkspaceImportParts(file, upload.parts, {
         signal: ac.signal,
         onProgress: (done, total) =>
           patch({
@@ -271,27 +234,28 @@ export function ImportWorkspaceDialog({
   };
 
   const preview = record?.preview;
-  const needsConfirm = workspaceImportRequiresConfirmation(preview);
+  const needsConfirm = Diag.workspaceImportRequiresConfirmation(preview);
   const blocking =
     preview?.diagnostics.filter((d) => d.severity === "blocking") ?? [];
   const startOver = (
-    <Button
+    <UI.Button
       data-testid="workspace-import-start-over"
       disabled={state.busy}
       onClick={() => void handleStartOver()}
     >
       {t["com.myoxus.workspace-import.start-over"]()}
-    </Button>
+    </UI.Button>
   );
 
+  const status = record?.status;
   const terminalMeta =
-    record?.status === "succeeded"
+    status === "succeeded"
       ? {
           tone: "success" as const,
           title: t["com.myoxus.workspace-import.success-title"](),
           body: t["com.myoxus.workspace-import.success-description"](),
         }
-      : record?.status === "cleanup_required"
+      : status === "cleanup_required"
         ? {
             tone: "warning" as const,
             title: t["com.myoxus.workspace-import.cleanup-title"](),
@@ -300,16 +264,18 @@ export function ImportWorkspaceDialog({
         : {
             tone: "warning" as const,
             title:
-              record?.status === "cancelled"
-                ? t["com.myoxus.workspace-import.cancelled"]()
-                : t["com.myoxus.import.status.failed.title"](),
+              t[
+                status === "cancelled"
+                  ? "com.myoxus.workspace-import.cancelled"
+                  : "com.myoxus.import.status.failed.title"
+              ](),
             body:
               record?.errorMessage ||
               t["com.myoxus.workspace-import.error.generic"](),
           };
 
   return (
-    <Modal
+    <UI.Modal
       open={open}
       width="lg"
       returnFocusRef={returnFocusRef}
@@ -320,35 +286,40 @@ export function ImportWorkspaceDialog({
           close(pendingCloseRef.current);
         }
       }}
-      contentOptions={{ "aria-label": t["com.myoxus.cmdk.import-workspace"]() }}
+      contentOptions={{
+        "aria-label": t["com.myoxus.cmdk.import-workspace"](),
+        ["data-testid" as string]: "workspace-import-dialog",
+      }}
     >
-      <Stack gap="md">
-        <Stepper
+      <UI.Stack gap="md">
+        <UI.Stepper
           active={stepIndex(state.phase, record)}
           ariaLabel={t["com.myoxus.cmdk.import-workspace"]()}
         >
-          <StepperStep label={t["Upload"]()} />
-          <StepperStep label={t["com.myoxus.editCollection.rules.preview"]()} />
-          <StepperStep label={t["Apply"]()} />
-        </Stepper>
+          <UI.StepperStep label={t["Upload"]()} />
+          <UI.StepperStep
+            label={t["com.myoxus.editCollection.rules.preview"]()}
+          />
+          <UI.StepperStep label={t["Apply"]()} />
+        </UI.Stepper>
 
         {state.hasError ? (
-          <SettingsNotice tone="error">
-            <MyoxusText>
+          <UI.SettingsNotice tone="error">
+            <UI.MyoxusText>
               {t["com.myoxus.workspace-import.error.generic"]()}
-            </MyoxusText>
-          </SettingsNotice>
+            </UI.MyoxusText>
+          </UI.SettingsNotice>
         ) : null}
 
         {!state.importId && state.phase === "idle" ? (
-          <Stack gap="sm">
-            <RadioGroup
+          <UI.Stack gap="sm">
+            <UI.RadioGroup
               items={[
                 {
                   value: "workspace-backup",
                   label:
                     t["com.myoxus.workspace-import.source.workspace-backup"](),
-                  testId: "workspace-import-source-backup",
+                  testId: "workspace-import-source-workspace-backup",
                 },
                 {
                   value: "obsidian-vault",
@@ -360,7 +331,7 @@ export function ImportWorkspaceDialog({
               value={state.source}
               onChange={(val) => patch({ source: val as SourceKind })}
             />
-            <UploadTarget
+            <UI.UploadTarget
               accept={WORKSPACE_IMPORT_ACCEPT}
               title={
                 state.source === "obsidian-vault"
@@ -376,30 +347,30 @@ export function ImportWorkspaceDialog({
               data-testid="workspace-import-upload"
               onFile={(file) => void handleUpload(file)}
             />
-          </Stack>
+          </UI.Stack>
         ) : !state.importId && state.phase === "error" ? (
-          <DialogFooterActions>{startOver}</DialogFooterActions>
+          <UI.DialogFooterActions>{startOver}</UI.DialogFooterActions>
         ) : !state.importId ||
           !record ||
-          isWorkspaceImportPollingStatus(record.status) ? (
-          <Stack gap="sm">
-            <MyoxusText>
+          Imp.isWorkspaceImportPollingStatus(record.status) ? (
+          <UI.Stack gap="sm">
+            <UI.MyoxusText>
               {record?.queuedOperation === "apply"
                 ? t["com.myoxus.workspace-import.applying"]()
                 : t["com.myoxus.workspace-import.previewing"]()}
-            </MyoxusText>
-            <Progress
+            </UI.MyoxusText>
+            <UI.Progress
               value={
                 record
-                  ? workspaceImportProgress(
+                  ? Imp.workspaceImportProgress(
                       record.progressCurrent,
                       record.progressTotal,
                     )
                   : state.progress
               }
             />
-            <DialogFooterActions>
-              <Button
+            <UI.DialogFooterActions>
+              <UI.Button
                 disabled={state.busy}
                 onClick={() =>
                   void runJob(
@@ -413,102 +384,100 @@ export function ImportWorkspaceDialog({
                 }
               >
                 {t["Cancel"]()}
-              </Button>
-            </DialogFooterActions>
-          </Stack>
+              </UI.Button>
+            </UI.DialogFooterActions>
+          </UI.Stack>
         ) : record.status === "previewed" && preview ? (
-          <Stack gap="sm">
-            <Group justify="space-between">
-              <MyoxusTitle order={5}>
+          <UI.Stack gap="sm">
+            <UI.Group justify="space-between">
+              <UI.MyoxusTitle order={5}>
                 {preview.proposedWorkspaceTitle}
-              </MyoxusTitle>
-              <Badge>
-                {getWorkspaceImportFormatText(t, preview.detectedFormat)}
-              </Badge>
-            </Group>
-            <StatGrid>
-              <SimpleGrid cols={4}>
-                {(
-                  [
-                    [t["Documents"](), preview.counts.documents],
-                    [
-                      t["com.myoxus.workspace-import.count.assets"](),
-                      preview.counts.assets,
-                    ],
-                    [
-                      t["com.myoxus.workspace-import.count.fields"](),
-                      preview.counts.fields,
-                    ],
-                    [
-                      t["com.myoxus.workspace-import.count.views"](),
-                      preview.counts.views,
-                    ],
-                  ] as const
-                ).map(([label, value]) => (
-                  <StatCell key={label} label={label} value={value} />
-                ))}
-              </SimpleGrid>
-            </StatGrid>
+              </UI.MyoxusTitle>
+              <UI.Badge>
+                {Diag.getWorkspaceImportFormatText(t, preview.detectedFormat)}
+              </UI.Badge>
+            </UI.Group>
+            <UI.StatGrid>
+              <UI.SimpleGrid cols={4}>
+                <UI.StatCell
+                  label={t["Documents"]()}
+                  value={preview.counts.documents}
+                />
+                <UI.StatCell
+                  label={t["com.myoxus.workspace-import.count.assets"]()}
+                  value={preview.counts.assets}
+                />
+                <UI.StatCell
+                  label={t["com.myoxus.workspace-import.count.fields"]()}
+                  value={preview.counts.fields}
+                />
+                <UI.StatCell
+                  label={t["com.myoxus.workspace-import.count.views"]()}
+                  value={preview.counts.views}
+                />
+              </UI.SimpleGrid>
+            </UI.StatGrid>
 
-            {blocking.length > 0 ? (
-              <SettingsNotice
+            {blocking.length > 0 && (
+              <UI.SettingsNotice
                 tone="error"
                 title={t["com.myoxus.workspace-import.preview-blocked"]()}
               >
-                {blocking.map((d, idx) => (
-                  <MyoxusText key={`${d.code}-${idx}`}>
-                    {getWorkspaceImportDiagnosticText(t, d.code)}
-                  </MyoxusText>
+                {blocking.map((d, i) => (
+                  <UI.MyoxusText key={`${d.code}-${i}`}>
+                    {Diag.getWorkspaceImportDiagnosticText(t, d.code)}
+                  </UI.MyoxusText>
                 ))}
-              </SettingsNotice>
-            ) : null}
+              </UI.SettingsNotice>
+            )}
 
-            {preview.diagnostics.length > 0 ? (
-              <Accordion>
-                <AccordionItem value="diagnostics">
-                  <AccordionControl>
+            {preview.diagnostics.length > 0 && (
+              <UI.Accordion>
+                <UI.AccordionItem value="diagnostics">
+                  <UI.AccordionControl>
                     {t["com.myoxus.workspace-import.diagnostics.changes"]()}
-                  </AccordionControl>
-                  <AccordionPanel>
-                    <Stack gap="xs">
-                      {preview.diagnostics.map((d, idx) => {
-                        const title = getWorkspaceImportDiagnosticTitle(
+                  </UI.AccordionControl>
+                  <UI.AccordionPanel>
+                    <UI.Stack gap="xs">
+                      {preview.diagnostics.map((d, i) => {
+                        const title = Diag.getWorkspaceImportDiagnosticTitle(
                           t,
                           d.code,
                         );
-                        const detail = getWorkspaceImportDiagnosticText(
+                        const detail = Diag.getWorkspaceImportDiagnosticText(
                           t,
                           d.code,
                         );
-                        const src = workspaceImportDiagnosticSourcePath(
+                        const src = Imp.workspaceImportDiagnosticSourcePath(
                           d.context,
                         );
+                        const suffix = src ? ` (${src})` : "";
                         return (
-                          <Stack key={`${d.code}-${idx}`} gap={2}>
-                            <MyoxusText typographySlot="body-small">
+                          <UI.Stack key={`${d.code}-${i}`} gap={2}>
+                            <UI.MyoxusText typographySlot="body-small">
                               {title}
-                              {title === detail && src ? ` (${src})` : ""}
-                            </MyoxusText>
-                            {title !== detail ? (
-                              <MyoxusText
+                              {title === detail ? suffix : ""}
+                            </UI.MyoxusText>
+                            {title !== detail && (
+                              <UI.MyoxusText
                                 typographySlot="caption"
                                 tone="secondary"
                               >
                                 {detail}
-                                {src ? ` (${src})` : ""}
-                              </MyoxusText>
-                            ) : null}
-                          </Stack>
+                                {suffix}
+                              </UI.MyoxusText>
+                            )}
+                          </UI.Stack>
                         );
                       })}
-                    </Stack>
-                  </AccordionPanel>
-                </AccordionItem>
-              </Accordion>
-            ) : null}
+                    </UI.Stack>
+                  </UI.AccordionPanel>
+                </UI.AccordionItem>
+              </UI.Accordion>
+            )}
 
             {needsConfirm && preview.applyAllowed ? (
-              <Checkbox
+              <UI.Checkbox
                 data-testid="workspace-import-confirm-changes"
                 checked={state.accepted}
                 label={t["com.myoxus.workspace-import.confirm-changes"]()}
@@ -516,9 +485,9 @@ export function ImportWorkspaceDialog({
               />
             ) : null}
 
-            <DialogFooterActions>
+            <UI.DialogFooterActions>
               {startOver}
-              <Button
+              <UI.Button
                 variant="primary"
                 data-testid="workspace-import-apply"
                 disabled={
@@ -539,32 +508,36 @@ export function ImportWorkspaceDialog({
                 }
               >
                 {t["com.myoxus.workspace-import.apply"]()}
-              </Button>
-            </DialogFooterActions>
-          </Stack>
+              </UI.Button>
+            </UI.DialogFooterActions>
+          </UI.Stack>
         ) : (
-          <Stack gap="sm">
-            <SettingsNotice tone={terminalMeta.tone} title={terminalMeta.title}>
+          <UI.Stack gap="sm">
+            <UI.SettingsNotice
+              tone={terminalMeta.tone}
+              title={terminalMeta.title}
+            >
               {terminalMeta.body ? (
-                <MyoxusText>{terminalMeta.body}</MyoxusText>
+                <UI.MyoxusText>{terminalMeta.body}</UI.MyoxusText>
               ) : null}
-            </SettingsNotice>
-            <DialogFooterActions>
+            </UI.SettingsNotice>
+            <UI.DialogFooterActions>
               {record.status === "succeeded" ? (
-                <Button
+                <UI.Button
+                  data-testid="workspace-import-open"
                   variant="primary"
                   disabled={state.busy}
                   onClick={() => void handleOpen()}
                 >
                   {t["com.myoxus.workspace-import.open"]()}
-                </Button>
+                </UI.Button>
               ) : (
                 startOver
               )}
-            </DialogFooterActions>
-          </Stack>
+            </UI.DialogFooterActions>
+          </UI.Stack>
         )}
-      </Stack>
-    </Modal>
+      </UI.Stack>
+    </UI.Modal>
   );
 }

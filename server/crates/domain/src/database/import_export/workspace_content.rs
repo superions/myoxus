@@ -67,7 +67,7 @@ pub fn rewrite_workspace_content_view_tags(
       };
       let context = serde_json::to_vec(&(ancestors, rule.field_id, &rule.operator, operand_kind))
         .map_err(|_| DatabaseDomainError::Validation("Invalid Tag filter context".into()))?;
-      let context_hash = format!("{:x}", Sha256::digest(context));
+      let context_hash = hex::encode(Sha256::digest(context));
       let mut next = rewrite(&format!("{path}/{index}"), &context_hash, &ids)?;
       let mut seen = HashSet::new();
       next.retain(|id| seen.insert(*id));

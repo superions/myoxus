@@ -37,6 +37,7 @@ export {
   RowInput,
   type RowInputProps,
   SearchInput,
+  type SearchInputProps,
 } from "./input";
 export * from "./modal";
 export * from "./radio-card";
@@ -397,6 +398,8 @@ export {
   SurfaceListAction,
   SuggestionList,
   SuggestionListItemButton,
+  ListViewToolbar,
+  type ListViewToolbarProps,
 } from "./surface-list";
 export {
   MobileSelectorRoot,
@@ -761,6 +764,8 @@ export {
   TableCell,
   TableScrollContainer,
   Pagination,
+  ListPaginationBar,
+  type ListPaginationBarProps,
 } from "./table";
 export {
   ExceptionBoundaryFrame,
@@ -986,11 +991,17 @@ export {
   SidebarPromoProductMark,
 } from "./shell/sidebar-identity";
 
-export { CommandCombobox, useCommandCombobox } from "./command-combobox";
+export {
+  CommandCombobox,
+  useCommandCombobox,
+  type ComboboxProps,
+  type ComboboxStore,
+} from "./command-combobox";
 
 export * from "./hooks";
 export {
   Breadcrumbs,
+  CloseButton,
   Code,
   CopyButton,
   DataList,
@@ -1009,6 +1020,7 @@ export {
   Spoiler,
   TableOfContents,
   type BreadcrumbsProps,
+  type CloseButtonProps,
   type CodeProps,
   type CopyButtonProps,
   type DataListProps,

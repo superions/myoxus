@@ -372,7 +372,7 @@ async fn write_template_bundle(
   for (path, bytes) in bundle {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
-    let expected_sha = format!("{:x}", hasher.finalize());
+    let expected_sha = hex::encode(hasher.finalize());
     let stored = if revisioned {
       blob_store.put_template_revision_file(template_id, path, bytes).await
     } else {

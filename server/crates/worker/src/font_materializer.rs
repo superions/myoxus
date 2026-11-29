@@ -50,7 +50,7 @@ struct PinnedThemeFontAsset {
 fn hex_sha256(bytes: &[u8]) -> String {
   let mut hasher = Sha256::new();
   hasher.update(bytes);
-  format!("{:x}", hasher.finalize())
+  hex::encode(hasher.finalize())
 }
 
 fn asset_string<'a>(asset: &'a serde_json::Value, snake: &str, camel: &str) -> Option<&'a str> {

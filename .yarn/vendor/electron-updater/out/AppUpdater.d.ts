@@ -185,7 +185,7 @@ export declare abstract class AppUpdater extends AppUpdater_base {
     downloadUpdate(cancellationToken?: CancellationToken): Promise<Array<string>>;
     protected dispatchError(e: Error): void;
     protected dispatchUpdateDownloaded(event: UpdateDownloadedEvent): void;
-    protected abstract doDownloadUpdate(downloadUpdateOptions: DownloadUpdateOptions): Promise<Array<string>>;
+    protected abstract doDownloadUpdate(downloadUpdateOptions: DownloadUpdateOptions): Promise<DownloadExecutorResult>;
     /**
      * Restarts the app and installs the update after it has been downloaded.
      * It should only be called after `update-downloaded` has been emitted.
@@ -202,7 +202,7 @@ export declare abstract class AppUpdater extends AppUpdater_base {
     private computeRequestHeaders;
     private getOrCreateStagingUserId;
     private getOrCreateDownloadHelper;
-    protected executeDownload(taskOptions: DownloadExecutorTask): Promise<Array<string>>;
+    protected executeDownload(taskOptions: DownloadExecutorTask): Promise<DownloadExecutorResult>;
     protected differentialDownloadInstaller(fileInfo: ResolvedUpdateFileInfo, downloadUpdateOptions: DownloadUpdateOptions, installerPath: string, provider: Provider<any>, oldInstallerFileName: string): Promise<boolean>;
 }
 export interface DownloadUpdateOptions {
@@ -228,6 +228,10 @@ export interface DownloadExecutorTask {
     readonly downloadUpdateOptions: DownloadUpdateOptions;
     readonly task: (destinationFile: string, downloadOptions: DownloadOptions, packageFile: string | null, removeTempDirIfAny: () => Promise<any>) => Promise<any>;
     readonly done?: (event: UpdateDownloadedEvent) => Promise<any>;
+}
+export interface DownloadExecutorResult {
+    readonly updateFile: string;
+    readonly packageFile?: string;
 }
 export interface DownloadNotification {
     body: string;

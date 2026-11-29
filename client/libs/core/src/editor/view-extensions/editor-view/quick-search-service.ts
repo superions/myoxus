@@ -2,12 +2,12 @@ import { DocsService } from "@myoxus/core/modules/doc";
 import {
   CreationQuickSearchSession,
   DocsQuickSearchSession,
+  ExternalLinksQuickSearchSession,
+  JournalsQuickSearchSession,
   LinksQuickSearchSession,
   QuickSearchService,
   RecentDocsQuickSearchSession,
 } from "@myoxus/core/modules/quicksearch";
-import { ExternalLinksQuickSearchSession } from "@myoxus/core/modules/quicksearch/impls/external-links";
-import { JournalsQuickSearchSession } from "@myoxus/core/modules/quicksearch/impls/journals";
 import type { FrameworkProvider } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import {

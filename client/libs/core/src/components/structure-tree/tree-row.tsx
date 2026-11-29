@@ -53,18 +53,20 @@ import {
 
 const EMPTY_OPS: NodeOperation[] = [];
 
+interface StructureTreeRootProps {
+  readonly children?: ReactNode;
+  readonly childrenOperations?: NodeOperation[];
+  readonly className?: string;
+  readonly placeholder?: ReactNode;
+}
+
 /** Provides root tree context and renders an empty placeholder when childless. */
 export function StructureTreeRoot({
   children,
   childrenOperations = EMPTY_OPS,
   placeholder,
   className,
-}: {
-  children?: ReactNode;
-  childrenOperations?: NodeOperation[];
-  className?: string;
-  placeholder?: ReactNode;
-}) {
+}: StructureTreeRootProps) {
   const [childCount, setChildCount] = useState(0);
   const ctx = useMemo(
     () => ({
@@ -129,52 +131,45 @@ export function StructureTreeNode({
   const [menuOpen, setMenuOpen] = useState(false);
   const expandTimerRef = useRef<number | null>(null);
 
-  const explorerIconService = useServiceOptional(ExplorerIconService);
+  const iconSvc = useServiceOptional(ExplorerIconService);
   const appSidebar = useServiceOptional(AppSidebarService)?.sidebar;
   const sidebarWidth = useLiveData(appSidebar?.width$) ?? 260;
 
-  const customIconEntry = useLiveData(
+  const customIcon = useLiveData(
     useMemo(
       () =>
-        explorerIconConfig && explorerIconService
-          ? explorerIconService.icon$(
-              explorerIconConfig.where,
-              explorerIconConfig.id,
-            )
+        explorerIconConfig && iconSvc
+          ? iconSvc.icon$(explorerIconConfig.where, explorerIconConfig.id)
           : undefined,
-      [explorerIconConfig, explorerIconService],
+      [explorerIconConfig, iconSvc],
     ),
-  );
-  const customIcon = customIconEntry?.icon;
+  )?.icon;
 
   useEffect(() => parentCtx.registerChild(), [parentCtx]);
 
   useEffect(
     () => () => {
-      if (expandTimerRef.current !== null) {
+      if (expandTimerRef.current !== null)
         window.clearTimeout(expandTimerRef.current);
-      }
     },
     [],
   );
 
   const scheduleExpand = useCallback(() => {
-    if (!collapsible || !collapsed || !setCollapsed) return;
-    if (expandTimerRef.current !== null) return;
+    if (
+      !collapsible ||
+      !collapsed ||
+      !setCollapsed ||
+      expandTimerRef.current !== null
+    )
+      return;
     expandTimerRef.current = window.setTimeout(() => {
       expandTimerRef.current = null;
       setCollapsed(false);
     }, 650);
   }, [collapsed, collapsible, setCollapsed]);
 
-  const {
-    dragRef,
-    dropTargetRef,
-    dragging,
-    CustomDragPreview,
-    isDraggedOver,
-    treeInstruction,
-  } = useTreeNodeDnd({
+  const dnd = useTreeNodeDnd({
     dndData,
     level: parentCtx.level,
     collapsible,
@@ -185,15 +180,15 @@ export function StructureTreeNode({
     onExpandOnHover: scheduleExpand,
   });
 
-  const { emoji, rest } = useMemo(() => {
-    if (!_extractEmojiAsIcon || !rawName) {
-      return { emoji: undefined, rest: rawName ?? "" };
-    }
-    return extractEmojiIcon(rawName);
-  }, [_extractEmojiAsIcon, rawName]);
+  const { emoji, rest } = useMemo(
+    () =>
+      _extractEmojiAsIcon && rawName
+        ? extractEmojiIcon(rawName)
+        : { emoji: undefined, rest: rawName ?? "" },
+    [_extractEmojiAsIcon, rawName],
+  );
 
   const displayName = emoji ? rest : (rawName ?? "");
-
   const mergedOps = useMemo(
     () =>
       [...parentCtx.operations, ...operations].sort(
@@ -224,47 +219,52 @@ export function StructureTreeNode({
 
   const handleIconUpdate = useCallback(
     (next?: IconData) => {
-      if (onIconChange) {
-        onIconChange(next);
-        return;
-      }
-      if (explorerIconConfig && explorerIconService) {
-        explorerIconService.setIcon({
+      if (onIconChange) return onIconChange(next);
+      if (explorerIconConfig && iconSvc) {
+        iconSvc.setIcon({
           where: explorerIconConfig.where,
           id: explorerIconConfig.id,
           icon: next,
         });
       }
     },
-    [explorerIconConfig, explorerIconService, onIconChange],
+    [explorerIconConfig, iconSvc, onIconChange],
   );
 
   const handleRowActivate = useCallback(
-    (event: MouseEvent<HTMLElement>) => {
-      onRowClick?.(event);
-      if (event.defaultPrevented) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("a, button, input")) return;
+    (ev: MouseEvent<HTMLElement>) => {
+      onRowClick?.(ev);
+      if (ev.defaultPrevented) return;
+      if ((ev.target as HTMLElement | null)?.closest("a, button, input"))
+        return;
       onClick?.();
     },
     [onClick, onRowClick],
   );
 
   const handleRowKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key !== "Enter") return;
-      const target = event.target as HTMLElement | null;
+    (ev: KeyboardEvent<HTMLElement>) => {
+      if (ev.key !== "Enter") return;
+      const target = ev.target as HTMLElement | null;
       if (
         target &&
-        target !== event.currentTarget &&
+        target !== ev.currentTarget &&
         target.closest("a, button, input")
-      ) {
+      )
         return;
-      }
       onClick?.();
     },
     [onClick],
   );
+
+  const {
+    dragRef,
+    dropTargetRef,
+    dragging,
+    CustomDragPreview,
+    isDraggedOver,
+    treeInstruction,
+  } = dnd;
 
   const renderedIcon = customIcon ? (
     <IconRenderer data={customIcon} />

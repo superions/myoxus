@@ -83,11 +83,31 @@ function doExecuteTasks(differentialDownloader, options, out, resolve, reject) {
             reject(new Error(`Content-Type "multipart/byteranges" is expected, but got "${contentType}"`));
             return;
         }
-        const dicer = new DataSplitter_1.DataSplitter(out, options, partIndexToTaskIndex, m[1] || m[2], partIndexToLength, resolve, grandTotalBytes, differentialDownloader.options.onProgress);
+        // The watchdog below only exists for a response that ends before every part was handled. It must not outlive a
+        // successful batch: the next batch reuses the same `reject`, so a stale watchdog used to fail any multi-batch
+        // download whose later batches took longer than the grace period.
+        let isBatchFinished = false;
+        let watchdog = null;
+        const onBatchFinished = () => {
+            isBatchFinished = true;
+            if (watchdog != null) {
+                clearTimeout(watchdog);
+                watchdog = null;
+            }
+            resolve();
+        };
+        const dicer = new DataSplitter_1.DataSplitter(out, options, partIndexToTaskIndex, m[1] || m[2], partIndexToLength, onBatchFinished, grandTotalBytes, differentialDownloader.options.onProgress);
         dicer.on("error", reject);
         response.pipe(dicer);
         response.on("end", () => {
-            setTimeout(() => {
+            if (isBatchFinished) {
+                return;
+            }
+            watchdog = setTimeout(() => {
+                watchdog = null;
+                if (isBatchFinished) {
+                    return;
+                }
                 request.abort();
                 reject(new Error("Response ends without calling any handlers"));
             }, 10000);

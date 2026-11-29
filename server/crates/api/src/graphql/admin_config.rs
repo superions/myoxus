@@ -793,7 +793,7 @@ fn admin_config_snapshot_revision(config: &Value, include_values: bool) -> Strin
       digest.update(value.to_string().as_bytes());
     }
   }
-  format!("{:x}", digest.finalize())
+  hex::encode(digest.finalize())
 }
 
 fn module_label(module: &str) -> String {

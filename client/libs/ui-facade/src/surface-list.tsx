@@ -1217,3 +1217,94 @@ export function SuggestionListItemButton({
     </Box>
   );
 }
+
+export interface ListViewToolbarProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  "children"
+> {
+  search?: ReactNode;
+  scope?: ReactNode;
+  filters?: ReactNode;
+  sort?: ReactNode;
+  display?: ReactNode;
+  viewSwitch?: ReactNode;
+  meta?: ReactNode;
+  actions?: ReactNode;
+  activeFilters?: ReactNode;
+  "data-myoxus-ui-role"?: string;
+}
+
+/**
+ * Standardized control toolbar for list and catalog routes.
+ * Renders primary search/scope/filter slots on the left, sort/display/meta/actions
+ * on the right, and a deterministic second row only when active filters exist.
+ */
+export function ListViewToolbar({
+  search,
+  scope,
+  filters,
+  sort,
+  display,
+  viewSwitch,
+  meta,
+  actions,
+  activeFilters,
+  "data-myoxus-ui-role": uiRole = "list-view-toolbar",
+  ...props
+}: ListViewToolbarProps) {
+  const hasPrimary = Boolean(search || scope || filters);
+  const hasSecondary = Boolean(
+    sort || display || viewSwitch || meta || actions,
+  );
+
+  return (
+    <Stack {...props} gap="xs" data-myoxus-ui-role={uiRole}>
+      {hasPrimary || hasSecondary ? (
+        <Group
+          justify="space-between"
+          align="center"
+          wrap="wrap"
+          gap="sm"
+          data-myoxus-ui-role="list-view-toolbar-row"
+        >
+          {hasPrimary ? (
+            <Group
+              align="center"
+              wrap="wrap"
+              gap="sm"
+              data-myoxus-ui-role="list-view-toolbar-primary"
+            >
+              {search}
+              {scope}
+              {filters}
+            </Group>
+          ) : null}
+          {hasSecondary ? (
+            <Group
+              align="center"
+              wrap="wrap"
+              gap="sm"
+              data-myoxus-ui-role="list-view-toolbar-secondary"
+            >
+              {sort}
+              {display}
+              {viewSwitch}
+              {meta}
+              {actions}
+            </Group>
+          ) : null}
+        </Group>
+      ) : null}
+      {activeFilters ? (
+        <Group
+          align="center"
+          wrap="wrap"
+          gap="xs"
+          data-myoxus-ui-role="list-view-toolbar-active-filters"
+        >
+          {activeFilters}
+        </Group>
+      ) : null}
+    </Stack>
+  );
+}

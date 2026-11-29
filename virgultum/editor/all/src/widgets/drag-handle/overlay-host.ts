@@ -143,9 +143,7 @@ export class MyoxusDragHandleWidget extends Rt.NativeEditorWidget<RootBlockModel
     const isTxt = Boolean(s.find(Rt.TextSelection));
     let cov: Blk[] = [];
     if (isTxt) {
-      const rng = commit
-        ? document.getSelection()?.getRangeAt(0)
-        : U.getCurrentNativeRange();
+      const rng = U.getCurrentNativeRange();
       const opts = {
         match: (e: Blk) => e.model.role === "content",
         mode: "highest" as const,

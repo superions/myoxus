@@ -371,7 +371,7 @@ async fn export_public_into_staging(
       route,
       title: doc.title.clone(),
       public_mode: doc.public_mode.clone(),
-      source_hash: format!("{:x}", Sha256::digest(&loaded.payload)),
+      source_hash: hex::encode(Sha256::digest(&loaded.payload)),
       assets,
       social_card_route,
     });
@@ -523,7 +523,7 @@ async fn load_public_export_branding(pool: &PgPool, render_cards: bool) -> Resul
         .read_to_end(&mut bytes)
         .context("capture registered social-card font")?;
       total_bytes += bytes.len();
-      if bytes.is_empty() || total_bytes > 32 * 1024 * 1024 || format!("{:x}", Sha256::digest(&bytes)) != asset.sha256 {
+      if bytes.is_empty() || total_bytes > 32 * 1024 * 1024 || hex::encode(Sha256::digest(&bytes)) != asset.sha256 {
         bail!("social-card font bytes exceed limit or differ from registered hash");
       }
       social_card_fonts.load_font_data(bytes);
@@ -725,7 +725,7 @@ async fn write_theme_css(staging_dir: &Path, theme_file: &str, pool: &PgPool) ->
       .ok_or_else(|| anyhow!("snapshot font asset key is not a bundled filename: {}", asset.asset_key))?;
     let source = bundled_fonts.join(filename);
     let bytes = fs::read(&source).with_context(|| format!("read bundled snapshot font {}", source.display()))?;
-    if format!("{:x}", Sha256::digest(&bytes)) != asset.sha256 {
+    if hex::encode(Sha256::digest(&bytes)) != asset.sha256 {
       bail!("snapshot font hash mismatch for {filename}");
     }
     fs::write(fonts_dir.join(filename), bytes).with_context(|| format!("write snapshot font {filename}"))?;

@@ -1,7 +1,7 @@
-diff --git a/dist/chunks/mermaid.core/blockDiagram-APKKGZFW.mjs b/dist/chunks/mermaid.core/blockDiagram-APKKGZFW.mjs
-index 5c4cbd0c313dfbca66da130e042439d005ed1211..deb8bef7e2abf081ba7f01ca8923f6c2bcc3acb1 100644
---- a/dist/chunks/mermaid.core/blockDiagram-APKKGZFW.mjs
-+++ b/dist/chunks/mermaid.core/blockDiagram-APKKGZFW.mjs
+diff --git a/dist/chunks/mermaid.core/blockDiagram-BEDRHYPZ.mjs b/dist/chunks/mermaid.core/blockDiagram-BEDRHYPZ.mjs
+index 92625e742..7ed464e75 100644
+--- a/dist/chunks/mermaid.core/blockDiagram-BEDRHYPZ.mjs
++++ b/dist/chunks/mermaid.core/blockDiagram-BEDRHYPZ.mjs
 @@ -1070,7 +1070,8 @@ var parser = (function() {
          }
        }, "anonymous"),
@@ -39,10 +39,10 @@ index 5c4cbd0c313dfbca66da130e042439d005ed1211..deb8bef7e2abf081ba7f01ca8923f6c2
            { x: start.x, y: start.y },
            { x: start.x + (end.x - start.x) / 2, y: start.y + (end.y - start.y) / 2 },
            { x: end.x, y: end.y }
-diff --git a/dist/chunks/mermaid.core/ganttDiagram-23REXITY.mjs b/dist/chunks/mermaid.core/ganttDiagram-23REXITY.mjs
-index cb1e946c72d41754e1629539c43c0e43be8415bc..954fcf07e2dced39affd7d50b1e8c6d51452ea98 100644
---- a/dist/chunks/mermaid.core/ganttDiagram-23REXITY.mjs
-+++ b/dist/chunks/mermaid.core/ganttDiagram-23REXITY.mjs
+diff --git a/dist/chunks/mermaid.core/ganttDiagram-3PRQTZWP.mjs b/dist/chunks/mermaid.core/ganttDiagram-3PRQTZWP.mjs
+index b35178f32..a190e2ddb 100644
+--- a/dist/chunks/mermaid.core/ganttDiagram-3PRQTZWP.mjs
++++ b/dist/chunks/mermaid.core/ganttDiagram-3PRQTZWP.mjs
 @@ -90,7 +90,7 @@ var parser = (function() {
            this.$ = $$[$0].substr(18);
            break;
@@ -52,10 +52,10 @@ index cb1e946c72d41754e1629539c43c0e43be8415bc..954fcf07e2dced39affd7d50b1e8c6d5
            this.$ = $$[$0].substr(8);
            break;
          case 20:
-diff --git a/dist/chunks/mermaid.core/timeline-definition-SEUHKTQE.mjs b/dist/chunks/mermaid.core/timeline-definition-SEUHKTQE.mjs
-index 4b6761a3bd21d73be314ac282962f309b77d4dd6..9f7be3f4aef6519c3c83812539146e207111c129 100644
---- a/dist/chunks/mermaid.core/timeline-definition-SEUHKTQE.mjs
-+++ b/dist/chunks/mermaid.core/timeline-definition-SEUHKTQE.mjs
+diff --git a/dist/chunks/mermaid.core/timeline-definition-7Z437IG3.mjs b/dist/chunks/mermaid.core/timeline-definition-7Z437IG3.mjs
+index e713ee883..4f4496e47 100644
+--- a/dist/chunks/mermaid.core/timeline-definition-7Z437IG3.mjs
++++ b/dist/chunks/mermaid.core/timeline-definition-7Z437IG3.mjs
 @@ -618,13 +618,18 @@ __export(timelineDb_exports, {
    addTaskOrg: () => addTaskOrg,
    clear: () => clear2,

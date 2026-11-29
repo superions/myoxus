@@ -86,7 +86,7 @@ impl DocumentBrandLogoVariant {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-  format!("{:x}", Sha256::digest(bytes))
+  hex::encode(Sha256::digest(bytes))
 }
 
 fn cache_busted_url(public_path: &str, sha256: &str) -> String {

@@ -40,10 +40,10 @@ pub fn encrypt(private_key: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoErr
   let mut nonce_bytes = [0u8; 12];
   use rand::RngCore;
   rand::thread_rng().fill_bytes(&mut nonce_bytes);
-  let nonce = Nonce::from_slice(&nonce_bytes);
+  let nonce = Nonce::from(nonce_bytes);
 
   let ciphertext = cipher
-    .encrypt(nonce, plaintext)
+    .encrypt(&nonce, plaintext)
     .map_err(|e| CryptoError::EncryptionFailed(e.to_string()))?;
 
   let mut result = Vec::with_capacity(12 + ciphertext.len());
@@ -61,11 +61,14 @@ pub fn decrypt(private_key: &str, ciphertext: &[u8]) -> Result<Vec<u8>, CryptoEr
   let key = derive_key(private_key);
   let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| CryptoError::DecryptionFailed(e.to_string()))?;
 
-  let nonce = Nonce::from_slice(&ciphertext[..12]);
+  let nonce_bytes: [u8; 12] = ciphertext[..12]
+    .try_into()
+    .map_err(|_| CryptoError::CiphertextTooShort)?;
+  let nonce = Nonce::from(nonce_bytes);
   let encrypted = &ciphertext[12..];
 
   cipher
-    .decrypt(nonce, encrypted)
+    .decrypt(&nonce, encrypted)
     .map_err(|e| CryptoError::DecryptionFailed(e.to_string()))
 }
 

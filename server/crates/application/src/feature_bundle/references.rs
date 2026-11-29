@@ -584,7 +584,7 @@ pub fn resolve_feature_task_core(
     .files
     .get(&component.path)
     .ok_or("platform Task core bytes unavailable")?;
-  if format!("{:x}", Sha256::digest(bytes)) != core.sha256 {
+  if hex::encode(Sha256::digest(bytes)) != core.sha256 {
     return Err("platform Task core SHA-256 mismatch".into());
   }
   Ok(Some(bytes.clone()))

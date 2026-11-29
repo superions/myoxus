@@ -263,7 +263,7 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
     let settings = WorkspaceOverviewSettings {
       introduction: Some(introduction.clone()),
       register_presentation: Some(OverviewRegisterPresentation {
-          selection: Default::default(),
+        selection: Default::default(),
         display_properties: ["tags", "title", "createdAt", "createdBy"]
           .map(|key| format!("system:{key}"))
           .into(),
@@ -418,7 +418,7 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
     assert!(document_urls.contains("href=\"../../../assets/public.css\""));
     assert!(document_urls.contains("href=\"../../../favicon.ico\""));
 
-    let folder = |id: &str| format!("~folders/{:x}", Sha256::digest(id.as_bytes()));
+    let folder = |id: &str| format!("~folders/{}", hex::encode(Sha256::digest(id.as_bytes())));
     let parent_dir = release.join(format!("public/{public_workspace}/{}", folder("services")));
     let nested_dir = release.join(format!("public/{public_workspace}/{}", folder("monitoring / nested")));
     let parent_html = fs::read_to_string(parent_dir.join("index.html")).expect("read parent overview");
@@ -438,7 +438,7 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
       fs::canonicalize(root_dir.join(&parent_href)).unwrap(),
       fs::canonicalize(parent_dir.join("index.html")).unwrap()
     );
-    let nested_href = format!("../{:x}/index.html", Sha256::digest(b"monitoring / nested"));
+    let nested_href = format!("../{}/index.html", hex::encode(Sha256::digest(b"monitoring / nested")));
     assert!(parent_urls.contains(&format!("href=\"{nested_href}\"")));
     assert_eq!(
       fs::canonicalize(parent_dir.join(&nested_href)).unwrap(),
@@ -474,8 +474,8 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
       "introduction uses native structured document IR"
     );
     let asset = format!(
-      "public-assets/{public_workspace}/{public_doc}/{:x}/overview.png",
-      Sha256::digest(b"overview.png")
+      "public-assets/{public_workspace}/{public_doc}/{}/overview.png",
+      hex::encode(Sha256::digest(b"overview.png"))
     );
     assert!(public_urls.contains(&format!("src=\"../../{asset}\"")));
     assert!(nested_urls.contains(&format!("src=\"../../../../{asset}\"")));
@@ -483,7 +483,7 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
       fs::read(nested_dir.join(format!("../../../../{asset}"))).unwrap(),
       image
     );
-    let unsafe_segment = format!("~doc-{:x}", Sha256::digest(b"../escape"));
+    let unsafe_segment = format!("~doc-{}", hex::encode(Sha256::digest(b"../escape")));
     assert!(public_urls.contains(&format!("href=\"{unsafe_segment}/index.html\"")));
     assert!(root_dir.join(&unsafe_segment).join("index.html").is_file());
     assert!(

@@ -6,7 +6,26 @@ const builder_util_runtime_1 = require("builder-util-runtime");
 const fs_1 = require("fs");
 const stream_1 = require("stream");
 const downloadPlanBuilder_1 = require("./downloadPlanBuilder");
-const DOUBLE_CRLF = Buffer.from("\r\n\r\n");
+const CRLF_HEADER_LIST_END = Buffer.from("\r\n\r\n");
+// RFC 2046 requires CRLF, but some CDNs (e.g. Qiniu's "web cache") emit bare LF in multipart/byteranges responses.
+const LF_HEADER_LIST_END = Buffer.from("\n\n");
+// A terminator may be split across two chunks: keep this many trailing bytes of an unfinished header list.
+const HEADER_LIST_END_CARRY = CRLF_HEADER_LIST_END.length - 1;
+// Parts are separated by "<EOL>--boundary"; these are the sizes of the "<EOL>--" prefix.
+const CRLF_DELIMITER_PREFIX_LENGTH = "\r\n--".length;
+const LF_DELIMITER_PREFIX_LENGTH = "\n--".length;
+function findHeaderListEnd(data) {
+    const crlf = data.indexOf(CRLF_HEADER_LIST_END);
+    // "\r\n\r\n" never contains "\n\n", so whichever terminator comes first tells the line ending in use
+    const lf = data.indexOf(LF_HEADER_LIST_END);
+    if (lf !== -1 && (crlf === -1 || lf < crlf)) {
+        return { end: lf + LF_HEADER_LIST_END.length, lineFeedOnly: true };
+    }
+    if (crlf !== -1) {
+        return { end: crlf + CRLF_HEADER_LIST_END.length, lineFeedOnly: false };
+    }
+    return null;
+}
 var ReadState;
 (function (ReadState) {
     ReadState[ReadState["INIT"] = 0] = "INIT";
@@ -43,11 +62,14 @@ class DataSplitter extends stream_1.Writable {
         this.transferred = 0; // total number of bytes transferred
         this.delta = 0; // number of bytes transferred since last update, reset after each update
         this.partIndex = -1;
-        this.headerListBuffer = null;
+        // Trailing bytes (at most HEADER_LIST_END_CARRY) of a header list that is not complete yet. Header lists are ignored,
+        // so nothing more needs to be kept — only enough to find a terminator that straddles two chunks.
+        this.headerListTail = null;
         this.readState = ReadState.INIT;
         this.ignoreByteCount = 0;
         this.remainingPartDataCount = 0;
         this.actualPartLength = 0;
+        this.boundaryTextLength = boundary.length;
         this.boundaryLength = boundary.length + 4; /* size of \r\n-- */
         // first chunk doesn't start with \r\n
         this.ignoreByteCount = this.boundaryLength - 2;
@@ -107,8 +129,6 @@ class DataSplitter extends stream_1.Writable {
             }
             start = headerListEnd;
             this.readState = ReadState.BODY;
-            // header list is ignored, we don't need it
-            this.headerListBuffer = null;
         }
         while (true) {
             if (this.readState === ReadState.BODY) {
@@ -179,18 +199,19 @@ class DataSplitter extends stream_1.Writable {
         });
     }
     searchHeaderListEnd(chunk, readOffset) {
-        const headerListEnd = chunk.indexOf(DOUBLE_CRLF, readOffset);
-        if (headerListEnd !== -1) {
-            return headerListEnd + DOUBLE_CRLF.length;
+        const tail = this.headerListTail;
+        const carried = tail == null ? 0 : tail.length;
+        const data = tail == null ? chunk.subarray(readOffset) : Buffer.concat([tail, chunk.subarray(readOffset)]);
+        const found = findHeaderListEnd(data);
+        if (found != null) {
+            this.headerListTail = null;
+            // the separator size follows the line ending the server actually uses
+            this.boundaryLength = this.boundaryTextLength + (found.lineFeedOnly ? LF_DELIMITER_PREFIX_LENGTH : CRLF_DELIMITER_PREFIX_LENGTH);
+            // the carried bytes were already searched, so the terminator always ends inside the current chunk
+            return readOffset + found.end - carried;
         }
-        // not all headers data were received, save to buffer
-        const partialChunk = readOffset === 0 ? chunk : chunk.slice(readOffset);
-        if (this.headerListBuffer == null) {
-            this.headerListBuffer = partialChunk;
-        }
-        else {
-            this.headerListBuffer = Buffer.concat([this.headerListBuffer, partialChunk]);
-        }
+        // not all headers data were received; copy the tail so the chunk itself is not retained
+        this.headerListTail = Buffer.from(data.subarray(Math.max(0, data.length - HEADER_LIST_END_CARRY)));
         return -1;
     }
     onPartEnd() {

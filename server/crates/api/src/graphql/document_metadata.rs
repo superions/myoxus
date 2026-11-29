@@ -463,7 +463,7 @@ async fn present_document_fields(
     .ok_or_else(|| map_gql_error(DocumentFieldError::ContextUnavailable.into()))?;
   // This fingerprint describes only the supplied transient excerpt. It is
   // never a native document revision, a history source or a reusable cache key.
-  let revision = format!("native-output:{:x}", Sha256::digest(&bytes));
+  let revision = format!("native-output:{}", hex::encode(Sha256::digest(&bytes)));
   let context = resolver
     .resolve_authorized(authorized_workspace, doc_id, revision, &fields, Some(actor))
     .await

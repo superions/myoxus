@@ -131,6 +131,8 @@ pub fn filesystem_stats(path: &Path) -> (u64, u64) {
       Ok(p) => p,
       Err(_) => return (0, 0),
     };
+    // SAFETY: `c_path` is a valid NUL-terminated C string and `stat` is a
+    // plain C struct whose all-zero bit pattern is valid before `statvfs` writes it.
     unsafe {
       let mut stat: libc::statvfs = std::mem::zeroed();
       if libc::statvfs(c_path.as_ptr(), &mut stat) == 0 {

@@ -14,7 +14,7 @@ use axum::{
   http::{HeaderMap, StatusCode},
   response::{IntoResponse, Json},
 };
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use myoxus_application::git_sync::{GitSyncWebhookDelivery, GitSyncWebhookDeliveryAdmission, GitSyncWebhookStore};
 use myoxus_domain::git_sync::{GitSyncRunSource, TriggerMode};
 use myoxus_infrastructure::git_sync::{GitSyncStoreError, SqlxGitSyncStore};

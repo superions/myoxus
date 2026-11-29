@@ -15,7 +15,7 @@
     "@virgultum/canvas": "workspace:*",
     "@virgultum/canvas-runtime": "workspace:*",
     "@virgultum/core": "workspace:*",
-    "yjs": "patch:yjs@npm%3A13.6.32#~/.yarn/patches/yjs-npm-13.6.32-abd1e6b538.patch"
+    "yjs": "patch:yjs@npm%3A13.6.33#~/.yarn/patches/yjs-npm-13.6.33-uint53.patch"
   },
   "exports": {
     ".": "./src/index.ts",

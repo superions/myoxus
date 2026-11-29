@@ -172,7 +172,7 @@ export const PeekViewManagerModal = () => {
           ? element
           : (replacement ??
             document.querySelector<HTMLElement>(
-              '[data-myoxus-ui-role="all-documents-chip"] button',
+              '[data-myoxus-ui-role="all-docs-scope"] input:checked, [data-myoxus-ui-role="all-documents-chip"] button',
             ));
       target?.focus({ preventScroll: true });
     }

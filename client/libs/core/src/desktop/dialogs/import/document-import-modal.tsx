@@ -8,10 +8,12 @@ import {
   GlobalDialogService,
   type WORKSPACE_DIALOG_SCHEMA,
 } from "@myoxus/core/modules/dialogs";
+import { CoreDocEmbedProvider } from "@myoxus/core/modules/doc";
 import {
   type DocxImportAttempt,
   DocsService,
 } from "@myoxus/core/modules/doc/services/docs";
+import { GuardService } from "@myoxus/core/modules/permissions";
 import { MermaidDiagramsService } from "@myoxus/core/modules/mermaid-diagrams";
 import {
   type BpmnImportResult,
@@ -30,30 +32,10 @@ import {
   WorkspaceService,
 } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
-import {
-  ArchiveRestoreIcon,
-  FileIconDocxIcon,
-  FileIconHtmlIcon,
-  FileIconMdIcon,
-  FileIconZipIcon,
-  WorkflowIcon,
-} from "@myoxus/icons/react";
+import * as Icons from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import { track } from "@myoxus/track";
-import {
-  Alert,
-  Button,
-  DialogFooterActions,
-  MenuItem,
-  Modal,
-  MyoxusLoader,
-  MyoxusText,
-  Stack,
-  SurfaceList,
-  SurfaceListItem,
-  SurfaceListItemIcon,
-  SurfaceListText,
-} from "@myoxus/ui-facade";
+import * as UI from "@myoxus/ui-facade";
 import {
   HtmlTransformer,
   MarkdownTransformer,
@@ -101,57 +83,42 @@ type FormatDef = {
   icon: ReactElement<SVGAttributes<SVGElement>>;
 };
 
+const ICONS: Record<ImportType, () => ReactElement<SVGAttributes<SVGElement>>> =
+  {
+    bpmn: () => <Icons.WorkflowIcon />,
+    markdown: () => <Icons.FileIconMdIcon />,
+    mermaid: () => <Icons.FileIconMdIcon />,
+    markdownZip: () => <Icons.FileIconZipIcon />,
+    html: () => <Icons.FileIconHtmlIcon />,
+    docx: () => <Icons.FileIconDocxIcon />,
+    snapshot: () => <Icons.FileIconZipIcon />,
+    workspace: () => <Icons.ArchiveRestoreIcon />,
+  };
+
+const FORMAT_ROWS: ReadonlyArray<[ImportType, string | null, string]> = [
+  ["bpmn", "com.myoxus.editor.bpmn.slash-name", "bpmn"],
+  ["markdown", "com.myoxus.import.markdown-files", "markdown-files"],
+  ["mermaid", null, "mermaid"],
+  [
+    "markdownZip",
+    "com.myoxus.import.markdown-with-media-files",
+    "markdown-with-media-files",
+  ],
+  ["html", "com.myoxus.import.html-files", "html-files"],
+  ["docx", "com.myoxus.import.docx", "word-document"],
+  ["snapshot", "com.myoxus.import.snapshot", "snapshot"],
+  ["workspace", "com.myoxus.cmdk.import-workspace", "workspace"],
+];
+
 function getFormats(t: ReturnType<typeof useI18n>): FormatDef[] {
-  return [
-    {
-      key: "bpmn",
-      label: t["com.myoxus.editor.bpmn.slash-name"](),
-      testId: "editor-option-menu-import-bpmn",
-      icon: <WorkflowIcon />,
-    },
-    {
-      key: "markdown",
-      label: t["com.myoxus.import.markdown-files"](),
-      testId: "editor-option-menu-import-markdown-files",
-      icon: <FileIconMdIcon />,
-    },
-    {
-      key: "mermaid",
-      label: "Mermaid diagrams (.mmd)",
-      testId: "editor-option-menu-import-mermaid",
-      icon: <FileIconMdIcon />,
-    },
-    {
-      key: "markdownZip",
-      label: t["com.myoxus.import.markdown-with-media-files"](),
-      testId: "editor-option-menu-import-markdown-with-media-files",
-      icon: <FileIconZipIcon />,
-    },
-    {
-      key: "html",
-      label: t["com.myoxus.import.html-files"](),
-      testId: "editor-option-menu-import-html-files",
-      icon: <FileIconHtmlIcon />,
-    },
-    {
-      key: "docx",
-      label: t["com.myoxus.import.docx"](),
-      testId: "editor-option-menu-import-word-document",
-      icon: <FileIconDocxIcon />,
-    },
-    {
-      key: "snapshot",
-      label: t["com.myoxus.import.snapshot"](),
-      testId: "editor-option-menu-import-snapshot",
-      icon: <FileIconZipIcon />,
-    },
-    {
-      key: "workspace",
-      label: t["com.myoxus.cmdk.import-workspace"](),
-      testId: "editor-option-menu-import-workspace",
-      icon: <ArchiveRestoreIcon />,
-    },
-  ];
+  return FORMAT_ROWS.map(([key, i18nKey, slug]) => ({
+    key,
+    label: i18nKey
+      ? (t as Record<string, () => string>)[i18nKey]()
+      : "Mermaid diagrams (.mmd)",
+    testId: `editor-option-menu-import-${slug}`,
+    icon: ICONS[key](),
+  }));
 }
 
 const pickFiles = (accept: string, multiple: boolean): Promise<File[]> =>
@@ -185,7 +152,7 @@ export function ImportMenuItems({
   return (
     <>
       {getFormats(t).map((opt) => (
-        <MenuItem
+        <UI.MenuItem
           key={opt.key}
           data-testid={opt.testId}
           prefixIcon={opt.icon}
@@ -193,7 +160,7 @@ export function ImportMenuItems({
           onSelect={() => onImport(opt.key)}
         >
           {opt.label}
-        </MenuItem>
+        </UI.MenuItem>
       ))}
     </>
   );
@@ -234,28 +201,28 @@ export function SuccessStatus({
       : [];
 
   return (
-    <Stack gap="sm">
-      <Alert
+    <UI.Stack gap="sm">
+      <UI.Alert
         color={lines.length > 0 ? "myoxusWarning" : "myoxusSuccess"}
         title={t["com.myoxus.import.status.success.title"]()}
       >
-        <Stack gap="xs">
-          <MyoxusText>
+        <UI.Stack gap="xs">
+          <UI.MyoxusText>
             {t["com.myoxus.import.status.success.message"]()}
-          </MyoxusText>
+          </UI.MyoxusText>
           {lines.map((line) => (
-            <MyoxusText key={line} typographySlot="caption" tone="secondary">
+            <UI.MyoxusText key={line} typographySlot="caption" tone="secondary">
               {line}
-            </MyoxusText>
+            </UI.MyoxusText>
           ))}
-        </Stack>
-      </Alert>
-      <DialogFooterActions>
-        <Button variant="primary" onClick={onComplete}>
+        </UI.Stack>
+      </UI.Alert>
+      <UI.DialogFooterActions>
+        <UI.Button variant="primary" onClick={onComplete}>
           {t["Complete"]()}
-        </Button>
-      </DialogFooterActions>
-    </Stack>
+        </UI.Button>
+      </UI.DialogFooterActions>
+    </UI.Stack>
   );
 }
 
@@ -275,6 +242,7 @@ export function useWorkspaceImport({
 } = {}) {
   const workspace = useService(WorkspaceService).workspace;
   const docsService = useService(DocsService);
+  const guardService = useService(GuardService);
   const diagramRegistry = useService(MermaidDiagramsService);
   const workspaceServer = useService(WorkspaceServerService);
   const defaultServer = useService(DefaultServerService);
@@ -314,6 +282,11 @@ export function useWorkspaceImport({
         const collection = workspace.docCollection;
         const schema = getMyoxusWorkspaceSchema();
         const extensions = getStoreManager().config.init().value.get("store");
+        const access = new CoreDocEmbedProvider(
+          guardService,
+          docsService,
+          workspace,
+        );
 
         const specs: Record<
           Exclude<ImportType, "docx" | "workspace">,
@@ -350,6 +323,7 @@ export function useWorkspaceImport({
                   markdown: await file.text(),
                   fileName: file.name.replace(/\.(md|markdown)$/i, ""),
                   extensions,
+                  access,
                 });
                 if (typeof out === "string") docIds.push(out);
                 else if (out?.docId) {
@@ -369,6 +343,7 @@ export function useWorkspaceImport({
                 schema,
                 imported,
                 extensions,
+                access,
               });
               return {
                 docIds: Array.isArray(out) ? out : out.docIds,
@@ -442,6 +417,7 @@ export function useWorkspaceImport({
       diagramRegistry,
       docsService,
       globalDialogs,
+      guardService,
       jumpToPage,
       onComplete,
       onError,
@@ -501,7 +477,7 @@ export function ImportDialog({
   });
 
   return (
-    <Modal
+    <UI.Modal
       open
       width="md"
       title={t["Import"]()}
@@ -523,51 +499,51 @@ export function ImportDialog({
           onSelect={() => void runImport("docx")}
         />
       ) : machine.status === "importing" ? (
-        <Stack align="center" gap="sm" py="md">
-          <MyoxusLoader />
-          <MyoxusText>
+        <UI.Stack align="center" gap="sm" py="md">
+          <UI.MyoxusLoader />
+          <UI.MyoxusText>
             {t["com.myoxus.import.status.importing.title"]()}
-          </MyoxusText>
-        </Stack>
+          </UI.MyoxusText>
+        </UI.Stack>
       ) : machine.status === "success" && machine.result ? (
         <SuccessStatus
           result={machine.result}
           onComplete={() => close(machine.result ?? undefined)}
         />
       ) : machine.status === "error" ? (
-        <Stack gap="sm">
-          <Alert
+        <UI.Stack gap="sm">
+          <UI.Alert
             color="myoxusError"
             title={t["com.myoxus.import.status.failed.title"]()}
           >
             {machine.error || t["com.myoxus.import.status.failed.message"]()}
-          </Alert>
-          <DialogFooterActions>
-            <Button onClick={() => close()}>{t["Cancel"]()}</Button>
-            <Button
+          </UI.Alert>
+          <UI.DialogFooterActions>
+            <UI.Button onClick={() => close()}>{t["Cancel"]()}</UI.Button>
+            <UI.Button
               variant="primary"
               onClick={() =>
                 setMachine({ status: "idle", error: null, result: null })
               }
             >
               {t["Retry"]()}
-            </Button>
-          </DialogFooterActions>
-        </Stack>
+            </UI.Button>
+          </UI.DialogFooterActions>
+        </UI.Stack>
       ) : (
-        <SurfaceList>
+        <UI.SurfaceList>
           {getFormats(t).map((opt) => (
-            <SurfaceListItem
+            <UI.SurfaceListItem
               key={opt.key}
               data-testid={opt.testId}
               onClick={() => void runImport(opt.key)}
             >
-              <SurfaceListItemIcon>{opt.icon}</SurfaceListItemIcon>
-              <SurfaceListText kind="title">{opt.label}</SurfaceListText>
-            </SurfaceListItem>
+              <UI.SurfaceListItemIcon>{opt.icon}</UI.SurfaceListItemIcon>
+              <UI.SurfaceListText kind="title">{opt.label}</UI.SurfaceListText>
+            </UI.SurfaceListItem>
           ))}
-        </SurfaceList>
+        </UI.SurfaceList>
       )}
-    </Modal>
+    </UI.Modal>
   );
 }

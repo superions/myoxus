@@ -1,7 +1,8 @@
 import { vi } from "vitest";
 
 if (typeof window !== "undefined") {
-  // Refs: https://github.com/jsdom/jsdom/blob/master/lib/jsdom/living/custom-elements/CustomElementRegistry-impl.js
+  // No-op CustomElementRegistry stub for Happy-DOM unit tests that import
+  // Virgultum or Core native Web Component modules without registering them.
   const customElements = {
     define: vi.fn(),
     get: vi.fn(),
