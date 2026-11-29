@@ -9,8 +9,10 @@ import { parseDocSearchParams } from "@myoxus/core/modules/navigation/utils";
 import { useI18n } from "@myoxus/i18n";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { JournalService } from "@myoxus/core/modules/journal";
-import { PeekViewService } from "@myoxus/core/modules/peek-view/services/peek-view";
-import { useInsidePeekView } from "@myoxus/core/modules/peek-view/view/modal-container";
+import {
+  PeekViewService,
+  useInsidePeekView,
+} from "@myoxus/core/modules/peek-view";
 import { WorkbenchLink } from "@myoxus/core/modules/workbench";
 import {
   FrameworkScope,

@@ -9,7 +9,7 @@ import { useService } from "@myoxus/infra";
 import { notify, type TagColorRole } from "@myoxus/ui-facade";
 import { useCallback, useMemo } from "react";
 
-import type { TagLike } from "./types";
+import type { TagLike } from "./tag-item-and-menu";
 
 export type WorkspaceTagErrorKind =
   "invalid" | "conflict" | "archived" | "forbidden" | "not-found" | "general";

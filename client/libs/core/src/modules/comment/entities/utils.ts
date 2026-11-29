@@ -14,9 +14,9 @@ type ExtendedTextAttributes = BaseTextAttributes & {
 export function findMentions(snapshot: BlockSnapshot): string[] {
   const mentionedUserIds = new Set<string>();
   if (
-    snapshot.props.type === "text" &&
     snapshot.props.text &&
-    "delta" in (snapshot.props.text as any)
+    typeof snapshot.props.text === "object" &&
+    "delta" in (snapshot.props.text as Record<string, unknown>)
   ) {
     const delta = (snapshot.props.text as any)
       .delta as DeltaInsert<ExtendedTextAttributes>[];

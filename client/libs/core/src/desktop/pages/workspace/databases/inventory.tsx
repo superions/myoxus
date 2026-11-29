@@ -7,16 +7,16 @@ import { useI18n } from "@myoxus/i18n";
 import { DatabaseIcon, FavoritedIcon, FavoriteIcon } from "@myoxus/icons/react";
 import {
   Badge,
-  Button,
   EmptyState,
   ThemedImg,
   EmptyStateTitle,
-  FormSelect,
-  Group,
   IconButton,
+  ListPaginationBar,
+  ListViewToolbar,
   MyoxusText,
   PageContentRail,
   SearchInput,
+  Select,
   SimpleGrid,
   Stack,
   SurfaceListAction,
@@ -28,6 +28,11 @@ import {
 } from "@myoxus/ui-facade";
 import type { ReactNode } from "react";
 
+import {
+  type DatabaseInventoryScope,
+  DatabaseInventoryScopeSwitcher,
+} from "./inventory-scope-switcher";
+
 export type DatabaseInventorySortValue =
   "updated-desc" | "title-asc" | "title-desc";
 
@@ -38,11 +43,13 @@ export function DatabaseInventory({
   isPristine,
   onOpen,
   onPageChange,
+  onScopeChange,
   onSearchChange,
   onSortChange,
   onToggleFavorite,
   page,
   records,
+  scope,
   search,
   sort,
 }: {
@@ -52,11 +59,13 @@ export function DatabaseInventory({
   isPristine: boolean;
   onOpen: (databaseId: string) => void;
   onPageChange: (page: number) => void;
+  onScopeChange?: (scope: DatabaseInventoryScope) => void;
   onSearchChange: (search: string) => void;
   onSortChange: (sort: DatabaseInventorySortValue) => void;
   onToggleFavorite: (databaseId: string) => void;
   page: number;
   records: readonly DatabaseSummaryFragment[];
+  scope?: DatabaseInventoryScope;
   search: string;
   sort: DatabaseInventorySortValue;
 }) {
@@ -74,37 +83,53 @@ export function DatabaseInventory({
       data-testid="database-index"
     >
       <Stack>
-        <Group align="flex-end" wrap="wrap">
-          <SearchInput
-            label={t["com.myoxus.database.selector.search-placeholder"]()}
-            placeholder={t["com.myoxus.database.selector.search-placeholder"]()}
-            value={search}
-            onChange={onSearchChange}
-            data-testid="database-inventory-search"
-          />
-          <FormSelect
-            label={t["com.myoxus.database.index.sort.label"]()}
-            value={sort}
-            onChange={(value) =>
-              value && onSortChange(value as DatabaseInventorySortValue)
-            }
-            data={[
-              {
-                label: t["com.myoxus.database.index.sort.updated-desc"](),
-                value: "updated-desc",
-              },
-              {
-                label: t["com.myoxus.database.index.sort.title-asc"](),
-                value: "title-asc",
-              },
-              {
-                label: t["com.myoxus.database.index.sort.title-desc"](),
-                value: "title-desc",
-              },
-            ]}
-            data-testid="database-inventory-sort"
-          />
-        </Group>
+        <ListViewToolbar
+          search={
+            <SearchInput
+              aria-label={t[
+                "com.myoxus.database.selector.search-placeholder"
+              ]()}
+              placeholder={t[
+                "com.myoxus.database.selector.search-placeholder"
+              ]()}
+              value={search}
+              onChange={onSearchChange}
+              data-testid="database-inventory-search"
+            />
+          }
+          scope={
+            scope && onScopeChange ? (
+              <DatabaseInventoryScopeSwitcher
+                onChange={onScopeChange}
+                value={scope}
+              />
+            ) : undefined
+          }
+          sort={
+            <Select
+              aria-label={t["com.myoxus.database.index.sort.label"]()}
+              value={sort}
+              onChange={(value) =>
+                value && onSortChange(value as DatabaseInventorySortValue)
+              }
+              data={[
+                {
+                  label: t["com.myoxus.database.index.sort.updated-desc"](),
+                  value: "updated-desc",
+                },
+                {
+                  label: t["com.myoxus.database.index.sort.title-asc"](),
+                  value: "title-asc",
+                },
+                {
+                  label: t["com.myoxus.database.index.sort.title-desc"](),
+                  value: "title-desc",
+                },
+              ]}
+              data-testid="database-inventory-sort"
+            />
+          }
+        />
 
         {records.length ? (
           <SimpleGrid
@@ -213,27 +238,18 @@ export function DatabaseInventory({
         )}
 
         {page > 0 || canGoNext ? (
-          <Group justify="space-between" wrap="wrap">
-            <Button
-              variant="secondary"
-              disabled={page === 0}
-              onClick={() => onPageChange(Math.max(0, page - 1))}
-            >
-              {t["common.previous"]()}
-            </Button>
-            <SurfaceListMeta>
-              {t["com.myoxus.database.index.page"]({
-                page: String(page + 1),
-              })}
-            </SurfaceListMeta>
-            <Button
-              variant="secondary"
-              disabled={!canGoNext}
-              onClick={() => onPageChange(page + 1)}
-            >
-              {t["common.next"]()}
-            </Button>
-          </Group>
+          <ListPaginationBar
+            mode="step"
+            canGoPrevious={page > 0}
+            previousLabel={t["common.previous"]()}
+            onPrevious={() => onPageChange(Math.max(0, page - 1))}
+            pageLabel={t["com.myoxus.database.index.page"]({
+              page: String(page + 1),
+            })}
+            canGoNext={canGoNext}
+            nextLabel={t["common.next"]()}
+            onNext={() => onPageChange(page + 1)}
+          />
         ) : null}
       </Stack>
     </PageContentRail>

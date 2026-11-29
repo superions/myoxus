@@ -26,7 +26,7 @@ const allLocales = { de, en, es, fr } as const;
 const scannedRoots = [
   "client/libs/core/src/editor",
   "client/libs/core/src/components/page-list/export-menu.tsx",
-  "client/libs/core/src/modules/share-menu/view/share-menu/share-menu.tsx",
+  "client/libs/core/src/modules/share-menu",
   "client/libs/core/src/components/hooks/myoxus/use-register-virgultum-editor-commands.tsx",
 ] as const;
 const editorMessageRoots = [

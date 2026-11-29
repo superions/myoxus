@@ -57,6 +57,7 @@ import {
   MenuPanel,
   MenuSeparator,
   PageContentRail,
+  SplitMenuButton,
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
@@ -80,10 +81,7 @@ import {
   DatabaseInventory,
   type DatabaseInventorySortValue,
 } from "./inventory";
-import {
-  type DatabaseInventoryScope,
-  DatabaseInventoryScopeSwitcher,
-} from "./inventory-scope-switcher";
+import { type DatabaseInventoryScope } from "./inventory-scope-switcher";
 
 const WORKSPACE_DATABASE_ROUTE_QUERY_CONFIG = {
   // The index owns its P4 loading/error UI; Suspense would bypass that UI and
@@ -450,14 +448,6 @@ export const DatabasesPage = () => {
       <ViewIcon icon="collection" />
       <ViewHeader>
         <WorkbenchHeaderFrame
-          left={
-            routeStatus === "ready" ? (
-              <DatabaseInventoryScopeSwitcher
-                onChange={changeInventoryScope}
-                value={inventoryScope}
-              />
-            ) : undefined
-          }
           title={
             <WorkbenchHeaderTitle>
               {t["com.myoxus.database.index.title"]()}
@@ -465,17 +455,50 @@ export const DatabasesPage = () => {
           }
           right={
             routeStatus === "ready" ? (
-              <DatabasesHeaderMenuButton
-                createDatabaseIsMutating={createDatabaseFromTemplate.isMutating}
-                csvBusy={databaseImport.csvBusy}
-                jsonBusy={databaseImport.jsonBusy}
-                notionBusy={databaseImport.notionBusy}
-                onCreateDatabase={() => openTemplateCreation("database")}
-                onCreateProject={openProjectCreation}
-                onImportCsv={databaseImport.openCsvPicker}
-                onImportJson={databaseImport.openJsonPicker}
-                onImportNotion={databaseImport.openNotionPicker}
-              />
+              <Group gap="xs" wrap="nowrap">
+                <SplitMenuButton
+                  variant="primary"
+                  fluid={false}
+                  actionIcon={<PlusIcon />}
+                  label={t["com.myoxus.database.create.database"]()}
+                  disabled={createDatabaseFromTemplate.isMutating}
+                  onClick={() => openTemplateCreation("database")}
+                  actionTestId="database-header-create-primary"
+                  menuTestId="database-header-create-menu"
+                  menuAriaLabel={t["com.myoxus.common.open-menu"]()}
+                  menuItems={
+                    <MenuPanel>
+                      <MenuItem
+                        prefixIcon={<DatabaseTableViewIcon />}
+                        disabled={createDatabaseFromTemplate.isMutating}
+                        onSelect={() => openTemplateCreation("database")}
+                      >
+                        {t["com.myoxus.database.create.database"]()}
+                      </MenuItem>
+                      <MenuItem
+                        prefixIcon={<DatabaseIcon />}
+                        disabled={createDatabaseFromTemplate.isMutating}
+                        onSelect={openProjectCreation}
+                      >
+                        {t["com.myoxus.database.create.project"]()}
+                      </MenuItem>
+                    </MenuPanel>
+                  }
+                />
+                <DatabasesHeaderMenuButton
+                  createDatabaseIsMutating={
+                    createDatabaseFromTemplate.isMutating
+                  }
+                  csvBusy={databaseImport.csvBusy}
+                  jsonBusy={databaseImport.jsonBusy}
+                  notionBusy={databaseImport.notionBusy}
+                  onCreateDatabase={() => openTemplateCreation("database")}
+                  onCreateProject={openProjectCreation}
+                  onImportCsv={databaseImport.openCsvPicker}
+                  onImportJson={databaseImport.openJsonPicker}
+                  onImportNotion={databaseImport.openNotionPicker}
+                />
+              </Group>
             ) : undefined
           }
         />
@@ -541,11 +564,13 @@ export const DatabasesPage = () => {
             }
             onOpen={openDatabase}
             onPageChange={setPage}
+            onScopeChange={changeInventoryScope}
             onSearchChange={changeInventorySearch}
             onSortChange={changeInventorySort}
             onToggleFavorite={toggleDatabaseFavorite}
             page={page}
             records={databases}
+            scope={inventoryScope}
             search={inventorySearch}
             sort={inventorySort}
           />

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { DocsService } from "../../doc";
 import { WorkspaceService } from "../../workspace";
-import { useEditor } from "./utils";
+import { useEditor } from "./editor-loader";
 
 const mocks = vi.hoisted(() => ({
   docsService: null as unknown,

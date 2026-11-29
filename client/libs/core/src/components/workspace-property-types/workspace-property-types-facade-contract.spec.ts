@@ -9,9 +9,7 @@ const repoRoot = process.cwd();
 
 const migratedRoots = [
   "client/libs/core/src/components/workspace-property-types",
-  "client/libs/core/src/components/properties/icons",
-  "client/libs/core/src/components/properties/manager",
-  "client/libs/core/src/components/properties/widgets",
+  "client/libs/core/src/components/properties",
 ];
 
 const removedLocalFiles = [
@@ -87,13 +85,13 @@ describe("workspace property facade migration contract", () => {
 
   test("keeps migrated property surfaces on existing facade primitives", () => {
     const manager = readRepoFile(
-      "client/libs/core/src/components/properties/manager/index.tsx",
+      "client/libs/core/src/components/properties/property-manager.tsx",
     );
     const iconSelector = readRepoFile(
-      "client/libs/core/src/components/properties/icons/icons-selector.tsx",
+      "client/libs/core/src/components/properties/property-icons.tsx",
     );
     const radioGroup = readRepoFile(
-      "client/libs/core/src/components/properties/widgets/radio-group.tsx",
+      "client/libs/core/src/components/properties/property-controls.tsx",
     );
     const text = readRepoFile(
       "client/libs/core/src/components/workspace-property-types/controls.tsx",
@@ -104,8 +102,8 @@ describe("workspace property facade migration contract", () => {
     expect(manager).toContain("PropertyValue");
     expect(manager).toContain('layout="compact-row"');
     expect(manager).toContain("SurfaceListItemIcon");
-    expect(iconSelector).toContain("MenuOptionGroup");
-    expect(iconSelector).toContain("MenuOptionButton");
+    expect(iconSelector).toContain("SimpleGrid");
+    expect(iconSelector).toContain("IconButton");
     expect(iconSelector).toContain("MenuScrollableSection");
     expect(radioGroup).toContain("<RadioGroup");
     expect(radioGroup).toContain("block");

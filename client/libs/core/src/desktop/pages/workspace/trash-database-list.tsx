@@ -26,6 +26,7 @@ import {
 } from "@myoxus/icons/react";
 import { useServices } from "@myoxus/infra";
 import {
+  Badge,
   Button,
   Group,
   IconButton,
@@ -171,6 +172,9 @@ export function TrashDatabaseList({
         <SurfaceListHeaderTitle typographySlot="label-compact">
           {t["com.myoxus.workspace-pages.kind.databases"]()}
         </SurfaceListHeaderTitle>
+        <Badge surface="floating" tone="neutral">
+          {loadState.records.length}
+        </Badge>
       </SurfaceListHeader>
       {loadState.records.map((database) => (
         <SurfaceListItem

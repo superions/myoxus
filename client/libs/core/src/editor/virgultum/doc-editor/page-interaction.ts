@@ -55,6 +55,16 @@ export type PageInteractionCallbacks = {
     from: number;
     to: number;
   }) => void;
+  /**
+   * Controls clipboard paste handling. `"plain"` restricts paste to plain text
+   * and URL auto-linking, delegating file/image pastes to an outer composer.
+   */
+  pasteMode?: "page" | "plain";
+  /**
+   * When true, `Mod+Enter` splits/inserts a line break on normal paragraphs
+   * (used by comment composers where bare `Enter` submits).
+   */
+  modEnterBreaksParagraph?: boolean;
 };
 
 /** The DOM owns an IME preedit; the Store owns its final replacement. Remote
@@ -801,6 +811,98 @@ export class PageInteraction {
     this.after = { anchor: point, focus: point };
     this.refresh();
   }
+  /**
+   * Places the caret at the end of the last body text line without appending a
+   * trailing empty paragraph. Appends one paragraph only when no text line exists.
+   */
+  focusLastTextEnd(): boolean {
+    if (this.retired) return false;
+    const bodyLines = this.lines().filter((line) => line.kind !== "title");
+    const last = bodyLines.at(-1);
+    if (last) {
+      this.focusPoint(last.model.id, last.text.length);
+      return true;
+    }
+    if (!this.canWrite()) return false;
+    const createdId = appendPageParagraph(this.page);
+    if (!createdId) return false;
+    this.focusPoint(createdId, 0);
+    return true;
+  }
+  /**
+   * Inserts `@` at the active caret (or end of the last text line) and invokes
+   * the registered picker callback with trigger `"@"`.
+   */
+  openMentionPicker(): boolean {
+    if (!this.canWrite()) return false;
+    const bodyLines = this.lines().filter((line) => line.kind !== "title");
+    let targetRange =
+      readPageRange(this.root) ??
+      (this.current ? resolveBookmark(this.page, this.current) : undefined);
+    let targetLine = targetRange
+      ? bodyLines.find((line) => line.model.id === targetRange!.focus.id)
+      : undefined;
+
+    if (!targetLine || !targetRange) {
+      if (!this.focusLastTextEnd()) return false;
+      const refreshedLines = this.lines().filter(
+        (line) => line.kind !== "title",
+      );
+      targetLine = refreshedLines.at(-1);
+      if (!targetLine) return false;
+      const endPoint = {
+        id: targetLine.model.id,
+        offset: targetLine.text.length,
+      };
+      targetRange = { anchor: endPoint, focus: endPoint };
+    }
+    if (this.page.hasFixedText(targetLine.model)) return false;
+
+    const from = Math.min(targetRange.anchor.offset, targetRange.focus.offset);
+    const to =
+      targetRange.anchor.id === targetRange.focus.id
+        ? Math.max(targetRange.anchor.offset, targetRange.focus.offset)
+        : from;
+    const at = { id: targetLine.model.id, offset: from };
+    const start = bookmark(this.lines(), { anchor: at, focus: at });
+    if (!start) return false;
+
+    this.page.captureSync();
+    this.page.transact(() => {
+      if (to > from) {
+        targetLine!.text.delete(from, to - from);
+      }
+      targetLine!.text.insert(from, "@");
+    });
+    this.page.captureSync();
+    const afterPoint = { id: targetLine.model.id, offset: from + 1 };
+    this.root
+      .querySelector<HTMLElement>("[data-page-body]")
+      ?.focus({ preventScroll: true });
+    this.after = { anchor: afterPoint, focus: afterPoint };
+    this.refresh();
+    this.picker({ start, trigger: "@" });
+    return true;
+  }
+  /**
+   * Inserts a paragraph break at the active selection for comment composers
+   * where bare `Enter` submits and `Mod+Enter` / `Shift+Enter` adds a new line.
+   */
+  insertCommentLineBreak(explicitRange?: PageRange): boolean {
+    if (!this.canWrite()) return false;
+    const range =
+      explicitRange ??
+      readPageRange(this.root) ??
+      (this.current ? resolveBookmark(this.page, this.current) : undefined);
+    if (!range) return false;
+    if (this.quoteBreak(range, true)) return true;
+    this.page.captureSync();
+    if (!this.write(range, "\n")) {
+      this.softLineBreak(range);
+    }
+    this.page.captureSync();
+    return true;
+  }
   openLinkPicker(blockId: string, offset: number) {
     if (!this.canWrite()) return;
     const line = this.lines().find((l) => l.model.id === blockId);
@@ -1466,6 +1568,11 @@ export class PageInteraction {
           this.page.captureSync();
           this.after = range;
           this.refresh();
+          return;
+        }
+        if (this.callbacks?.modEnterBreaksParagraph) {
+          e.preventDefault();
+          this.insertCommentLineBreak(range);
         }
       }
     }
@@ -1749,7 +1856,8 @@ export class PageInteraction {
       (e.target as Element)?.closest?.("[contenteditable=false][data-block-id]")
     )
       return;
-    const block = this.selectedDivider();
+    const plainOnly = this.callbacks?.pasteMode === "plain";
+    const block = plainOnly ? null : this.selectedDivider();
     if (block && e.clipboardData) {
       e.preventDefault();
       if (!this.canWrite()) return;
@@ -1759,6 +1867,11 @@ export class PageInteraction {
     const data = e.clipboardData,
       range = readPageRange(this.root);
     if (!data || !range) return;
+    if (plainOnly && data.files.length > 0) {
+      // File/image pastes in comment composers belong exclusively to the outer
+      // attachment upload handler; avoid touching SnapshotHelper's readonly blobSource.
+      return;
+    }
     e.preventDefault();
     const lines = this.lines();
     const parts = segments(lines, range);
@@ -1768,7 +1881,12 @@ export class PageInteraction {
     )
       return;
     const focusLine = lines.find((l) => l.model.id === range.focus.id);
-    if (data.files.length && focusLine && focusLine.kind !== "title") {
+    if (
+      !plainOnly &&
+      data.files.length &&
+      focusLine &&
+      focusLine.kind !== "title"
+    ) {
       void pasteAfterPageBlock(focusLine.model, data).catch(console.error);
       return;
     }
@@ -1784,6 +1902,7 @@ export class PageInteraction {
         plain,
       );
     if (
+      !plainOnly &&
       (hasVirgultumSnapshot || hasRichHtml || hasStructuredMarkdown) &&
       focusLine &&
       focusLine.kind !== "title"

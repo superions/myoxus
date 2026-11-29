@@ -109,7 +109,7 @@ function renderInventory({
 }
 
 describe("DatabaseInventory", () => {
-  test("keeps the inventory scope in the compact header switcher", () => {
+  test("keeps the inventory scope in the inline toolbar switcher", () => {
     const onChange = vi.fn();
     render(
       <MyoxusUIProvider>
@@ -118,6 +118,7 @@ describe("DatabaseInventory", () => {
     );
 
     const scope = screen.getByTestId("database-inventory-scope");
+    expect(scope.dataset.myoxusUiRole).toBe("database-inventory-toolbar-scope");
     fireEvent.click(within(scope).getByRole("radio", { name: "Project" }));
     expect(onChange).toHaveBeenLastCalledWith(
       "project" satisfies DatabaseInventoryScope,

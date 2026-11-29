@@ -94,6 +94,7 @@ export function EditorCanvasPopover({
         role="dialog"
         aria-label={label}
         data-testid={testId}
+        data-myoxus-ui-open={opened ? "true" : "false"}
         data-range-sync-exclude="true"
         style={
           flushSurface

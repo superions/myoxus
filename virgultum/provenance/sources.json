@@ -4494,36 +4494,6 @@
           "originalGitBlob": "bf56feebc30ae39c3c811929729219b4ce6edd02"
         },
         {
-          "path": "virgultum/core/src/services/toolbar-service/action.ts",
-          "sha256": "2b31d8049cb4372415dac0697ba15d57dbc0358cb5b5cc69b158d752964ee99c",
-          "originalPath": "blocksuite/affine/shared/src/services/toolbar-service/action.ts",
-          "originalGitBlob": "34b0f9fd5dc01c0bb6599075c20f8b8c724bf523"
-        },
-        {
-          "path": "virgultum/core/src/services/toolbar-service/config.ts",
-          "sha256": "7baaffafe2f19c6233983a285b48d0a48e87e0957e8f6621f6b285a7e4335833",
-          "originalPath": "blocksuite/affine/shared/src/services/toolbar-service/config.ts",
-          "originalGitBlob": "b426bfe28c515cf1d80ca964b20eccfbb3e18273"
-        },
-        {
-          "path": "virgultum/core/src/services/toolbar-service/context.ts",
-          "sha256": "a5bf5f1dfd7971f25ae6cfdb723847ea9275528c88067d10a192f4cb765ece44",
-          "originalPath": "blocksuite/affine/shared/src/services/toolbar-service/context.ts",
-          "originalGitBlob": "a6690ab1ea826bb9930bbb470a2a4a54e13fe1fc"
-        },
-        {
-          "path": "virgultum/core/src/services/toolbar-service/registry.ts",
-          "sha256": "bdbf8a8bd018aba17439faadab03da91f2cf4d343163931978c632b6a3bb197a",
-          "originalPath": "blocksuite/affine/shared/src/services/toolbar-service/registry.ts",
-          "originalGitBlob": "12b66551c13af3a7c87f654556e020b852d1193a"
-        },
-        {
-          "path": "virgultum/core/src/services/toolbar-service/resolve-actions.ts",
-          "sha256": "0ea3668066f15a4b86d1b7eca1441d7c6803880e9c7700a6d47e3817dfb39da4",
-          "originalPath": "blocksuite/affine/widgets/toolbar/src/utils.ts",
-          "originalGitBlob": "d4688991f2b44ed4fdc98c7cb5b91ccde4f2017a"
-        },
-        {
           "path": "virgultum/core/src/services/user-service/types.ts",
           "sha256": "b46405ab0269a9d2f0ca4345e1b13106d4c66da0f3f913ebb2e8627d8ac49df6",
           "originalPath": "blocksuite/affine/shared/src/services/user-service/types.ts",
@@ -5389,7 +5359,7 @@
         },
         {
           "path": "virgultum/editor/all/package.json",
-          "sha256": "d764f7f9e6b145811a8b042d28e1c19b466529df875a37115f56dfbda54a1888",
+          "sha256": "fbabd769ca0789ff5a1725697ad1db7296e16bfad0c3720a267cff711ad58979",
           "originalPath": "blocksuite/affine/all/package.json",
           "originalGitBlob": "abba782d27e671eb45ee10935eebfb0427f3bea6"
         },
@@ -5742,12 +5712,6 @@
           "originalGitBlob": "82e44916a2228d69cedc0ddba5a02d793d2a62ad"
         },
         {
-          "path": "virgultum/editor/all/src/blocks/root/configs/toolbar.ts",
-          "sha256": "31c54c94e825363bd43c0808dd52310c0a3f3ce90c1be978d6815d68d18db607",
-          "originalPath": "blocksuite/affine/blocks/root/src/configs/toolbar.ts",
-          "originalGitBlob": "b51cb417c7e4789256359ec954a604b8df195205"
-        },
-        {
           "path": "virgultum/editor/all/src/blocks/root/edgeless/clipboard/canvas.ts",
           "sha256": "154c2e3ea39264b0df92a463ecc4dac57fd659903dc7bacefeb90511bff3c35e",
           "originalPath": "blocksuite/affine/blocks/root/src/edgeless/clipboard/canvas.ts",
@@ -5770,42 +5734,6 @@
           "sha256": "0ac0fd550a1a840c3a45556a2c8a8f222e1abbccab6a441ed00a7cd5bc31d0e3",
           "originalPath": "blocksuite/affine/blocks/root/src/edgeless/clipboard/utils.ts",
           "originalGitBlob": "009a1cf8e12172fc1b4e0ea6a9d4e7e86ac2c883"
-        },
-        {
-          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/alignment.ts",
-          "sha256": "98d579e32211c358b981e83d5f5acab6b0e0ef6757bd3db0ded47744f879844c",
-          "originalPath": "blocksuite/affine/blocks/root/src/edgeless/configs/toolbar/alignment.ts",
-          "originalGitBlob": "b9bdb2509af9596457f11d5969511183d6a494db"
-        },
-        {
-          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/index.ts",
-          "sha256": "13266c7a722c5eb59ee1e17b46a265e2eb3b5349d7328ef6039ccdbaf8a42e9e",
-          "originalPath": "blocksuite/affine/blocks/root/src/edgeless/configs/toolbar/index.ts",
-          "originalGitBlob": "1e1cf7883f518f95d90cea7766215e65bebb333c"
-        },
-        {
-          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/misc.ts",
-          "sha256": "e500c84ec0e59070870880861ae3060421058e6cfe3be93211dcb2bf10cd96aa",
-          "originalPath": "blocksuite/affine/blocks/root/src/edgeless/configs/toolbar/misc.ts",
-          "originalGitBlob": "8db172e1cdd906b07be460c4f49ae4bf6148fd25"
-        },
-        {
-          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/more.ts",
-          "sha256": "81e397286b6c2c77c62c887fc6a8abd15de2f9c1d518c5ae83ed220d991cf84e",
-          "originalPath": "blocksuite/affine/blocks/root/src/edgeless/configs/toolbar/more.ts",
-          "originalGitBlob": "6374cf8f0808aa8d4000cf6929231022f447fb40"
-        },
-        {
-          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/render-linked-doc.ts",
-          "sha256": "10582d56c9bd6b4300bf94ce5e492e9de0698997ff66b83d31b54909232e6b44",
-          "originalPath": "blocksuite/affine/blocks/root/src/edgeless/configs/toolbar/render-linked-doc.ts",
-          "originalGitBlob": "eda68c3a758469dfec29a1a0f979a32c43aafc66"
-        },
-        {
-          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/utils.ts",
-          "sha256": "b2039fcd3d375a908c987af3f7702673d243723d276799aedfa633deebece2de",
-          "originalPath": "blocksuite/affine/blocks/root/src/edgeless/configs/toolbar/utils.ts",
-          "originalGitBlob": "54376610b59fb25d0c847ef6aa7594c3f96cb832"
         },
         {
           "path": "virgultum/editor/all/src/blocks/root/edgeless/edgeless-keyboard.ts",
@@ -5917,7 +5845,7 @@
         },
         {
           "path": "virgultum/editor/all/src/blocks/root/view.ts",
-          "sha256": "2167286fdb2631f9d81f093546792eff5b4eb6392b27b2b72800c22d27d489a7",
+          "sha256": "38e356308c8aa743217696e3b3214713d3fb7f52e9062ff75fa765a0ced9cd9e",
           "originalPath": "blocksuite/affine/blocks/root/src/view.ts",
           "originalGitBlob": "8165541723dc43e0c249ff730a80e311fc4288d7"
         },
@@ -6598,36 +6526,6 @@
           "sha256": "34ab9f9f3b20848845533577a6c98704188a7926e40bf164add343ae51fe697c",
           "originalPath": "blocksuite/affine/widgets/scroll-anchoring/src/view.ts",
           "originalGitBlob": "1e3c2543dae460a0192087c3929dec9d89bba087"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/toolbar/effects.ts",
-          "sha256": "d23a5c0bc89fc5e0a56d3845cfa02336c314aa094a705ed54d30bd20f8d3b0c1",
-          "originalPath": "blocksuite/affine/widgets/toolbar/src/effects.ts",
-          "originalGitBlob": "8dcc6c2dc318cac55067c1666a04e840ab0fb7cc"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/toolbar/index.ts",
-          "sha256": "9493386d62fdc9ec32c54742d1c5de704dcab0cd43ebc399227b7724eae709e5",
-          "originalPath": "blocksuite/affine/widgets/toolbar/src/index.ts",
-          "originalGitBlob": "b09cbed2394841a1dc62f16e6fbaa3b50ebf1bd6"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/toolbar/selection-controller.ts",
-          "sha256": "4c37c8f1d2bb8bef564e3fe52984309a5ae71d766604be99584c66271ec5f233",
-          "originalPath": "blocksuite/affine/widgets/toolbar/src/toolbar.ts",
-          "originalGitBlob": "92ee9d99a5738c699f015f2834ae88f02c1e24ef"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/toolbar/toolbar.ts",
-          "sha256": "d58ac835ccd25266a77562208f3961958cf17c76c836312ae63a857330ec1e21",
-          "originalPath": "blocksuite/affine/widgets/toolbar/src/toolbar.ts",
-          "originalGitBlob": "92ee9d99a5738c699f015f2834ae88f02c1e24ef"
-        },
-        {
-          "path": "virgultum/editor/all/src/widgets/toolbar/view.ts",
-          "sha256": "8c2e24bb8cf749e974b4afe07c75a79be642383b3c0f85116fb63bdfdf828b53",
-          "originalPath": "blocksuite/affine/widgets/toolbar/src/view.ts",
-          "originalGitBlob": "87673b83344003adb25b5423d7be656e7e138334"
         },
         {
           "path": "virgultum/editor/all/src/widgets/viewport-overlay/effects.ts",
@@ -8477,6 +8375,10 @@
           "sha256": "5562bd6d2f463c6770cc662b8bda1b897a1c4f4187be35ae4d58771a52f96664"
         },
         {
+          "path": "virgultum/core/src/__tests__/services/toolbar-service/toolbar-registry.unit.spec.ts",
+          "sha256": "5ef8b8fd643597fbebf81f6d76fef052005c2c48e3768bcd0663c6dd29f5aecb"
+        },
+        {
           "path": "virgultum/core/src/__tests__/utils/collapsed-paragraph.unit.spec.ts",
           "sha256": "08c86c52d5be5e4b40184809969446bac5a9b935284db64c9969ad67c608dc6d"
         },
@@ -8789,16 +8691,32 @@
           "sha256": "060cb6cded5766f44c00519233c2fac1e6da49574bc61c99aea5510ca96703ac"
         },
         {
+          "path": "virgultum/core/src/services/toolbar-service/action-resolver.ts",
+          "sha256": "51679fec4784fc4115ebc5df72671286fc33049e59182189b10882a5a808f52e"
+        },
+        {
           "path": "virgultum/core/src/services/toolbar-service/color-control.ts",
-          "sha256": "fc25b6b21cb1def9590c2c22d516251766f2f34d362ea672fe10dfd24256902f"
+          "sha256": "7fc43967a82f95ad753205d3fac127fd17376d655ced308198eaa7630ec4249f"
         },
         {
           "path": "virgultum/core/src/services/toolbar-service/highlight-colors.ts",
           "sha256": "a9c1cc20deff4360d215a5284a84796650316a3b185ebfcdc7d6ec97e2d410b1"
         },
         {
+          "path": "virgultum/core/src/services/toolbar-service/index.ts",
+          "sha256": "538b355dc432b4369d590cc9116299bd03fbbc71359a6e81b37b163a8615a0e6"
+        },
+        {
           "path": "virgultum/core/src/services/toolbar-service/presentation.ts",
-          "sha256": "922bf59ba1188c2f75f620187e94784bca8b9c502aa62c545a545eb48b4ddcec"
+          "sha256": "786e4f548b0eaa112aeff55fbc60a552d628506b649f13d30cbb13cc6a1cd983"
+        },
+        {
+          "path": "virgultum/core/src/services/toolbar-service/runtime.ts",
+          "sha256": "46198be6197c2d52939e5046545004e4317252616b4a88288eafbb6bbe52f2d8"
+        },
+        {
+          "path": "virgultum/core/src/services/toolbar-service/state-flags.ts",
+          "sha256": "fc393eb9e9070555ca62a65f7b0d8e8f7645be17f39707c876a7c10660468681"
         },
         {
           "path": "virgultum/core/src/store/__tests__/alias-map.unit.spec.ts",
@@ -8866,7 +8784,7 @@
         },
         {
           "path": "virgultum/editor/all/src/__tests__/annotation-model.unit.spec.ts",
-          "sha256": "e0e49a7151dcd652ccbdab3a84d617bcde5830cdf256d819549f4543b9497c52"
+          "sha256": "d2b19b99d370b7d639e429eef42e2a5762c48536bc0f72a1d099d55117e57566"
         },
         {
           "path": "virgultum/editor/all/src/__tests__/callout-model.unit.spec.ts",
@@ -8965,8 +8883,36 @@
           "sha256": "54eb6dde8e866ec4321e1555f895e7158d631429b751af6a601b701b6070152f"
         },
         {
+          "path": "virgultum/editor/all/src/blocks/root/configs/document-actions.ts",
+          "sha256": "9fad8bf3d3e0cac505cde7ff3c7d44905ca52a50c9b79c10d929dcb6657b3dfd"
+        },
+        {
+          "path": "virgultum/editor/all/src/blocks/root/configs/root-toolbar.ts",
+          "sha256": "3487805da3483546ac320fbeabe88b7a007d8a49be91bea296d6f63ab808c1b4"
+        },
+        {
           "path": "virgultum/editor/all/src/blocks/root/configs/slash-menu.ts",
-          "sha256": "b07537f3fb764527a01231a38f740d7504fcf32567b014da906db27d9401af53"
+          "sha256": "5244bdd516873019745ee911d19e80917d9595d2b4d2ebabfb6b01e9c2c3a685"
+        },
+        {
+          "path": "virgultum/editor/all/src/blocks/root/configs/text-format-actions.ts",
+          "sha256": "a011edfdff746a471ce756956f17c85287ecf972272e5f7350c44fe47979d4d4"
+        },
+        {
+          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/align-actions.ts",
+          "sha256": "63c887ae9262e75fa3310b5cc17bccd6c6594ed4422fea415a29055e38f1d23c"
+        },
+        {
+          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/canvas-actions.ts",
+          "sha256": "234aff3536de4c6cad11726787935ea4ae274280f96cb2f2b20e0758053934a5"
+        },
+        {
+          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/extension.ts",
+          "sha256": "f8846f35b3a7267d79bde17b00e610f3c97ead7cd4113476eed83ba937e47d9a"
+        },
+        {
+          "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/index.ts",
+          "sha256": "38308d41b4b9520fa9c75f940bed53f08d9e59ff013e30bda85985b2f5e6f73a"
         },
         {
           "path": "virgultum/editor/all/src/blocks/root/edgeless/native-edgeless-root-block.ts",
@@ -8982,7 +8928,7 @@
         },
         {
           "path": "virgultum/editor/all/src/extensions/__tests__/manifest-consistency.unit.spec.ts",
-          "sha256": "10c4943d8347ff1610c4d89530a6b273f9f33d5ac3f335665504384056cf1fe5"
+          "sha256": "381b6bf6ffa45c20ce28c6ec84f267fd33044fa6cb8468ac68ce51f2b535f20f"
         },
         {
           "path": "virgultum/editor/all/src/extensions/__tests__/manifest-imports.unit.spec.ts",
@@ -9006,7 +8952,7 @@
         },
         {
           "path": "virgultum/editor/all/src/extensions/manifest-registry.ts",
-          "sha256": "a5c358a3f180a32b7b1b5af5ada35d785325c379589d387470927865f2fd3180"
+          "sha256": "4d806b387f7b201466b39bfdd7a783670cbe983fb8c234b20c9261f5a297a57f"
         },
         {
           "path": "virgultum/editor/all/src/extensions/manifest.ts",
@@ -9159,6 +9105,26 @@
         {
           "path": "virgultum/editor/all/src/widgets/slash-menu/slash-session.ts",
           "sha256": "028bf589c2be168659141d77473842ffb3b05548976338b8cb0ca344954b743a"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/toolbar/__tests__/selection-controller.unit.spec.ts",
+          "sha256": "5daff16bdad287778896498fba98619d5694c2e292cf334b088d863029da444a"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/toolbar/anchor-geometry.ts",
+          "sha256": "c40d0f418316200fce33bb112b44737f9480969cb2325b23ad21d85794640a53"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/toolbar/controller.ts",
+          "sha256": "5d26560ab8e480f863d1067153d22f57713857da3b61a3e690307a0f5e740ef5"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/toolbar/extension.ts",
+          "sha256": "995b79f8777a21d867cc6fe12da608e4b405a14a10cd9bcb9268c004fd0f5594"
+        },
+        {
+          "path": "virgultum/editor/all/src/widgets/toolbar/index.ts",
+          "sha256": "f22fd47638693213b1a3a1f9f81a15e0f4ff9aba90b0067fbca05bae2a4d7231"
         },
         {
           "path": "virgultum/editor/all/tests/editor-translation-consumers.unit.spec.ts",
@@ -14706,24 +14672,6 @@
           "sha256": "de2fcad122706587d97107b6aa0ad6acff702da043fb1413e0ca471622bc883b",
           "originalPath": "blocksuite/affine/components/src/toolbar/config.ts",
           "originalGitBlob": "1fae49479c4f7e46141dde2c88bbc9bfbf76b784"
-        },
-        {
-          "path": "virgultum/core/src/services/toolbar-service/flags.ts",
-          "sha256": "60396f5eaf36c18423f48ddb78e432e3e29e5f16d7d786e2b0b30734235e376d",
-          "originalPath": "blocksuite/affine/shared/src/services/toolbar-service/flags.ts",
-          "originalGitBlob": "58d129119196927ecfb4b2688b515af9a873d65c"
-        },
-        {
-          "path": "virgultum/core/src/services/toolbar-service/index.ts",
-          "sha256": "748d7fed912fdea8622553c410601e43e35a1b468d306856f634f9eb97ac0110",
-          "originalPath": "blocksuite/affine/shared/src/services/toolbar-service/index.ts",
-          "originalGitBlob": "f2620f5876e3ee5c00b90f159d46dfc85e3001d3"
-        },
-        {
-          "path": "virgultum/core/src/services/toolbar-service/module.ts",
-          "sha256": "06fd1bbb7a603c6d122a62ff2b8e7464fa8061d61f8b588603a44c92f9f7baea",
-          "originalPath": "blocksuite/affine/shared/src/services/toolbar-service/module.ts",
-          "originalGitBlob": "442b26517fcbc24da07ec18981d64cf1751ba2c5"
         },
         {
           "path": "virgultum/core/src/services/user-service/index.ts",

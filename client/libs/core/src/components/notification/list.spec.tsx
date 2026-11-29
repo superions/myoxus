@@ -20,7 +20,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { NotificationList } from "./list";
+import { NotificationList } from "./index";
 
 afterEach(cleanup);
 
@@ -287,7 +287,7 @@ describe("Database Row reminder notifications", () => {
 
     expect(
       container.querySelector(
-        '[data-myoxus-ui-role="button:notification-panel-read"]',
+        '[data-myoxus-ui-role="button:notification-mark-read"]',
       ),
     ).toBeNull();
   });
@@ -308,7 +308,7 @@ describe("Database Row reminder notifications", () => {
     expect(screen.getByText("Alpha workspace")).toBeTruthy();
     expect(
       container.querySelector(
-        '[data-myoxus-ui-role="notification-panel-scroll-root"]',
+        '[data-myoxus-ui-role="notification-scroll-root"]',
       ),
     ).toBeNull();
   });
@@ -499,9 +499,9 @@ describe("Canonical comment notification targets", () => {
           <NotificationList />
         </MyoxusUIProvider>,
       );
-      // The native row is the consuming action, independent of localized text.
+      // The native row button is the consuming action, independent of localized text.
       const row = container.querySelector(
-        '[data-myoxus-ui-role="notification-panel-item"]',
+        '[data-myoxus-ui-role="notification-item"] button',
       );
       expect(row).not.toBeNull();
       fireEvent.click(row!);
@@ -537,9 +537,7 @@ describe("Canonical comment notification targets", () => {
     );
     expect(container.querySelector("a")).toBeNull();
     fireEvent.click(
-      container.querySelector(
-        '[data-myoxus-ui-role="notification-panel-item"]',
-      )!,
+      container.querySelector('[data-myoxus-ui-role="notification-item"]')!,
     );
     expect(jumpToPageComment).not.toHaveBeenCalled();
   });

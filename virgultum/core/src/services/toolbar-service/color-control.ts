@@ -8,7 +8,7 @@ import {
   DefaultTheme,
   resolveColor,
 } from "../../models/index";
-import type { ToolbarControl } from "./action";
+import type { ToolbarControl } from "./action-resolver";
 
 /** Native swatches display resolved colors while preserving authored theme pairs. */
 export function createToolbarColorControl({

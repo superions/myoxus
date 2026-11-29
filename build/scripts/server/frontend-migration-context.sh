@@ -44,7 +44,7 @@ Options:
 Examples:
   yarn frontend:migration:context --slice mobile-navigation
   yarn frontend:migration:context --slice peek-view-modal \
-    --show client/libs/core/src/modules/peek-view/view/modal-container.tsx:1:220
+    --show client/libs/core/src/modules/peek-view/view/modal-shell.tsx:1:220
   yarn frontend:migration:context client/libs/core/src/modules/peek-view/view \
     --audit
 

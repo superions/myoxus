@@ -4,7 +4,7 @@
 import * as EXP from "@myoxus/core/components/explorer/pages-view";
 import { Filters } from "@myoxus/core/components/filter";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
-import { EmptyCollectionDetail } from "@myoxus/core/components/myoxus/empty/collection-detail";
+import { EmptyCollectionDetail } from "@myoxus/core/components/myoxus/empty";
 import { PageListNewPageButton } from "@myoxus/core/components/page-list";
 import { PageRegistrationRecovery } from "@myoxus/core/components/page-registration-recovery";
 import { usePageHelper } from "@myoxus/core/editor/virgultum/page-list/utils";
@@ -74,6 +74,7 @@ type DraftState = {
 };
 
 type HeaderProps = {
+  createAction?: ReactNode;
   displayPreference: EXP.ExplorerDisplayPreference;
   includeGraph?: boolean;
   onDisplayPreferenceChange: (next: EXP.ExplorerDisplayPreference) => void;
@@ -116,24 +117,20 @@ export function AllDocsHeader(cfg: HeaderProps) {
         />
       }
       title={
-        <UI.WorkbenchHeaderContextPath
-          current={cfg.title ?? t["All content"]()}
-        />
+        cfg.title ? (
+          <UI.WorkbenchHeaderContextPath
+            current={cfg.title}
+            parents={[t["Collections"]()]}
+          />
+        ) : (
+          <UI.WorkbenchHeaderTitle>
+            {t["All content"]()}
+          </UI.WorkbenchHeaderTitle>
+        )
       }
       right={
         <>
-          {cfg.onEditCollectionRules ? (
-            <UI.HeaderActionPrioritySlot priority="wide">
-              <UI.Button
-                data-testid="all-docs-edit-collection-rules"
-                onClick={cfg.onEditCollectionRules}
-                prefix={<FilterIcon />}
-                tooltip={t["com.myoxus.all-docs.pinned-collection.edit"]()}
-              >
-                {rulesText}
-              </UI.Button>
-            </UI.HeaderActionPrioritySlot>
-          ) : null}
+          {cfg.createAction}
           {cfg.view !== "graph" ? (
             <UI.HeaderMenuButton
               ariaLabel={t["com.myoxus.common.open-menu"]()}
@@ -271,16 +268,45 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
     ),
   );
   const favs = useLiveData(s.favoriteService.favoriteList.list$);
+  const [searchQuery, setSearchQuery] = useState("");
+  const needle = searchQuery.trim().toLocaleLowerCase();
+  const untitled = t["Untitled"]();
   const tagScope = useAllContentTagScope(rawGroups, inTags);
-  useEffect(() => ctx.groups$.next(tagScope.groups), [ctx, tagScope.groups]);
+  const filteredDocGroups = useMemo(() => {
+    if (!needle) return tagScope.groups;
+    const filtered = tagScope.groups.map((group) => ({
+      ...group,
+      items: group.items.filter((docId) =>
+        (docMeta.get(docId)?.title?.trim() || untitled)
+          .toLocaleLowerCase()
+          .includes(needle),
+      ),
+    }));
+    return inTags
+      ? filtered.filter((group) => group.items.length > 0)
+      : filtered;
+  }, [docMeta, inTags, needle, tagScope.groups, untitled]);
+  useEffect(
+    () => ctx.groups$.next(filteredDocGroups),
+    [ctx, filteredDocGroups],
+  );
   const serverWsId = getDatabaseWorkspaceAvailability(ws).serverWorkspaceId;
   const dbPages = useDatabasePages(col || inTags ? null : serverWsId);
+  const filteredDatabases = useMemo(
+    () =>
+      needle
+        ? dbPages.records.filter((db) =>
+            db.title.toLocaleLowerCase().includes(needle),
+          )
+        : dbPages.records,
+    [dbPages.records, needle],
+  );
   const mixedGroups = composeWorkspacePageGroups({
     databaseFavorites: new Set(
       favs.filter((f) => f.type === "database").map((f) => f.id),
     ),
-    databases: dbPages.records,
-    documentGroups: tagScope.groups,
+    databases: filteredDatabases,
+    documentGroups: filteredDocGroups,
     documentMetadata: docMeta,
     filters: dbFilters,
     groupBy: activePref.groupBy,
@@ -405,6 +431,18 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
     </PageListNewPageButton>
   );
 
+  const searchEmptyState = needle ? (
+    <UI.EmptyState
+      cta={
+        <UI.Button onClick={() => setSearchQuery("")} variant="secondary">
+          {t["com.myoxus.database.view.clear-search"]()}
+        </UI.Button>
+      }
+      description={t["com.myoxus.database.index.no-results-description"]()}
+      title={t["com.myoxus.cmdk.no-results"]()}
+    />
+  ) : undefined;
+
   const isCloud = ws.flavour !== "local";
   const hideForMeta =
     isCloud && metaIdx.rows.length === 0 && metaIdx.phase !== "ready";
@@ -415,22 +453,24 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
         colMeta.rules.filters.length === 0 ? (
         <EmptyCollectionDetail collection={col} />
       ) : (
-        <EXP.DocsExplorer listScrollOwner="parent" />
+        <EXP.DocsExplorer empty={searchEmptyState} listScrollOwner="parent" />
       );
     if (inTags)
       return tagScope.catalogState.status === "ready" ||
         tagScope.catalogState.tags.length > 0 ? (
         <EXP.DocsExplorer
           ListGroupFrameComponent={AllContentTagGroupFrame}
+          empty={searchEmptyState}
           listScrollOwner="parent"
           measuredCards
-          preserveEmptyGroups
+          preserveEmptyGroups={!needle}
         />
       ) : null;
     if (serverWsId)
       return (
         <EXP.WorkspacePagesExplorer
-          databases={dbPages.records}
+          databases={filteredDatabases}
+          empty={searchEmptyState}
           groups={mixedGroups}
           loadState={dbPages}
           reload={dbPages.reload}
@@ -445,7 +485,11 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
         tone: "error",
       })
     ) : (
-      <EXP.DocsExplorer listScrollOwner="parent" measuredCards />
+      <EXP.DocsExplorer
+        empty={searchEmptyState}
+        listScrollOwner="parent"
+        measuredCards
+      />
     );
   };
 
@@ -507,11 +551,6 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
         }),
       { defaultValue: activeSaved.name },
     );
-  const previewSize =
-    !colId && (opts.viewMode === "grid" || opts.viewMode === "masonry")
-      ? (opts.displayPreference.previewSize ?? "normal")
-      : undefined;
-
   const openCollectionEditor = col
     ? () => {
         track.collection.collection.$.editCollection();
@@ -544,6 +583,7 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
       <WB.ViewIcon icon="allDocs" />
       <WB.ViewHeader>
         <AllDocsHeader
+          createAction={createBtn}
           displayPreference={activePref}
           includeGraph={nav.kind === "all" || nav.kind === "tags"}
           onDisplayPreferenceChange={onPrefChange}
@@ -570,14 +610,20 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
           >
             <PageRegistrationRecovery />
             {col ? (
-              <UI.FilterBar data-myoxus-ui-role="all-docs-create-bar">
-                {createBtn}
-              </UI.FilterBar>
+              <UI.ListViewToolbar
+                search={
+                  <UI.SearchInput
+                    aria-label={t["com.myoxus.common.search"]()}
+                    onChange={setSearchQuery}
+                    placeholder={t["com.myoxus.common.search"]()}
+                    value={searchQuery}
+                  />
+                }
+              />
             ) : (
               <AllDocsSavedFilters
                 activeSavedFilterId={sfId}
                 allActive={nav.kind === "all" && draft === null}
-                createAction={createBtn}
                 hiddenAdd={draft !== null}
                 onActiveAll={() => navTo({ kind: "all" })}
                 onActiveSavedFilter={(id) =>
@@ -590,15 +636,10 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
                   setDraft({ filters: [], preview: [seed], seed });
                 }}
                 onEditSavedFilter={onEditSavedFilter}
-                onPreviewSizeChange={(ps) =>
-                  opts.setDisplayPreference({
-                    ...opts.displayPreference,
-                    previewSize: ps,
-                  })
-                }
                 onRemoveSavedFilter={onRemoveSavedFilter}
-                previewSize={previewSize}
+                onSearchChange={setSearchQuery}
                 savedFilters={savedList}
+                searchQuery={searchQuery}
                 tagsActive={inTags}
               />
             )}

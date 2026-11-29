@@ -152,7 +152,7 @@
     "./widgets/slash-menu": "./src/widgets/slash-menu/index.ts",
     "./widgets/slash-menu/view": "./src/widgets/slash-menu/extension.ts",
     "./widgets/toolbar": "./src/widgets/toolbar/index.ts",
-    "./widgets/toolbar/view": "./src/widgets/toolbar/view.ts",
+    "./widgets/toolbar/view": "./src/widgets/toolbar/extension.ts",
     "./widgets/viewport-overlay": "./src/widgets/viewport-overlay/index.ts",
     "./widgets/viewport-overlay/view": "./src/widgets/viewport-overlay/view.ts",
     "./fragments/doc-title": "./src/fragments/doc-title/index.ts",

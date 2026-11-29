@@ -308,6 +308,31 @@ export const DisplayProperties = ({
           </UI.MenuOptionGroup>
         </>
       ) : null}
+      {pref.view === "grid" || pref.view === "masonry" ? (
+        <>
+          <UI.Divider space={4} size="thinner" />
+          <UI.MenuSectionLabel>
+            {t["com.myoxus.common.preview-size"]()}
+          </UI.MenuSectionLabel>
+          <UI.MenuOptionGroup>
+            {(
+              [
+                ["compact", "com.myoxus.common.preview-size.compact"],
+                ["normal", "com.myoxus.common.preview-size.normal"],
+                ["large", "com.myoxus.common.preview-size.large"],
+              ] as const
+            ).map(([size, msg]) => (
+              <UI.MenuOptionButton
+                key={size}
+                active={(pref.previewSize ?? "normal") === size}
+                onClick={() => onChange({ ...pref, previewSize: size })}
+              >
+                {t[msg]()}
+              </UI.MenuOptionButton>
+            ))}
+          </UI.MenuOptionGroup>
+        </>
+      ) : null}
     </UI.MenuSection>
   );
 };

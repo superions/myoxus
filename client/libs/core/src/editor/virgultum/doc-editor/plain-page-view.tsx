@@ -181,7 +181,7 @@ function headingStyle(
       `var(--myoxus-typography-${slot}-text-transform)` as import("react").CSSProperties["textTransform"],
   };
 }
-function TextField({
+export function TextField({
   line,
   title,
   readonly,

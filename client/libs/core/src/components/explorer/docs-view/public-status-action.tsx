@@ -10,7 +10,7 @@ import {
   notifyPublicDocRevoked,
   notifyPublicDocUnavailable,
   type PublicControlSource,
-} from "@myoxus/core/modules/share-menu/view/share-menu/general-access";
+} from "@myoxus/core/modules/share-menu";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { copyTextToClipboard } from "@myoxus/core/utils/clipboard";
 import { UserFriendlyError } from "@myoxus/error";

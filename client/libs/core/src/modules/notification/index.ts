@@ -1,39 +1,14 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 export { NotificationFeed } from "./entities/feed";
-export { NotificationCountService } from "./services/count";
-export { NotificationService } from "./services/notification";
-export type {
-  Notification,
-  NotificationBody,
-  NotificationFilter,
-} from "./stores/notification";
-export { NotificationType } from "./stores/notification";
-
-import type { Framework } from "@myoxus/infra";
-
-import {
-  AuthService,
-  GraphQLService,
-  ServerScope,
-  ServerService,
-} from "../server";
-import { GlobalSessionState } from "../storage";
-import { NotificationCountService } from "./services/count";
-import { NotificationService } from "./services/notification";
-import { NotificationStore } from "./stores/notification";
-
-export function configureNotificationModule(framework: Framework) {
-  framework
-    .scope(ServerScope)
-    .service(NotificationCountService, [NotificationStore, AuthService])
-    .service(NotificationService, [
-      NotificationStore,
-      NotificationCountService,
-      AuthService,
-    ])
-    .store(NotificationStore, [
-      GraphQLService,
-      ServerService,
-      GlobalSessionState,
-      AuthService,
-    ]);
-}
+export { configureNotificationModule } from "./module";
+export { NotificationService } from "./notification-service";
+export {
+  type MentionDocumentPayload,
+  type Notification,
+  type NotificationBody,
+  type NotificationFilter,
+  NotificationType,
+} from "./notification-store";
+export { NotificationCountService } from "./unread-count-service";

@@ -12,13 +12,11 @@ import type { FrameworkProvider } from "@myoxus/infra";
 import { Container } from "@virgultum/editor/global/di";
 import {
   DocModeProvider,
+  Flags,
+  ToolbarFlag as Flag,
   ToolbarModuleIdentifier,
   type ToolbarContext,
 } from "@virgultum/editor/shared/services";
-import {
-  Flags,
-  Flag,
-} from "../../../../../../../../virgultum/core/src/services/toolbar-service/flags";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createCustomToolbarExtension } from "./index";
 

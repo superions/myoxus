@@ -22,13 +22,10 @@ describe("edgeless block header facade migration contract", () => {
       expect(existsSync(join(repoRoot, file)), file).toBe(false);
     }
 
-    const common = readRepoFile(`${headerRoot}/common.tsx`);
-    const noteHeader = readRepoFile(`${headerRoot}/edgeless-note-header.tsx`);
-    const embedHeader = readRepoFile(
-      `${headerRoot}/edgeless-embed-synced-doc-header.tsx`,
-    );
+    const headers = readRepoFile(`${headerRoot}/canvas-headers.tsx`);
+    const extension = readRepoFile(`${headerRoot}/extension.tsx`);
     const geometry = readRepoFile(`${headerRoot}/geometry.ts`);
-    const joined = [common, noteHeader, embedHeader].join("\n");
+    const joined = [headers, extension].join("\n");
 
     for (const facadeRole of [
       "CanvasOverlayToolbar",

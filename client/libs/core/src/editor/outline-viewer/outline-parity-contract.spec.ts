@@ -79,7 +79,7 @@ describe("Virgultum outline parity", () => {
       "client/libs/core/src/desktop/pages/workspace/detail-page/sidecards/document-sidecards.tsx",
     );
     const sharePage = readSource(
-      "client/libs/core/src/desktop/pages/workspace/share/share-page.tsx",
+      "client/libs/core/src/desktop/pages/workspace/share/public-share-view.tsx",
     );
     const viewer = readSource(
       "client/libs/core/src/editor/outline-viewer/editor-outline-viewer.tsx",
@@ -93,7 +93,7 @@ describe("Virgultum outline parity", () => {
 
   test("preserves Doc Peek View outline parity", () => {
     const peekView = readSource(
-      "client/libs/core/src/modules/peek-view/view/doc-preview/doc-peek-view.tsx",
+      "client/libs/core/src/modules/peek-view/view/doc-preview/doc-peek.tsx",
     );
     const viewer = readSource(
       "client/libs/core/src/editor/outline-viewer/editor-outline-viewer.tsx",

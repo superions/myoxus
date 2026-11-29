@@ -46,7 +46,7 @@ vi.mock("@myoxus/track", () => ({
   },
 }));
 
-vi.mock("../notification/list", () => ({
+vi.mock("../notification", () => ({
   NotificationList: ({ onOpenInbox }: { onOpenInbox?: () => void }) => (
     <button type="button" onClick={onOpenInbox}>
       Notification inbox

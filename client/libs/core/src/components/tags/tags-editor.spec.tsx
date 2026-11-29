@@ -16,8 +16,8 @@ import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
-import { TagsEditor, TagsInlineEditor } from "./tags-editor";
-import type { TagColor, TagLike } from "./types";
+import type { TagColor, TagLike } from "./tag-item-and-menu";
+import { TagsEditor, TagsInlineEditor } from "./tag-picker";
 
 vi.mock("@myoxus/i18n", () => ({
   useI18n: () =>

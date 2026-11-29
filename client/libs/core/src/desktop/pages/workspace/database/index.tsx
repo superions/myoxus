@@ -77,12 +77,12 @@ import {
   InlineEdit,
   type InlineEditHandle,
   Input,
+  ListPaginationBar,
   Loading,
   Modal,
   MyoxusText,
   notify,
   PageContentRail,
-  Pagination,
   Stack,
   Textarea,
   useConfirmModal,
@@ -1126,7 +1126,8 @@ const DatabasePageContent = ({
             pagination={
               !isScheduleView &&
               rowTotalCount > WORKSPACE_DATABASE_PAGE_SIZE ? (
-                <Pagination
+                <ListPaginationBar
+                  mode="pages"
                   totalCount={rowTotalCount}
                   pageNum={rowPage}
                   countPerPage={WORKSPACE_DATABASE_PAGE_SIZE}

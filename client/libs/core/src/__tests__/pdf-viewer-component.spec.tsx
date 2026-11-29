@@ -150,6 +150,33 @@ vi.mock("@myoxus/ui-facade", () => ({
       onChange={(event) => onChange?.(event.currentTarget.value)}
     />
   ),
+  PdfPreviewShell: forwardRef<
+    HTMLDivElement,
+    HTMLAttributes<HTMLDivElement> & { variant?: string }
+  >(function PdfPreviewShell({ children, variant: _variant, ...props }, ref) {
+    return (
+      <div ref={ref} {...props}>
+        {children}
+      </div>
+    );
+  }),
+  SearchInput: ({
+    onChange,
+    onClear: _onClear,
+    onEnter: _onEnter,
+    noBorder: _noBorder,
+    ...props
+  }: {
+    onChange?: (value: string) => void;
+    onClear?: () => void;
+    onEnter?: () => void;
+    noBorder?: boolean;
+  }) => (
+    <input
+      {...props}
+      onChange={(event) => onChange?.(event.currentTarget.value)}
+    />
+  ),
   PdfPreviewThumbnailRail: ({
     children,
     footer,
@@ -272,6 +299,7 @@ vi.mock("@myoxus/infra", () => ({
   // effect dependency list. Returning a new object here would create an
   // artificial render/effect loop and mask the component contract.
   useService: () => mocks.pdfService,
+  useServiceOptional: () => undefined,
 }));
 
 vi.mock("@myoxus/theme", () => ({
@@ -339,7 +367,7 @@ vi.mock("react-virtuoso", () => ({
 import {
   PDFViewer,
   PDFViewerInner,
-} from "../editor/attachment-viewer/pdf/pdf-viewer";
+} from "../editor/attachment-viewer/pdf/viewer";
 
 const meta = {
   pageCount: 3,

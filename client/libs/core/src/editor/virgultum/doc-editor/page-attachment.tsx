@@ -6,7 +6,7 @@ import {
   useLiveData,
   useServiceOptional,
 } from "@myoxus/infra";
-import { PeekViewService } from "../../../modules/peek-view/services/peek-view";
+import { PeekViewService } from "../../../modules/peek-view";
 import {
   defaultAttachmentProps,
   type AttachmentBlockModel,
@@ -47,8 +47,7 @@ import {
 import { usePageFloatingAnchor } from "./page-floating-anchor";
 import { PageCitationBadge } from "./page-block-chrome";
 const MediaPreview = lazy(async () => ({
-  default: (await import("../../attachment-viewer/attachment-embed-preview"))
-    .AttachmentEmbedPreview,
+  default: (await import("../../attachment-viewer")).AttachmentEmbedPreview,
 }));
 
 export function usePageResource(

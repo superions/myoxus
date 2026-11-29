@@ -19,7 +19,7 @@ import {
   Notice,
   Stack,
 } from "@myoxus/ui-facade";
-import { useCallback, useContext, useMemo } from "react";
+import { type ReactNode, useCallback, useContext, useMemo } from "react";
 
 import { DocExplorerContext } from "./explorer-model";
 import {
@@ -73,6 +73,7 @@ const WorkspacePageGroupSelection = ({ groupId }: { groupId: string }) => {
 
 export function WorkspacePagesExplorer({
   databases,
+  empty,
   groups,
   loadState,
   reload,
@@ -81,6 +82,7 @@ export function WorkspacePagesExplorer({
   preserveEmptyGroups = false,
 }: {
   databases: readonly DatabasePageRecord[];
+  empty?: ReactNode;
   groups: readonly WorkspacePageGroup[];
   loadState: DatabasePagesLoadState;
   reload: () => void;
@@ -151,16 +153,18 @@ export function WorkspacePagesExplorer({
                   <Loading />
                 </Group>
               ) : loadState.status === "error" ? null : (
-                <EmptyState
-                  title={
-                    <EmptyStateTitle icon={<DatabaseIcon />}>
-                      {t["com.myoxus.workspace-pages.empty.title"]()}
-                    </EmptyStateTitle>
-                  }
-                  description={t[
-                    "com.myoxus.workspace-pages.empty.description"
-                  ]()}
-                />
+                (empty ?? (
+                  <EmptyState
+                    title={
+                      <EmptyStateTitle icon={<DatabaseIcon />}>
+                        {t["com.myoxus.workspace-pages.empty.title"]()}
+                      </EmptyStateTitle>
+                    }
+                    description={t[
+                      "com.myoxus.workspace-pages.empty.description"
+                    ]()}
+                  />
+                ))
               )
             }
             groups={visibleGroups}

@@ -592,7 +592,7 @@ describe("document metadata contract guards", () => {
 
   test("desktop doc-info dialog uses the native server metadata editor only", () => {
     const dialog = read(
-      "client/libs/core/src/desktop/dialogs/doc-info/index.tsx",
+      "client/libs/core/src/desktop/dialogs/doc-info/doc-info-modal.tsx",
     );
     const retiredStyleFiles = [
       "client/libs/core/src/desktop/dialogs/doc-info/styles.css",
@@ -604,12 +604,12 @@ describe("document metadata contract guards", () => {
     expect(dialog).toContain('detailsLayout="dialog"');
     expect(dialog).toContain("GraphQLService");
     expect(dialog).toContain("DocumentMetadataCacheService");
-    expect(dialog).toContain("metadataCache={metadataCache}");
+    expect(dialog).toContain("metadataCache=");
     expect(dialog).toContain("canConfigureWorkspaceDefaults=");
     expect(dialog).toContain("canOpenGlobalPolicy=");
     expect(dialog).toContain('width="xl"');
     expect(dialog).toContain('"document-metadata-dialog"');
-    expect(dialog).toContain("<DocInfoDialogTitle />");
+    expect(dialog).toContain("<DocumentTitleHeader />");
     expect(dialog).not.toContain('typographySlot="h5"');
     expect(dialog).not.toContain("lineClamp={1}");
     expect(dialog).not.toContain("VirgultumHeaderTitle");

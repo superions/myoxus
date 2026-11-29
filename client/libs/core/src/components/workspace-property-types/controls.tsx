@@ -34,16 +34,19 @@ import {
 import { PlainTextDocGroupHeader } from "../explorer/pages-view/explorer-doc-item";
 import { StackProperty } from "../explorer/pages-view/explorer-doc-item";
 import type { GroupHeaderProps as GH } from "../explorer/pages-view/explorer-model";
-import { FilterValueMenu } from "../filter/filter-value-menu";
-import { FilterOptionsGroup } from "../filter/options";
+import { FilterOptionsGroup, FilterValueMenu } from "../filter";
 import { useNavigateHelper } from "../hooks/use-navigate-helper";
 import { MemberSelectorInline } from "../member-selector";
-import type { PropertyValueProps as PV } from "../properties/types";
-import { PropertyRadioGroup } from "../properties/widgets/radio-group";
-import { WorkspaceTagsInlineEditor } from "../tags";
-import { useWorkspaceTagColorOptions } from "../tags/color-options";
-import { TagEditMenu } from "../tags/tag-edit-menu";
-import { useWorkspaceTagCommands } from "../tags/use-workspace-tag-commands";
+import {
+  PropertyRadioGroup,
+  type PropertyValueProps as PV,
+} from "../properties";
+import {
+  TagEditMenu,
+  useWorkspaceTagColorOptions,
+  useWorkspaceTagCommands,
+  WorkspaceTagsInlineEditor,
+} from "../tags";
 import * as D from "./definitions";
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;

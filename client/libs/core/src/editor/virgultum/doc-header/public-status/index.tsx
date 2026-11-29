@@ -1,7 +1,7 @@
 import { useGuard } from "@myoxus/core/components/guard";
 import { PublicStatusTag } from "@myoxus/core/components/page-list";
 import { ShareInfoService } from "@myoxus/core/modules/share-doc";
-import { PublicControlMenuItems } from "@myoxus/core/modules/share-menu/view/share-menu/general-access";
+import { PublicControlMenuItems } from "@myoxus/core/modules/share-menu";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
 import track from "@myoxus/track";

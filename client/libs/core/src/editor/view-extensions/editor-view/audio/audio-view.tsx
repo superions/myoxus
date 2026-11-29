@@ -1,4 +1,4 @@
-import { AttachmentEmbedPreview } from "@myoxus/core/editor/attachment-viewer/attachment-embed-preview";
+import { AttachmentEmbedPreview } from "@myoxus/core/editor/attachment-viewer";
 import type { MountReactPortal } from "@myoxus/core/editor/portal";
 import { AttachmentEmbedConfigIdentifier } from "@virgultum/editor/blocks/attachment";
 import type { ExtensionType } from "@virgultum/core/store";

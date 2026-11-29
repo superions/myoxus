@@ -11240,5 +11240,21 @@
   "com.myoxus.editor.drag-preview.image": "Bloque de imagen",
   "com.myoxus.editor.drag-preview.note": "Bloque de nota",
   "com.myoxus.editor.drag-preview.frame": "Bloque de marco",
-  "com.myoxus.editor.drag-preview.embed": "Bloque incrustado"
+  "com.myoxus.editor.drag-preview.embed": "Bloque incrustado",
+  "com.myoxus.media-lightbox.rotate": "Rotar",
+  "com.myoxus.media-lightbox.copy-to-clipboard": "Copiar al portapapeles",
+  "com.myoxus.media-lightbox.copy-failed": "No se pudo copiar la imagen al portapapeles.",
+  "com.myoxus.comment.attachment.add": "Añadir archivo adjunto",
+  "com.myoxus.comment.attachment.download-failed": "No se pudo descargar el archivo adjunto",
+  "com.myoxus.comment.attachment.downloading": "Descargando el archivo adjunto...",
+  "com.myoxus.comment.attachment.fallback-name": "Archivo adjunto",
+  "com.myoxus.comment.attachment.file-fallback": "Archivo",
+  "com.myoxus.comment.attachment.image-numbered": "Imagen {{index}}",
+  "com.myoxus.comment.attachment.image-preview-unavailable": "Vista previa de la imagen adjunta no disponible",
+  "com.myoxus.comment.attachment.remove": "Eliminar {{name}}",
+  "com.myoxus.comment.attachment.retry-upload": "Reintentar subida de {{name}}",
+  "com.myoxus.comment.attachment.upload-failed": "Error al subir",
+  "com.myoxus.comment.attachment.upload-failed-description": "No se pudo subir el archivo adjunto",
+  "com.myoxus.comment.composer.submit": "Enviar comentario",
+  "com.myoxus.common.list.loaded-items-filter-hint": "Mostrando coincidencias de los elementos cargados"
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
-import type { TagColor, TagLike } from "@myoxus/core/components/tags/types";
+import type { TagColor, TagLike } from "@myoxus/core/components/tags";
 import { useI18n } from "@myoxus/i18n";
 import {
   Button,

@@ -11240,5 +11240,21 @@
   "com.myoxus.editor.drag-preview.image": "Bildblock",
   "com.myoxus.editor.drag-preview.note": "Notizblock",
   "com.myoxus.editor.drag-preview.frame": "Rahmenblock",
-  "com.myoxus.editor.drag-preview.embed": "Einbettungsblock"
+  "com.myoxus.editor.drag-preview.embed": "Einbettungsblock",
+  "com.myoxus.media-lightbox.rotate": "Drehen",
+  "com.myoxus.media-lightbox.copy-to-clipboard": "In die Zwischenablage kopieren",
+  "com.myoxus.media-lightbox.copy-failed": "Bild konnte nicht in die Zwischenablage kopiert werden.",
+  "com.myoxus.comment.attachment.add": "Anhang hinzufügen",
+  "com.myoxus.comment.attachment.download-failed": "Anhang konnte nicht heruntergeladen werden",
+  "com.myoxus.comment.attachment.downloading": "Der Anhang wird heruntergeladen...",
+  "com.myoxus.comment.attachment.fallback-name": "Anhang",
+  "com.myoxus.comment.attachment.file-fallback": "Datei",
+  "com.myoxus.comment.attachment.image-numbered": "Bild {{index}}",
+  "com.myoxus.comment.attachment.image-preview-unavailable": "Bildanhang-Vorschau nicht verfügbar",
+  "com.myoxus.comment.attachment.remove": "{{name}} entfernen",
+  "com.myoxus.comment.attachment.retry-upload": "Upload für {{name}} wiederholen",
+  "com.myoxus.comment.attachment.upload-failed": "Upload fehlgeschlagen",
+  "com.myoxus.comment.attachment.upload-failed-description": "Anhang konnte nicht hochgeladen werden",
+  "com.myoxus.comment.composer.submit": "Kommentar senden",
+  "com.myoxus.common.list.loaded-items-filter-hint": "Zeigt Treffer aus den geladenen Einträgen"
 }

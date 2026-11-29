@@ -37,6 +37,9 @@ describe("workspace page header facade contract", () => {
     );
     expect(templateCatalog).toContain("<WorkbenchHeaderFrame");
     expect(templateCatalog).toContain("header: <TemplateCatalogHeader />");
+    expect(templateCatalog).toContain("ViewSwitcher<");
+    expect(templateCatalog).toContain("ListViewToolbar");
+    expect(templateCatalog).toContain("ListPaginationBar");
 
     const viewHeaderSources = [
       ...listTsxFiles("client/libs/core/src/desktop/pages/workspace"),
@@ -73,7 +76,7 @@ describe("workspace page header facade contract", () => {
   test("collection and tag-detail headers use the consolidated facade header pattern", () => {
     const sources = [
       [
-        "client/libs/core/src/desktop/pages/workspace/all-collection/header.tsx",
+        "client/libs/core/src/desktop/pages/workspace/all-collection/collections-catalog-page.tsx",
         "WorkbenchHeaderTitle",
       ],
       [
@@ -144,7 +147,8 @@ describe("workspace page header facade contract", () => {
     expect(usageOwner).toContain("tagList.databaseUsageState$(tagId)");
     expect(usageOwner).toContain("tagList.documentUsageState$(tagId)");
     expect(usageOwner).toContain("CollectionRulesService");
-    const route = "client/libs/core/src/desktop/pages/workspace/tag/index.tsx";
+    const route =
+      "client/libs/core/src/desktop/pages/workspace/tag/tag-detail-page.tsx";
     const source = readRepoFile(route);
     expect(source).toContain("@myoxus/core/modules/tag/view/tag-usage-list");
     expect(source).toContain("<TagUsageList");
@@ -169,14 +173,16 @@ describe("workspace page header facade contract", () => {
       [
         "client/libs/core/src/desktop/pages/workspace/diagrams/index.tsx",
         diagramsSource,
+        "WorkbenchHeaderTitle",
       ],
       [
         "client/libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
         trashSource,
+        "WorkbenchHeaderContextPath",
       ],
     ] as const;
 
-    for (const [sourcePath, source] of sources) {
+    for (const [sourcePath, source, titleRole] of sources) {
       expect(
         source,
         `${sourcePath} must not restore a route-owned page-header shell`,
@@ -184,10 +190,9 @@ describe("workspace page header facade contract", () => {
       expect(source, `${sourcePath} must use WorkbenchHeaderFrame`).toContain(
         "WorkbenchHeaderFrame",
       );
-      expect(
-        source,
-        `${sourcePath} must use WorkbenchHeaderContextPath`,
-      ).toContain("WorkbenchHeaderContextPath");
+      expect(source, `${sourcePath} must use ${titleRole}`).toContain(
+        titleRole,
+      );
       expect(
         source,
         `${sourcePath} must not restore old card-title header chrome`,
@@ -233,7 +238,7 @@ describe("workspace page header facade contract", () => {
 
   test("keeps route actions visible and tool menus under the shared Workbench owner", () => {
     const menuFreeHeaders = [
-      "client/libs/core/src/desktop/pages/workspace/all-collection/header.tsx",
+      "client/libs/core/src/desktop/pages/workspace/all-collection/collections-catalog-page.tsx",
       "client/libs/core/src/desktop/pages/workspace/diagrams/index.tsx",
       "client/libs/core/src/modules/tag/view/tag-detail-header.tsx",
       "client/libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
@@ -259,8 +264,8 @@ describe("workspace page header facade contract", () => {
 
   test("collection and tag body/list chrome no longer depends on local route CSS", () => {
     const sourcePaths = [
-      "client/libs/core/src/desktop/pages/workspace/all-collection/index.tsx",
-      "client/libs/core/src/desktop/pages/workspace/tag/index.tsx",
+      "client/libs/core/src/desktop/pages/workspace/all-collection/collections-catalog-page.tsx",
+      "client/libs/core/src/desktop/pages/workspace/tag/tag-detail-page.tsx",
     ];
     const sources = sourcePaths.map(
       (path) => [path, readRepoFile(path)] as const,
@@ -294,9 +299,7 @@ describe("workspace page header facade contract", () => {
       );
     }
 
-    for (const sourcePath of sourcePaths.filter((path) =>
-      path.endsWith("index.tsx"),
-    )) {
+    for (const sourcePath of sourcePaths) {
       const source = readRepoFile(sourcePath);
       expect(source, `${sourcePath} must use PageContentRail`).toContain(
         "PageContentRail",
@@ -308,25 +311,33 @@ describe("workspace page header facade contract", () => {
     }
 
     const allCollectionPage = readRepoFile(
-      "client/libs/core/src/desktop/pages/workspace/all-collection/index.tsx",
+      "client/libs/core/src/desktop/pages/workspace/all-collection/collections-catalog-page.tsx",
     );
     expect(
       allCollectionPage,
-      "All Collections must keep the empty-state create action out of the body when the Workbench header already owns it",
-    ).toContain("showAction={false}");
+      "All Collections must compose its body toolbar on ListViewToolbar + SearchInput",
+    ).toContain("ListViewToolbar");
+    expect(allCollectionPage).toContain("SearchInput");
+    expect(allCollectionPage).toContain(
+      'data-myoxus-ui-role="all-collections-content-rail"',
+    );
     expect(
       allCollectionPage,
       "All Collections must not restore the old list-header create-action prop",
     ).not.toContain("showCreateAction");
 
     const pageListEmpty = readRepoFile(
-      "client/libs/core/src/desktop/pages/workspace/page-list-empty.tsx",
+      "client/libs/core/src/desktop/pages/workspace/workspace-list-empty.tsx",
     );
+    expect(pageListEmpty).toContain("EmptyCollections");
     expect(
-      pageListEmpty,
-      "EmptyCollectionList must allow routes to suppress its generic CTA instead of duplicating header actions",
-    ).toContain("showAction = true");
-    expect(pageListEmpty).toContain("{ action: null }");
+      existsSync(
+        join(
+          repoRoot,
+          "client/libs/core/src/desktop/pages/workspace/page-list-empty.tsx",
+        ),
+      ),
+    ).toBe(false);
 
     const workbenchRouter = readRepoFile(
       "client/libs/core/src/desktop/workbench-router.ts",
@@ -428,7 +439,7 @@ describe("workspace page header facade contract", () => {
 
   test("workspace list empty states use the shared EmptyState facade without local wrappers", () => {
     const sourcePath =
-      "client/libs/core/src/desktop/pages/workspace/page-list-empty.tsx";
+      "client/libs/core/src/desktop/pages/workspace/workspace-list-empty.tsx";
     const source = readRepoFile(sourcePath);
 
     for (const removedPath of [
@@ -463,6 +474,107 @@ describe("workspace page header facade contract", () => {
         source,
         `${sourcePath} must not contain ${forbidden}`,
       ).not.toContain(forbidden);
+    }
+  });
+
+  test("all 13 workspace list routes share the harmonized toolbar, search, and pagination contract", () => {
+    const toolbarRoutes: ReadonlyArray<[string, readonly string[]]> = [
+      [
+        "client/libs/core/src/desktop/pages/workspace/all-page/workspace-all-content.tsx",
+        ["AllDocsSavedFilters", 'width="wide"'],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/all-page/saved-filters.tsx",
+        ["ListViewToolbar", "SearchInput", "MyoxusSegmentedControl"],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/all-collection/collections-catalog-page.tsx",
+        ["ListViewToolbar", "SearchInput", 'width="wide"'],
+      ],
+      [
+        "client/libs/core/src/modules/tag/view/catalog-page.tsx",
+        [
+          "ListViewToolbar",
+          "SearchInput",
+          "MyoxusSegmentedControl",
+          'width="wide"',
+        ],
+      ],
+      [
+        "client/libs/core/src/modules/tag/view/tag-usage-list.tsx",
+        ["ListViewToolbar", "SearchInput", "ListPaginationBar"],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
+        ["ListViewToolbar", "SearchInput", 'width="wide"'],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/overview/index.tsx",
+        ["ListPaginationBar", "EmptyState", 'width="data"'],
+      ],
+      [
+        "client/libs/core/src/modules/template-doc/view/catalog-page.tsx",
+        [
+          "ListViewToolbar",
+          "SearchInput",
+          "MyoxusSegmentedControl",
+          "ListPaginationBar",
+          'width="wide"',
+        ],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/tasks/index.tsx",
+        [
+          "ListViewToolbar",
+          "SearchInput",
+          "TableHeader",
+          "ListPaginationBar",
+          'width="wide"',
+        ],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/databases/inventory.tsx",
+        ["ListViewToolbar", "SearchInput", "ListPaginationBar", 'width="wide"'],
+      ],
+      [
+        "client/libs/core/src/modules/database/view-host/view-host.tsx",
+        ["ListViewToolbar", "SearchInput"],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/database/index.tsx",
+        ["ListPaginationBar", 'width="data"'],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/inbox/index.tsx",
+        [
+          "ListViewToolbar",
+          "SearchInput",
+          "MyoxusSegmentedControl",
+          'width="wide"',
+        ],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/search/index.tsx",
+        [
+          "ListViewToolbar",
+          "SearchInput",
+          "SurfaceList",
+          "EmptyState",
+          "ListPaginationBar",
+          'width="wide"',
+        ],
+      ],
+      [
+        "client/libs/core/src/desktop/pages/workspace/diagrams/index.tsx",
+        ["ListViewToolbar", "SearchInput", "EmptyState", 'width="wide"'],
+      ],
+    ];
+
+    for (const [sourcePath, requiredTokens] of toolbarRoutes) {
+      const source = readRepoFile(sourcePath);
+      for (const token of requiredTokens) {
+        expect(source, `${sourcePath} must contain ${token}`).toContain(token);
+      }
     }
   });
 });

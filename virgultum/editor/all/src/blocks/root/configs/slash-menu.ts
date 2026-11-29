@@ -23,7 +23,7 @@ import {
   eyebrowAction,
   createHighlightActionGroup,
   labelToneAction,
-} from "./toolbar";
+} from "./root-toolbar";
 
 function openFormattingMenu(
   { std, model }: SlashMenuContext,

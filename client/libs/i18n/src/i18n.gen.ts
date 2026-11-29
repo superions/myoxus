@@ -22383,6 +22383,38 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.drag-preview.frame"](): string;
   /** Embed block */
   ["com.myoxus.editor.drag-preview.embed"](): string;
+  /** Rotate */
+  ["com.myoxus.media-lightbox.rotate"](): string;
+  /** Copy to clipboard */
+  ["com.myoxus.media-lightbox.copy-to-clipboard"](): string;
+  /** Failed to copy image to clipboard. */
+  ["com.myoxus.media-lightbox.copy-failed"](): string;
+  /** Add attachment */
+  ["com.myoxus.comment.attachment.add"](): string;
+  /** Failed to download attachment */
+  ["com.myoxus.comment.attachment.download-failed"](): string;
+  /** The attachment is being downloaded... */
+  ["com.myoxus.comment.attachment.downloading"](): string;
+  /** Attachment */
+  ["com.myoxus.comment.attachment.fallback-name"](): string;
+  /** File */
+  ["com.myoxus.comment.attachment.file-fallback"](): string;
+  /** Image {{index}} */
+  ["com.myoxus.comment.attachment.image-numbered"](options: { readonly ["index"]: string; }): string;
+  /** Image attachment preview unavailable */
+  ["com.myoxus.comment.attachment.image-preview-unavailable"](): string;
+  /** Remove {{name}} */
+  ["com.myoxus.comment.attachment.remove"](options: { readonly ["name"]: string; }): string;
+  /** Retry upload {{name}} */
+  ["com.myoxus.comment.attachment.retry-upload"](options: { readonly ["name"]: string; }): string;
+  /** Upload failed */
+  ["com.myoxus.comment.attachment.upload-failed"](): string;
+  /** Failed to upload attachment */
+  ["com.myoxus.comment.attachment.upload-failed-description"](): string;
+  /** Submit comment */
+  ["com.myoxus.comment.composer.submit"](): string;
+  /** Showing matches from loaded items */
+  ["com.myoxus.common.list.loaded-items-filter-hint"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {

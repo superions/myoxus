@@ -16,25 +16,35 @@ import {
   WorkbenchService,
 } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
-import {
-  DatabaseTableViewIcon,
-  DocsIcon,
-  SearchIcon,
-} from "@myoxus/icons/react";
+import { DatabaseTableViewIcon, DocsIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
+import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Alert,
+  Badge,
   Box,
   Button,
   Checkbox,
+  EmptyState,
   Group,
-  Input,
-  NavLink,
+  ListPaginationBar,
+  ListViewToolbar,
+  Loading,
+  MyoxusText,
+  MyoxusTitle,
   PageContentRail,
+  SearchInput,
   Select,
   Stack,
-  Text,
-  Title,
+  SurfaceList,
+  SurfaceListItem,
+  SurfaceListItemFrame,
+  SurfaceListItemIcon,
+  SurfaceListItemMain,
+  SurfaceListMeta,
+  SurfaceListSpacer,
+  SurfaceListText,
+  ThemedImg,
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
@@ -117,66 +127,141 @@ export const Component = () => {
   );
   const modificationDate = (value?: string) =>
     value && Number.isFinite(Date.parse(value)) ? (
-      <Text component="time" dateTime={value} size="sm" c="dimmed">
+      <MyoxusText
+        component="time"
+        dateTime={value}
+        tone="secondary"
+        typographySlot="body-small"
+      >
         {t["com.myoxus.workspace-pages.meta.updated"]({
           date: formatDateTime(value),
         })}
-      </Text>
+      </MyoxusText>
     ) : undefined;
   const groups = [
     {
       id: "documents",
       title: t["Documents"](),
       state: sources.documents,
-      content: documents.map((hit) => (
-        <NavLink
-          key={hit.docId}
-          component={WorkbenchLink}
-          to={`/${encodeURIComponent(hit.docId)}${hit.blockId ? `?${toDocSearchParams({ blockIds: [hit.blockId] })}` : ""}`}
-          label={hit.title || t["Untitled"]()}
-          aria-label={hit.title || t["Untitled"]()}
-          description={
-            showExcerpt
-              ? documentExcerpt(hit.blockContent, query) || undefined
-              : undefined
-          }
-          leftSection={<DocsIcon />}
-          rightSection={modificationDate(hit.updatedAt)}
-        />
-      )),
+      content: documents.map((hit) => {
+        const hitTitle = hit.title || t["Untitled"]();
+        const excerpt = showExcerpt
+          ? documentExcerpt(hit.blockContent, query) || undefined
+          : undefined;
+        return (
+          <SurfaceListItemFrame
+            key={hit.docId}
+            aria-label={hitTitle}
+            component={WorkbenchLink}
+            to={`/${encodeURIComponent(hit.docId)}${hit.blockId ? `?${toDocSearchParams({ blockIds: [hit.blockId] })}` : ""}`}
+          >
+            <SurfaceListItem
+              component="div"
+              density="compact"
+              interactive
+              layout="row"
+              role="presentation"
+            >
+              <SurfaceListItemIcon>
+                <DocsIcon />
+              </SurfaceListItemIcon>
+              <SurfaceListItemMain grow>
+                <SurfaceListText kind="title">{hitTitle}</SurfaceListText>
+                {excerpt ? (
+                  <SurfaceListText kind="description">
+                    {excerpt}
+                  </SurfaceListText>
+                ) : null}
+              </SurfaceListItemMain>
+              <SurfaceListSpacer />
+              {hit.updatedAt ? (
+                <SurfaceListMeta layout="inline">
+                  {modificationDate(hit.updatedAt)}
+                </SurfaceListMeta>
+              ) : null}
+            </SurfaceListItem>
+          </SurfaceListItemFrame>
+        );
+      }),
     },
     {
       id: "databases",
       title: t["com.myoxus.database.index.title"](),
       state: sources.databases,
-      content: databases.map((hit) => (
-        <NavLink
-          key={hit.id}
-          component={WorkbenchLink}
-          to={databaseRoute(hit.id)}
-          label={hit.title || t["Untitled"]()}
-          aria-label={hit.title || t["Untitled"]()}
-          leftSection={<DatabaseTableViewIcon />}
-          rightSection={modificationDate(hit.updatedAt)}
-        />
-      )),
+      content: databases.map((hit) => {
+        const hitTitle = hit.title || t["Untitled"]();
+        return (
+          <SurfaceListItemFrame
+            key={hit.id}
+            aria-label={hitTitle}
+            component={WorkbenchLink}
+            to={databaseRoute(hit.id)}
+          >
+            <SurfaceListItem
+              component="div"
+              density="compact"
+              interactive
+              layout="row"
+              role="presentation"
+            >
+              <SurfaceListItemIcon>
+                <DatabaseTableViewIcon />
+              </SurfaceListItemIcon>
+              <SurfaceListItemMain grow>
+                <SurfaceListText kind="title">{hitTitle}</SurfaceListText>
+              </SurfaceListItemMain>
+              <SurfaceListSpacer />
+              {hit.updatedAt ? (
+                <SurfaceListMeta layout="inline">
+                  {modificationDate(hit.updatedAt)}
+                </SurfaceListMeta>
+              ) : null}
+            </SurfaceListItem>
+          </SurfaceListItemFrame>
+        );
+      }),
     },
     {
       id: "rows",
       title: t["com.myoxus.database.rows.title"](),
       state: sources.rows,
-      content: rows.map((hit) => (
-        <NavLink
-          key={`${hit.databaseId}:${hit.rowId}`}
-          component={WorkbenchLink}
-          to={databaseRowRoute(hit.databaseId, hit.rowId)}
-          label={hit.title || t["Untitled"]()}
-          aria-label={hit.title || t["Untitled"]()}
-          description={showParent ? hit.parentTitle : undefined}
-          leftSection={<DatabaseTableViewIcon />}
-          rightSection={modificationDate(hit.updatedAt)}
-        />
-      )),
+      content: rows.map((hit) => {
+        const hitTitle = hit.title || t["Untitled"]();
+        return (
+          <SurfaceListItemFrame
+            key={`${hit.databaseId}:${hit.rowId}`}
+            aria-label={hitTitle}
+            component={WorkbenchLink}
+            to={databaseRowRoute(hit.databaseId, hit.rowId)}
+          >
+            <SurfaceListItem
+              component="div"
+              density="compact"
+              interactive
+              layout="row"
+              role="presentation"
+            >
+              <SurfaceListItemIcon>
+                <DatabaseTableViewIcon />
+              </SurfaceListItemIcon>
+              <SurfaceListItemMain grow>
+                <SurfaceListText kind="title">{hitTitle}</SurfaceListText>
+                {showParent && hit.parentTitle ? (
+                  <SurfaceListText kind="description">
+                    {hit.parentTitle}
+                  </SurfaceListText>
+                ) : null}
+              </SurfaceListItemMain>
+              <SurfaceListSpacer />
+              {hit.updatedAt ? (
+                <SurfaceListMeta layout="inline">
+                  {modificationDate(hit.updatedAt)}
+                </SurfaceListMeta>
+              ) : null}
+            </SurfaceListItem>
+          </SurfaceListItemFrame>
+        );
+      }),
     },
   ];
   return (
@@ -189,80 +274,96 @@ export const Component = () => {
         />
       </ViewHeader>
       <ViewBody>
-        <PageContentRail width="content" scroll>
-          <Stack>
-            <Group
+        <PageContentRail fill scroll spacious width="wide">
+          <Stack gap="lg">
+            <Box
               component="form"
               onSubmit={(event) => {
                 event.preventDefault();
                 workbench.open(getSearchResultsPath(input), { at: "active" });
               }}
             >
-              <Input
-                aria-label={t["com.myoxus.common.search"]()}
-                placeholder={t["com.myoxus.common.search"]()}
-                value={input}
-                onChange={setInput}
-                preFix={<SearchIcon />}
-                flex={1}
+              <ListViewToolbar
+                search={
+                  <Group gap="xs" wrap="nowrap">
+                    <SearchInput
+                      aria-label={t["com.myoxus.common.search"]()}
+                      placeholder={t["com.myoxus.common.search"]()}
+                      value={input}
+                      onChange={setInput}
+                    />
+                    <Button type="submit" variant="primary">
+                      {t["com.myoxus.common.search"]()}
+                    </Button>
+                  </Group>
+                }
+                filters={
+                  <>
+                    <Checkbox
+                      checked={showExcerpt}
+                      onChange={(_, checked) => setShowExcerpt(checked)}
+                      label={t["com.myoxus.common.summary"]()}
+                    />
+                    <Checkbox
+                      checked={showParent}
+                      onChange={(_, checked) => setShowParent(checked)}
+                      label={t["com.myoxus.search.results.parent-name"]()}
+                    />
+                  </>
+                }
+                sort={
+                  <Select
+                    contentSized
+                    aria-label={t["com.myoxus.search.results.sort-loaded"]()}
+                    value={order}
+                    onChange={(value) => {
+                      if (
+                        value === "source" ||
+                        value === "asc" ||
+                        value === "desc" ||
+                        value === "updated-desc" ||
+                        value === "updated-asc"
+                      )
+                        setOrder(value);
+                    }}
+                    data={[
+                      {
+                        value: "source",
+                        label: t["com.myoxus.search.results.source-order"](),
+                      },
+                      {
+                        value: "updated-desc",
+                        label:
+                          t["com.myoxus.templates.library.sort.updated-desc"](),
+                      },
+                      {
+                        value: "updated-asc",
+                        label:
+                          t["com.myoxus.templates.library.sort.updated-asc"](),
+                      },
+                      {
+                        value: "asc",
+                        label: t["com.myoxus.database.index.sort.title-asc"](),
+                      },
+                      {
+                        value: "desc",
+                        label: t["com.myoxus.database.index.sort.title-desc"](),
+                      },
+                    ]}
+                  />
+                }
               />
-              <Button type="submit" variant="primary">
-                {t["com.myoxus.common.search"]()}
-              </Button>
-              <Select
-                contentSized
-                aria-label={t["com.myoxus.search.results.sort-loaded"]()}
-                value={order}
-                onChange={(value) => {
-                  if (
-                    value === "source" ||
-                    value === "asc" ||
-                    value === "desc" ||
-                    value === "updated-desc" ||
-                    value === "updated-asc"
-                  )
-                    setOrder(value);
-                }}
-                data={[
-                  {
-                    value: "source",
-                    label: t["com.myoxus.search.results.source-order"](),
-                  },
-                  {
-                    value: "updated-desc",
-                    label:
-                      t["com.myoxus.templates.library.sort.updated-desc"](),
-                  },
-                  {
-                    value: "updated-asc",
-                    label: t["com.myoxus.templates.library.sort.updated-asc"](),
-                  },
-                  {
-                    value: "asc",
-                    label: t["com.myoxus.database.index.sort.title-asc"](),
-                  },
-                  {
-                    value: "desc",
-                    label: t["com.myoxus.database.index.sort.title-desc"](),
-                  },
-                ]}
-              />
-              <Checkbox
-                checked={showExcerpt}
-                onChange={(_, checked) => setShowExcerpt(checked)}
-                label={t["com.myoxus.common.summary"]()}
-              />
-              <Checkbox
-                checked={showParent}
-                onChange={(_, checked) => setShowParent(checked)}
-                label={t["com.myoxus.search.results.parent-name"]()}
-              />
-            </Group>
-            <Text size="sm" c="dimmed">
+            </Box>
+            <MyoxusText tone="secondary" typographySlot="body-small">
               {t["com.myoxus.search.results.sort-loaded-hint"]()}
-            </Text>
+            </MyoxusText>
             {!query.trim() ? (
-              <Text>{t["com.myoxus.search.results.empty-query"]()}</Text>
+              <EmptyState
+                media={
+                  <ThemedImg alt="" fluid lightSrc={getArtworkUrl("search")} />
+                }
+                title={t["com.myoxus.search.results.empty-query"]()}
+              />
             ) : (
               groups.map((group) => (
                 <Stack
@@ -270,30 +371,37 @@ export const Component = () => {
                   key={group.id}
                   aria-labelledby={`${headingId}-${group.id}`}
                   data-testid={`search-${group.id}`}
+                  gap="sm"
                 >
-                  <Group>
-                    <Title order={3} id={`${headingId}-${group.id}`}>
+                  <Group gap="xs" align="center">
+                    <MyoxusTitle
+                      order={3}
+                      id={`${headingId}-${group.id}`}
+                      typographySlot="section-title"
+                    >
                       {group.title}
-                    </Title>
-                    <Text aria-live="polite">
+                    </MyoxusTitle>
+                    <Badge tone="neutral" aria-live="polite">
                       {t["com.myoxus.search.results.loaded"]({
                         loaded: new Intl.NumberFormat(t.language).format(
                           group.state.items.length,
                         ),
                       })}
-                    </Text>
+                    </Badge>
                   </Group>
                   {group.state.loading && !group.state.items.length ? (
-                    <Text role="status">{t["com.myoxus.loading"]()}</Text>
+                    <Loading />
                   ) : null}
                   {!group.state.loading &&
                   !group.state.error &&
                   !group.state.items.length ? (
-                    <Text>{t["com.myoxus.cmdk.no-results"]()}</Text>
+                    <EmptyState title={t["com.myoxus.cmdk.no-results"]()} />
                   ) : null}
                   {group.state.items.length > 0 ? (
                     <Box component="nav" aria-label={group.title}>
-                      {group.content}
+                      <SurfaceList label={group.title}>
+                        {group.content}
+                      </SurfaceList>
                     </Box>
                   ) : null}
                   {group.state.error ? (
@@ -306,17 +414,15 @@ export const Component = () => {
                   {group.state.hasMore &&
                   group.state.items.length > 0 &&
                   !group.state.error ? (
-                    <Group>
-                      <Button
-                        variant="secondary"
-                        loading={group.state.loading}
-                        onClick={group.state.loadMore}
-                      >
-                        {t[
-                          "com.myoxus.history.confirm-restore-modal.load-more"
-                        ]()}
-                      </Button>
-                    </Group>
+                    <ListPaginationBar
+                      mode="loadMore"
+                      hasMore={group.state.hasMore}
+                      loading={group.state.loading}
+                      loadMoreLabel={t[
+                        "com.myoxus.history.confirm-restore-modal.load-more"
+                      ]()}
+                      onLoadMore={group.state.loadMore}
+                    />
                   ) : null}
                 </Stack>
               ))

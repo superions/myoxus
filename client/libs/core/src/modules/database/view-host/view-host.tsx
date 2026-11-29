@@ -23,7 +23,6 @@ import {
   GroupingIcon,
   PlusIcon,
   PropertyIcon,
-  SearchIcon,
   SettingsIcon,
   SortIcon,
 } from "@myoxus/icons/react";
@@ -37,9 +36,10 @@ import {
   FilterChipTrigger,
   Group,
   IconButton,
-  Input,
+  ListViewToolbar,
   Loading,
   LocalizedDateInput,
+  SearchInput,
   Select,
   notify,
   MyoxusText,
@@ -315,48 +315,21 @@ function DatabaseViewHostLayout({
               {layout === "embedded" || !renderPageHeader
                 ? viewNavigation
                 : null}
-              <Group
-                align="flex-start"
-                gap="xs"
-                justify="space-between"
-                wrap="wrap"
+              <ListViewToolbar
                 data-testid={
                   activeView.viewKind === DatabaseViewKind.Kanban
                     ? "database-kanban-toolbar"
                     : undefined
                 }
-              >
-                <Group gap="xs" wrap="wrap" data-testid="database-view-toolbar">
-                  {(activeView.viewKind === DatabaseViewKind.Progress ||
-                    [
-                      DatabaseViewKind.Gantt,
-                      DatabaseViewKind.Timeline,
-                    ].includes(activeView.viewKind)) &&
-                  primaryAction ? (
-                    <Button
-                      size="sm"
-                      prefix={<PlusIcon />}
-                      disabled={primaryAction.disabled}
-                      tooltip={primaryAction.disabledReason}
-                      data-testid={
-                        activeView.viewKind === DatabaseViewKind.Gantt
-                          ? "database-gantt-add-row"
-                          : activeView.viewKind === DatabaseViewKind.Timeline
-                            ? "database-timeline-add-row"
-                            : "database-progress-global-add-task"
-                      }
-                      onClick={primaryAction.onSelect}
-                    >
-                      {primaryAction.label}
-                    </Button>
-                  ) : null}
-                  {(activeView.viewKind === DatabaseViewKind.Table &&
+                search={
+                  (activeView.viewKind === DatabaseViewKind.Table &&
                     activeView.config.table?.searchFieldIds.length) ||
                   [DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
                     activeView.viewKind,
                   ) ? (
-                    <Input
+                    <SearchInput
                       aria-label={t["Quick search"]()}
+                      clearLabel={t["com.myoxus.database.view.clear-search"]()}
                       data-testid={
                         activeView.viewKind === DatabaseViewKind.Gantt
                           ? "database-gantt-search"
@@ -364,228 +337,249 @@ function DatabaseViewHostLayout({
                             ? "database-timeline-search"
                             : "database-table-search"
                       }
-                      preFix={<SearchIcon />}
                       placeholder={t["Quick search"]()}
-                      endFix={
-                        searchDraft ? (
-                          <IconButton
-                            aria-label={t[
-                              "com.myoxus.database.view.clear-search"
-                            ]()}
-                            size="small"
-                            variant="plain"
-                            onClick={() => scheduleSearch("", true)}
-                          >
-                            <CloseIcon />
-                          </IconButton>
-                        ) : null
-                      }
-                      rightSectionPointerEvents="auto"
-                      type="search"
                       value={searchDraft}
                       onBlur={flushSearch}
                       onChange={scheduleSearch}
+                      onClear={() => scheduleSearch("", true)}
                     />
-                  ) : null}
-                  {layout === "page" &&
-                  ![DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
-                    activeView.viewKind,
-                  ) ? (
-                    <IconButton
-                      aria-label={t["com.myoxus.database.view.settings"]()}
-                      tooltip={t["com.myoxus.database.view.settings"]()}
-                      data-testid="database-context-settings-trigger"
-                      onClick={() => openDatabaseContext("fields")}
-                    >
-                      <SettingsIcon />
-                    </IconButton>
-                  ) : (
-                    <>
-                      <Button
-                        size="sm"
-                        variant={activeFilterCount ? "secondary" : "default"}
-                        prefix={<FilterIcon />}
-                        onClick={(event) =>
-                          openSettings("filter", event.currentTarget)
-                        }
-                      >
-                        {activeFilterCount
-                          ? t["com.myoxus.database.view.filter-active"]({
-                              count: String(activeFilterCount),
-                            })
-                          : t["com.myoxus.filter"]()}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant={activeSort.length ? "secondary" : "default"}
-                        prefix={<SortIcon />}
-                        onClick={(event) =>
-                          openSettings("sort", event.currentTarget)
-                        }
-                      >
-                        {activeSort.length
-                          ? t["com.myoxus.database.view.sort-active"]({
-                              count: String(activeSort.length),
-                              field:
-                                getFieldById(record, activeSort[0]?.fieldId)
-                                  ?.name ?? "",
-                            })
-                          : t["com.myoxus.database.view.sort-field"]()}
-                      </Button>
-                      {activeView.viewKind === DatabaseViewKind.Kanban ||
+                  ) : undefined
+                }
+                filters={
+                  <Group
+                    gap="xs"
+                    wrap="wrap"
+                    data-testid="database-view-toolbar"
+                  >
+                    {(activeView.viewKind === DatabaseViewKind.Progress ||
                       [
-                        DatabaseViewKind.Calendar,
-                        DatabaseViewKind.Gallery,
                         DatabaseViewKind.Gantt,
                         DatabaseViewKind.Timeline,
-                        DatabaseViewKind.List,
-                        DatabaseViewKind.Table,
-                      ].includes(activeView.viewKind) ? (
-                        <Button
-                          size="sm"
-                          variant="default"
-                          prefix={<GroupingIcon />}
-                          onClick={(event) =>
-                            openSettings(
-                              activeView.viewKind === DatabaseViewKind.Timeline
-                                ? "display"
-                                : "group",
-                              event.currentTarget,
-                            )
-                          }
-                        >
-                          {activeView.viewKind === DatabaseViewKind.Timeline
-                            ? `${t["com.myoxus.database.view.timeline-group"]()}: ${databaseTimelineGroupLabel(t, activeView.config.timeline?.groupBy ?? DatabaseTimelineGroupBy.None)}`
-                            : getViewGroupRules(activeView).group
-                              ? `${t["com.myoxus.page.display.grouping"]()}: ${getFieldById(record, getViewGroupRules(activeView).group!.fieldId)?.name ?? ""}`
-                              : t["com.myoxus.page.display.grouping"]()}
-                        </Button>
-                      ) : null}
+                      ].includes(activeView.viewKind)) &&
+                    primaryAction ? (
                       <Button
                         size="sm"
-                        variant="default"
-                        prefix={<PropertyIcon />}
-                        onClick={(event) =>
-                          openSettings("fields", event.currentTarget)
+                        prefix={<PlusIcon />}
+                        disabled={primaryAction.disabled}
+                        tooltip={primaryAction.disabledReason}
+                        data-testid={
+                          activeView.viewKind === DatabaseViewKind.Gantt
+                            ? "database-gantt-add-row"
+                            : activeView.viewKind === DatabaseViewKind.Timeline
+                              ? "database-timeline-add-row"
+                              : "database-progress-global-add-task"
                         }
+                        onClick={primaryAction.onSelect}
                       >
-                        {t["com.myoxus.database.fields"]()}
+                        {primaryAction.label}
                       </Button>
-                      {activeView.viewKind === DatabaseViewKind.Kanban ? (
+                    ) : null}
+                    {layout === "page" &&
+                    ![
+                      DatabaseViewKind.Gantt,
+                      DatabaseViewKind.Timeline,
+                    ].includes(activeView.viewKind) ? (
+                      <IconButton
+                        aria-label={t["com.myoxus.database.view.settings"]()}
+                        tooltip={t["com.myoxus.database.view.settings"]()}
+                        data-testid="database-context-settings-trigger"
+                        onClick={() => openDatabaseContext("fields")}
+                      >
+                        <SettingsIcon />
+                      </IconButton>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant={activeFilterCount ? "secondary" : "default"}
+                          prefix={<FilterIcon />}
+                          onClick={(event) =>
+                            openSettings("filter", event.currentTarget)
+                          }
+                        >
+                          {activeFilterCount
+                            ? t["com.myoxus.database.view.filter-active"]({
+                                count: String(activeFilterCount),
+                              })
+                            : t["com.myoxus.filter"]()}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={activeSort.length ? "secondary" : "default"}
+                          prefix={<SortIcon />}
+                          onClick={(event) =>
+                            openSettings("sort", event.currentTarget)
+                          }
+                        >
+                          {activeSort.length
+                            ? t["com.myoxus.database.view.sort-active"]({
+                                count: String(activeSort.length),
+                                field:
+                                  getFieldById(record, activeSort[0]?.fieldId)
+                                    ?.name ?? "",
+                              })
+                            : t["com.myoxus.database.view.sort-field"]()}
+                        </Button>
+                        {activeView.viewKind === DatabaseViewKind.Kanban ||
+                        [
+                          DatabaseViewKind.Calendar,
+                          DatabaseViewKind.Gallery,
+                          DatabaseViewKind.Gantt,
+                          DatabaseViewKind.Timeline,
+                          DatabaseViewKind.List,
+                          DatabaseViewKind.Table,
+                        ].includes(activeView.viewKind) ? (
+                          <Button
+                            size="sm"
+                            variant="default"
+                            prefix={<GroupingIcon />}
+                            onClick={(event) =>
+                              openSettings(
+                                activeView.viewKind ===
+                                  DatabaseViewKind.Timeline
+                                  ? "display"
+                                  : "group",
+                                event.currentTarget,
+                              )
+                            }
+                          >
+                            {activeView.viewKind === DatabaseViewKind.Timeline
+                              ? `${t["com.myoxus.database.view.timeline-group"]()}: ${databaseTimelineGroupLabel(t, activeView.config.timeline?.groupBy ?? DatabaseTimelineGroupBy.None)}`
+                              : getViewGroupRules(activeView).group
+                                ? `${t["com.myoxus.page.display.grouping"]()}: ${getFieldById(record, getViewGroupRules(activeView).group!.fieldId)?.name ?? ""}`
+                                : t["com.myoxus.page.display.grouping"]()}
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           variant="default"
-                          prefix={<SettingsIcon />}
+                          prefix={<PropertyIcon />}
                           onClick={(event) =>
-                            openSettings("display", event.currentTarget)
+                            openSettings("fields", event.currentTarget)
                           }
-                          data-testid="database-kanban-layout"
                         >
-                          {t["com.myoxus.page.display"]()}
+                          {t["com.myoxus.database.fields"]()}
                         </Button>
-                      ) : null}
-                    </>
-                  )}
-                  {[DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
-                    activeView.viewKind,
-                  ) ? (
-                    <>
-                      <Button
-                        onClick={() =>
-                          onScheduleDateChange?.(
-                            databaseScheduleNavigationDate(
-                              activeView,
-                              scheduleDate,
-                              -1,
-                            ),
-                          )
-                        }
-                        disabled={!onScheduleDateChange}
-                      >
-                        {t["common.previous"]()}
-                      </Button>
-                      <Button
-                        onClick={() =>
-                          onScheduleDateChange?.(
-                            new Date().toISOString().slice(0, 10),
-                          )
-                        }
-                        disabled={!onScheduleDateChange}
-                      >
-                        {t["com.myoxus.today"]()}
-                      </Button>
-                      <Button
-                        onClick={() =>
-                          onScheduleDateChange?.(
-                            databaseScheduleNavigationDate(
-                              activeView,
-                              scheduleDate,
-                              1,
-                            ),
-                          )
-                        }
-                        disabled={!onScheduleDateChange}
-                      >
-                        {t["common.next"]()}
-                      </Button>
-                      <LocalizedDateInput
-                        ref={scheduleDateInputRef}
-                        data-testid="database-schedule-date"
-                        aria-label={t["Date"]()}
-                        locale={t.language}
-                        value={scheduleDate}
-                        disabled={!onScheduleDateChange}
-                        onChange={(value) => {
-                          if (value) onScheduleDateChange?.(value);
-                        }}
-                      />
-                      <Select
-                        aria-label={t["com.myoxus.database.schedule.zoom"]()}
-                        data={Object.values(DatabaseTimelineZoom).map(
-                          (value) => ({
-                            value,
-                            label: databaseTimelineZoomLabel(t, value),
-                          }),
-                        )}
-                        value={
-                          (activeView.viewKind === DatabaseViewKind.Timeline
-                            ? activeView.config.timeline?.zoom
-                            : activeView.config.gantt?.zoom) ??
-                          DatabaseTimelineZoom.Month
-                        }
-                        disabled={
-                          !effectiveState.canEditShared || updateView.isMutating
-                        }
-                        onChange={(value) => {
-                          if (value)
-                            void changeScheduleZoom(
-                              value as DatabaseTimelineZoom,
-                            ).catch(() =>
-                              notify.error({
-                                title:
-                                  t["com.myoxus.common.operation-failed"](),
-                              }),
-                            );
-                        }}
-                      />
-                    </>
-                  ) : null}
-                </Group>
-                <Group
-                  align="center"
-                  gap="xs"
-                  wrap="wrap"
-                  data-testid="database-view-context-toolbar"
-                >
-                  {rowsLoading &&
-                  [DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
-                    activeView.viewKind,
-                  ) ? (
-                    <Loading />
-                  ) : null}
-                  {pagination}
-                </Group>
-              </Group>
+                        {activeView.viewKind === DatabaseViewKind.Kanban ? (
+                          <Button
+                            size="sm"
+                            variant="default"
+                            prefix={<SettingsIcon />}
+                            onClick={(event) =>
+                              openSettings("display", event.currentTarget)
+                            }
+                            data-testid="database-kanban-layout"
+                          >
+                            {t["com.myoxus.page.display"]()}
+                          </Button>
+                        ) : null}
+                      </>
+                    )}
+                    {[
+                      DatabaseViewKind.Gantt,
+                      DatabaseViewKind.Timeline,
+                    ].includes(activeView.viewKind) ? (
+                      <>
+                        <Button
+                          onClick={() =>
+                            onScheduleDateChange?.(
+                              databaseScheduleNavigationDate(
+                                activeView,
+                                scheduleDate,
+                                -1,
+                              ),
+                            )
+                          }
+                          disabled={!onScheduleDateChange}
+                        >
+                          {t["common.previous"]()}
+                        </Button>
+                        <Button
+                          onClick={() =>
+                            onScheduleDateChange?.(
+                              new Date().toISOString().slice(0, 10),
+                            )
+                          }
+                          disabled={!onScheduleDateChange}
+                        >
+                          {t["com.myoxus.today"]()}
+                        </Button>
+                        <Button
+                          onClick={() =>
+                            onScheduleDateChange?.(
+                              databaseScheduleNavigationDate(
+                                activeView,
+                                scheduleDate,
+                                1,
+                              ),
+                            )
+                          }
+                          disabled={!onScheduleDateChange}
+                        >
+                          {t["common.next"]()}
+                        </Button>
+                        <LocalizedDateInput
+                          ref={scheduleDateInputRef}
+                          data-testid="database-schedule-date"
+                          aria-label={t["Date"]()}
+                          locale={t.language}
+                          value={scheduleDate}
+                          disabled={!onScheduleDateChange}
+                          onChange={(value) => {
+                            if (value) onScheduleDateChange?.(value);
+                          }}
+                        />
+                        <Select
+                          aria-label={t["com.myoxus.database.schedule.zoom"]()}
+                          data={Object.values(DatabaseTimelineZoom).map(
+                            (value) => ({
+                              value,
+                              label: databaseTimelineZoomLabel(t, value),
+                            }),
+                          )}
+                          value={
+                            (activeView.viewKind === DatabaseViewKind.Timeline
+                              ? activeView.config.timeline?.zoom
+                              : activeView.config.gantt?.zoom) ??
+                            DatabaseTimelineZoom.Month
+                          }
+                          disabled={
+                            !effectiveState.canEditShared ||
+                            updateView.isMutating
+                          }
+                          onChange={(value) => {
+                            if (value)
+                              void changeScheduleZoom(
+                                value as DatabaseTimelineZoom,
+                              ).catch(() =>
+                                notify.error({
+                                  title:
+                                    t["com.myoxus.common.operation-failed"](),
+                                }),
+                              );
+                          }}
+                        />
+                      </>
+                    ) : null}
+                  </Group>
+                }
+                meta={
+                  <Group
+                    align="center"
+                    gap="xs"
+                    wrap="wrap"
+                    data-testid="database-view-context-toolbar"
+                  >
+                    {rowsLoading &&
+                    [
+                      DatabaseViewKind.Gantt,
+                      DatabaseViewKind.Timeline,
+                    ].includes(activeView.viewKind) ? (
+                      <Loading />
+                    ) : null}
+                  </Group>
+                }
+              />
               {layout === "embedded" && hasPersonalChanges ? (
                 <Group
                   gap="xs"
@@ -986,6 +980,7 @@ function DatabaseViewHostLayout({
                 </TabsContent>
               ))
             )}
+            {pagination}
           </Tabs>
           {layout === "page" ? (
             <>

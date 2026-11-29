@@ -1,11 +1,6 @@
-import { WidgetViewExtension } from "@virgultum/core/runtime";
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
-import { MYOXUS_TOOLBAR_WIDGET } from "./toolbar";
-
-export * from "./toolbar";
-
-export const toolbarWidget = WidgetViewExtension(
-  "myoxus:page",
-  MYOXUS_TOOLBAR_WIDGET,
-  MYOXUS_TOOLBAR_WIDGET,
-);
+export * from "./anchor-geometry";
+export * from "./controller";
+export * from "./extension";

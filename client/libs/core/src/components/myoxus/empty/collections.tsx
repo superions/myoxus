@@ -5,13 +5,15 @@ import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { ViewLayersIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
+import { Button } from "@myoxus/ui-facade";
 import { useCallback } from "react";
 
-import { ActionButton } from "./action-button";
-import { EmptyLayout } from "./layout";
-import type { UniversalEmptyProps } from "./types";
+import {
+  type WorkspaceEmptyStateProps,
+  WorkspaceEmptySurface,
+} from "./empty-surface";
 
-export const EmptyCollections = (props: UniversalEmptyProps) => {
+export const EmptyCollections = (props: WorkspaceEmptyStateProps) => {
   const t = useI18n();
   const currentWorkspace = useService(WorkspaceService).workspace;
 
@@ -26,18 +28,20 @@ export const EmptyCollections = (props: UniversalEmptyProps) => {
   const handleCreateCollection = useCreateCollection(handleCollectionCreated);
 
   return (
-    <EmptyLayout
+    <WorkspaceEmptySurface
       illustrationLight={getArtworkUrl("collections")}
       title={t["com.myoxus.collections.empty.message"]()}
       description={t["com.myoxus.collection.emptyCollectionDescription"]()}
       action={
         showAction ? (
-          <ActionButton
-            prefix={<ViewLayersIcon />}
+          <Button
             onClick={handleCreateCollection}
+            prefix={<ViewLayersIcon />}
+            size="large"
+            variant="primary"
           >
             {t["com.myoxus.empty.collections.action.new-collection"]()}
-          </ActionButton>
+          </Button>
         ) : null
       }
       {...props}

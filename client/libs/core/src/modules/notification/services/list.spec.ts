@@ -15,9 +15,9 @@ import type { AuthAccountInfo } from "../../server/entities/session";
 import { GlobalSessionState } from "../../storage";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { type Notification, NotificationStore } from "../stores/notification";
-import { NotificationCountService } from "./count";
-import { NotificationService } from "./notification";
+import { NotificationService } from "../notification-service";
+import { type Notification, NotificationStore } from "../notification-store";
+import { NotificationCountService } from "../unread-count-service";
 
 const push = vi.hoisted(() => ({
   callback: null as null | ((payload: unknown) => void),

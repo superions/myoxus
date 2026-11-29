@@ -8,7 +8,7 @@ import { track } from "@myoxus/track";
 import { Badge, CountIndicator, IconButton, Menu } from "@myoxus/ui-facade";
 import { useCallback, useState } from "react";
 
-import { NotificationList } from "../notification/list";
+import { NotificationList } from "../notification";
 
 const NotificationBadge = ({
   count,

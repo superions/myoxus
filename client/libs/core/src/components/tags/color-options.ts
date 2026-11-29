@@ -2,7 +2,7 @@ import { WORKSPACE_TAG_COLOR_ROLES } from "@myoxus/core/modules/tag";
 import { useI18n } from "@myoxus/i18n";
 import { useMemo } from "react";
 
-import type { TagColor } from "./types";
+import type { TagColor } from "./tag-item-and-menu";
 
 export type WorkspaceTagColorOption = TagColor & { name: string };
 

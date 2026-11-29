@@ -29,7 +29,7 @@ vi.mock("../mobile", () => ({
     open ? <div data-testid="config-modal">{children}</div> : null,
 }));
 
-import { MemberSelector } from "./index";
+import { MemberSelector, WorkspaceMemberPicker } from "./index";
 
 const members = [
   {
@@ -119,5 +119,31 @@ describe("MemberSelector facade migration", () => {
 
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith(["alice-id"]);
+  });
+
+  test("WorkspaceMemberPicker selects and removes members through Mantine PillCombobox", () => {
+    const onChange = vi.fn();
+    const { rerender } = renderWithProvider(
+      <WorkspaceMemberPicker selectedMembers={[]} onChange={onChange} />,
+    );
+
+    const input = screen.getByRole("textbox");
+    fireEvent.focus(input);
+    expect(memberSearchService.reset).toHaveBeenCalled();
+
+    const option = screen.getByRole("option", { name: /alice/i });
+    fireEvent.click(option);
+    expect(onChange).toHaveBeenCalledWith([members[0]]);
+
+    rerender(
+      <MyoxusUIProvider env="test">
+        <WorkspaceMemberPicker
+          selectedMembers={[members[0]!]}
+          onChange={onChange}
+        />
+      </MyoxusUIProvider>,
+    );
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Backspace" });
+    expect(onChange).toHaveBeenLastCalledWith([]);
   });
 });

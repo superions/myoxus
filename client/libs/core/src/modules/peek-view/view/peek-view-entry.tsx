@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useLiveData, useService } from "@myoxus/infra";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { PeekViewService } from "../services/peek-view";
+import { PeekViewService } from "../service";
 
 const Manager = lazy(async () => ({
-  default: (await import("./peek-view-manager")).PeekViewManagerModal,
+  default: (await import("./manager")).PeekViewManagerModal,
 }));
 export function PeekViewManagerModal() {
   const active = useLiveData(useService(PeekViewService).peekView.active$);

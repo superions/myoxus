@@ -52,9 +52,9 @@ const technicalExceptionPrefixes = [
 ];
 
 const artworkCallsitePaths = new Set([
-  "client/libs/core/src/components/myoxus/empty/collection-detail.tsx",
   "client/libs/core/src/components/myoxus/empty/collections.tsx",
-  "client/libs/core/src/components/myoxus/empty/docs.tsx",
+  "client/libs/core/src/components/myoxus/empty/empty-collection-content.tsx",
+  "client/libs/core/src/components/myoxus/empty/empty-documents.tsx",
   "client/libs/core/src/components/myoxus/empty/tags.tsx",
   "client/libs/core/src/components/myoxus/myoxus-error-boundary/error-basic/error-detail.tsx",
   "client/libs/core/src/components/myoxus/page-history-modal/empty-history-shape.tsx",

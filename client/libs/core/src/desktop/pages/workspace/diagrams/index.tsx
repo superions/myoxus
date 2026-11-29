@@ -16,10 +16,13 @@ import {
   Badge,
   Box,
   Button,
+  EmptyState,
   FilterBar,
   FilterChip,
   FilterChipTrigger,
   Group,
+  ListViewToolbar,
+  Loading,
   MyoxusText,
   MyoxusTitle,
   Notice,
@@ -29,6 +32,7 @@ import {
   RadioCard,
   RadioCardGroup,
   RadioCardIndicator,
+  SearchInput,
   SimpleGrid,
   Stack,
   SurfaceList,
@@ -36,8 +40,8 @@ import {
   SurfaceListItem,
   SurfaceListMeta,
   SurfaceListText,
-  WorkbenchHeaderContextPath,
   WorkbenchHeaderFrame,
+  WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -138,9 +142,11 @@ function formatRecentDate(language: string | undefined, timestamp?: number) {
 function RecentDiagram({
   diagram,
   onOpen,
+  searchNeedle,
 }: {
   diagram: DocRecord;
   onOpen: (id: string) => void;
+  searchNeedle: string;
 }) {
   const t = useI18n();
   const metadata = useLiveData(diagram.meta$);
@@ -153,6 +159,14 @@ function RecentDiagram({
   const canRead = useGuard("Doc_Read", diagram.id, {
     revalidate: "if-missing",
   });
+  // A cached root title is not permission to expose or match a denied document's name.
+  if (searchNeedle) {
+    if (canRead !== true) return null;
+    const authorizedTitle = (
+      metadata.title || t.Untitled()
+    ).toLocaleLowerCase();
+    if (!authorizedTitle.includes(searchNeedle)) return null;
+  }
   const status = metadata.trash
     ? t.Deleted()
     : state === "not-found"
@@ -242,6 +256,7 @@ export const DiagramsPage = () => {
   const diagrams = useLiveData(mermaidDiagramsService.diagramDocs$);
   const listReady = useLiveData(useService(DocsService).list.isReady$);
   const [category, setCategory] = useState<DiagramCatalogCategory>("popular");
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] =
     useState<DiagramCatalogId>(DEFAULT_CATALOG_ID);
   const creation = useLiveData(mermaidDiagramsService.creation$);
@@ -280,10 +295,17 @@ export const DiagramsPage = () => {
       );
     }
   }, [creation, mermaidDiagramsService, recoveryId, retainTarget, workbench]);
-  const visibleCatalog = useMemo(
-    () => getDiagramCatalogEntries(category),
-    [category],
-  );
+  const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
+  const visibleCatalog = useMemo(() => {
+    const entries = getDiagramCatalogEntries(category);
+    if (!normalizedSearch) return entries;
+    return entries.filter((entry) => {
+      const description = t[DESCRIPTION_KEYS[entry.id]]();
+      return `${entry.label} ${description}`
+        .toLocaleLowerCase()
+        .includes(normalizedSearch);
+    });
+  }, [category, normalizedSearch, t]);
   const selectedEntry =
     DIAGRAM_CATALOG.find((entry) => entry.id === selectedId) ??
     DIAGRAM_CATALOG[0];
@@ -365,10 +387,23 @@ export const DiagramsPage = () => {
         <WorkbenchHeaderFrame
           data-myoxus-ui-role="diagrams-header-frame"
           title={
-            <WorkbenchHeaderContextPath
-              current={diagramsLabel}
-              data-myoxus-ui-role="diagrams-header-title"
-            />
+            <WorkbenchHeaderTitle data-myoxus-ui-role="diagrams-header-title">
+              {diagramsLabel}
+            </WorkbenchHeaderTitle>
+          }
+          right={
+            <Button
+              variant="primary"
+              prefix={<PlusIcon />}
+              onClick={createDiagram}
+              disabled={creationBlocked}
+              aria-busy={creating}
+              data-testid="create-selected-diagram-button"
+            >
+              {t["com.myoxus.diagrams.catalog.create"]({
+                type: selectedEntry.label,
+              })}
+            </Button>
           }
         />
       </ViewHeader>
@@ -377,32 +412,13 @@ export const DiagramsPage = () => {
           fill
           scroll
           spacious
-          width="data"
+          width="wide"
           data-myoxus-ui-role="diagrams-content-rail"
         >
           <Stack gap="lg" w="100%" data-myoxus-ui-role="diagram-catalog">
-            <Group align="flex-end" justify="space-between" wrap="wrap">
-              <Stack gap="xs">
-                <MyoxusTitle order={2} typographySlot="section-title">
-                  {t["com.myoxus.diagrams.catalog.new-title"]()}
-                </MyoxusTitle>
-                <MyoxusText tone="secondary">
-                  {t["com.myoxus.diagrams.catalog.new-description"]()}
-                </MyoxusText>
-              </Stack>
-              <Button
-                variant="primary"
-                prefix={<PlusIcon />}
-                onClick={createDiagram}
-                disabled={creationBlocked}
-                aria-busy={creating}
-                data-testid="create-selected-diagram-button"
-              >
-                {t["com.myoxus.diagrams.catalog.create"]({
-                  type: selectedEntry.label,
-                })}
-              </Button>
-            </Group>
+            <MyoxusText tone="secondary">
+              {t["com.myoxus.diagrams.catalog.new-description"]()}
+            </MyoxusText>
 
             {creation && (creation.busy || creation.failed) && (
               <Notice
@@ -437,100 +453,127 @@ export const DiagramsPage = () => {
               </Notice>
             )}
 
-            <FilterBar
-              aria-label={t["com.myoxus.diagrams.catalog.categories"]()}
-            >
-              {DIAGRAM_CATALOG_CATEGORIES.map((categoryId) => {
-                const active = categoryId === category;
-                return (
-                  <FilterChip key={categoryId} active={active}>
-                    <FilterChipTrigger
-                      tone={active ? "primary" : "secondary"}
-                      onClick={() => changeCategory(categoryId)}
-                      aria-pressed={active}
-                      data-testid={`diagram-category-${categoryId}`}
-                    >
-                      {t[CATEGORY_LABEL_KEYS[categoryId]]()}
-                    </FilterChipTrigger>
-                  </FilterChip>
-                );
-              })}
-            </FilterBar>
+            <ListViewToolbar
+              search={
+                <SearchInput
+                  aria-label={t["com.myoxus.common.search"]()}
+                  data-testid="diagram-catalog-search"
+                  onChange={setSearchQuery}
+                  placeholder={t["com.myoxus.common.search"]()}
+                  value={searchQuery}
+                />
+              }
+              filters={
+                <FilterBar
+                  aria-label={t["com.myoxus.diagrams.catalog.categories"]()}
+                >
+                  {DIAGRAM_CATALOG_CATEGORIES.map((categoryId) => {
+                    const active = categoryId === category;
+                    return (
+                      <FilterChip key={categoryId} active={active}>
+                        <FilterChipTrigger
+                          tone={active ? "primary" : "secondary"}
+                          onClick={() => changeCategory(categoryId)}
+                          aria-pressed={active}
+                          data-testid={`diagram-category-${categoryId}`}
+                        >
+                          {t[CATEGORY_LABEL_KEYS[categoryId]]()}
+                        </FilterChipTrigger>
+                      </FilterChip>
+                    );
+                  })}
+                </FilterBar>
+              }
+            />
 
-            <RadioCardGroup
-              value={selectedId}
-              onChange={(value) => setSelectedId(value as DiagramCatalogId)}
-              aria-label={t["com.myoxus.diagrams.catalog.selection-label"]()}
-            >
-              <SimpleGrid cols={{ base: 2, sm: 3, lg: 4, xl: 5 }}>
-                {visibleCatalog.map((entry) => {
-                  const maturity = getDiagramCatalogMaturity(entry.id);
-                  return (
-                    <RadioCard
-                      key={entry.id}
-                      value={entry.id}
-                      square
-                      density="compact"
-                      data-testid={`diagram-type-${entry.id}`}
-                      data-myoxus-ui-role="diagram-catalog-card"
-                    >
-                      <Stack gap="xs" h="100%">
-                        <Box flex="1 1 auto" mih={0} aria-hidden="true">
-                          <DiagramCatalogPreview kind={entry.preview} />
-                        </Box>
-                        <Group
-                          align="flex-start"
-                          justify="space-between"
-                          wrap="nowrap"
-                        >
-                          <Group gap="xs" wrap="wrap">
-                            <MyoxusText typographySlot="h5" lineClamp={2}>
-                              {entry.label}
-                            </MyoxusText>
-                            <Badge
-                              tone={maturity === "beta" ? "info" : "neutral"}
-                              data-testid={`diagram-maturity-${entry.id}`}
-                              data-maturity={maturity}
-                            >
-                              {t[MATURITY_LABEL_KEYS[maturity]]()}
-                            </Badge>
+            {visibleCatalog.length > 0 ? (
+              <RadioCardGroup
+                value={selectedId}
+                onChange={(value) => setSelectedId(value as DiagramCatalogId)}
+                aria-label={t["com.myoxus.diagrams.catalog.selection-label"]()}
+              >
+                <SimpleGrid cols={{ base: 2, sm: 3, lg: 4, xl: 5 }}>
+                  {visibleCatalog.map((entry) => {
+                    const maturity = getDiagramCatalogMaturity(entry.id);
+                    return (
+                      <RadioCard
+                        key={entry.id}
+                        value={entry.id}
+                        square
+                        density="compact"
+                        data-testid={`diagram-type-${entry.id}`}
+                        data-myoxus-ui-role="diagram-catalog-card"
+                      >
+                        <Stack gap="xs" h="100%">
+                          <Box flex="1 1 auto" mih={0} aria-hidden="true">
+                            <DiagramCatalogPreview kind={entry.preview} />
+                          </Box>
+                          <Group
+                            align="flex-start"
+                            justify="space-between"
+                            wrap="nowrap"
+                          >
+                            <Group gap="xs" wrap="wrap">
+                              <MyoxusText typographySlot="h5" lineClamp={2}>
+                                {entry.label}
+                              </MyoxusText>
+                              <Badge
+                                tone={maturity === "beta" ? "info" : "neutral"}
+                                data-testid={`diagram-maturity-${entry.id}`}
+                                data-maturity={maturity}
+                              >
+                                {t[MATURITY_LABEL_KEYS[maturity]]()}
+                              </Badge>
+                            </Group>
+                            <RadioCardIndicator />
                           </Group>
-                          <RadioCardIndicator />
-                        </Group>
-                        <MyoxusText
-                          typographySlot="caption"
-                          tone="secondary"
-                          lineClamp={2}
-                        >
-                          {t[DESCRIPTION_KEYS[entry.id]]()}
-                        </MyoxusText>
-                        {entry.sourceOnly ? (
-                          <Stack gap="xs">
-                            <Badge
-                              tone="info"
-                              data-testid={`diagram-support-${entry.id}`}
-                            >
-                              {t[
-                                "com.myoxus.editor.mermaid.source-first-title"
-                              ]()}
-                            </Badge>
-                            <MyoxusText
-                              typographySlot="caption"
-                              tone="secondary"
-                              lineClamp={2}
-                            >
-                              {t[
-                                "com.myoxus.editor.mermaid.source-first-copy"
-                              ]()}
-                            </MyoxusText>
-                          </Stack>
-                        ) : null}
-                      </Stack>
-                    </RadioCard>
-                  );
-                })}
-              </SimpleGrid>
-            </RadioCardGroup>
+                          <MyoxusText
+                            typographySlot="caption"
+                            tone="secondary"
+                            lineClamp={2}
+                          >
+                            {t[DESCRIPTION_KEYS[entry.id]]()}
+                          </MyoxusText>
+                          {entry.sourceOnly ? (
+                            <Stack gap="xs">
+                              <Badge
+                                tone="info"
+                                data-testid={`diagram-support-${entry.id}`}
+                              >
+                                {t[
+                                  "com.myoxus.editor.mermaid.source-first-title"
+                                ]()}
+                              </Badge>
+                              <MyoxusText
+                                typographySlot="caption"
+                                tone="secondary"
+                                lineClamp={2}
+                              >
+                                {t[
+                                  "com.myoxus.editor.mermaid.source-first-copy"
+                                ]()}
+                              </MyoxusText>
+                            </Stack>
+                          ) : null}
+                        </Stack>
+                      </RadioCard>
+                    );
+                  })}
+                </SimpleGrid>
+              </RadioCardGroup>
+            ) : (
+              <EmptyState
+                cta={
+                  <Button
+                    onClick={() => setSearchQuery("")}
+                    variant="secondary"
+                  >
+                    {t["com.myoxus.database.view.clear-search"]()}
+                  </Button>
+                }
+                title={t["com.myoxus.cmdk.no-results"]()}
+              />
+            )}
           </Stack>
 
           <Stack gap="sm" w="100%" data-myoxus-ui-role="recent-diagrams">
@@ -547,15 +590,16 @@ export const DiagramsPage = () => {
                     key={diagram.id}
                     diagram={diagram}
                     onOpen={openDiagram}
+                    searchNeedle={normalizedSearch}
                   />
                 ))}
               </SurfaceList>
+            ) : listReady ? (
+              <EmptyState
+                title={t["com.myoxus.diagrams.catalog.recent-empty"]()}
+              />
             ) : (
-              <MyoxusText tone="secondary">
-                {listReady
-                  ? t["com.myoxus.diagrams.catalog.recent-empty"]()
-                  : t.Loading()}
-              </MyoxusText>
+              <Loading />
             )}
           </Stack>
         </PageContentRail>

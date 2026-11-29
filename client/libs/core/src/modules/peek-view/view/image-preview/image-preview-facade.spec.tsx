@@ -3,6 +3,7 @@
  * @vitest-environment happy-dom
  */
 
+import en from "../../../../../../i18n/src/resources/en.json";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
   cleanup,
@@ -18,6 +19,21 @@ import {
   resourceUrlToBlob,
 } from "../../../../utils/resource";
 import { GenericImagePreviewModal } from "./index";
+
+vi.mock("@myoxus/i18n", async (importActual) => {
+  const actual = await importActual<Record<string, unknown>>();
+  const catalog = en as Record<string, string>;
+  return {
+    ...actual,
+    useI18n: () =>
+      new Proxy(
+        {},
+        {
+          get: (_target, key: string) => () => catalog[key] ?? key,
+        },
+      ),
+  };
+});
 
 vi.mock("../../../../utils/resource", () => ({
   downloadResourceWithUrl: vi.fn(),
@@ -163,5 +179,28 @@ describe("image preview facade lightbox", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     fireEvent.click(screen.getByTestId("reset-scale-button"));
     expect(screen.getByTestId("reset-scale-button").textContent).toBe("100%");
+  });
+
+  test("cycles image rotation through 0, 90, 180, 270 and back to 0 degrees", () => {
+    renderImagePreviewModal();
+
+    const zoomArea = screen
+      .getByTestId("image-preview-modal")
+      .querySelector('[data-myoxus-ui-role="media-lightbox-zoom-area"]')!;
+    const rotateButton = screen.getByTestId("rotate-image-button");
+
+    expect(zoomArea.getAttribute("data-rotation-deg")).toBe("0");
+
+    fireEvent.click(rotateButton);
+    expect(zoomArea.getAttribute("data-rotation-deg")).toBe("90");
+
+    fireEvent.click(rotateButton);
+    expect(zoomArea.getAttribute("data-rotation-deg")).toBe("180");
+
+    fireEvent.click(rotateButton);
+    expect(zoomArea.getAttribute("data-rotation-deg")).toBe("270");
+
+    fireEvent.click(rotateButton);
+    expect(zoomArea.getAttribute("data-rotation-deg")).toBe("0");
   });
 });

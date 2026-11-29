@@ -57,23 +57,8 @@ path = [
   "libs/core/src/commands/registry/registry.ts",
   "libs/core/src/components/atoms/index.ts",
   "libs/core/src/components/atoms/trash-modal.ts",
-  "libs/core/src/components/cloud/share-header-right-item/import-template.tsx",
-  "libs/core/src/components/cloud/share-header-right-item/index.tsx",
-  "libs/core/src/components/cloud/share-header-right-item/present.tsx",
-  "libs/core/src/components/cloud/share-header-right-item/sign-in.tsx",
-  "libs/core/src/components/cloud/share-header-right-item/user-avatar.tsx",
   "libs/core/src/components/context/index.tsx",
   "libs/core/src/components/document-header-menu/index.tsx",
-  "libs/core/src/components/filter/add-filter.tsx",
-  "libs/core/src/components/filter/conditions/condition.tsx",
-  "libs/core/src/components/filter/conditions/property.tsx",
-  "libs/core/src/components/filter/conditions/system.tsx",
-  "libs/core/src/components/filter/conditions/unknown.tsx",
-  "libs/core/src/components/filter/filter-value-menu.tsx",
-  "libs/core/src/components/filter/filter.tsx",
-  "libs/core/src/components/filter/filters.tsx",
-  "libs/core/src/components/filter/index.ts",
-  "libs/core/src/components/filter/options.tsx",
   "libs/core/src/components/guard/guard.tsx",
   "libs/core/src/components/guard/index.ts",
   "libs/core/src/components/guard/use-guard.tsx",
@@ -116,18 +101,10 @@ path = [
   "libs/core/src/components/hooks/use-virgultum-workspace-page.ts",
   "libs/core/src/components/hooks/use-workspace-info.ts",
   "libs/core/src/components/hooks/use-workspace.ts",
-  "libs/core/src/components/member-selector/index.tsx",
-  "libs/core/src/components/member-selector/inline-member-list.tsx",
-  "libs/core/src/components/member-selector/item.tsx",
   "libs/core/src/components/mobile/config-modal/index.tsx",
   "libs/core/src/components/mobile/index.ts",
   "libs/core/src/components/myoxus/auth/ai-login-required.tsx",
   "libs/core/src/components/myoxus/auth/oauth.tsx",
-  "libs/core/src/components/myoxus/empty/action-button.tsx",
-  "libs/core/src/components/myoxus/empty/collection-detail.tsx",
-  "libs/core/src/components/myoxus/empty/docs.tsx",
-  "libs/core/src/components/myoxus/empty/layout.tsx",
-  "libs/core/src/components/myoxus/empty/types.ts",
   "libs/core/src/components/myoxus/language-menu/index.tsx",
   "libs/core/src/components/myoxus/myoxus-error-boundary/error-basic/error-detail.tsx",
   "libs/core/src/components/myoxus/myoxus-error-boundary/error-basic/fallback-creator.tsx",
@@ -138,18 +115,7 @@ path = [
   "libs/core/src/components/myoxus/onboarding/onboarding.tsx",
   "libs/core/src/components/myoxus/page-history-modal/empty-history-shape.tsx",
   "libs/core/src/components/myoxus/reference-link/index.tsx",
-  "libs/core/src/components/notification/list.tsx",
   "libs/core/src/components/page-detail-editor.tsx",
-  "libs/core/src/components/properties/icons/constant.ts",
-  "libs/core/src/components/properties/icons/icons-selector.tsx",
-  "libs/core/src/components/properties/icons/workspace-property-icon.tsx",
-  "libs/core/src/components/properties/index.ts",
-  "libs/core/src/components/properties/manager/index.tsx",
-  "libs/core/src/components/properties/menu/create-doc-property.tsx",
-  "libs/core/src/components/properties/menu/edit-doc-property.tsx",
-  "libs/core/src/components/properties/name.tsx",
-  "libs/core/src/components/properties/types.ts",
-  "libs/core/src/components/properties/widgets/radio-group.tsx",
   "libs/core/src/components/providers/current-server-scope.tsx",
   "libs/core/src/components/providers/current-workspace-scope.tsx",
   "libs/core/src/components/providers/swr-config-provider.tsx",
@@ -176,22 +142,6 @@ path = [
   "libs/core/src/components/sign-in/sign-in-with-email.tsx",
   "libs/core/src/components/sign-in/sign-in-with-password.tsx",
   "libs/core/src/components/sign-in/sign-in.tsx",
-  "libs/core/src/components/system-property-types/created-updated-at.tsx",
-  "libs/core/src/components/system-property-types/created-updated-by.tsx",
-  "libs/core/src/components/system-property-types/edgeless-theme.tsx",
-  "libs/core/src/components/system-property-types/favorite.tsx",
-  "libs/core/src/components/system-property-types/index.ts",
-  "libs/core/src/components/system-property-types/integration-type.tsx",
-  "libs/core/src/components/system-property-types/page-width.tsx",
-  "libs/core/src/components/system-property-types/shared.tsx",
-  "libs/core/src/components/system-property-types/tags.tsx",
-  "libs/core/src/components/system-property-types/template.tsx",
-  "libs/core/src/components/tags/index.ts",
-  "libs/core/src/components/tags/inline-tag-list.tsx",
-  "libs/core/src/components/tags/tag-edit-menu.tsx",
-  "libs/core/src/components/tags/tag.tsx",
-  "libs/core/src/components/tags/tags-editor.tsx",
-  "libs/core/src/components/tags/types.ts",
   "libs/core/src/components/telemetry/index.tsx",
   "libs/core/src/components/theme-provider/index.tsx",
   "libs/core/src/components/top-tip.tsx",
@@ -215,17 +165,6 @@ path = [
   "libs/core/src/desktop/storage.ts",
   "libs/core/src/desktop/workbench-router.ts",
   "libs/core/src/editor/__tests__/pan-tool-middle-mouse.spec.ts",
-  "libs/core/src/editor/attachment-viewer/attachment-embed-preview.tsx",
-  "libs/core/src/editor/attachment-viewer/audio/audio-block.tsx",
-  "libs/core/src/editor/attachment-viewer/audio/transcription-block.tsx",
-  "libs/core/src/editor/attachment-viewer/error.tsx",
-  "libs/core/src/editor/attachment-viewer/index.tsx",
-  "libs/core/src/editor/attachment-viewer/pdf/pdf-viewer-embedded.tsx",
-  "libs/core/src/editor/attachment-viewer/pdf/pdf-viewer.tsx",
-  "libs/core/src/editor/attachment-viewer/pdf/utils.ts",
-  "libs/core/src/editor/attachment-viewer/types.ts",
-  "libs/core/src/editor/attachment-viewer/utils.ts",
-  "libs/core/src/editor/attachment-viewer/viewer.tsx",
   "libs/ui-facade/src/document-viewport.css",
   "libs/core/src/editor/initialization/index.ts",
   "libs/core/src/editor/manager/store.ts",
@@ -243,16 +182,9 @@ path = [
   "libs/core/src/editor/view-extensions/code-block-preview/typst.ts",
   "libs/core/src/editor/view-extensions/comment/comment-provider.ts",
   "libs/core/src/editor/view-extensions/comment/index.ts",
-  "libs/core/src/editor/view-extensions/edgeless-block-header/common.tsx",
-  "libs/core/src/editor/view-extensions/edgeless-block-header/edgeless-embed-synced-doc-header.tsx",
-  "libs/core/src/editor/view-extensions/edgeless-block-header/edgeless-note-header.tsx",
-  "libs/core/src/editor/view-extensions/edgeless-block-header/index.tsx",
-  "libs/core/src/editor/view-extensions/edgeless-block-header/patch.tsx",
   "libs/core/src/editor/view-extensions/editor-config/database.ts",
   "libs/core/src/editor/view-extensions/editor-config/get-config.ts",
   "libs/core/src/editor/view-extensions/editor-config/index.ts",
-  "libs/core/src/editor/view-extensions/editor-config/toolbar/copy-as-image.ts",
-  "libs/core/src/editor/view-extensions/editor-config/toolbar/index.ts",
   "libs/core/src/editor/view-extensions/editor-view/display-meta.ts",
   "libs/core/src/editor/view-extensions/editor-view/doc-mode-service.ts",
   "libs/core/src/editor/view-extensions/editor-view/doc-url.ts",
@@ -655,10 +587,6 @@ path = [
   "libs/core/src/modules/navigation/utils.ts",
   "libs/core/src/modules/navigation/view/navigation-buttons.tsx",
   "libs/core/src/modules/navigation/view/use-register-navigation-commands.ts",
-  "libs/core/src/modules/notification/index.ts",
-  "libs/core/src/modules/notification/services/count.ts",
-  "libs/core/src/modules/notification/services/notification.ts",
-  "libs/core/src/modules/notification/stores/notification.ts",
   "libs/core/src/modules/open-in-app/__tests__/deeplink.spec.ts",
   "libs/core/src/modules/open-in-app/index.ts",
   "libs/core/src/modules/open-in-app/services/index.ts",
@@ -685,21 +613,6 @@ path = [
   "libs/core/src/modules/pdf/views/components.tsx",
   "libs/core/src/modules/pdf/views/index.ts",
   "libs/core/src/modules/pdf/views/page-renderer.tsx",
-  "libs/core/src/modules/peek-view/entities/peek-view.ts",
-  "libs/core/src/modules/peek-view/index.ts",
-  "libs/core/src/modules/peek-view/services/peek-view.ts",
-  "libs/core/src/modules/peek-view/view/ai-chat-block-peek-view/index.tsx",
-  "libs/core/src/modules/peek-view/view/ai-chat-block-peek-view/interactive.tsx",
-  "libs/core/src/modules/peek-view/view/attachment-preview/index.tsx",
-  "libs/core/src/modules/peek-view/view/doc-preview/doc-peek-view.tsx",
-  "libs/core/src/modules/peek-view/view/doc-preview/index.ts",
-  "libs/core/src/modules/peek-view/view/image-preview/hooks/use-zoom.tsx",
-  "libs/core/src/modules/peek-view/view/image-preview/index.tsx",
-  "libs/core/src/modules/peek-view/view/index.ts",
-  "libs/core/src/modules/peek-view/view/modal-container.tsx",
-  "libs/core/src/modules/peek-view/view/peek-view-controls.tsx",
-  "libs/core/src/modules/peek-view/view/peek-view-manager.tsx",
-  "libs/core/src/modules/peek-view/view/utils.ts",
   "libs/core/src/modules/permissions/entities/members.ts",
   "libs/core/src/modules/permissions/entities/permission.ts",
   "libs/core/src/modules/permissions/index.ts",
@@ -772,26 +685,6 @@ path = [
   "libs/core/src/modules/share-doc/services/share-info.ts",
   "libs/core/src/modules/share-doc/stores/share-docs.ts",
   "libs/core/src/modules/share-doc/stores/share.ts",
-  "libs/core/src/modules/share-menu/index.ts",
-  "libs/core/src/modules/share-menu/view/cloud-svg.tsx",
-  "libs/core/src/modules/share-menu/view/index.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/copy-link-button.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/general-access/index.ts",
-  "libs/core/src/modules/share-menu/view/share-menu/general-access/members-permission.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/general-access/public-page-button.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/index.jotai.ts",
-  "libs/core/src/modules/share-menu/view/share-menu/index.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/invite-member-editor/index.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/invite-member-editor/invite-member-editor.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/invite-member-editor/member-item.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/invite-member-editor/selected-member-item.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/member-management/index.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/member-management/member-item.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/member-management/member-management.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/scroller.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/share-export.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/share-menu.tsx",
-  "libs/core/src/modules/share-menu/view/share-menu/share-page.tsx",
   "libs/core/src/modules/share-setting/entities/share-setting.ts",
   "libs/core/src/modules/share-setting/index.ts",
   "libs/core/src/modules/share-setting/services/share-setting.ts",
@@ -4508,22 +4401,6 @@ path = [
 precedence = "override"
 
 [[annotations]]
-SPDX-FileCopyrightText = [
-  "2022-2026 TOEVERYTHING PTE. LTD. and its affiliates.",
-  "2026-present Daniel Scharf and Myoxus contributors",
-]
-SPDX-License-Identifier = "MIT"
-X-Myoxus-Origin = "F1"
-X-Myoxus-UpstreamCutoff = "e31cca33540af2737dc9e520b70acac170c0709e"
-X-Myoxus-UpstreamCutoffDate = "2026-03-04"
-path = [
-  "libs/core/src/editor/view-extensions/editor-config/toolbar/text-actions.ts",
-  "libs/core/src/editor/view-extensions/editor-config/toolbar/block-actions.ts",
-  "libs/core/src/editor/view-extensions/editor-config/toolbar/task-template-actions.ts",
-]
-precedence = "override"
-
-[[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
@@ -5667,12 +5544,8 @@ X-Myoxus-Origin = "F1"
 X-Myoxus-UpstreamCutoff = "e31cca33540af2737dc9e520b70acac170c0709e"
 X-Myoxus-UpstreamCutoffDate = "2026-03-04"
 path = [
-  "libs/core/src/components/comment/comment-editor/index.tsx",
-  "libs/core/src/components/comment/comment-editor/linked-widget-config.ts",
-  "libs/core/src/components/comment/comment-editor/specs.ts",
   "libs/core/src/desktop/dialogs/change-password/index.tsx",
   "libs/core/src/desktop/dialogs/deleted-account/index.tsx",
-  "libs/core/src/desktop/dialogs/doc-info/index.tsx",
   "libs/core/src/desktop/dialogs/enable-cloud/index.tsx",
   "libs/core/src/desktop/dialogs/import-template/index.tsx",
   "libs/core/src/desktop/dialogs/setting/general-setting/about/index.tsx",
@@ -5719,8 +5592,6 @@ path = [
   "libs/core/src/desktop/pages/redirect/index.tsx",
   "libs/core/src/desktop/pages/root/find-in-page/find-in-page-popup.tsx",
   "libs/core/src/desktop/pages/root/index.tsx",
-  "libs/core/src/desktop/pages/workspace/all-collection/header.tsx",
-  "libs/core/src/desktop/pages/workspace/all-collection/index.tsx",
   "libs/core/src/desktop/pages/workspace/attachment/index.tsx",
   "libs/core/src/desktop/pages/workspace/detail-page/detail-page-header.tsx",
   "libs/core/src/desktop/pages/workspace/detail-page/detail-page-wrapper.tsx",
@@ -5733,12 +5604,7 @@ path = [
   "libs/core/src/desktop/pages/workspace/index.tsx",
   "libs/core/src/desktop/pages/workspace/journals/index.tsx",
   "libs/core/src/desktop/pages/workspace/layouts/workspace-layout.tsx",
-  "libs/core/src/desktop/pages/workspace/page-list-empty.tsx",
   "libs/core/src/desktop/pages/workspace/settings/index.tsx",
-  "libs/core/src/desktop/pages/workspace/share/share-footer.tsx",
-  "libs/core/src/desktop/pages/workspace/share/share-header.tsx",
-  "libs/core/src/desktop/pages/workspace/share/share-page.tsx",
-  "libs/core/src/desktop/pages/workspace/tag/index.tsx",
   "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-block.ts",
   "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-edgeless-block.ts",
   "libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-spec.ts",
@@ -5901,4 +5767,157 @@ path = [
   "libs/core/src/modules/quicksearch/module.ts",
   "libs/core/src/modules/quicksearch/palette-views.tsx",
   "libs/core/src/modules/quicksearch/sources.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/filter/filter-builder.tsx",
+  "libs/core/src/components/filter/filter-conditions.tsx",
+  "libs/core/src/components/filter/index.ts",
+  "libs/core/src/components/member-selector/index.ts",
+  "libs/core/src/components/member-selector/member-picker.tsx",
+  "libs/core/src/components/properties/index.ts",
+  "libs/core/src/components/properties/property-controls.tsx",
+  "libs/core/src/components/properties/property-icons.tsx",
+  "libs/core/src/components/properties/property-manager.tsx",
+  "libs/core/src/components/system-property-types/index.ts",
+  "libs/core/src/components/system-property-types/registry.tsx",
+  "libs/core/src/components/tags/index.ts",
+  "libs/core/src/components/tags/pill-picker-core.tsx",
+  "libs/core/src/components/tags/tag-item-and-menu.tsx",
+  "libs/core/src/components/tags/tag-picker.tsx",
+  "libs/core/src/desktop/dialogs/doc-info/doc-info-modal.tsx",
+  "libs/core/src/desktop/dialogs/doc-info/index.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/modules/peek-view/contracts.ts",
+  "libs/core/src/modules/peek-view/index.ts",
+  "libs/core/src/modules/peek-view/module.ts",
+  "libs/core/src/modules/peek-view/service.ts",
+  "libs/core/src/modules/peek-view/view/ai-chat-peek.tsx",
+  "libs/core/src/modules/peek-view/view/attachment-peek.tsx",
+  "libs/core/src/modules/peek-view/view/controls.tsx",
+  "libs/core/src/modules/peek-view/view/doc-preview/doc-peek.tsx",
+  "libs/core/src/modules/peek-view/view/doc-preview/index.ts",
+  "libs/core/src/modules/peek-view/view/editor-loader.ts",
+  "libs/core/src/modules/peek-view/view/image-preview/index.tsx",
+  "libs/core/src/modules/peek-view/view/image-preview/lightbox.tsx",
+  "libs/core/src/modules/peek-view/view/manager.tsx",
+  "libs/core/src/modules/peek-view/view/modal-shell.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/notification/index.ts",
+  "libs/core/src/components/notification/notification-feed-list.tsx",
+  "libs/core/src/components/notification/notification-renderers.tsx",
+  "libs/core/src/modules/notification/actor-fence.ts",
+  "libs/core/src/modules/notification/index.ts",
+  "libs/core/src/modules/notification/module.ts",
+  "libs/core/src/modules/notification/notification-service.ts",
+  "libs/core/src/modules/notification/notification-store.ts",
+  "libs/core/src/modules/notification/unread-count-service.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/attachment-viewer/attachment-actions.ts",
+  "libs/core/src/editor/attachment-viewer/audio/audio-player-block.tsx",
+  "libs/core/src/editor/attachment-viewer/audio/transcription-view.tsx",
+  "libs/core/src/editor/attachment-viewer/contracts.ts",
+  "libs/core/src/editor/attachment-viewer/embed-preview.tsx",
+  "libs/core/src/editor/attachment-viewer/index.tsx",
+  "libs/core/src/editor/attachment-viewer/pdf/controller.ts",
+  "libs/core/src/editor/attachment-viewer/pdf/geometry.ts",
+  "libs/core/src/editor/attachment-viewer/pdf/viewer.tsx",
+  "libs/core/src/editor/attachment-viewer/shell.tsx",
+  "libs/core/src/editor/attachment-viewer/unsupported-preview.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/comment/comment-editor/comment-composer.tsx",
+  "libs/core/src/components/comment/comment-editor/index.tsx",
+  "libs/core/src/editor/virgultum/doc-editor/comment-page-surface.spec.tsx",
+  "libs/core/src/editor/virgultum/doc-editor/comment-page-surface.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/myoxus/empty/empty-collection-content.tsx",
+  "libs/core/src/components/myoxus/empty/empty-documents.tsx",
+  "libs/core/src/components/myoxus/empty/empty-surface.tsx",
+  "libs/core/src/desktop/pages/workspace/all-collection/collections-catalog-page.tsx",
+  "libs/core/src/desktop/pages/workspace/tag/tag-detail-page.tsx",
+  "libs/core/src/desktop/pages/workspace/workspace-list-empty.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/pages/workspace/all-collection/index.tsx",
+  "libs/core/src/desktop/pages/workspace/tag/index.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/view-extensions/edgeless-block-header/index.tsx",
+  "libs/core/src/editor/view-extensions/editor-config/toolbar/index.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/view-extensions/editor-config/toolbar/custom-toolbar-registry.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/view-extensions/edgeless-block-header/canvas-headers.tsx",
+  "libs/core/src/editor/view-extensions/edgeless-block-header/extension.tsx",
+  "libs/core/src/editor/view-extensions/editor-config/toolbar/capture-and-snapshot.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/cloud/share-header-actions.tsx",
+  "libs/core/src/desktop/pages/workspace/share/index.tsx",
+  "libs/core/src/desktop/pages/workspace/share/public-share-view.tsx",
+  "libs/core/src/modules/share-menu/access-and-invite.tsx",
+  "libs/core/src/modules/share-menu/index.ts",
+  "libs/core/src/modules/share-menu/public-and-export.tsx",
+  "libs/core/src/modules/share-menu/share-panel.tsx",
 ]

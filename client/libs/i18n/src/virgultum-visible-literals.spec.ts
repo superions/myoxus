@@ -12,7 +12,9 @@ import { describe, expect, test } from "vitest";
 
 const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const migratedFiles = [
-  "virgultum/editor/all/src/blocks/root/configs/toolbar.ts",
+  "virgultum/editor/all/src/blocks/root/configs/root-toolbar.ts",
+  "virgultum/editor/all/src/blocks/root/configs/text-format-actions.ts",
+  "virgultum/editor/all/src/blocks/root/configs/document-actions.ts",
   "virgultum/embeds/src/note/configs/toolbar.ts",
   "virgultum/content/src/blocks/callout/configs/toolbar.ts",
   "virgultum/embeds/src/attachment/configs/toolbar.ts",

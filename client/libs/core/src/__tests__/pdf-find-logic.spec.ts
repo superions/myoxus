@@ -1,32 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-// Pure logic extracted from PDFViewerInner: builds a flat match list from
-// per-page text-string arrays, supporting case-insensitive and case-sensitive modes.
-function buildMatchList(
-  textStrings: Map<number, string[]>,
-  query: string,
-  caseSensitive: boolean,
-  pageCount: number,
-): Array<{ pageNum: number; itemIndex: number }> {
-  if (!query) return [];
-  const needle = caseSensitive ? query : query.toLowerCase();
-  const matches: Array<{ pageNum: number; itemIndex: number }> = [];
-  for (let p = 0; p < pageCount; p++) {
-    const strs = textStrings.get(p) ?? [];
-    strs.forEach((str, idx) => {
-      const hay = caseSensitive ? str : str.toLowerCase();
-      if (hay.includes(needle)) {
-        matches.push({ pageNum: p, itemIndex: idx });
-      }
-    });
-  }
-  return matches;
-}
-
-// Wraps cursor navigation: ((n % len) + len) % len for wrapping
-function wrapCursor(n: number, len: number): number {
-  return ((n % len) + len) % len;
-}
+import {
+  buildPdfMatchList as buildMatchList,
+  wrapPdfMatchIndex as wrapCursor,
+} from "../editor/attachment-viewer/pdf/controller";
 
 describe("pdf find: buildMatchList", () => {
   const makeStrings = (pages: Record<number, string[]>, pageCount: number) => {

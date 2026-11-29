@@ -15,7 +15,7 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 
-import { TagEditMenu } from "./tag-edit-menu";
+import { TagEditMenu } from "./tag-item-and-menu";
 import { workspaceTagErrorKind } from "./use-workspace-tag-commands";
 
 vi.mock("@myoxus/i18n", () => ({

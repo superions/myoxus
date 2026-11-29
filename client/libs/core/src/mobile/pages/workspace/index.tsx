@@ -1,7 +1,7 @@
 import { MyoxusErrorBoundary } from "@myoxus/core/components/myoxus/myoxus-error-boundary";
 import { MyoxusErrorComponent } from "@myoxus/core/components/myoxus/myoxus-error-boundary/myoxus-error-fallback";
 import { PageNotFound } from "@myoxus/core/desktop/pages/404";
-import { SharePage } from "@myoxus/core/desktop/pages/workspace/share/share-page";
+import { SharePage } from "@myoxus/core/desktop/pages/workspace/share";
 import { workbenchRoutes } from "@myoxus/core/mobile/workbench-router";
 import { ServersService } from "@myoxus/core/modules/server";
 import { WorkspacesService } from "@myoxus/core/modules/workspace";

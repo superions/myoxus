@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** @vitest-environment happy-dom */
 
@@ -17,48 +18,65 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { CommentEditor } from "./index";
 
-vi.mock("@myoxus/core/editor/editors", () => ({
-  DocumentViewport: () => <div />,
-}));
-// The attachment lifecycle uses a stub editor, not its full chrome/services.
-vi.mock(
-  "@myoxus/core/editor/view-extensions/editor-view/editor-chrome",
-  () => ({
-    patchEditorChromeHost: () => ({}),
-  }),
-);
+vi.mock("@myoxus/i18n", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@myoxus/i18n")>();
+  const { default: en } =
+    await import("../../../../../i18n/src/resources/en.json");
+  return {
+    ...actual,
+    useI18n: () =>
+      new Proxy(
+        {},
+        {
+          get: (_target, key: string) =>
+            key === "language"
+              ? "en"
+              : (options: Record<string, string> = {}) =>
+                  Object.entries(options).reduce(
+                    (text, [name, value]) =>
+                      text.replaceAll(`{{${name}}}`, value),
+                    (en as Record<string, string>)[key] ?? key,
+                  ),
+        },
+      ),
+  };
+});
+
 vi.mock("@myoxus/core/modules/comment/services/snapshot-helper", () => ({
   SnapshotHelper: class {},
 }));
 vi.mock("@myoxus/core/modules/peek-view", () => ({
   PeekViewService: class {},
 }));
-vi.mock("@myoxus/infra", () => ({
-  useFramework: () => ({}),
-  useService: () => ({ isDocEmpty: () => true, peekView: { open: vi.fn() } }),
+vi.mock("@myoxus/infra", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@myoxus/infra")>();
+  return {
+    ...actual,
+    useFramework: () => ({}),
+    useService: () => ({ isDocEmpty: () => true, peekView: { open: vi.fn() } }),
+    useServiceOptional: () => undefined,
+  };
+});
+vi.mock("@virgultum/editor/store", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@virgultum/editor/store")>();
+  let id = 0;
+  return {
+    ...actual,
+    Store: class {
+      id = "comment-draft";
+      slots = {
+        blockUpdated: { subscribe: () => ({ unsubscribe() {} }) },
+        rootAdded: { subscribe: () => ({ unsubscribe() {} }) },
+      };
+    },
+    nanoid: () => `attachment-${++id}`,
+  };
+});
+vi.mock("@virgultum/editor/shared/utils", () => ({
+  isValidUrl: (value: string) => /^https?:\/\//.test(value),
+  openFilesWith: vi.fn(),
 }));
-vi.mock("./specs", () => ({
-  getCommentEditorViewManager: () => ({ get: () => [] }),
-}));
-vi.mock("@virgultum/editor/store", () => ({
-  Store: class {
-    id = "comment-draft";
-    slots = { blockUpdated: { subscribe: () => ({ unsubscribe() {} }) } };
-  },
-  nanoid: (() => {
-    let id = 0;
-    return () => `attachment-${++id}`;
-  })(),
-}));
-vi.mock("@virgultum/editor/components/icons", () => ({
-  getAttachmentFileIconRC: () => undefined,
-}));
-vi.mock("@virgultum/editor/rich-text", () => ({ selectTextModel: vi.fn() }));
-vi.mock("@virgultum/editor/shared/services", () => ({
-  ViewportElementExtension: () => ({}),
-  EditorChromeHostExtension: () => ({}),
-}));
-vi.mock("@virgultum/editor/shared/utils", () => ({ openFilesWith: vi.fn() }));
 
 afterEach(() => {
   cleanup();
@@ -66,7 +84,7 @@ afterEach(() => {
 });
 
 describe("comment attachment preview lifecycle", () => {
-  test("keeps pending previews alive across uploads and replaces them with remote URLs", async () => {
+  test("keeps pending previews alive across dropzone uploads, replaces them with remote URLs, and uses zero editor-host elements", async () => {
     const revoke = vi
       .spyOn(URL, "revokeObjectURL")
       .mockImplementation(() => {});
@@ -80,6 +98,7 @@ describe("comment attachment preview lifecycle", () => {
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
     const doc = new Store({} as never);
+
     function Draft() {
       const [attachments, setAttachments] = useState<CommentAttachment[]>([]);
       return (
@@ -91,30 +110,55 @@ describe("comment attachment preview lifecycle", () => {
         />
       );
     }
+
     const view = render(
       <MyoxusUIProvider>
         <Draft />
       </MyoxusUIProvider>,
     );
-    const editor = view.container.querySelector('[data-readonly="false"]')!;
-    fireEvent.drop(editor, {
-      dataTransfer: {
-        files: [
-          new File(["one"], "one.png", { type: "image/png" }),
-          new File(["two"], "two.png", { type: "image/png" }),
-        ],
-      },
-    });
+
+    expect(view.container.querySelectorAll("editor-host")).toHaveLength(0);
     expect(
-      screen.getByRole("img", { name: "one.png" }).getAttribute("src"),
-    ).toBe("blob:first");
+      view.container.querySelector('[data-page-renderer="comment"]'),
+    ).toBeTruthy();
+
+    const dropzoneRoot = view.container.querySelector(
+      ".mantine-Dropzone-root",
+    )!;
+    const files = [
+      new File(["one"], "one.png", { type: "image/png" }),
+      new File(["two"], "two.png", { type: "image/png" }),
+    ];
+
+    await act(async () => {
+      fireEvent.drop(dropzoneRoot, {
+        dataTransfer: {
+          files,
+          items: files.map((file) => ({
+            kind: "file",
+            type: file.type,
+            getAsFile: () => file,
+          })),
+          types: ["Files"],
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("img", { name: "one.png" }).getAttribute("src"),
+      ).toBe("blob:first");
+    });
     expect(
       screen.getByRole("img", { name: "two.png" }).getAttribute("src"),
     ).toBe("blob:second");
+    expect(screen.getByRole("button", { name: "Remove one.png" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add attachment" })).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Submit comment" }),
     ).toHaveProperty("disabled", true);
     expect(revoke).not.toHaveBeenCalled();
+
     await act(async () => first.resolve("https://server.test/one.png"));
     await waitFor(() =>
       expect(
@@ -128,6 +172,7 @@ describe("comment attachment preview lifecycle", () => {
     expect(
       screen.getByRole("button", { name: "Submit comment" }),
     ).toHaveProperty("disabled", true);
+
     await act(async () => second.resolve("https://server.test/two.png"));
     await waitFor(() =>
       expect(
@@ -138,7 +183,50 @@ describe("comment attachment preview lifecycle", () => {
       screen.getByRole("button", { name: "Submit comment" }),
     ).toHaveProperty("disabled", false);
     expect(revoke.mock.calls).toEqual([["blob:first"], ["blob:second"]]);
+
     view.unmount();
     expect(revoke).toHaveBeenCalledTimes(2);
+  });
+
+  test("handles clipboard image paste uploads cleanly", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pasted");
+    const revoke = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {});
+    const upload = vi.fn().mockResolvedValue("https://server.test/pasted.png");
+    const doc = new Store({} as never);
+
+    function Draft() {
+      const [attachments, setAttachments] = useState<CommentAttachment[]>([]);
+      return (
+        <CommentEditor
+          doc={doc}
+          attachments={attachments}
+          onAttachmentsChange={setAttachments}
+          uploadCommentAttachment={upload}
+        />
+      );
+    }
+
+    const view = render(
+      <MyoxusUIProvider>
+        <Draft />
+      </MyoxusUIProvider>,
+    );
+
+    const editor = view.container.querySelector('[data-readonly="false"]')!;
+    const pastedFile = new File(["img"], "pasted.png", { type: "image/png" });
+    await act(async () => {
+      fireEvent.paste(editor, {
+        clipboardData: { files: [pastedFile] },
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("img", { name: "pasted.png" }).getAttribute("src"),
+      ).toBe("https://server.test/pasted.png"),
+    );
+    expect(revoke).toHaveBeenCalledWith("blob:pasted");
   });
 });

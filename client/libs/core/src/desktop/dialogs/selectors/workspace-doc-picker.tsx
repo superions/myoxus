@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Filters } from "@myoxus/core/components/filter";
-import { AddFilterMenu } from "@myoxus/core/components/filter/add-filter";
+import { AddFilterMenu, Filters } from "@myoxus/core/components/filter";
 import {
   CollectionRulesService,
   type FilterParams,

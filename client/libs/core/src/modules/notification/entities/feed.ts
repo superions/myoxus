@@ -4,7 +4,7 @@ import type {
   Notification,
   NotificationFilter,
   NotificationStore,
-} from "../stores/notification";
+} from "../notification-store";
 
 export type NotificationFeedSnapshot = {
   generation: number;

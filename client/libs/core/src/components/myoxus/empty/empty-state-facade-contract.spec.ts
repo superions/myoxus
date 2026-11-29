@@ -12,13 +12,23 @@ function readRepoFile(path: string): string {
 
 describe("core empty-state facade migration contract", () => {
   test("keeps product empty states on the shared Facade role", () => {
-    const layout = readRepoFile(`${emptyRoot}/layout.tsx`);
-    const actionButton = readRepoFile(`${emptyRoot}/action-button.tsx`);
+    const surface = readRepoFile(`${emptyRoot}/empty-surface.tsx`);
+    const docs = readRepoFile(`${emptyRoot}/empty-documents.tsx`);
 
-    expect(layout).toContain("EmptyState");
-    expect(layout).toContain("ThemedImg");
-    expect(layout).toContain("fluid");
-    expect(actionButton).toContain("Button");
+    expect(surface).toContain("EmptyState");
+    expect(surface).toContain("ThemedImg");
+    expect(surface).toContain("fluid");
+    expect(docs).toContain("Button");
+
+    for (const retired of [
+      "layout.tsx",
+      "action-button.tsx",
+      "collection-detail.tsx",
+      "docs.tsx",
+      "types.ts",
+    ]) {
+      expect(existsSync(join(repoRoot, `${emptyRoot}/${retired}`))).toBe(false);
+    }
 
     for (const removed of [
       "style.styles",
@@ -32,8 +42,7 @@ describe("core empty-state facade migration contract", () => {
       "line-height",
       "px",
     ]) {
-      expect(layout).not.toContain(removed);
-      expect(actionButton).not.toContain(removed);
+      expect(surface).not.toContain(removed);
     }
   });
 

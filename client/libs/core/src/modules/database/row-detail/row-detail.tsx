@@ -5,7 +5,7 @@ import { useLiveData, useService } from "@myoxus/infra";
 import { useContextDocumentMenu } from "../assistance/context";
 import { DocumentReviewTask } from "../assistance/document-review";
 import { TaskRecurrenceControl } from "../../recurrence/task-recurrence";
-import { InlineMemberList } from "@myoxus/core/components/member-selector/inline-member-list";
+import { InlineMemberList } from "@myoxus/core/components/member-selector";
 import { isWorkspaceTagColorRole } from "@myoxus/core/modules/tag";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { useMutation } from "@myoxus/core/components/hooks/use-mutation";

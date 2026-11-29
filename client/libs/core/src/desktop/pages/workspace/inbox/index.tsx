@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { NotificationList } from "@myoxus/core/components/notification/list";
+import { NotificationList } from "@myoxus/core/components/notification";
 import {
   NotificationCountService,
   NotificationService,
@@ -18,17 +18,18 @@ import { CheckIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
   Button,
-  Group,
+  ListViewToolbar,
   MyoxusSegmentedControl,
   MyoxusText,
   notify,
   PageContentRail,
+  SearchInput,
   Select,
   Stack,
-  WorkbenchHeaderContextPath,
   WorkbenchHeaderFrame,
+  WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import {
@@ -62,6 +63,8 @@ export const InboxPage = () => {
     [filter, notificationService],
   );
   const isLoading = useLiveData(feed.isLoading$);
+  const hasMore = useLiveData(feed.hasMore$);
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     if (searchParams.toString() === canonicalSearch) return;
@@ -118,10 +121,21 @@ export const InboxPage = () => {
         <WorkbenchHeaderFrame
           data-myoxus-ui-role="inbox-header-frame"
           title={
-            <WorkbenchHeaderContextPath
-              current={t["com.myoxus.rootAppSidebar.notifications"]()}
-              data-myoxus-ui-role="inbox-header-title"
-            />
+            <WorkbenchHeaderTitle data-myoxus-ui-role="inbox-header-title">
+              {t["com.myoxus.rootAppSidebar.notifications"]()}
+            </WorkbenchHeaderTitle>
+          }
+          right={
+            typeScope === "all" ? (
+              <Button
+                variant="secondary"
+                prefix={<CheckIcon />}
+                disabled={isLoading || notificationCount === 0}
+                onClick={markAllRead}
+              >
+                {t["com.myoxus.notification.mark-all-read"]()}
+              </Button>
+            ) : undefined
           }
         />
       </ViewHeader>
@@ -130,65 +144,68 @@ export const InboxPage = () => {
           fill
           scroll
           spacious
-          width="data"
+          width="wide"
           data-myoxus-ui-role="inbox-content-rail"
         >
           <Stack gap="lg" w="100%" data-myoxus-ui-role="inbox-route">
-            <Group align="flex-end" justify="space-between" wrap="wrap">
-              <Stack gap="xs">
-                <MyoxusText typographySlot="section-title">
-                  {t["com.myoxus.rootAppSidebar.notifications"]()}
-                </MyoxusText>
-                <MyoxusText tone="secondary">
-                  {t["com.myoxus.notification.inbox.description"]()}
-                </MyoxusText>
-              </Stack>
-              {typeScope === "all" ? (
-                <Button
-                  variant="secondary"
-                  prefix={<CheckIcon />}
-                  disabled={isLoading || notificationCount === 0}
-                  onClick={markAllRead}
-                >
-                  {t["com.myoxus.notification.mark-all-read"]()}
-                </Button>
-              ) : null}
-            </Group>
-
-            <Group align="flex-end" wrap="wrap">
-              <MyoxusSegmentedControl
-                aria-label={t["com.myoxus.notification.filter.read-scope"]()}
-                value={readScope}
-                data={[
-                  {
-                    value: "unread",
-                    label: t["com.myoxus.notification.filter.unread"](),
-                  },
-                  {
-                    value: "all",
-                    label: t["com.myoxus.notification.filter.history"](),
-                  },
-                ]}
-                onChange={(value) =>
-                  updateScope(value as InboxReadScope, typeScope)
-                }
-                data-myoxus-ui-role="inbox-read-filter"
-              />
-              <Select
-                aria-label={t["com.myoxus.notification.filter.type"]()}
-                value={typeScope}
-                data={typeOptions}
-                onChange={(value) =>
-                  updateScope(readScope, normalizeTypeScope(value))
-                }
-                data-myoxus-ui-role="inbox-type-filter"
-              />
-            </Group>
+            <ListViewToolbar
+              search={
+                <SearchInput
+                  aria-label={t["com.myoxus.common.search"]()}
+                  data-myoxus-ui-role="inbox-search"
+                  onChange={setSearchQuery}
+                  placeholder={t["com.myoxus.common.search"]()}
+                  value={searchQuery}
+                />
+              }
+              scope={
+                <MyoxusSegmentedControl
+                  aria-label={t["com.myoxus.notification.filter.read-scope"]()}
+                  layout="inline"
+                  value={readScope}
+                  data={[
+                    {
+                      value: "unread",
+                      label: t["com.myoxus.notification.filter.unread"](),
+                    },
+                    {
+                      value: "all",
+                      label: t["com.myoxus.notification.filter.history"](),
+                    },
+                  ]}
+                  onChange={(value) =>
+                    updateScope(value as InboxReadScope, typeScope)
+                  }
+                  data-myoxus-ui-role="inbox-read-filter"
+                />
+              }
+              filters={
+                <Select
+                  contentSized
+                  aria-label={t["com.myoxus.notification.filter.type"]()}
+                  value={typeScope}
+                  data={typeOptions}
+                  onChange={(value) =>
+                    updateScope(readScope, normalizeTypeScope(value))
+                  }
+                  data-myoxus-ui-role="inbox-type-filter"
+                />
+              }
+              meta={
+                hasMore && searchQuery.trim().length > 0 ? (
+                  <MyoxusText tone="secondary" typographySlot="caption">
+                    {t["com.myoxus.common.list.loaded-items-filter-hint"]()}
+                  </MyoxusText>
+                ) : undefined
+              }
+            />
 
             <NotificationList
               feed={feed}
               grouped
               mode="route"
+              onClearSearch={() => setSearchQuery("")}
+              searchQuery={searchQuery}
               showHeader={false}
             />
           </Stack>

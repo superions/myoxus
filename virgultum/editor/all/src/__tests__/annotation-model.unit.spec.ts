@@ -53,7 +53,7 @@ import { testStoreExtensions } from "./utils/store";
 import syntaxFixtures from "../../../../../build/fixtures/contracts/annotation-syntax.json";
 import interchangeFixtures from "../../../../../build/fixtures/contracts/annotation-interchange.json";
 import { annotationsToLiteralSnapshot } from "../../../../core/src/adapters/markdown/annotation-deltas";
-import { builtinToolbarConfig } from "../blocks/root/configs/toolbar";
+import { builtinToolbarConfig } from "../blocks/root/configs/root-toolbar";
 import { TableCell } from "../../../../content/src/blocks/table/table-cell";
 import { TableDataManager } from "../../../../content/src/blocks/table/table-data-manager";
 import { SelectionController } from "../../../../content/src/blocks/table/selection-controller";

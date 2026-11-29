@@ -48,7 +48,7 @@ import { PageNotFound } from "../404";
 import { WorkspaceLayout } from "./layouts/workspace-layout";
 
 const SharePage = lazy(async () => ({
-  default: (await import("./share/share-page")).SharePage,
+  default: (await import("./share")).SharePage,
 }));
 
 declare global {

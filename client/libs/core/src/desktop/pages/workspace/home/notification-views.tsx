@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { NotificationList } from "@myoxus/core/components/notification/list";
+import { NotificationList } from "@myoxus/core/components/notification";
 import {
   NotificationService,
   NotificationType,

@@ -4,9 +4,14 @@
 import { TextSelection } from "../../runtime/index";
 import type { MyoxusIconExportName } from "@myoxus/icons/names";
 import { resolveEditorText, EditorI18nProvider } from "../i18n-service";
-import type { ToolbarAction, ToolbarActions, ToolbarControl } from "./action";
-import type { ToolbarContext } from "./context";
-import { combine, defaultToolbarScore } from "./resolve-actions";
+import {
+  type ToolbarAction,
+  type ToolbarActions,
+  type ToolbarControl,
+  combine,
+  defaultToolbarScore,
+} from "./action-resolver";
+import type { ToolbarContext } from "./runtime";
 
 export type SelectionControl =
   | Exclude<ToolbarControl, { type: "menu" | "choice" | "text" }>

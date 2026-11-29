@@ -11240,5 +11240,21 @@
   "com.myoxus.editor.drag-preview.image": "Bloc image",
   "com.myoxus.editor.drag-preview.note": "Bloc note",
   "com.myoxus.editor.drag-preview.frame": "Bloc cadre",
-  "com.myoxus.editor.drag-preview.embed": "Bloc intégré"
+  "com.myoxus.editor.drag-preview.embed": "Bloc intégré",
+  "com.myoxus.media-lightbox.rotate": "Pivoter",
+  "com.myoxus.media-lightbox.copy-to-clipboard": "Copier dans le presse-papiers",
+  "com.myoxus.media-lightbox.copy-failed": "Échec de la copie de l'image dans le presse-papiers.",
+  "com.myoxus.comment.attachment.add": "Ajouter une pièce jointe",
+  "com.myoxus.comment.attachment.download-failed": "Impossible de télécharger la pièce jointe",
+  "com.myoxus.comment.attachment.downloading": "Téléchargement de la pièce jointe en cours...",
+  "com.myoxus.comment.attachment.fallback-name": "Pièce jointe",
+  "com.myoxus.comment.attachment.file-fallback": "Fichier",
+  "com.myoxus.comment.attachment.image-numbered": "Image {{index}}",
+  "com.myoxus.comment.attachment.image-preview-unavailable": "Aperçu de l'image jointe indisponible",
+  "com.myoxus.comment.attachment.remove": "Supprimer {{name}}",
+  "com.myoxus.comment.attachment.retry-upload": "Réessayer le téléversement de {{name}}",
+  "com.myoxus.comment.attachment.upload-failed": "Échec du téléversement",
+  "com.myoxus.comment.attachment.upload-failed-description": "Impossible de téléverser la pièce jointe",
+  "com.myoxus.comment.composer.submit": "Envoyer le commentaire",
+  "com.myoxus.common.list.loaded-items-filter-hint": "Affichage des résultats parmi les éléments chargés"
 }

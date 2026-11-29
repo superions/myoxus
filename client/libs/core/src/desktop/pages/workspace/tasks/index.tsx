@@ -80,6 +80,7 @@ import {
   ListChecksIcon,
   AllDocsListViewIcon,
   DatabaseKanbanViewIcon,
+  PlusIcon,
 } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
@@ -95,6 +96,8 @@ import {
   FilterChip,
   FilterChipTrigger,
   IconButton,
+  ListPaginationBar,
+  ListViewToolbar,
   Menu,
   MenuSub,
   MenuSeparator,
@@ -112,14 +115,17 @@ import {
   PageContentRail,
   SearchInput,
   Scrollable,
+  Select,
   Stack,
   Table,
   TableBody,
   TableCell,
+  TableHead,
+  TableHeader,
   TableRow,
   TableScrollContainer,
   WorkbenchHeaderFrame,
-  WorkbenchHeaderContextPath,
+  WorkbenchHeaderTitle,
   ViewSwitcher,
   type KanbanBoardProps,
 } from "@myoxus/ui-facade";
@@ -957,24 +963,68 @@ function TasksPage() {
                 </Button>
               </Notice>
             ) : page.nextCursor ? (
-              <Group>
-                <Button
-                  disabled={boardRead.isLoadingMore}
-                  onClick={() => void boardRead.loadMore()}
-                >
-                  {boardRead.isLoadingMore
+              <ListPaginationBar
+                mode="loadMore"
+                hasMore={Boolean(page.nextCursor)}
+                loading={boardRead.isLoadingMore}
+                loadMoreLabel={
+                  boardRead.isLoadingMore
                     ? t.Loading()
-                    : t["com.myoxus.database.load-more"]()}
-                </Button>
-              </Group>
+                    : t["com.myoxus.database.load-more"]()
+                }
+                onLoadMore={() => void boardRead.loadMore()}
+              />
             ) : null}
           </>
         ) : !page.rows.length ? (
-          <EmptyState title={t["com.myoxus.database.tasks.no-matches"]()} />
+          <EmptyState
+            title={t["com.myoxus.database.tasks.no-matches"]()}
+            cta={
+              params.get("search") ||
+                Object.keys(additionalFilters).some((key) => params.has(key)) ? (
+                <Button variant="secondary" onClick={resetFilters}>
+                  {t["com.myoxus.database.view.clear-filters"]()}
+                </Button>
+              ) : assistanceOwner.server &&
+                assistanceOwner.account &&
+                canCreate &&
+                allowsCreate ? (
+                <Button
+                  prefix={<PlusIcon />}
+                  variant="primary"
+                  onClick={() => {
+                    setCreationOrigin("tasks");
+                    setCreationOpen(true);
+                  }}
+                >
+                  {t["com.myoxus.database.tasks.new"]()}
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           <>
             <TableScrollContainer containInlineSize>
               <Table highlightOnHover data-testid="tasks-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>
+                      {t["com.myoxus.database.progress.tasks"]()}
+                    </TableHead>
+                    {columns.includes(AssistantTaskSummaryValue.Due) ? (
+                      <TableHead>
+                        {t["com.myoxus.database.property.due"]()}
+                      </TableHead>
+                    ) : null}
+                    {columns.includes(AssistantTaskSummaryValue.RowActions) ? (
+                      <TableHead
+                        aria-label={t[
+                          "com.myoxus.tags.catalog.column.actions"
+                        ]()}
+                      />
+                    ) : null}
+                  </TableRow>
+                </TableHeader>
                 <TableBody>
                   {page.rows.map((row) => {
                     const due = presentTaskDue(
@@ -1167,25 +1217,22 @@ function TasksPage() {
                 </TableBody>
               </Table>
             </TableScrollContainer>
-            <Group>
-              {params.has("after") ? (
-                <Button variant="secondary" onClick={() => update("after")}>
-                  {t["common.first-page"]()}
-                </Button>
-              ) : null}
-              {page.nextCursor ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    const next = new URLSearchParams(params);
-                    next.set("after", page.nextCursor!);
-                    setParams(next);
-                  }}
-                >
-                  {t["common.next"]()}
-                </Button>
-              ) : null}
-            </Group>
+            {params.has("after") || page.nextCursor ? (
+              <ListPaginationBar
+                mode="step"
+                canGoPrevious={params.has("after")}
+                previousLabel={t["common.first-page"]()}
+                onPrevious={() => update("after")}
+                canGoNext={Boolean(page.nextCursor)}
+                nextLabel={t["common.next"]()}
+                onNext={() => {
+                  if (!page.nextCursor) return;
+                  const next = new URLSearchParams(params);
+                  next.set("after", page.nextCursor);
+                  setParams(next);
+                }}
+              />
+            ) : null}
           </>
         )}
       </>
@@ -1348,124 +1395,141 @@ function TasksPage() {
                 />
               }
               title={
-                <WorkbenchHeaderContextPath
-                  current={t["com.myoxus.database.progress.tasks"]()}
-                />
+                <WorkbenchHeaderTitle>
+                  {t["com.myoxus.database.progress.tasks"]()}
+                </WorkbenchHeaderTitle>
               }
               right={
                 availability.status === "available" &&
                 assistanceOwner.server &&
                 assistanceOwner.account ? (
-                  <HeaderMenuButton
-                    ref={assistanceTrigger}
-                    ariaLabel={t["com.myoxus.common.open-menu"]()}
-                    data-testid="tasks-assistance-menu"
-                    items={
-                      <MenuPanel>
-                        <MenuItem
-                          checked={priorityFirst}
-                          closeMenuOnClick={false}
-                          onSelect={() => toggleSort("priority")}
-                        >
-                          {t["com.myoxus.database.tasks.sort-priority"]()}
-                        </MenuItem>
-                        <MenuItem
-                          checked={projectFirst}
-                          closeMenuOnClick={false}
-                          onSelect={() => toggleSort("project")}
-                        >
-                          {t["com.myoxus.database.tasks.sort-project"]()}
-                        </MenuItem>
-                        {(!priorityFirst && !projectFirst) ||
-                        (priorityFirst && projectFirst) ? (
-                          <MenuSectionLabel>
-                            {priorityFirst
-                              ? t[
-                                  "com.myoxus.database.tasks.sort-priority-project"
-                                ]()
-                              : t["com.myoxus.database.property.due"]()}
-                          </MenuSectionLabel>
-                        ) : null}
-                        <MenuSeparator />
-                        <MenuSectionLabel>
-                          {t["com.myoxus.explorer.display-menu.button"]()}
-                        </MenuSectionLabel>
-                        {(["assignees", "priority"] as const).map((value) => (
+                  <Group gap="xs" wrap="nowrap">
+                    {canCreate && allowsCreate ? (
+                      <Button
+                        ref={creationTrigger}
+                        prefix={<PlusIcon />}
+                        variant="primary"
+                        onClick={() => {
+                          setCreationOrigin("tasks");
+                          setCreationOpen(true);
+                        }}
+                        data-testid="tasks-new-task"
+                      >
+                        {t["com.myoxus.database.tasks.new"]()}
+                      </Button>
+                    ) : null}
+                    <HeaderMenuButton
+                      ref={assistanceTrigger}
+                      ariaLabel={t["com.myoxus.common.open-menu"]()}
+                      data-testid="tasks-assistance-menu"
+                      items={
+                        <MenuPanel>
                           <MenuItem
-                            key={value}
-                            checked={display[value]}
+                            checked={priorityFirst}
                             closeMenuOnClick={false}
-                            onSelect={() =>
-                              toggleDisplay(value, !display[value])
-                            }
+                            onSelect={() => toggleSort("priority")}
                           >
-                            {value === "assignees"
-                              ? t["com.myoxus.database.property.assignees"]()
-                              : t["com.myoxus.database.property.priority"]()}
+                            {t["com.myoxus.database.tasks.sort-priority"]()}
                           </MenuItem>
-                        ))}
-                        <MenuSeparator />
-                        <MenuSectionLabel>
-                          {t["com.myoxus.assistance.title"]()}
-                        </MenuSectionLabel>
-                        <AssistancePreference
-                          service={assistanceOwner.server.scope.get(
-                            UserPreferencesService,
-                          )}
-                          workspaceId={workspaceId}
-                          projectId={
-                            assistanceDestination &&
-                            !assistanceDestination.workspaceTasks
-                              ? assistanceDestination.databaseId
-                              : undefined
-                          }
-                          menu
-                        />
-                        {menu(
-                          assistanceDestination
-                            ? {
-                                databaseId: assistanceDestination.databaseId,
-                                title: assistanceDestination.title,
-                                projectId: assistanceDestination.workspaceTasks
-                                  ? undefined
-                                  : assistanceDestination.databaseId,
-                                returnFocusRef: assistanceTrigger,
-                              }
-                            : undefined,
-                        )}
-                        {assistanceDestination ? (
                           <MenuItem
-                            onSelect={() => {
-                              const open = () => {
-                                setOpenedAssistance(assistanceScope);
-                                setAssistanceSection("automations");
-                                view.hideTool("task-details");
-                                view.showTool("database-settings");
-                              };
-                              if (taskNavigation.requestLeave)
-                                taskNavigation.requestLeave(open);
-                              else open();
-                            }}
+                            checked={projectFirst}
+                            closeMenuOnClick={false}
+                            onSelect={() => toggleSort("project")}
                           >
-                            {t["com.myoxus.database.automation.title"]()}
+                            {t["com.myoxus.database.tasks.sort-project"]()}
                           </MenuItem>
-                        ) : null}
-                        {status === "ready" &&
-                        page &&
-                        !page.coverageComplete ? (
-                          <>
-                            <MenuSeparator />
-                            <TaskCoverageNotice
-                              menu
-                              coverageComplete={page.coverageComplete}
-                              unavailableProjects={page.unavailableProjects}
-                              onRetry={() => void mutate()}
-                            />
-                          </>
-                        ) : null}
-                      </MenuPanel>
-                    }
-                  />
+                          {(!priorityFirst && !projectFirst) ||
+                          (priorityFirst && projectFirst) ? (
+                            <MenuSectionLabel>
+                              {priorityFirst
+                                ? t[
+                                    "com.myoxus.database.tasks.sort-priority-project"
+                                  ]()
+                                : t["com.myoxus.database.property.due"]()}
+                            </MenuSectionLabel>
+                          ) : null}
+                          <MenuSeparator />
+                          <MenuSectionLabel>
+                            {t["com.myoxus.explorer.display-menu.button"]()}
+                          </MenuSectionLabel>
+                          {(["assignees", "priority"] as const).map((value) => (
+                            <MenuItem
+                              key={value}
+                              checked={display[value]}
+                              closeMenuOnClick={false}
+                              onSelect={() =>
+                                toggleDisplay(value, !display[value])
+                              }
+                            >
+                              {value === "assignees"
+                                ? t["com.myoxus.database.property.assignees"]()
+                                : t["com.myoxus.database.property.priority"]()}
+                            </MenuItem>
+                          ))}
+                          <MenuSeparator />
+                          <MenuSectionLabel>
+                            {t["com.myoxus.assistance.title"]()}
+                          </MenuSectionLabel>
+                          <AssistancePreference
+                            service={assistanceOwner.server.scope.get(
+                              UserPreferencesService,
+                            )}
+                            workspaceId={workspaceId}
+                            projectId={
+                              assistanceDestination &&
+                              !assistanceDestination.workspaceTasks
+                                ? assistanceDestination.databaseId
+                                : undefined
+                            }
+                            menu
+                          />
+                          {menu(
+                            assistanceDestination
+                              ? {
+                                  databaseId: assistanceDestination.databaseId,
+                                  title: assistanceDestination.title,
+                                  projectId:
+                                    assistanceDestination.workspaceTasks
+                                      ? undefined
+                                      : assistanceDestination.databaseId,
+                                  returnFocusRef: assistanceTrigger,
+                                }
+                              : undefined,
+                          )}
+                          {assistanceDestination ? (
+                            <MenuItem
+                              onSelect={() => {
+                                const open = () => {
+                                  setOpenedAssistance(assistanceScope);
+                                  setAssistanceSection("automations");
+                                  view.hideTool("task-details");
+                                  view.showTool("database-settings");
+                                };
+                                if (taskNavigation.requestLeave)
+                                  taskNavigation.requestLeave(open);
+                                else open();
+                              }}
+                            >
+                              {t["com.myoxus.database.automation.title"]()}
+                            </MenuItem>
+                          ) : null}
+                          {status === "ready" &&
+                          page &&
+                          !page.coverageComplete ? (
+                            <>
+                              <MenuSeparator />
+                              <TaskCoverageNotice
+                                menu
+                                coverageComplete={page.coverageComplete}
+                                unavailableProjects={page.unavailableProjects}
+                                onRetry={() => void mutate()}
+                              />
+                            </>
+                          ) : null}
+                        </MenuPanel>
+                      }
+                    />
+                  </Group>
                 ) : undefined
               }
             />
@@ -1567,113 +1631,11 @@ function TasksPage() {
                           </MyoxusText>
                         ) : null}
                         {group.role === AssistantGroupRole.Filters &&
-                        availability.status === "available" ? (
-                          <FilterBar data-testid="tasks-filter-bar">
-                            <TaskRecurrenceManager
-                              onOpenTask={(databaseId, rowId) =>
-                                openTask(databaseId, rowId)
-                              }
-                              onChanged={async () => {
-                                await refresh();
-                              }}
-                            />
-                            {assistanceOwner.server &&
-                            assistanceOwner.account &&
-                            canCreate &&
-                            allowsCreate ? (
-                              <Button
-                                ref={creationTrigger}
-                                variant="primary"
-                                onClick={() => {
-                                  setCreationOrigin("tasks");
-                                  setCreationOpen(true);
-                                }}
-                                data-testid="tasks-new-task"
-                              >
-                                {t["com.myoxus.database.tasks.new"]()}
-                              </Button>
-                            ) : null}
-                            {activeFilters.has(AssistantTaskFilter.Search) ? (
-                              <SearchInput
-                                ref={searchControl}
-                                aria-label={t[
-                                  "com.myoxus.database.tasks.search"
-                                ]()}
-                                placeholder={t[
-                                  "com.myoxus.database.tasks.search"
-                                ]()}
-                                value={params.get("search") || ""}
-                                onChange={(value) => update("search", value)}
-                              />
-                            ) : null}
-                            <Menu
-                              title={t["com.myoxus.filter"]()}
-                              items={
-                                <MenuPanel>
-                                  {filters
-                                    .filter(
-                                      (filter) =>
-                                        filter !== AssistantTaskFilter.Search,
-                                    )
-                                    .map((filter) =>
-                                      filter ===
-                                      AssistantTaskFilter.BlockedOnly ? (
-                                        <MenuItem
-                                          key={filter}
-                                          checked={input.blockedOnly}
-                                          onSelect={() =>
-                                            update(
-                                              "blockedOnly",
-                                              input.blockedOnly
-                                                ? undefined
-                                                : "true",
-                                            )
-                                          }
-                                        >
-                                          {filterNames[filter]}
-                                        </MenuItem>
-                                      ) : (
-                                        <MenuSub
-                                          key={filter}
-                                          items={filterOptions(filter)}
-                                        >
-                                          {filterNames[filter]}
-                                        </MenuSub>
-                                      ),
-                                    )}
-                                  <MenuSeparator />
-                                  <MenuItem onSelect={resetFilters}>
-                                    {t[
-                                      "com.myoxus.database.view.clear-filters"
-                                    ]()}
-                                  </MenuItem>
-                                </MenuPanel>
-                              }
-                            >
-                              <FilterChipTrigger prefix={<FilterIcon />}>
-                                {t["com.myoxus.filter"]()}
-                              </FilterChipTrigger>
-                            </Menu>
-                            {activeFilters.has(AssistantTaskFilter.Scope) &&
-                            scope
-                              ? renderFilterChip(
-                                  AssistantTaskFilter.Scope,
-                                  scopeChoices.find(
-                                    (choice) => choice.value === scope,
-                                  )?.label ?? scope,
-                                )
-                              : null}
-                            {activeFilters.has(AssistantTaskFilter.Lifecycle) &&
-                            lifecycle
-                              ? renderFilterChip(
-                                  AssistantTaskFilter.Lifecycle,
-                                  lifecycleChoices.find(
-                                    (choice) => choice.value === lifecycle,
-                                  )?.label ?? lifecycle,
-                                )
-                              : null}
-                            {Object.entries(additionalFilters).flatMap(
-                              ([key, filter]) =>
+                        availability.status === "available"
+                          ? (() => {
+                              const extraFilterChips = Object.entries(
+                                additionalFilters,
+                              ).flatMap(([key, filter]) =>
                                 activeFilters.has(filter)
                                   ? params
                                       .getAll(key)
@@ -1698,9 +1660,176 @@ function TasksPage() {
                                         ),
                                       )
                                   : [],
-                            )}
-                          </FilterBar>
-                        ) : null}
+                              );
+                              return (
+                                <ListViewToolbar
+                                  data-testid="tasks-filter-bar"
+                                  search={
+                                    activeFilters.has(
+                                      AssistantTaskFilter.Search,
+                                    ) ? (
+                                      <SearchInput
+                                        ref={searchControl}
+                                        aria-label={t[
+                                          "com.myoxus.database.tasks.search"
+                                        ]()}
+                                        placeholder={t[
+                                          "com.myoxus.database.tasks.search"
+                                        ]()}
+                                        value={params.get("search") || ""}
+                                        onChange={(value) =>
+                                          update("search", value)
+                                        }
+                                      />
+                                    ) : undefined
+                                  }
+                                  filters={
+                                    <>
+                                      {activeFilters.has(
+                                        AssistantTaskFilter.Scope,
+                                      ) && scope
+                                        ? renderFilterChip(
+                                            AssistantTaskFilter.Scope,
+                                            scopeChoices.find(
+                                              (choice) =>
+                                                choice.value === scope,
+                                            )?.label ?? scope,
+                                          )
+                                        : null}
+                                      {activeFilters.has(
+                                        AssistantTaskFilter.Lifecycle,
+                                      ) && lifecycle
+                                        ? renderFilterChip(
+                                            AssistantTaskFilter.Lifecycle,
+                                            lifecycleChoices.find(
+                                              (choice) =>
+                                                choice.value === lifecycle,
+                                            )?.label ?? lifecycle,
+                                          )
+                                        : null}
+                                      <Menu
+                                        title={t["com.myoxus.filter"]()}
+                                        items={
+                                          <MenuPanel>
+                                            {filters
+                                              .filter(
+                                                (filter) =>
+                                                  filter !==
+                                                  AssistantTaskFilter.Search,
+                                              )
+                                              .map((filter) =>
+                                                filter ===
+                                                AssistantTaskFilter.BlockedOnly ? (
+                                                  <MenuItem
+                                                    key={filter}
+                                                    checked={input.blockedOnly}
+                                                    onSelect={() =>
+                                                      update(
+                                                        "blockedOnly",
+                                                        input.blockedOnly
+                                                          ? undefined
+                                                          : "true",
+                                                      )
+                                                    }
+                                                  >
+                                                    {filterNames[filter]}
+                                                  </MenuItem>
+                                                ) : (
+                                                  <MenuSub
+                                                    key={filter}
+                                                    items={filterOptions(
+                                                      filter,
+                                                    )}
+                                                  >
+                                                    {filterNames[filter]}
+                                                  </MenuSub>
+                                                ),
+                                              )}
+                                            <MenuSeparator />
+                                            <MenuItem onSelect={resetFilters}>
+                                              {t[
+                                                "com.myoxus.database.view.clear-filters"
+                                              ]()}
+                                            </MenuItem>
+                                          </MenuPanel>
+                                        }
+                                      >
+                                        <FilterChipTrigger
+                                          prefix={<FilterIcon />}
+                                        >
+                                          {t["com.myoxus.filter"]()}
+                                        </FilterChipTrigger>
+                                      </Menu>
+                                    </>
+                                  }
+                                  sort={
+                                    <Select
+                                      contentSized
+                                      aria-label={t[
+                                        "com.myoxus.database.index.sort.label"
+                                      ]()}
+                                      data={[
+                                        {
+                                          value: DatabaseTaskSort.Due,
+                                          label:
+                                            t[
+                                              "com.myoxus.database.property.due"
+                                            ](),
+                                        },
+                                        {
+                                          value: DatabaseTaskSort.Priority,
+                                          label:
+                                            t[
+                                              "com.myoxus.database.tasks.sort-priority"
+                                            ](),
+                                        },
+                                        {
+                                          value: DatabaseTaskSort.Project,
+                                          label:
+                                            t[
+                                              "com.myoxus.database.tasks.sort-project"
+                                            ](),
+                                        },
+                                        {
+                                          value:
+                                            DatabaseTaskSort.PriorityProject,
+                                          label:
+                                            t[
+                                              "com.myoxus.database.tasks.sort-priority-project"
+                                            ](),
+                                        },
+                                      ]}
+                                      value={sort}
+                                      onChange={(value) => {
+                                        if (!value) return;
+                                        update(
+                                          "sort",
+                                          value === DatabaseTaskSort.Due
+                                            ? undefined
+                                            : value,
+                                        );
+                                      }}
+                                    />
+                                  }
+                                  actions={
+                                    <TaskRecurrenceManager
+                                      onOpenTask={(databaseId, rowId) =>
+                                        openTask(databaseId, rowId)
+                                      }
+                                      onChanged={async () => {
+                                        await refresh();
+                                      }}
+                                    />
+                                  }
+                                  activeFilters={
+                                    extraFilterChips.length
+                                      ? extraFilterChips
+                                      : undefined
+                                  }
+                                />
+                              );
+                            })()
+                          : null}
                         {group.role === AssistantGroupRole.Inventory
                           ? renderInventory(
                               group.controls.flatMap((control) =>

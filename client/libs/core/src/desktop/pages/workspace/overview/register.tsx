@@ -5,7 +5,7 @@ import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-he
 import { isSupportedSystemPropertyType } from "@myoxus/core/components/system-property-types";
 import { OrderByName } from "@myoxus/core/components/explorer/pages-view";
 import { metadataIndexDisplayValue } from "@myoxus/core/modules/document-metadata/utils";
-import { TagItem } from "@myoxus/core/components/tags/tag";
+import { TagItem } from "@myoxus/core/components/tags";
 import type { CanonicalMetadataKey } from "@myoxus/core/modules/document-metadata/types";
 import { formatRegionalDateTime } from "@myoxus/core/modules/i18n";
 import { isWorkspaceTagColorRole } from "@myoxus/core/modules/tag/color-role";

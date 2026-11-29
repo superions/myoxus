@@ -17,7 +17,7 @@ import {
 import type { AttachmentBlockModel } from "@virgultum/editor/model";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { AudioBlockEmbedded } from "./audio-block";
+import { AudioBlockEmbedded } from "./audio-player-block";
 
 vi.mock("@myoxus/core/components/hooks/myoxus/use-enable-ai", () => ({
   useEnableAI: () => true,
@@ -49,7 +49,7 @@ vi.mock("@myoxus/i18n", async () => {
 
 // Persisted block content is covered by the real-store entity test and browser.
 // Keep the actual consumer controls, job state machine and Facade audio player.
-vi.mock("./transcription-block", () => ({ TranscriptionBlock: () => null }));
+vi.mock("./transcription-view", () => ({ TranscriptionBlock: () => null }));
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({

@@ -16,9 +16,9 @@ import { useIsActiveView } from "@myoxus/core/modules/workbench/view/use-is-acti
 import { inferOpenMode } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
 import {
+  AllDocsGridViewIcon,
+  AllDocsListViewIcon,
   DeleteIcon,
-  GridIcon,
-  BulletedListIcon,
   EditIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -45,17 +45,20 @@ import {
   Group,
   Flex,
   IconButton,
+  ListPaginationBar,
+  ListViewToolbar,
   Loading,
   Modal,
   MultiSelect,
+  MyoxusSegmentedControl,
   NavLink,
   Menu,
   MenuItem,
   MyoxusText,
-  MyoxusTextInput,
   notify,
   PageContentRail,
   Scrollable,
+  SearchInput,
   Stack,
   SurfaceListItemFrame,
   SurfaceListItemIcon,
@@ -276,15 +279,56 @@ function useTemplateWorkAreaLabels() {
   return workAreaLabels;
 }
 
+function useTemplateCatalogViewMode() {
+  const t = useI18n();
+  const workspace = useService(WorkspaceService).workspace;
+  const { effectivePreferences, updatePreferences } = useUserPreferences();
+  const catalogViews = effectivePreferences?.templateCatalogViews;
+  const catalogView: "list" | "gallery" =
+    catalogViews?.find((entry) => entry.workspaceId === workspace.id)?.view ===
+    "gallery"
+      ? "gallery"
+      : "list";
+  const changeCatalogView = useCallback(
+    async (next: "list" | "gallery") => {
+      if (next === catalogView) return;
+      try {
+        await updatePreferences(
+          {
+            templateCatalogViews: [
+              ...(catalogViews ?? []).filter(
+                (entry) => entry.workspaceId !== workspace.id,
+              ),
+              { workspaceId: workspace.id, view: next },
+            ],
+          },
+          { rollbackOnError: true },
+        );
+      } catch {
+        notify.error({
+          title: t["com.myoxus.templates.library.title"](),
+          message: t["com.myoxus.database.view.update-failed"](),
+        });
+      }
+    },
+    [catalogView, catalogViews, t, updatePreferences, workspace.id],
+  );
+  return { catalogView, changeCatalogView };
+}
+
 function TemplateCatalogHeader() {
   const t = useI18n();
   const canCreate = useGuard("Workspace_CreateDoc");
   const docsService = useService(DocsService);
   const workbench = useService(WorkbenchService).workbench;
   const location = useLiveData(useService(ViewService).view.location$);
-  const state = parseTemplateCatalogRouteState(
-    new URLSearchParams(location.search),
+  const params = useMemo(
+    () => new URLSearchParams(location.search),
+    [location.search],
   );
+  const state = parseTemplateCatalogRouteState(params);
+  const assistantRoute = parseAssistantLibraryRoute(params);
+  const { catalogView, changeCatalogView } = useTemplateCatalogViewMode();
   const createLabel =
     t[
       state.type === "building-blocks"
@@ -322,6 +366,27 @@ function TemplateCatalogHeader() {
   return (
     <WorkbenchHeaderFrame
       data-myoxus-ui-role="template-catalog-header-frame"
+      left={
+        assistantRoute.kind === "none" && state.type === "documents" ? (
+          <ViewSwitcher<"list" | "gallery">
+            aria-label={t["com.myoxus.templates.library.title"]()}
+            value={catalogView}
+            onChange={(value) => void changeCatalogView(value)}
+            items={[
+              {
+                value: "list",
+                label: t["com.myoxus.all-docs.view.list"](),
+                icon: <AllDocsListViewIcon />,
+              },
+              {
+                value: "gallery",
+                label: t["com.myoxus.database.view.gallery"](),
+                icon: <AllDocsGridViewIcon />,
+              },
+            ]}
+          />
+        ) : undefined
+      }
       title={
         <WorkbenchHeaderTitle>
           {t["com.myoxus.templates.library.title"]()}
@@ -329,16 +394,18 @@ function TemplateCatalogHeader() {
       }
       right={
         canCreate ? (
-          <IconButton
+          <Button
             ref={triggerRef}
             data-testid="template-catalog-create"
-            icon={<PlusIcon />}
-            aria-label={createLabel}
+            prefix={<PlusIcon />}
+            variant="primary"
             aria-busy={pending}
-            tooltip={createLabel}
+            loading={pending}
             disabled={pending}
             onClick={() => void createTemplate()}
-          />
+          >
+            {createLabel}
+          </Button>
         ) : null
       }
     />
@@ -1133,34 +1200,7 @@ export function TemplateCatalogInventoryContent({
   );
   const state = picker?.state ?? routeState;
   const workspace = useService(WorkspaceService).workspace;
-  const { effectivePreferences, updatePreferences } = useUserPreferences();
-  const catalogViews = effectivePreferences?.templateCatalogViews;
-  const catalogView =
-    catalogViews?.find((entry) => entry.workspaceId === workspace.id)?.view ===
-    "gallery"
-      ? "gallery"
-      : "list";
-  const changeCatalogView = async (next: "list" | "gallery") => {
-    if (next === catalogView) return;
-    try {
-      await updatePreferences(
-        {
-          templateCatalogViews: [
-            ...(catalogViews ?? []).filter(
-              (entry) => entry.workspaceId !== workspace.id,
-            ),
-            { workspaceId: workspace.id, view: next },
-          ],
-        },
-        { rollbackOnError: true },
-      );
-    } catch {
-      notify.error({
-        title: t["com.myoxus.templates.library.title"](),
-        message: t["com.myoxus.database.view.update-failed"](),
-      });
-    }
-  };
+  const { catalogView } = useTemplateCatalogViewMode();
 
   const { refresh, loadMore, rows, suggestions } =
     useTemplateCatalogInventory(state);
@@ -1357,22 +1397,24 @@ export function TemplateCatalogInventoryContent({
   );
 
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
+  const loadMoreContainerRef = useRef<HTMLDivElement | null>(null);
   const restoreMoreFocus = useRef(false);
   useEffect(() => {
     if (suggestions.status === "loading" || !restoreMoreFocus.current) return;
     restoreMoreFocus.current = false;
     const active = document.activeElement;
+    const moreButton =
+      loadMoreContainerRef.current?.querySelector<HTMLButtonElement>("button");
     if (
       active !== document.body &&
-      active !== moreButtonRef.current &&
+      active !== moreButton &&
       active?.isConnected
     )
       return;
     // The last page removes its trigger. Keep keyboard focus in this catalog,
     // but never reclaim it after the user moves to another control mid-read.
     const target =
-      moreButtonRef.current ??
+      moreButton ??
       contentRef.current?.querySelector<HTMLElement>(
         '[role="option"][aria-selected="true"]',
       ) ??
@@ -1382,17 +1424,25 @@ export function TemplateCatalogInventoryContent({
     target?.focus();
   }, [suggestions.hasNextPage, suggestions.status]);
   const loadMoreControl = suggestions.hasNextPage ? (
-    <Button
-      ref={moreButtonRef}
-      loading={suggestions.status === "loading"}
-      onClick={() => {
-        restoreMoreFocus.current =
-          document.activeElement === moreButtonRef.current;
-        void loadMore();
-      }}
-    >
-      {t["com.myoxus.history.confirm-restore-modal.load-more"]()}
-    </Button>
+    <Box ref={loadMoreContainerRef}>
+      <ListPaginationBar
+        mode="loadMore"
+        hasMore={Boolean(suggestions.hasNextPage)}
+        loading={suggestions.status === "loading"}
+        loadMoreLabel={t[
+          "com.myoxus.history.confirm-restore-modal.load-more"
+        ]()}
+        onLoadMore={() => {
+          const moreButton =
+            loadMoreContainerRef.current?.querySelector<HTMLButtonElement>(
+              "button",
+            );
+          restoreMoreFocus.current =
+            Boolean(moreButton) && document.activeElement === moreButton;
+          void loadMore();
+        }}
+      />
+    </Box>
   ) : null;
 
   const content = (
@@ -1408,134 +1458,126 @@ export function TemplateCatalogInventoryContent({
             : t["com.myoxus.templates.library.purpose"]()}
         </MyoxusText>
       ) : null}
-      <Group>
-        {!picker ? (
+      <ListViewToolbar
+        search={
+          <SearchInput
+            autoFocus
+            data-autofocus={picker ? true : undefined}
+            aria-label={
+              state.type === "building-blocks"
+                ? t["com.myoxus.templates.library.blocks.search"]()
+                : t["com.myoxus.templates.library.search"]()
+            }
+            placeholder={
+              state.type === "building-blocks"
+                ? t["com.myoxus.templates.library.blocks.search"]()
+                : t["com.myoxus.templates.library.search"]()
+            }
+            value={state.search}
+            onChange={(value) => updateState({ search: value }, false)}
+          />
+        }
+        scope={
+          !picker ? (
+            <MyoxusSegmentedControl
+              layout="inline"
+              aria-label={t["com.myoxus.templates.library.type.label"]()}
+              data={[
+                {
+                  value: "documents",
+                  label: t["com.myoxus.templates.library.type.documents"](),
+                },
+                {
+                  value: "building-blocks",
+                  label:
+                    t["com.myoxus.templates.library.type.building-blocks"](),
+                },
+              ]}
+              value={state.type}
+              onChange={(value) =>
+                updateState({ type: value as TemplateCatalogType, tag: null })
+              }
+            />
+          ) : undefined
+        }
+        filters={
+          <>
+            {state.type === "building-blocks" ? (
+              <Select
+                contentSized
+                aria-label={t["com.myoxus.templates.library.work-area.label"]()}
+                data={[
+                  {
+                    value: "",
+                    label: t["com.myoxus.templates.library.work-area.all"](),
+                  },
+                  ...workAreas,
+                ]}
+                value={state.tag ?? ""}
+                onChange={(value) => updateState({ tag: value || null })}
+              />
+            ) : null}
+            <Select
+              contentSized
+              aria-label={t["com.myoxus.templates.library.origin.filter"]()}
+              data={[
+                {
+                  value: "all",
+                  label: t["com.myoxus.templates.library.origin.all"](),
+                },
+                {
+                  value: "builtin",
+                  label: t["com.myoxus.templates.library.origin.builtin"](),
+                },
+                {
+                  value: "imported",
+                  label: t["com.myoxus.templates.library.origin.imported"](),
+                },
+                {
+                  value: "custom",
+                  label: t["com.myoxus.templates.library.origin.custom"](),
+                },
+                {
+                  value: "unknown",
+                  label: t["com.myoxus.templates.library.origin.unknown"](),
+                },
+              ]}
+              value={state.origin}
+              onChange={(value) =>
+                value && updateState({ origin: value as TemplateCatalogOrigin })
+              }
+            />
+          </>
+        }
+        sort={
           <Select
             contentSized
-            aria-label={t["com.myoxus.templates.library.type.label"]()}
+            aria-label={t["com.myoxus.templates.library.sort.label"]()}
             data={[
               {
-                value: "documents",
-                label: t["com.myoxus.templates.library.type.documents"](),
+                value: "name-asc",
+                label: t["com.myoxus.templates.library.sort.name-asc"](),
               },
               {
-                value: "building-blocks",
-                label: t["com.myoxus.templates.library.type.building-blocks"](),
+                value: "name-desc",
+                label: t["com.myoxus.templates.library.sort.name-desc"](),
+              },
+              {
+                value: "updated-desc",
+                label: t["com.myoxus.templates.library.sort.updated-desc"](),
+              },
+              {
+                value: "updated-asc",
+                label: t["com.myoxus.templates.library.sort.updated-asc"](),
               },
             ]}
-            value={state.type}
+            value={state.sort}
             onChange={(value) =>
-              updateState({ type: value as TemplateCatalogType, tag: null })
+              value && updateState({ sort: value as TemplateCatalogSort })
             }
           />
-        ) : null}
-        <MyoxusTextInput
-          autoFocus
-          data-autofocus={picker ? true : undefined}
-          aria-label={
-            state.type === "building-blocks"
-              ? t["com.myoxus.templates.library.blocks.search"]()
-              : t["com.myoxus.templates.library.search"]()
-          }
-          placeholder={
-            state.type === "building-blocks"
-              ? t["com.myoxus.templates.library.blocks.search"]()
-              : t["com.myoxus.templates.library.search"]()
-          }
-          value={state.search}
-          onChange={(value) => updateState({ search: value }, false)}
-        />
-        {state.type === "building-blocks" ? (
-          <Select
-            contentSized
-            aria-label={t["com.myoxus.templates.library.work-area.label"]()}
-            data={[
-              {
-                value: "",
-                label: t["com.myoxus.templates.library.work-area.all"](),
-              },
-              ...workAreas,
-            ]}
-            value={state.tag ?? ""}
-            onChange={(value) => updateState({ tag: value || null })}
-          />
-        ) : null}
-        <Select
-          contentSized
-          aria-label={t["com.myoxus.templates.library.origin.filter"]()}
-          data={[
-            {
-              value: "all",
-              label: t["com.myoxus.templates.library.origin.all"](),
-            },
-            {
-              value: "builtin",
-              label: t["com.myoxus.templates.library.origin.builtin"](),
-            },
-            {
-              value: "imported",
-              label: t["com.myoxus.templates.library.origin.imported"](),
-            },
-            {
-              value: "custom",
-              label: t["com.myoxus.templates.library.origin.custom"](),
-            },
-            {
-              value: "unknown",
-              label: t["com.myoxus.templates.library.origin.unknown"](),
-            },
-          ]}
-          value={state.origin}
-          onChange={(value) =>
-            value && updateState({ origin: value as TemplateCatalogOrigin })
-          }
-        />
-        <Select
-          contentSized
-          aria-label={t["com.myoxus.templates.library.sort.label"]()}
-          data={[
-            {
-              value: "name-asc",
-              label: t["com.myoxus.templates.library.sort.name-asc"](),
-            },
-            {
-              value: "name-desc",
-              label: t["com.myoxus.templates.library.sort.name-desc"](),
-            },
-            {
-              value: "updated-desc",
-              label: t["com.myoxus.templates.library.sort.updated-desc"](),
-            },
-            {
-              value: "updated-asc",
-              label: t["com.myoxus.templates.library.sort.updated-asc"](),
-            },
-          ]}
-          value={state.sort}
-          onChange={(value) =>
-            value && updateState({ sort: value as TemplateCatalogSort })
-          }
-        />
-        {!picker && state.type === "documents" ? (
-          <ViewSwitcher<"list" | "gallery">
-            aria-label={t["com.myoxus.templates.library.title"]()}
-            value={catalogView}
-            onChange={(value) => void changeCatalogView(value)}
-            items={[
-              {
-                value: "list",
-                label: t["com.myoxus.all-docs.view.list"](),
-                icon: <BulletedListIcon />,
-              },
-              {
-                value: "gallery",
-                label: t["com.myoxus.database.view.gallery"](),
-                icon: <GridIcon />,
-              },
-            ]}
-          />
-        ) : null}
-      </Group>
+        }
+      />
       {!canCreate ? (
         <Alert title={t["com.myoxus.templates.library.readonly"]()} />
       ) : null}

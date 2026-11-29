@@ -1,14 +1,16 @@
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import { useI18n } from "@myoxus/i18n";
 
-import { EmptyLayout } from "./layout";
-import type { UniversalEmptyProps } from "./types";
+import {
+  type WorkspaceEmptyStateProps,
+  WorkspaceEmptySurface,
+} from "./empty-surface";
 
-export const EmptyTags = (props: UniversalEmptyProps) => {
+export const EmptyTags = (props: WorkspaceEmptyStateProps) => {
   const t = useI18n();
 
   return (
-    <EmptyLayout
+    <WorkspaceEmptySurface
       illustrationLight={getArtworkUrl("tags")}
       title={t["com.myoxus.empty.tags.title"]()}
       description={t["com.myoxus.empty.tags.description"]()}

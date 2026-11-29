@@ -1,20 +1,26 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { CollectionRulesService } from "@myoxus/core/modules/collection-rules";
+import { DocsService } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { WorkbenchLink } from "@myoxus/core/modules/workbench";
-import { TagService } from "../service/tag";
 import { useI18n } from "@myoxus/i18n";
 import { DatabaseIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
+import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Badge,
   Button,
   EmptyState,
   EmptyStateTitle,
+  ListPaginationBar,
+  ListViewToolbar,
   Loading,
+  MyoxusText,
   Notice,
+  SearchInput,
+  Select,
   Stack,
   SurfaceList,
   SurfaceListHeader,
@@ -24,8 +30,13 @@ import {
   SurfaceListItemIcon,
   SurfaceListItemMain,
   SurfaceListText,
+  ThemedImg,
 } from "@myoxus/ui-facade";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
+
+import { TagService } from "../service/tag";
+
+type TagUsageSort = "default" | "title-asc" | "title-desc";
 
 export function useTagDocumentIds(tagId: string) {
   const collectionRules = useService(CollectionRulesService);
@@ -100,6 +111,7 @@ export function TagUsageList({
 }) {
   const t = useI18n();
   const documentIds = useTagDocumentIds(tagId);
+  const docsMap = useLiveData(useService(DocsService).list.docsMap$);
   const tagList = useService(TagService).tagList;
   const documents = useLiveData(tagList.documentUsageState$(tagId));
   const database = useLiveData(tagList.databaseUsageState$(tagId));
@@ -110,10 +122,83 @@ export function TagUsageList({
   const hasMore = database.hasMore;
   const empty = documentIds.length === 0 && databaseRows.length === 0;
 
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortOrder, setSortOrder] = useState<TagUsageSort>("default");
+
+  const untitled = t["Untitled"]();
+  const needle = searchQuery.trim().toLocaleLowerCase();
+
+  const filteredDocumentIds = useMemo(() => {
+    const titleOf = (docId: string) =>
+      docsMap.get(docId)?.title$.value?.trim() || untitled;
+    const matched = needle
+      ? documentIds.filter((docId) =>
+          titleOf(docId).toLocaleLowerCase().includes(needle),
+        )
+      : [...documentIds];
+
+    if (sortOrder !== "default") {
+      matched.sort((left, right) => {
+        const cmp = titleOf(left).localeCompare(titleOf(right), t.language, {
+          sensitivity: "base",
+        });
+        if (cmp !== 0) {
+          return sortOrder === "title-desc" ? -cmp : cmp;
+        }
+        return left.localeCompare(right);
+      });
+    }
+    return matched;
+  }, [docsMap, documentIds, needle, sortOrder, t.language, untitled]);
+
+  const filteredDatabaseRows = useMemo(() => {
+    const matched = needle
+      ? databaseRows.filter((usage) =>
+          `${usage.rowTitle}\n${usage.databaseTitle}`
+            .toLocaleLowerCase()
+            .includes(needle),
+        )
+      : [...databaseRows];
+
+    if (sortOrder !== "default") {
+      matched.sort((left, right) => {
+        const cmp = left.rowTitle.localeCompare(right.rowTitle, t.language, {
+          sensitivity: "base",
+        });
+        if (cmp !== 0) {
+          return sortOrder === "title-desc" ? -cmp : cmp;
+        }
+        return `${left.databaseId}:${left.rowId}`.localeCompare(
+          `${right.databaseId}:${right.rowId}`,
+        );
+      });
+    }
+    return matched;
+  }, [databaseRows, needle, sortOrder, t.language]);
+
+  const sortOptions = useMemo(
+    () => [
+      {
+        label: t["com.myoxus.search.results.source-order"](),
+        value: "default",
+      },
+      {
+        label: t["com.myoxus.database.index.sort.title-asc"](),
+        value: "title-asc",
+      },
+      {
+        label: t["com.myoxus.database.index.sort.title-desc"](),
+        value: "title-desc",
+      },
+    ],
+    [t],
+  );
+
   if (
     workspaceId &&
     (documents.status === "loading" || database.status === "loading") &&
-    !error
+    !error &&
+    empty
   ) {
     return (
       <Notice title={t["Loading"]()}>
@@ -121,6 +206,7 @@ export function TagUsageList({
       </Notice>
     );
   }
+
   const errorNotice = error ? (
     <Notice
       title={t["com.myoxus.database.selector.error-title"]()}
@@ -137,9 +223,11 @@ export function TagUsageList({
       </Button>
     </Notice>
   ) : null;
+
   if (empty && !error) {
     return (
       <EmptyState
+        media={<ThemedImg alt="" fluid lightSrc={getArtworkUrl("tags")} />}
         title={
           <EmptyStateTitle>
             {t["com.myoxus.selectPage.empty"]()}
@@ -149,35 +237,85 @@ export function TagUsageList({
     );
   }
 
+  const noVisibleMatches =
+    filteredDocumentIds.length === 0 && filteredDatabaseRows.length === 0;
+
   return (
     <Stack>
       {errorNotice}
-      {documentIds.length > 0 ? (
+      <ListViewToolbar
+        meta={
+          hasMore ? (
+            <MyoxusText tone="secondary" typographySlot="body-small">
+              {t["com.myoxus.common.list.loaded-items-filter-hint"]()}
+            </MyoxusText>
+          ) : undefined
+        }
+        search={
+          <SearchInput
+            aria-label={t["com.myoxus.common.search"]()}
+            onChange={setSearchQuery}
+            placeholder={t["com.myoxus.common.search"]()}
+            value={searchQuery}
+          />
+        }
+        sort={
+          <Select
+            aria-label={t["com.myoxus.database.index.sort.label"]()}
+            data={sortOptions}
+            onChange={(next) => {
+              if (
+                next === "default" ||
+                next === "title-asc" ||
+                next === "title-desc"
+              ) {
+                setSortOrder(next);
+              }
+            }}
+            value={sortOrder}
+          />
+        }
+      />
+      {noVisibleMatches ? (
+        <EmptyState
+          cta={
+            needle ? (
+              <Button onClick={() => setSearchQuery("")} variant="secondary">
+                {t["com.myoxus.database.view.clear-search"]()}
+              </Button>
+            ) : undefined
+          }
+          description={t["com.myoxus.database.index.no-results-description"]()}
+          media={<ThemedImg alt="" fluid lightSrc={getArtworkUrl("search")} />}
+          title={t["com.myoxus.cmdk.no-results"]()}
+        />
+      ) : null}
+      {filteredDocumentIds.length > 0 ? (
         <SurfaceList label={t["com.myoxus.workspace-pages.kind.documents"]()}>
           <SurfaceListHeader density="section">
             <SurfaceListHeaderTitle typographySlot="label-compact">
               {t["com.myoxus.workspace-pages.kind.documents"]()}
             </SurfaceListHeaderTitle>
             <Badge surface="floating" tone="neutral">
-              {documentIds.length}
+              {filteredDocumentIds.length}
             </Badge>
           </SurfaceListHeader>
-          {documentIds.map((docId) => (
+          {filteredDocumentIds.map((docId) => (
             <TagDocumentUsageRow key={docId} docId={docId} />
           ))}
         </SurfaceList>
       ) : null}
-      {databaseRows.length > 0 ? (
+      {filteredDatabaseRows.length > 0 ? (
         <SurfaceList label={t["com.myoxus.workspace-pages.kind.databases"]()}>
           <SurfaceListHeader density="section">
             <SurfaceListHeaderTitle typographySlot="label-compact">
               {t["com.myoxus.workspace-pages.kind.databases"]()}
             </SurfaceListHeaderTitle>
             <Badge surface="floating" tone="neutral">
-              {databaseRows.length}
+              {filteredDatabaseRows.length}
             </Badge>
           </SurfaceListHeader>
-          {databaseRows.map((usage) => (
+          {filteredDatabaseRows.map((usage) => (
             <SurfaceListItemFrame
               key={`${usage.databaseId}:${usage.rowId}`}
               component={WorkbenchLink}
@@ -205,17 +343,15 @@ export function TagUsageList({
               </SurfaceListItem>
             </SurfaceListItemFrame>
           ))}
-          {hasMore ? (
-            <Button
-              loading={Boolean(loadingMore)}
-              onClick={loadMore}
-              variant="secondary"
-            >
-              {t["com.myoxus.database.load-more"]()}
-            </Button>
-          ) : null}
         </SurfaceList>
       ) : null}
+      <ListPaginationBar
+        hasMore={hasMore}
+        loadMoreLabel={t["com.myoxus.database.load-more"]()}
+        loading={loadingMore}
+        mode="loadMore"
+        onLoadMore={loadMore}
+      />
     </Stack>
   );
 }

@@ -119,7 +119,7 @@ import { LinkedDocViewExtension } from "../../widgets/linked-doc/extension";
 import { RemoteSelectionViewExtension } from "../../widgets/remote-selection/view";
 import { ScrollAnchoringViewExtension } from "../../widgets/scroll-anchoring/view";
 import { SlashMenuViewExtension } from "../../widgets/slash-menu/extension";
-import { ToolbarViewExtension } from "../../widgets/toolbar/view";
+import { ToolbarViewExtension } from "../../widgets/toolbar/extension";
 import { ViewportOverlayViewExtension } from "../../widgets/viewport-overlay/view";
 import { describe, expect, test } from "vitest";
 

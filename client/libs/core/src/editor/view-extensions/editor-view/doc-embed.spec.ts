@@ -29,7 +29,7 @@ import { MemoryRouter } from "react-router";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { JournalService } from "@myoxus/core/modules/journal";
-import { PeekViewService } from "@myoxus/core/modules/peek-view/services/peek-view";
+import { PeekViewService } from "@myoxus/core/modules/peek-view";
 import {
   MyoxusPageReference,
   MyoxusSharedPageReference,
@@ -48,7 +48,8 @@ vi.mock("@myoxus/core/modules/workbench", async (original) => ({
   ...(await original<typeof import("@myoxus/core/modules/workbench")>()),
   WorkbenchLink: (await import("react-router")).Link,
 }));
-vi.mock("@myoxus/core/modules/peek-view/view/modal-container", () => ({
+vi.mock("@myoxus/core/modules/peek-view", async (original) => ({
+  ...(await original<typeof import("@myoxus/core/modules/peek-view")>()),
   useInsidePeekView: () => false,
 }));
 

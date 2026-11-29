@@ -11240,5 +11240,21 @@
   "com.myoxus.editor.drag-preview.image": "Image block",
   "com.myoxus.editor.drag-preview.note": "Note block",
   "com.myoxus.editor.drag-preview.frame": "Frame block",
-  "com.myoxus.editor.drag-preview.embed": "Embed block"
+  "com.myoxus.editor.drag-preview.embed": "Embed block",
+  "com.myoxus.media-lightbox.rotate": "Rotate",
+  "com.myoxus.media-lightbox.copy-to-clipboard": "Copy to clipboard",
+  "com.myoxus.media-lightbox.copy-failed": "Failed to copy image to clipboard.",
+  "com.myoxus.comment.attachment.add": "Add attachment",
+  "com.myoxus.comment.attachment.download-failed": "Failed to download attachment",
+  "com.myoxus.comment.attachment.downloading": "The attachment is being downloaded...",
+  "com.myoxus.comment.attachment.fallback-name": "Attachment",
+  "com.myoxus.comment.attachment.file-fallback": "File",
+  "com.myoxus.comment.attachment.image-numbered": "Image {{index}}",
+  "com.myoxus.comment.attachment.image-preview-unavailable": "Image attachment preview unavailable",
+  "com.myoxus.comment.attachment.remove": "Remove {{name}}",
+  "com.myoxus.comment.attachment.retry-upload": "Retry upload {{name}}",
+  "com.myoxus.comment.attachment.upload-failed": "Upload failed",
+  "com.myoxus.comment.attachment.upload-failed-description": "Failed to upload attachment",
+  "com.myoxus.comment.composer.submit": "Submit comment",
+  "com.myoxus.common.list.loaded-items-filter-hint": "Showing matches from loaded items"
 }

@@ -105,7 +105,7 @@ export function EmptyTrashState() {
       centerContent
       data-myoxus-ui-role="trash-empty-state-rail"
       fill
-      width="data"
+      width="wide"
     >
       <UI.EmptyState
         data-myoxus-ui-role="trash-empty-state"
@@ -188,6 +188,11 @@ export function TrashPage() {
   const isOwner = useLiveData(perm.isOwner$);
   const canManage = Boolean(isAdmin || isOwner);
   const trashRecords = useLiveData(svc.docsService.list.trashDocs$);
+  const docsMap = useLiveData(svc.docsService.list.docsMap$);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [rawGroups, setRawGroups] = useState<
+    Array<{ items: string[]; key: string }>
+  >([]);
   const docIds = useMemo(
     () => [...new Set(trashRecords.map((r) => r.id))],
     [trashRecords],
@@ -205,9 +210,48 @@ export function TrashPage() {
         ],
         orderBy: { desc: true, key: "updatedAt", type: "system" },
       })
-      .subscribe(({ groups }) => ctx.groups$.next(groups));
+      .subscribe(({ groups }) => setRawGroups(groups));
     return () => sub.unsubscribe();
-  }, [ctx.groups$, svc.collectionRulesService]);
+  }, [svc.collectionRulesService]);
+
+  const untitled = t["Untitled"]();
+  const needle = searchQuery.trim().toLocaleLowerCase();
+
+  const filteredDocGroups = useMemo(() => {
+    if (!needle) return rawGroups;
+    return rawGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((docId) =>
+          (docsMap.get(docId)?.title$.value?.trim() || untitled)
+            .toLocaleLowerCase()
+            .includes(needle),
+        ),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [docsMap, needle, rawGroups, untitled]);
+
+  const filteredDocCount = useMemo(
+    () => filteredDocGroups.reduce((sum, group) => sum + group.items.length, 0),
+    [filteredDocGroups],
+  );
+
+  const filteredTrashedDbs = useMemo(
+    () =>
+      needle
+        ? {
+            ...trashedDbs,
+            records: trashedDbs.records.filter((db) =>
+              db.title.toLocaleLowerCase().includes(needle),
+            ),
+          }
+        : trashedDbs,
+    [needle, trashedDbs],
+  );
+
+  useEffect(() => {
+    ctx.groups$.next(filteredDocGroups);
+  }, [ctx.groups$, filteredDocGroups]);
   useEffect(() => {
     if (!routeActive) return;
     const gc = svc.globalContextService.globalContext;
@@ -321,15 +365,58 @@ export function TrashPage() {
               data-myoxus-ui-role="trash-page-body"
               data-testid="trash-page-body"
               scroll
-              width="data"
+              width="wide"
             >
               <UI.Stack>
-                {docIds.length > 0 ? (
+                <UI.ListViewToolbar
+                  meta={
+                    needle ? (
+                      <UI.MyoxusText
+                        tone="secondary"
+                        typographySlot="body-small"
+                      >
+                        {new Intl.NumberFormat(t.language).format(
+                          filteredDocCount + filteredTrashedDbs.records.length,
+                        )}
+                      </UI.MyoxusText>
+                    ) : undefined
+                  }
+                  search={
+                    <UI.SearchInput
+                      aria-label={t["com.myoxus.common.search"]()}
+                      onChange={setSearchQuery}
+                      placeholder={t["com.myoxus.common.search"]()}
+                      value={searchQuery}
+                    />
+                  }
+                />
+                {needle &&
+                filteredDocCount === 0 &&
+                filteredTrashedDbs.records.length === 0 ? (
+                  <UI.EmptyState
+                    cta={
+                      <UI.Button
+                        onClick={() => setSearchQuery("")}
+                        variant="secondary"
+                      >
+                        {t["com.myoxus.database.view.clear-search"]()}
+                      </UI.Button>
+                    }
+                    description={t[
+                      "com.myoxus.database.index.no-results-description"
+                    ]()}
+                    title={t["com.myoxus.cmdk.no-results"]()}
+                  />
+                ) : null}
+                {filteredDocCount > 0 ? (
                   <UI.Stack>
                     <UI.SurfaceListHeader density="section">
                       <UI.SurfaceListHeaderTitle typographySlot="label-compact">
                         {t["com.myoxus.workspace-pages.kind.documents"]()}
                       </UI.SurfaceListHeaderTitle>
+                      <UI.Badge surface="floating" tone="neutral">
+                        {filteredDocCount}
+                      </UI.Badge>
                     </UI.SurfaceListHeader>
                     <DocsExplorer
                       disableMultiDelete={!canManage}
@@ -343,7 +430,7 @@ export function TrashPage() {
                 {serverWsId ? (
                   <TrashDatabaseList
                     canManage={canManage}
-                    loadState={trashedDbs}
+                    loadState={filteredTrashedDbs}
                     retry={trashedDbs.retry}
                     workspaceId={serverWsId}
                   />

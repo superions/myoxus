@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { fitToPage } from "./utils";
+import { fitToPage } from "./geometry";
 
 describe("fitToPage", () => {
   test("preserves the page ratio inside a valid viewport", () => {

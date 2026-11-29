@@ -79,9 +79,16 @@ const CollectionRow = memo(function CollectionRow({
   );
 });
 
-export const CollectionList = () => {
+export const CollectionList = ({
+  collections: providedCollections,
+}: {
+  collections?: readonly Collection[];
+} = {}) => {
   const t = useI18n();
-  const collections = useLiveData(useService(CollectionService).collections$);
+  const storeCollections = useLiveData(
+    useService(CollectionService).collections$,
+  );
+  const rows = providedCollections ?? Array.from(storeCollections.values());
 
   return (
     <TableScrollContainer containInlineSize>
@@ -97,7 +104,7 @@ export const CollectionList = () => {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {Array.from(collections.values()).map((collection) => (
+          {rows.map((collection) => (
             <CollectionRow key={collection.id} collection={collection} />
           ))}
         </TableBody>

@@ -26,9 +26,12 @@ vi.mock("@myoxus/i18n", () => ({
     }) as any,
 }));
 
-vi.mock("./utils", () => ({ download: mocks.download }));
+vi.mock("./attachment-actions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./attachment-actions")>();
+  return { ...actual, download: mocks.download };
+});
 
-import { AttachmentWorkbenchHeader, Titlebar } from "./viewer";
+import { AttachmentWorkbenchHeader, Titlebar } from "./shell";
 
 const model = {} as AttachmentBlockModel;
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
-import { InlineMemberList } from "@myoxus/core/components/member-selector/inline-member-list";
+import { InlineMemberList } from "@myoxus/core/components/member-selector";
 import { DatabaseFieldKind } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { Badge, Group, MyoxusText } from "@myoxus/ui-facade";

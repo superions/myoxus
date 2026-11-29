@@ -14,7 +14,7 @@ import type {
   DocListPropertyProps,
   GroupHeaderProps,
 } from "../explorer/pages-view/explorer-model";
-import type { PropertyValueProps } from "../properties/types";
+import type { PropertyValueProps } from "../properties";
 
 type IconFC = FC<SVGProps<SVGSVGElement>>;
 type Opt = readonly [string, I18nString, string?];

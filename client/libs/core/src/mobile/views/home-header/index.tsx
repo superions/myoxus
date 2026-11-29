@@ -1,4 +1,4 @@
-import { NotificationList } from "@myoxus/core/components/notification/list";
+import { NotificationList } from "@myoxus/core/components/notification";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { NotificationCountService } from "@myoxus/core/modules/notification";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";

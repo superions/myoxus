@@ -39,6 +39,7 @@ import {
   Grid,
   Group,
   IconButton,
+  ListPaginationBar,
   Loading,
   NavLink,
   Modal,
@@ -46,7 +47,6 @@ import {
   MyoxusTitle,
   notify,
   PageContentRail,
-  Pagination,
   Stack,
   SettingsNotice,
   Text,
@@ -330,7 +330,7 @@ export const WorkspaceOverview = () => {
           fill
           scroll
           spacious
-          width="content"
+          width="data"
           data-testid="workspace-overview"
         >
           <Stack>
@@ -512,22 +512,32 @@ export const WorkspaceOverview = () => {
                       workspaceId={workspaceId}
                     />
                   ) : (
-                    <MyoxusText tone="secondary">
-                      {t["com.myoxus.workspace-overview.documents.empty"]()}
-                    </MyoxusText>
+                    <EmptyState
+                      media={
+                        <ThemedImg
+                          alt=""
+                          fluid
+                          lightSrc={getArtworkUrl("documents")}
+                        />
+                      }
+                      title={t[
+                        "com.myoxus.workspace-overview.documents.empty"
+                      ]()}
+                    />
                   )}
                   {page.documentCount > page.limit ? (
-                    <Pagination
-                      totalCount={page.documentCount}
+                    <ListPaginationBar
                       countPerPage={page.limit}
-                      pageNum={Math.floor(page.offset / page.limit)}
                       disabled={reading}
+                      mode="pages"
                       onPageChange={(skip) => {
                         const next = new URLSearchParams(params);
                         if (skip) next.set("offset", String(skip));
                         else next.delete("offset");
                         setParams(next);
                       }}
+                      pageNum={Math.floor(page.offset / page.limit)}
+                      totalCount={page.documentCount}
                     />
                   ) : null}
                 </Stack>

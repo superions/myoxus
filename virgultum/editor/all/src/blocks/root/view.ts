@@ -16,7 +16,7 @@ import { SlashMenuConfigExtension } from "@virgultum/core/slash-menu";
 import { formattingSlashMenuConfig } from "./configs/slash-menu";
 
 import { PageClipboard, ReadOnlyClipboard } from "./clipboard";
-import { builtinToolbarConfig } from "./configs/toolbar";
+import { builtinToolbarConfig } from "./configs/root-toolbar";
 import { EdgelessClipboardController, EdgelessRootService } from "./edgeless";
 import { EdgelessElementToolbarExtension } from "./edgeless/configs/toolbar";
 import { EdgelessLocker } from "./edgeless/edgeless-root-spec";

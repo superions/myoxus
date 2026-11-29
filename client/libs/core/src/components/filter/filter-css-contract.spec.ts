@@ -30,12 +30,8 @@ describe("Core filter facade migration contract", () => {
     }
 
     for (const sourceFile of [
-      `${filterRoot}/add-filter.tsx`,
-      `${filterRoot}/filter.tsx`,
-      `${filterRoot}/filters.tsx`,
-      `${filterRoot}/conditions/condition.tsx`,
-      `${filterRoot}/conditions/unknown.tsx`,
-      `${filterRoot}/filter-value-menu.tsx`,
+      `${filterRoot}/filter-builder.tsx`,
+      `${filterRoot}/filter-conditions.tsx`,
     ]) {
       const source = read(sourceFile);
 
@@ -50,27 +46,22 @@ describe("Core filter facade migration contract", () => {
   });
 
   test("routes filter chrome through shared facade roles", () => {
-    const addFilter = read(`${filterRoot}/add-filter.tsx`);
-    const filter = read(`${filterRoot}/filter.tsx`);
-    const filters = read(`${filterRoot}/filters.tsx`);
-    const condition = read(`${filterRoot}/conditions/condition.tsx`);
-    const filterValueMenu = read(`${filterRoot}/filter-value-menu.tsx`);
+    const builder = read(`${filterRoot}/filter-builder.tsx`);
+    const conditions = read(`${filterRoot}/filter-conditions.tsx`);
 
-    expect(filters).toContain("FilterBar");
-    expect(filter).toContain("FilterChip");
-    expect(filter).toContain("IconButton");
-    expect(filter).not.toMatch(/<div[^>]+onClick=\{onDelete\}/);
-    expect(addFilter).toContain("MenuDetailRow");
-    expect(addFilter).toContain("MenuInlineText");
-    expect(addFilter).toContain('panelWidth: "default"');
-    expect(addFilter).toContain(
-      'data-myoxus-ui-role="filter-menu-favorite-option"',
-    );
-    expect(condition).toContain("FilterChipSegment");
-    expect(condition).toContain("FilterChipTrigger");
-    expect(condition).toContain("FilterChipValueSlot");
-    expect(filterValueMenu).toContain("FilterChipTrigger");
-    expect(filterValueMenu).not.toContain("alignOffset");
+    expect(builder).toContain("FilterBar");
+    expect(builder).toContain("FilterChip");
+    expect(builder).toContain("IconButton");
+    expect(builder).not.toMatch(/<div[^>]+onClick=\{onDelete\}/);
+    expect(builder).toContain("MenuDetailRow");
+    expect(builder).toContain("MenuInlineText");
+    expect(builder).toContain('panelWidth: "default"');
+    expect(builder).toContain('"filter-menu-favorite-option"');
+    expect(builder).toContain("data-myoxus-ui-role={preset.role}");
+    expect(conditions).toContain("FilterChipSegment");
+    expect(conditions).toContain("FilterChipTrigger");
+    expect(conditions).toContain("FilterChipValueSlot");
+    expect(conditions).not.toContain("alignOffset");
   });
 
   test("keeps all-docs filter creation separate from saved-filter shortcuts", () => {
@@ -132,11 +123,14 @@ describe("Core filter facade migration contract", () => {
     expect(savedFilters).not.toContain("className={styles");
     expect(savedFilters).not.toContain('role="button"');
     expect(savedFilters).not.toContain('size="16"');
+    expect(savedFilters).toContain("ListViewToolbar");
+    expect(savedFilters).toContain("SearchInput");
+    expect(savedFilters).toContain("MyoxusSegmentedControl");
+    expect(savedFilters).toContain('data-myoxus-ui-role="all-docs-scope"');
     expect(savedFilters).toContain("FilterBar");
     expect(savedFilters).toContain("FilterChip");
     expect(savedFilters).toContain("FilterChipTrigger");
     expect(savedFilters).toContain('data-myoxus-ui-role="saved-filter-bar"');
     expect(savedFilters).not.toContain("wrap={false}");
-    expect(savedFilters).toContain("<FilterBarSpacer />");
   });
 });

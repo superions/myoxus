@@ -23,9 +23,11 @@ import {
   EmptyStateTitle,
   Group,
   IconButton,
+  ListViewToolbar,
   Loading,
-  MyoxusTextInput,
+  MyoxusSegmentedControl,
   PageContentRail,
+  SearchInput,
   Select,
   Stack,
   SurfaceList,
@@ -46,7 +48,6 @@ import {
   type TagColorRole,
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
-  ViewSwitcher,
 } from "@myoxus/ui-facade";
 import type { MouseEvent, ReactNode } from "react";
 import { useCallback, useMemo, useState } from "react";
@@ -179,12 +180,9 @@ function TagCatalogHeader({ onCreate }: { onCreate: () => void }) {
       title={<WorkbenchHeaderTitle>{t["Tags"]()}</WorkbenchHeaderTitle>}
       right={
         canCreateTag && state.status === "ready" ? (
-          <IconButton
-            icon={<PlusIcon />}
-            aria-label={t["com.myoxus.rootAppSidebar.tags.new-tag"]()}
-            tooltip={t["com.myoxus.rootAppSidebar.tags.new-tag"]()}
-            onClick={onCreate}
-          />
+          <Button onClick={onCreate} prefix={<PlusIcon />} variant="primary">
+            {t["com.myoxus.rootAppSidebar.tags.new-tag"]()}
+          </Button>
         ) : null
       }
     />
@@ -402,7 +400,13 @@ function CompactCatalogRows({
   );
 }
 
-function TagCatalogContent({ compact }: { compact: boolean }) {
+function TagCatalogContent({
+  compact,
+  onCreate,
+}: {
+  compact: boolean;
+  onCreate?: () => void;
+}) {
   const t = useI18n();
   const { error, isLoading, mutate, rows } = useTagCatalog();
   const [search, setSearch] = useState("");
@@ -425,66 +429,71 @@ function TagCatalogContent({ compact }: { compact: boolean }) {
   return (
     <PageContentRail fill scroll spacious width="wide">
       <Stack>
-        <Group justify="space-between">
-          <Group>
-            <MyoxusTextInput
-              aria-label={t["com.myoxus.tags.catalog.search.label"]()}
-              placeholder={t["com.myoxus.tags.catalog.search.label"]()}
-              value={search}
-              onChange={setSearch}
-            />
-            <ViewSwitcher<TagCatalogStatus>
+        <ListViewToolbar
+          scope={
+            <MyoxusSegmentedControl
               aria-label={t["com.myoxus.tags.catalog.filter.label"]()}
-              items={[
+              data={[
                 {
-                  value: "active",
                   label: t["com.myoxus.tags.status.active"](),
+                  value: "active",
                 },
                 {
-                  value: "archived",
                   label: t["com.myoxus.tags.status.archived"](),
+                  value: "archived",
                 },
                 {
-                  value: "all",
                   label: t["com.myoxus.tags.catalog.filter.all"](),
+                  value: "all",
                 },
               ]}
-              onChange={setStatus}
+              layout="inline"
+              onChange={(value) => setStatus(value as TagCatalogStatus)}
               value={status}
             />
-          </Group>
-          <Select
-            aria-label={t["com.myoxus.tags.catalog.sort.label"]()}
-            data={[
-              {
-                value: "name-asc",
-                label: t["com.myoxus.tags.catalog.sort.name-asc"](),
-              },
-              {
-                value: "name-desc",
-                label: t["com.myoxus.tags.catalog.sort.name-desc"](),
-              },
-              {
-                value: "updated-desc",
-                label: t["com.myoxus.tags.catalog.sort.updated-desc"](),
-              },
-              {
-                value: "updated-asc",
-                label: t["com.myoxus.tags.catalog.sort.updated-asc"](),
-              },
-              {
-                value: "usage-desc",
-                label: t["com.myoxus.tags.catalog.sort.usage-desc"](),
-              },
-              {
-                value: "usage-asc",
-                label: t["com.myoxus.tags.catalog.sort.usage-asc"](),
-              },
-            ]}
-            onChange={(value) => value && setSort(value as TagCatalogSort)}
-            value={sort}
-          />
-        </Group>
+          }
+          search={
+            <SearchInput
+              aria-label={t["com.myoxus.tags.catalog.search.label"]()}
+              onChange={setSearch}
+              placeholder={t["com.myoxus.tags.catalog.search.label"]()}
+              value={search}
+            />
+          }
+          sort={
+            <Select
+              aria-label={t["com.myoxus.tags.catalog.sort.label"]()}
+              data={[
+                {
+                  label: t["com.myoxus.tags.catalog.sort.name-asc"](),
+                  value: "name-asc",
+                },
+                {
+                  label: t["com.myoxus.tags.catalog.sort.name-desc"](),
+                  value: "name-desc",
+                },
+                {
+                  label: t["com.myoxus.tags.catalog.sort.updated-desc"](),
+                  value: "updated-desc",
+                },
+                {
+                  label: t["com.myoxus.tags.catalog.sort.updated-asc"](),
+                  value: "updated-asc",
+                },
+                {
+                  label: t["com.myoxus.tags.catalog.sort.usage-desc"](),
+                  value: "usage-desc",
+                },
+                {
+                  label: t["com.myoxus.tags.catalog.sort.usage-asc"](),
+                  value: "usage-asc",
+                },
+              ]}
+              onChange={(value) => value && setSort(value as TagCatalogSort)}
+              value={sort}
+            />
+          }
+        />
         {viewState.showError ? (
           <Alert title={t["com.myoxus.tags.catalog.load-failed"]()}>
             <Button variant="secondary" onClick={revalidate}>
@@ -496,6 +505,27 @@ function TagCatalogContent({ compact }: { compact: boolean }) {
           <Loading data-testid="tag-catalog-loading" />
         ) : viewState.body === "empty" || viewState.body === "no-results" ? (
           <EmptyState
+            cta={
+              viewState.body === "no-results" ? (
+                <Button
+                  onClick={() => {
+                    setSearch("");
+                    setStatus("active");
+                  }}
+                  variant="secondary"
+                >
+                  {t["com.myoxus.templates.library.clear-filters"]()}
+                </Button>
+              ) : onCreate ? (
+                <Button
+                  onClick={onCreate}
+                  prefix={<PlusIcon />}
+                  variant="primary"
+                >
+                  {t["com.myoxus.rootAppSidebar.tags.new-tag"]()}
+                </Button>
+              ) : undefined
+            }
             media={
               <ThemedImg
                 fluid
@@ -539,6 +569,8 @@ export function TagCatalogPage({
   const tagService = useService(TagService);
   const commands = useWorkspaceTagCommands();
   const colors = useWorkspaceTagColorOptions();
+  const canCreateTag = useGuard("Workspace_CreateDoc");
+  const catalogState = useLiveData(tagService.tagList.catalogState$);
   const [createOpen, setCreateOpen] = useState(false);
   const [createColor, setCreateColor] = useState<TagColorRole>("tag.grey");
   const createTagDraft = useMemo(
@@ -576,6 +608,15 @@ export function TagCatalogPage({
         />
       </>
     ),
-    content: <TagCatalogContent compact={compact} />,
+    content: (
+      <TagCatalogContent
+        compact={compact}
+        onCreate={
+          canCreateTag && catalogState.status === "ready"
+            ? handleCreate
+            : undefined
+        }
+      />
+    ),
   });
 }

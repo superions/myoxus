@@ -62,12 +62,9 @@ vi.mock("@virgultum/editor/shared/consts", () => ({
   EMBED_CARD_HEIGHT: { pdf: 759 },
 }));
 
-vi.mock(
-  "@myoxus/core/editor/attachment-viewer/attachment-embed-preview",
-  () => ({
-    AttachmentEmbedPreview: () => null,
-  }),
-);
+vi.mock("@myoxus/core/editor/attachment-viewer", () => ({
+  AttachmentEmbedPreview: () => null,
+}));
 
 import { patchForPDFEmbedView } from "../editor/view-extensions/pdf/pdf-view";
 

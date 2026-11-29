@@ -2,7 +2,7 @@ import type { FilterParams } from "@myoxus/core/modules/collection-rules";
 import { useI18n } from "@myoxus/i18n";
 import { MenuItem, MyoxusText } from "@myoxus/ui-facade";
 
-import { FilterValueMenu } from "../filter/filter-value-menu";
+import { FilterValueMenu } from "../filter";
 
 const PAGE_KIND_VALUES = ["all", "document", "database"] as const;
 type PageKindValue = (typeof PAGE_KIND_VALUES)[number];

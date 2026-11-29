@@ -1,0 +1,37 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { PeekViewService } from "@myoxus/core/modules/peek-view";
+import { useServiceOptional } from "@myoxus/infra";
+import { useCallback } from "react";
+
+import { classifyAttachment } from "./attachment-actions";
+import { AudioBlockEmbedded } from "./audio/audio-player-block";
+import type { AttachmentEmbedPreviewProps } from "./contracts";
+import { PDFViewerEmbedded } from "./pdf/viewer";
+
+/**
+ * Dispatches embedded attachment blocks inside page or edgeless views to the
+ * matching AGPL inline preview (PDF or Audio).
+ */
+export function AttachmentEmbedPreview({ model }: AttachmentEmbedPreviewProps) {
+  const peekView = useServiceOptional(PeekViewService)?.peekView;
+  const openInPeek = useCallback(() => {
+    if (!peekView) return;
+    void peekView.open({ element: model });
+  }, [model, peekView]);
+
+  const kind = classifyAttachment(model);
+  if (kind === "pdf") {
+    return (
+      <PDFViewerEmbedded
+        model={model}
+        onOpenPeek={peekView ? openInPeek : undefined}
+      />
+    );
+  }
+  if (kind === "audio") {
+    return <AudioBlockEmbedded model={model} />;
+  }
+  return null;
+}

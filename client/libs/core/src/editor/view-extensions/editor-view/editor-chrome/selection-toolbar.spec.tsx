@@ -11,7 +11,7 @@ import {
   presentToolbarActions,
   ToolbarContext,
 } from "@virgultum/core/services";
-import { createHighlightActionGroup } from "../../../../../../../../virgultum/editor/all/src/blocks/root/configs/toolbar";
+import { createHighlightActionGroup } from "../../../../../../../../virgultum/editor/all/src/blocks/root/configs/root-toolbar";
 import { signal } from "@preact/signals-core";
 import { afterEach, expect, it, vi } from "vitest";
 import de from "../../../../../../i18n/src/resources/de.json";

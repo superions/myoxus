@@ -40,8 +40,8 @@
         "client/apps/electron",
         "client/apps/electron-renderer"
       ],
-      "pathCount": 5280,
-      "pathSha256": "2581343fd9b413d48cff6daf9e53d7790d51d68fef1550316761daf290599286"
+      "pathCount": 5235,
+      "pathSha256": "eff9c30822c3889e044e606e2ffc7d3920d57ea76d909b2808f5ce2f214e4922"
     },
     "bundledAssets": {
       "extensions": [
@@ -183,11 +183,6 @@
             "path": "client/libs/core/src/components/page-list/docs/select-page.tsx",
             "originalPath": "packages/frontend/core/src/components/page-list/docs/select-page.tsx",
             "originalSha256": "2a95b6ac5f6e547eace3a48934ba1cb26fc16804e2ce102cd38b35f05d47611a"
-          },
-          {
-            "path": "client/libs/core/src/components/tags/tag-edit-menu.tsx",
-            "originalPath": "packages/frontend/core/src/components/tags/tag-edit-menu.tsx",
-            "originalSha256": "b44f28929a83efe05656c0c10bc4f66fc389f2992959e89231719a6ed4c6649a"
           },
           {
             "path": "client/libs/core/src/desktop/dialogs/create-workspace/index.tsx",

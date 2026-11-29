@@ -890,6 +890,7 @@ export const DocsExplorer = (
     > & {
       disableMultiDelete?: boolean;
       disableMultiSelectToolbar?: boolean;
+      empty?: ReactNode;
       excludeTrashedDocs?: boolean;
       preserveEmptyGroups?: boolean;
     },
@@ -922,10 +923,12 @@ export const DocsExplorer = (
         className={opts.className}
         collapsedGroups={collapsed}
         empty={
-          <EmptyDocs
-            allowCreate={false}
-            data-myoxus-ui-role="docs-empty-state"
-          />
+          opts.empty ?? (
+            <EmptyDocs
+              allowCreate={false}
+              data-myoxus-ui-role="docs-empty-state"
+            />
+          )
         }
         groupBy={Boolean(groupBy)}
         groups={visible}
