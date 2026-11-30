@@ -237,7 +237,9 @@ function makeDocMutationQuick(mode: "delete-permanent" | "restore" | "trash") {
             } catch (err) {
               console.error(err);
               const ufe = UserFriendlyError.fromAny(err);
-              UI.notify({ title: t[`error.${ufe.name}`](ufe.data) });
+              UI.notify({
+                title: t.t(`error.${ufe.name}`, ufe.message, ufe.data),
+              });
             }
           });
         }}

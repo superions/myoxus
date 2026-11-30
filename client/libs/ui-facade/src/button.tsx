@@ -389,7 +389,7 @@ export type MyoxusIconButtonProps = Omit<
   icon?: ReactNode;
   iconStyle?: CSSProperties;
   size?: MyoxusButtonProps["size"] | "small";
-  variant?: MyoxusButtonProps["variant"] | "danger" | "solid";
+  variant?: MyoxusButtonProps["variant"] | "danger" | "solid" | "soft";
   iconClassName?: string;
   tooltipShortcut?: string[];
   tooltipOptions?: {
@@ -501,12 +501,15 @@ export const IconButton = forwardRef(function IconButton(
     iconSemanticVariant === "primary" ||
     iconSemanticVariant === "error" ||
     iconSemanticVariant === "success";
+  const isSoftIconButton = variant === "soft";
   // Native disabled appearance must win over the enabled semantic tone.
   const iconToneStyles = disabled
     ? undefined
     : isFilledIconButton
       ? buttonToneStyles(iconSemanticVariant)
-      : { color: cssVar("iconColor") };
+      : isSoftIconButton
+        ? undefined
+        : { color: cssVar("iconColor") };
   const defaultUiRole = `button:icon-only:${iconButtonRoleSize(pxSize, style)}`;
   const iconSize =
     size === "extraLarge"
@@ -526,14 +529,17 @@ export const IconButton = forwardRef(function IconButton(
     <ActionIcon
       ref={ref}
       aria-label={inferredAriaLabel}
+      color={isSoftIconButton ? "myoxus" : undefined}
       variant={
-        withoutHover && !isFilledIconButton
+        withoutHover && !isFilledIconButton && !isSoftIconButton
           ? "transparent"
           : variant === "solid" || variant === "primary"
             ? "filled"
-            : variant === "secondary" || variant === "default"
-              ? "default"
-              : "subtle"
+            : isSoftIconButton
+              ? "light"
+              : variant === "secondary" || variant === "default"
+                ? "default"
+                : "subtle"
       }
       disabled={disabled}
       onClick={onClick as MouseEventHandler<HTMLButtonElement>}

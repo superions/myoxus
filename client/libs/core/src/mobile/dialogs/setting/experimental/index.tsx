@@ -78,8 +78,8 @@ const ExperimentalFeaturesItem = ({
   return (
     <SettingsField
       inline
-      label={t[flag.displayName]()}
-      description={flag.description ? t[flag.description]() : undefined}
+      label={t.t(flag.displayName)}
+      description={flag.description ? t.t(flag.description) : undefined}
       data-myoxus-ui-role="mobile-experimental-feature-row"
     >
       <Switch data-testid={flagKey} checked={value} onChange={onChange} />

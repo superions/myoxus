@@ -210,6 +210,8 @@ export function UserWithWorkspaceList(props: UserWithWorkspaceListProps) {
   const session = useLiveData(useService(AuthService).session.session$);
   const authenticated = session.status === "authenticated";
 
+  const { onCreatedWorkspace, onEventEnd, returnFocusRef } = props;
+
   const triggerCreate = useCallback(() => {
     const localAllowed =
       canUseLocalWorkspaces() &&
@@ -224,26 +226,28 @@ export function UserWithWorkspaceList(props: UserWithWorkspaceListProps) {
     }
 
     track.$.navigationPanel.workspaceList.createWorkspace();
-    dialogs.open(
-      "create-workspace",
-      { returnFocusRef: props.returnFocusRef },
-      (created) => {
-        if (created) props.onCreatedWorkspace?.(created);
-      },
-    );
-    props.onEventEnd?.();
-  }, [authenticated, defaultServer, dialogs, props]);
+    dialogs.open("create-workspace", { returnFocusRef }, (created) => {
+      if (created) onCreatedWorkspace?.(created);
+    });
+    onEventEnd?.();
+  }, [
+    authenticated,
+    defaultServer,
+    dialogs,
+    onCreatedWorkspace,
+    onEventEnd,
+    returnFocusRef,
+  ]);
 
   const triggerImport = useCallback(() => {
     track.$.navigationPanel.workspaceList.createWorkspace({
       control: "import",
     });
     dialogs.open("import-workspace", undefined, (imported) => {
-      if (imported)
-        props.onCreatedWorkspace?.({ metadata: imported.workspace });
+      if (imported) onCreatedWorkspace?.({ metadata: imported.workspace });
     });
-    props.onEventEnd?.();
-  }, [dialogs, props]);
+    onEventEnd?.();
+  }, [dialogs, onCreatedWorkspace, onEventEnd]);
 
   return (
     <UI.MenuPanel

@@ -208,7 +208,7 @@ export function databaseFilterOperators(t: I18nShape, field: DatabaseField) {
         },
         {
           value: DatabaseFilterOperator.Less,
-          label: t["com.myoxus.filter.less"](),
+          label: t.t("com.myoxus.filter.less"),
         },
         {
           value: DatabaseFilterOperator.LessOrEqual,

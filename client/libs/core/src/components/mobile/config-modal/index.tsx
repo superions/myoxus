@@ -71,7 +71,7 @@ export const ConfigModal = ({
           suffix={
             onDone ? (
               <Button variant="plain" onClick={onDone}>
-                {t["Done"]()}
+                {t["com.myoxus.member.invite.done"]()}
               </Button>
             ) : undefined
           }
@@ -113,7 +113,7 @@ export const ConfigModal = ({
         {variant === "popup" && onDone ? (
           <Stack data-myoxus-ui-role="mobile-config-modal-popup-actions">
             <Button variant="primary" size="large" block onClick={onDone}>
-              {t["Done"]()}
+              {t["com.myoxus.member.invite.done"]()}
             </Button>
           </Stack>
         ) : null}

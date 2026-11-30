@@ -370,9 +370,7 @@ export function DatabaseFilterGroupEditor({
                   />
                   <Group justify="flex-end" gap="xs">
                     <IconButton
-                      aria-label={t[
-                        "com.myoxus.database.filter.move-group-up"
-                      ]()}
+                      aria-label={t["com.myoxus.database.filter.move-up"]()}
                       disabled={index === 0}
                       size="small"
                       variant="plain"
@@ -386,9 +384,7 @@ export function DatabaseFilterGroupEditor({
                       <ArrowUpSmallIcon />
                     </IconButton>
                     <IconButton
-                      aria-label={t[
-                        "com.myoxus.database.filter.move-group-down"
-                      ]()}
+                      aria-label={t["com.myoxus.database.filter.move-down"]()}
                       disabled={index === groups.length - 1}
                       size="small"
                       variant="plain"

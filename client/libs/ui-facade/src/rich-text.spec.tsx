@@ -3,6 +3,7 @@
 /** @vitest-environment happy-dom */
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -15,6 +16,7 @@ import { MyoxusUIProvider } from "./provider";
 import { RichTextInput } from "./rich-text";
 import {
   canonicalRichTextDocument,
+  deleteSelection,
   normalizeRichTextLinkHref,
 } from "./rich-text/model";
 
@@ -34,7 +36,7 @@ const labels = {
 
 function getEditableSurface(): HTMLElement {
   const surface = document.querySelector<HTMLElement>(
-    '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
+    '[data-myoxus-ui-role="input:rich-text"] [contenteditable]',
   );
   if (!surface) {
     throw new Error("RichTextInput editable surface is not mounted");
@@ -42,13 +44,23 @@ function getEditableSurface(): HTMLElement {
   return surface;
 }
 
-function pastePlainText(target: HTMLElement, text: string) {
+function pasteClipboard(
+  target: HTMLElement,
+  payload: { plain?: string; html?: string },
+) {
   fireEvent.paste(target, {
     clipboardData: {
       files: [],
-      getData: (type: string) => (type === "text/plain" ? text : ""),
+      getData: (type: string) => {
+        if (type === "text/html") return payload.html ?? "";
+        if (type === "text/plain") return payload.plain ?? "";
+        return "";
+      },
       items: [],
-      types: ["text/plain"],
+      types: [
+        ...(payload.html ? ["text/html"] : []),
+        ...(payload.plain ? ["text/plain"] : []),
+      ],
     },
   });
 }
@@ -96,7 +108,6 @@ describe("Facade RichTextInput", () => {
     expect(screen.queryByRole("button", { name: "Heading 1" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Bullet list" })).toBeNull();
 
-    // Consumers such as TaskRecurrence omit `labels` and rely on built-in defaults.
     rerender(
       <MyoxusUIProvider>
         <RichTextInput
@@ -112,7 +123,7 @@ describe("Facade RichTextInput", () => {
     expect(screen.getByRole("button", { name: "Redo" })).not.toBeNull();
   });
 
-  test("preserves edited canonical content through toolbar marks, hard break, undo and redo", () => {
+  test("preserves edited canonical content and mounted surface across transient busy lock, undo and redo", () => {
     const onChange = vi.fn();
     const { rerender } = render(
       <MyoxusUIProvider>
@@ -126,12 +137,12 @@ describe("Facade RichTextInput", () => {
     );
 
     const surface = getEditableSurface();
-    pastePlainText(surface, "Edited");
+    pasteClipboard(surface, { plain: "Edited" });
     fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
     fireEvent.click(screen.getByRole("button", { name: "Bold" }));
     fireEvent.keyDown(surface, { key: "End", ctrlKey: true });
     fireEvent.keyDown(surface, { key: "Enter", shiftKey: true });
-    pastePlainText(surface, "Next line");
+    pasteClipboard(surface, { plain: "Next line" });
 
     const edited = {
       type: "doc",
@@ -149,33 +160,36 @@ describe("Facade RichTextInput", () => {
     expect(onChange).toHaveBeenLastCalledWith(edited);
     expect(document.querySelector("strong")?.textContent).toBe("Edited");
     expect(document.querySelector("br[data-rt-hard-break]")).not.toBeNull();
-    expect(getEditableSurface().textContent).toBe("EditedNext line");
+    expect(surface.textContent).toBe("EditedNext line");
 
-    // Transient readOnly flip (e.g. while saving) must preserve undo/redo history.
+    // Transient busy lock (e.g. while saving) keeps the exact same surface DOM node mounted.
     rerender(
       <MyoxusUIProvider>
         <RichTextInput
           aria-label="Description"
           labels={labels}
-          readOnly
+          busy
           value={edited}
           onChange={onChange}
         />
       </MyoxusUIProvider>,
     );
+    expect(getEditableSurface()).toBe(surface);
+    expect(surface.getAttribute("aria-busy")).toBe("true");
+
     rerender(
       <MyoxusUIProvider>
         <RichTextInput
           aria-label="Description"
           labels={labels}
-          readOnly={false}
+          busy={false}
           value={edited}
           onChange={onChange}
         />
       </MyoxusUIProvider>,
     );
+    expect(getEditableSurface()).toBe(surface);
 
-    // Undo pasted text, hardBreak, bold mark, and initial paste back to empty doc.
     const undoButton = screen.getByRole("button", { name: "Undo" });
     const redoButton = screen.getByRole("button", { name: "Redo" });
     fireEvent.click(undoButton);
@@ -193,10 +207,10 @@ describe("Facade RichTextInput", () => {
     fireEvent.click(redoButton);
     expect(onChange).toHaveBeenLastCalledWith(edited);
     expect(document.querySelector("strong")?.textContent).toBe("Edited");
-    expect(getEditableSurface().textContent).toBe("EditedNext line");
+    expect(surface.textContent).toBe("EditedNext line");
   });
 
-  test("supports italic, strike, inline code, Mod-A+Backspace, and link popover protocol checks", async () => {
+  test("preserves focus across IME composition, supports Cmd+X cut and spellcheck replacement", () => {
     const onChange = vi.fn();
     render(
       <MyoxusUIProvider env="test">
@@ -206,7 +220,7 @@ describe("Facade RichTextInput", () => {
           value={{
             type: "doc",
             content: [
-              { type: "paragraph", content: [{ type: "text", text: "Hello" }] },
+              { type: "paragraph", content: [{ type: "text", text: "Caf" }] },
             ],
           }}
           onChange={onChange}
@@ -215,50 +229,368 @@ describe("Facade RichTextInput", () => {
     );
 
     const surface = getEditableSurface();
-    fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
-    fireEvent.click(screen.getByRole("button", { name: "Italic" }));
-    fireEvent.click(screen.getByRole("button", { name: "Strikethrough" }));
-    fireEvent.click(screen.getByRole("button", { name: "Inline code" }));
+    surface.focus();
+    expect(document.activeElement).toBe(surface);
 
-    expect(document.querySelector("em")?.textContent).toBe("Hello");
-    expect(document.querySelector("s")?.textContent).toBe("Hello");
-    expect(document.querySelector("code")?.textContent).toBe("Hello");
+    // Simulate dead-key / IME composition mutating the text node directly.
+    fireEvent.compositionStart(surface);
+    const p = surface.querySelector("p")!;
+    p.textContent = "Café";
+    fireEvent.compositionEnd(surface);
 
-    // Open link popover and verify disallowed protocols are rejected without mutating doc.
-    const callCountBeforeInvalid = onChange.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
-    const urlInput = await screen.findByLabelText("Link URL");
-    fireEvent.change(urlInput, { target: { value: "javascript:alert(1)" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(onChange).toHaveBeenCalledTimes(callCountBeforeInvalid);
-    expect(document.querySelector("a")).toBeNull();
-
-    // Valid https link applies cleanly and Unlink removes it.
-    fireEvent.change(urlInput, {
-      target: { value: "https://example.test/docs" },
+    // Surface must NOT remount or lose focus on IME commit.
+    expect(getEditableSurface()).toBe(surface);
+    expect(document.activeElement).toBe(surface);
+    expect(onChange).toHaveBeenLastCalledWith({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Café" }] },
+      ],
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(document.querySelector("a")?.getAttribute("href")).toBe(
-        "https://example.test/docs",
-      ),
-    );
-    expect(document.querySelector("a")?.getAttribute("target")).toBe("_blank");
-    expect(document.querySelector("a")?.getAttribute("class")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
-    expect(document.querySelector("a")).toBeNull();
-
-    // Mod-A + Backspace produces exact canonical empty document (no empty content/marks/text).
+    // Cmd+X / cut removes selected text and writes plain text to clipboardData.
     fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
-    fireEvent.keyDown(surface, { key: "Backspace" });
+    const setData = vi.fn();
+    fireEvent.cut(surface, { clipboardData: { setData } });
+    expect(setData).toHaveBeenCalledWith("text/plain", "Café");
     expect(onChange).toHaveBeenLastCalledWith({
       type: "doc",
       content: [{ type: "paragraph" }],
     });
+    expect(document.activeElement).toBe(surface);
+
+    // Spellcheck `insertReplacementText` via beforeinput dataTransfer replaces target range.
+    pasteClipboard(surface, { plain: "helo" });
+    const textNode = surface.querySelector("p")?.firstChild?.firstChild;
+    expect(textNode).not.toBeNull();
+    const beforeInput = new InputEvent("beforeinput", {
+      bubbles: true,
+      cancelable: true,
+      inputType: "insertReplacementText",
+      data: null,
+    });
+    Object.defineProperty(beforeInput, "dataTransfer", {
+      value: { getData: () => "hello" },
+    });
+    Object.defineProperty(beforeInput, "getTargetRanges", {
+      value: () => [
+        {
+          startContainer: textNode!,
+          startOffset: 0,
+          endContainer: textNode!,
+          endOffset: 4,
+          collapsed: false,
+        },
+      ],
+    });
+    act(() => {
+      surface.dispatchEvent(beforeInput);
+    });
+    expect(onChange).toHaveBeenLastCalledWith({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "hello" }] },
+      ],
+    });
   });
 
-  test("lets Mod+Enter and Escape bubble to owning cell editors", () => {
+  test("parses schema-filtered HTML paste and inherits active cursor marks on plain-text paste", () => {
+    const onChange = vi.fn();
+    render(
+      <MyoxusUIProvider env="test">
+        <RichTextInput
+          aria-label="Description"
+          labels={labels}
+          value={{
+            type: "doc",
+            content: [
+              {
+                type: "paragraph",
+                content: [
+                  { type: "text", text: "Start ", marks: [{ type: "bold" }] },
+                ],
+              },
+            ],
+          }}
+          onChange={onChange}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const surface = getEditableSurface();
+    // Plain-text paste inherits active cursor bold mark.
+    pasteClipboard(surface, { plain: "bolded" });
+    expect(onChange).toHaveBeenLastCalledWith({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Start bolded", marks: [{ type: "bold" }] },
+          ],
+        },
+      ],
+    });
+
+    // HTML paste allows bold/italic/strike/code/safe links and strips scripts & unsafe links.
+    fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
+    pasteClipboard(surface, {
+      html: '<p><strong>Strong</strong> <em>Em</em> <code>fn()</code> <a href="https://example.test/ok">Ok</a> <a href="javascript:alert(1)">Bad</a><script>evil()</script></p><ul><li>Item 2</li></ul>',
+      plain: "fallback",
+    });
+    expect(onChange).toHaveBeenLastCalledWith({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "Strong", marks: [{ type: "bold" }] },
+            { type: "text", text: " " },
+            { type: "text", text: "Em", marks: [{ type: "italic" }] },
+            { type: "text", text: " " },
+            { type: "text", text: "fn()", marks: [{ type: "code" }] },
+            { type: "text", text: " " },
+            {
+              type: "text",
+              text: "Ok",
+              marks: [
+                { type: "link", attrs: { href: "https://example.test/ok" } },
+              ],
+            },
+            { type: "text", text: " Bad" },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Item 2" }],
+        },
+      ],
+    });
+  });
+
+  test("deletes emoji graphemes, words, and lines without splitting surrogate pairs", () => {
+    const emojiDoc = canonicalRichTextDocument({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Hi 😀" }],
+        },
+      ],
+    });
+    // Backspace after surrogate-pair emoji deletes the whole emoji atomically.
+    const afterEmojiBackspace = deleteSelection(
+      emojiDoc,
+      { anchor: 5, focus: 5 },
+      "backward",
+      "character",
+    );
+    expect(afterEmojiBackspace.doc).toEqual({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Hi " }] },
+      ],
+    });
+
+    // Word backward deletion removes the whole trailing word.
+    const sentenceDoc = canonicalRichTextDocument({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "alpha beta gamma" }],
+        },
+      ],
+    });
+    const afterWordBack = deleteSelection(
+      sentenceDoc,
+      { anchor: 16, focus: 16 },
+      "backward",
+      "word",
+    );
+    expect(afterWordBack.doc).toEqual({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "alpha beta " }] },
+      ],
+    });
+
+    // Line backward deletion clears up to the preceding hardBreak.
+    const twoLineDoc = canonicalRichTextDocument({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "line one" },
+            { type: "hardBreak" },
+            { type: "text", text: "line two" },
+          ],
+        },
+      ],
+    });
+    const afterLineBack = deleteSelection(
+      twoLineDoc,
+      { anchor: 17, focus: 17 },
+      "backward",
+      "line",
+    );
+    expect(afterLineBack.doc).toEqual({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "line one" }, { type: "hardBreak" }],
+        },
+      ],
+    });
+  });
+
+  test("supports Link popover auto-focus, Escape isolation, empty-URL unlink, partial/multi-link Unlink, and openOnClick: false", async () => {
+    const onChange = vi.fn();
+    const onParentKeyDown = vi.fn();
+    render(
+      <MyoxusUIProvider env="test">
+        <div onKeyDown={onParentKeyDown}>
+          <RichTextInput
+            aria-label="Description"
+            labels={labels}
+            value={{
+              type: "doc",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [
+                    { type: "text", text: "Plain " },
+                    {
+                      type: "text",
+                      text: "One",
+                      marks: [
+                        {
+                          type: "link",
+                          attrs: { href: "https://example.test/1" },
+                        },
+                      ],
+                    },
+                    { type: "text", text: " " },
+                    {
+                      type: "text",
+                      text: "Two",
+                      marks: [
+                        {
+                          type: "link",
+                          attrs: { href: "https://example.test/2" },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            }}
+            onChange={onChange}
+          />
+        </div>
+      </MyoxusUIProvider>,
+    );
+
+    const surface = getEditableSurface();
+
+    // openOnClick: false prevents navigation on ordinary clicks in edit mode.
+    const firstAnchor = surface.querySelector("a")!;
+    const clickEvent = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+    });
+    firstAnchor.dispatchEvent(clickEvent);
+    expect(clickEvent.defaultPrevented).toBe(true);
+
+    // Selecting across plain text + two distinct links enables Unlink!
+    fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
+    const unlinkBtn = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Remove link",
+    });
+    expect(unlinkBtn.disabled).toBe(false);
+
+    // Open Link popover -> URL input receives focus, Escape closes ONLY popover (not parent!).
+    onParentKeyDown.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    const urlInput = await screen.findByLabelText("Link URL");
+    await waitFor(() => expect(document.activeElement).toBe(urlInput));
+    fireEvent.keyDown(urlInput, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByLabelText("Link URL")).toBeNull());
+    expect(onParentKeyDown).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(surface);
+
+    // Submitting an empty URL in the Link popover removes all links in selection cleanly.
+    fireEvent.click(screen.getByRole("button", { name: "Add link" }));
+    const urlInput2 = await screen.findByLabelText("Link URL");
+    fireEvent.change(urlInput2, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(surface.querySelector("a")).toBeNull());
+  });
+
+  test("coalesces typing bursts in undo stack and resets history on external value reload", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <MyoxusUIProvider env="test">
+        <RichTextInput
+          aria-label="Description"
+          labels={labels}
+          value={{ type: "doc", content: [{ type: "paragraph" }] }}
+          onChange={onChange}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const surface = getEditableSurface();
+    act(() => {
+      for (const ch of "Hello") {
+        surface.dispatchEvent(
+          new InputEvent("beforeinput", {
+            bubbles: true,
+            cancelable: true,
+            inputType: "insertText",
+            data: ch,
+          }),
+        );
+      }
+    });
+    expect(surface.textContent).toBe("Hello");
+
+    // One single Undo reverts the entire coalesced typing burst!
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(surface.textContent).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    expect(surface.textContent).toBe("Hello");
+
+    // External value reload clears stale undo/redo stacks.
+    rerender(
+      <MyoxusUIProvider env="test">
+        <RichTextInput
+          aria-label="Description"
+          labels={labels}
+          value={{
+            type: "doc",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Reloaded from server" }],
+              },
+            ],
+          }}
+          onChange={onChange}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Undo" }).disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Redo" }).disabled,
+    ).toBe(true);
+  });
+
+  test("lets Mod+Enter and Escape bubble to owning cell editors when link popover is closed", () => {
     const onParentKeyDown = vi.fn();
     render(
       <MyoxusUIProvider>

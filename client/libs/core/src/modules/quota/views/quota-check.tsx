@@ -37,10 +37,8 @@ export const QuotaCheck = ({
 
     if (memberOverflow || storageOverflow) {
       const description = storageOverflow
-        ? (t["com.myoxus.quota.storage-limit"]?.() ??
-          "Storage quota exceeded. Please free up space to resume syncing.")
-        : (t["com.myoxus.quota.member-limit"]?.() ??
-          "Member limit exceeded. Please contact your workspace owner.");
+        ? t["error.STORAGE_QUOTA_EXCEEDED"]()
+        : t["error.MEMBER_QUOTA_EXCEEDED"]();
 
       openConfirmModal({
         title: (
@@ -49,11 +47,11 @@ export const QuotaCheck = ({
             data-myoxus-ui-role="quota-sync-paused-title"
           >
             <InformationFillDuotoneIcon />
-            {t["com.myoxus.quota.sync-paused"]?.() ?? "Sync Paused"}
+            {t["com.myoxus.clientUpdate.suspended.description"]()}
           </SettingsStatusText>
         ),
         description,
-        confirmText: t["OK"]?.() ?? "OK",
+        confirmText: t["com.myoxus.confirmModal.button.ok"](),
         confirmButtonOptions: {
           variant: "primary",
         },

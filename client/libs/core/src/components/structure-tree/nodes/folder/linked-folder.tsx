@@ -40,11 +40,34 @@ export function isCrossWorkspaceResourceKind(
 
 type Folder = NonNullable<WorkspaceLinkedFolderQuery["workspaceLinkedFolder"]>;
 const icons = {
-  collection: CollectionsIcon,
-  database: DatabaseIcon,
-  doc: PageIcon,
-  tag: TagIcon,
+  collection: ({ className }: { className?: string }) => (
+    <CollectionsIcon className={className} />
+  ),
+  database: ({ className }: { className?: string }) => (
+    <DatabaseIcon className={className} />
+  ),
+  doc: ({ className }: { className?: string }) => (
+    <PageIcon className={className} />
+  ),
+  tag: ({ className }: { className?: string }) => (
+    <TagIcon className={className} />
+  ),
 };
+const LinkedFolderIcon = ({
+  className,
+  collapsed,
+}: {
+  className?: string;
+  collapsed?: boolean;
+}) =>
+  collapsed ? (
+    <FolderIcon className={className} />
+  ) : (
+    <FolderOpenIcon className={className} />
+  );
+const LinkedWorkspaceIcon = ({ className }: { className?: string }) => (
+  <CloudWorkspaceIcon className={className} />
+);
 const rootPath: readonly string[] = [];
 
 export function LinkedFolderNode({
@@ -143,7 +166,7 @@ export function LinkedFolderNode({
           ? unavailable
           : (folder?.name ?? name ?? t["com.myoxus.loading"]())
       }
-      icon={collapsed ? FolderIcon : FolderOpenIcon}
+      icon={LinkedFolderIcon}
       operations={operations}
       collapsed={collapsed}
       collapsible={!cycle}
@@ -193,7 +216,7 @@ export function LinkedFolderNode({
               icon={
                 isCrossWorkspaceResourceKind(entry.rowType)
                   ? icons[entry.rowType]
-                  : CloudWorkspaceIcon
+                  : LinkedWorkspaceIcon
               }
               collapsed
               collapsible={false}

@@ -804,7 +804,8 @@ export function TabsContent({
         minHeight: fill ? 0 : undefined,
         minWidth: layout === "stack" || fill ? 0 : undefined,
         overflow: scroll ? "auto" : undefined,
-        padding,
+        padding:
+          padding ?? (flush ? undefined : "var(--mantine-spacing-md) 0 0 0"),
         width: layout === "stack" || fill ? "100%" : undefined,
         ...style,
       }}

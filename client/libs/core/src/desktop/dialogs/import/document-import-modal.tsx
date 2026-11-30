@@ -113,9 +113,7 @@ const FORMAT_ROWS: ReadonlyArray<[ImportType, string | null, string]> = [
 function getFormats(t: ReturnType<typeof useI18n>): FormatDef[] {
   return FORMAT_ROWS.map(([key, i18nKey, slug]) => ({
     key,
-    label: i18nKey
-      ? (t as Record<string, () => string>)[i18nKey]()
-      : "Mermaid diagrams (.mmd)",
+    label: i18nKey ? t.t(i18nKey) : "Mermaid diagrams (.mmd)",
     testId: `editor-option-menu-import-${slug}`,
     icon: ICONS[key](),
   }));

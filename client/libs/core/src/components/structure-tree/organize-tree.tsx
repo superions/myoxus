@@ -11,6 +11,7 @@ import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { FavoriteService } from "@myoxus/core/modules/favorite";
 import { GlobalContextService } from "@myoxus/core/modules/global-context";
 import {
+  type FolderLinkType,
   type FolderNode,
   OrganizeService,
 } from "@myoxus/core/modules/organize";
@@ -22,7 +23,10 @@ import {
 import { StructureTreeStateService } from "@myoxus/core/modules/structure-tree";
 import { TagService } from "@myoxus/core/modules/tag";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
-import { WorkspaceService } from "@myoxus/core/modules/workspace";
+import {
+  WorkspaceService,
+  WorkspacesService,
+} from "@myoxus/core/modules/workspace";
 import { WorkspaceContentOperationService } from "@myoxus/core/modules/workspace-content-operation";
 import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
 import { WorkspaceContentResourceKindType } from "@myoxus/graphql";
@@ -37,23 +41,30 @@ import {
   FavoriteIcon,
   FolderIcon,
   FolderOpenIcon,
+  GlobeIcon,
   HomeIcon,
   LinkIcon,
   OpenInNewIcon,
   PageIcon,
+  PlusIcon,
+  PlusThickIcon,
   RemoveFolderIcon,
   TagIcon,
-  WebIcon,
+  TagsIcon,
 } from "@myoxus/icons/react";
-import { useLiveData, useServices } from "@myoxus/infra";
+import { useLiveData, useServiceOptional, useServices } from "@myoxus/infra";
 import {
+  InlineLink,
   MenuItem,
   MenuSeparator,
+  MenuSub,
   notify,
-  SidebarNavSectionLabel,
+  SidebarNavSectionHeading,
   StructureTreeColorIcon,
   StructureTreeLoading,
+  Tooltip,
   useConfirmModal,
+  VisuallyHidden,
 } from "@myoxus/ui-facade";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
@@ -74,6 +85,7 @@ import {
 import {
   type NodeOperation,
   resolveNodeActions,
+  type StructureTreeNodeDropEffect,
   type StructureTreeNodeIcon,
   type TreeActionIconKey,
   type TreeActionItem,
@@ -81,11 +93,19 @@ import {
 } from "./tree-model";
 import { StructureTreeNode, StructureTreeRoot } from "./tree-row";
 
-const FolderClosedIcon: StructureTreeNodeIcon = ({ className, collapsed }) =>
-  collapsed ? (
-    <FolderIcon className={className} />
-  ) : (
+const NOOP_COLLAPSE = () => {};
+
+const FolderClosedIcon: StructureTreeNodeIcon = ({
+  className,
+  collapsed,
+  draggedOver,
+  treeInstruction,
+}) =>
+  !collapsed ||
+  (Boolean(draggedOver) && treeInstruction?.type === "make-child") ? (
     <FolderOpenIcon className={className} />
+  ) : (
+    <FolderIcon className={className} />
   );
 
 const CollectionNodeIcon: StructureTreeNodeIcon = ({ className }) => (
@@ -96,12 +116,40 @@ const HomeNodeIcon: StructureTreeNodeIcon = ({ className }) => (
   <HomeIcon className={className} />
 );
 
-const CROSS_WORKSPACE_ICONS = {
-  collection: CollectionsIcon,
-  database: DatabaseIcon,
-  doc: PageIcon,
-  tag: TagIcon,
+const CROSS_WORKSPACE_ICONS: Record<
+  keyof typeof CROSS_WORKSPACE_RESOURCE_KINDS,
+  StructureTreeNodeIcon
+> = {
+  collection: ({ className }) => <CollectionsIcon className={className} />,
+  database: ({ className }) => <DatabaseIcon className={className} />,
+  doc: ({ className }) => <PageIcon className={className} />,
+  tag: ({ className }) => <TagIcon className={className} />,
+};
+
+const CloudWorkspaceNodeIcon: StructureTreeNodeIcon = ({ className }) => (
+  <CloudWorkspaceIcon className={className} />
+);
+
+const CROSS_WORKSPACE_KIND_KEYS = {
+  collection: "com.myoxus.workspace-content-operation.kind.collection",
+  database: "com.myoxus.workspace-content-operation.kind.database",
+  doc: "com.myoxus.workspace-content-operation.kind.document",
+  tag: "com.myoxus.workspace-content-operation.kind.tag",
 } as const;
+
+const resolveRootDropEffect: StructureTreeNodeDropEffect = ({ source }) => {
+  const type = source.data.entity?.type;
+  if (type === "folder") return "move";
+  if (
+    type === "doc" ||
+    type === "collection" ||
+    type === "tag" ||
+    type === "database"
+  ) {
+    return "link";
+  }
+  return undefined;
+};
 
 const ACTION_ICONS: Record<TreeActionIconKey, () => React.ReactNode> = {
   page: () => <PageIcon />,
@@ -117,22 +165,61 @@ const ACTION_ICONS: Record<TreeActionIconKey, () => React.ReactNode> = {
 function renderGroupedActionMenu(
   actions: readonly TreeActionItem[],
   extra?: React.ReactNode,
+  createExtra?: React.ReactNode,
 ): React.ReactNode {
-  const sections: Array<TreeActionItem["section"]> = [
+  const nonDangerSections: Array<TreeActionItem["section"]> = [
     "create",
     "manage",
-    "danger",
   ];
-  const groups = sections
-    .map((sec) => actions.filter((a) => a.section === sec))
-    .filter((list) => list.length > 0);
+  const nonDangerGroups = nonDangerSections
+    .map((sec) => ({
+      section: sec,
+      items: actions.filter((a) => a.section === sec),
+    }))
+    .filter(
+      (entry) =>
+        entry.items.length > 0 || (entry.section === "create" && createExtra),
+    );
+  const dangerItems = actions.filter((a) => a.section === "danger");
+
+  let renderedBefore = false;
+  const separator = () => {
+    if (!renderedBefore) {
+      renderedBefore = true;
+      return null;
+    }
+    return <MenuSeparator />;
+  };
 
   return (
     <>
-      {groups.map((group, idx) => (
-        <Fragment key={group[0]?.id ?? idx}>
-          {idx > 0 ? <MenuSeparator /> : null}
-          {group.map((item) => (
+      {nonDangerGroups.map((group) => (
+        <Fragment key={group.section}>
+          {separator()}
+          {group.items.map((item) => (
+            <MenuItem
+              key={item.id}
+              type="default"
+              prefixIcon={ACTION_ICONS[item.icon]()}
+              data-testid={item.testId}
+              onSelect={item.onSelect}
+            >
+              {item.label}
+            </MenuItem>
+          ))}
+          {group.section === "create" ? createExtra : null}
+        </Fragment>
+      ))}
+      {extra ? (
+        <>
+          {separator()}
+          {extra}
+        </>
+      ) : null}
+      {dangerItems.length > 0 ? (
+        <>
+          {separator()}
+          {dangerItems.map((item) => (
             <MenuItem
               key={item.id}
               type={item.danger ? "danger" : "default"}
@@ -143,12 +230,6 @@ function renderGroupedActionMenu(
               {item.label}
             </MenuItem>
           ))}
-        </Fragment>
-      ))}
-      {extra ? (
-        <>
-          {groups.length > 0 ? <MenuSeparator /> : null}
-          {extra}
         </>
       ) : null}
     </>
@@ -184,9 +265,24 @@ function CrossWorkspaceEntryRow({
   const { workspaceContentOperationService } = useServices({
     WorkspaceContentOperationService,
   });
+  const workspacesService = useServiceOptional(WorkspacesService);
+  const workspaces = useLiveData(workspacesService?.list.workspaces$) ?? [];
+  const [denied, setDenied] = useState(false);
   const navigate = useNavigateHelper();
   const unavailable =
     t["com.myoxus.workspace-content-operation.error.target-denied"]();
+
+  const targetWorkspace = workspaces.find((ws) => ws.id === targetWorkspaceId);
+  const kindLabel =
+    nodeType === "workspace"
+      ? t["com.myoxus.settings.workspace"]()
+      : isCrossWorkspaceResourceKind(nodeType)
+        ? t[CROSS_WORKSPACE_KIND_KEYS[nodeType]]()
+        : t["com.myoxus.workspace-content-operation.kind.unknown"]();
+  const displayName =
+    !denied && targetWorkspace?.name
+      ? `${kindLabel} · ${targetWorkspace.name}`
+      : kindLabel;
 
   const handleOpen = useCallback(async () => {
     try {
@@ -217,6 +313,7 @@ function CrossWorkspaceEntryRow({
     } catch {
       // Fall through to unavailable notification.
     }
+    setDenied(true);
     notify.error({ title: unavailable });
   }, [
     navigate,
@@ -229,7 +326,7 @@ function CrossWorkspaceEntryRow({
 
   const Icon: StructureTreeNodeIcon = isCrossWorkspaceResourceKind(nodeType)
     ? CROSS_WORKSPACE_ICONS[nodeType]
-    : CloudWorkspaceIcon;
+    : CloudWorkspaceNodeIcon;
 
   const operations = useMemo<NodeOperation[]>(
     () => [
@@ -251,14 +348,11 @@ function CrossWorkspaceEntryRow({
 
   return (
     <StructureTreeNode
-      name={
-        nodeType === "workspace"
-          ? t["com.myoxus.settings.workspace"]()
-          : t["Untitled"]()
-      }
+      name={displayName}
       icon={Icon}
       collapsed
       collapsible={false}
+      canAcceptChildDrop={false}
       postfix={<LinkIcon aria-hidden="true" />}
       operations={operations}
       onClick={() => void handleOpen()}
@@ -300,6 +394,13 @@ function OrganizeDocRow({
   const trashed = useLiveData(docRecord?.trash$);
   const title = useLiveData(docDisplayMetaService.title$(docId));
   const DocIcon = useLiveData(docDisplayMetaService.icon$(docId));
+  const RenderedDocIcon = useMemo<StructureTreeNodeIcon>(
+    () =>
+      function DocTreeNodeIcon({ className }) {
+        return <DocIcon className={className} />;
+      },
+    [DocIcon],
+  );
   const active =
     useLiveData(globalContextService.globalContext.docId.$) === docId;
   const isFavorite = useLiveData(
@@ -388,11 +489,12 @@ function OrganizeDocRow({
   return (
     <StructureTreeNode
       name={title}
-      icon={DocIcon}
+      icon={RenderedDocIcon}
       to={`/${docId}`}
       active={active}
       collapsed
       collapsible={false}
+      canAcceptChildDrop={false}
       extractEmojiAsIcon
       dndData={dndData}
       operations={operations}
@@ -498,6 +600,7 @@ function OrganizeCollectionRow({
       to={target}
       collapsed
       collapsible={false}
+      canAcceptChildDrop={false}
       renameable
       renaming={renaming}
       setRenaming={setRenaming}
@@ -613,6 +716,7 @@ function OrganizeTagRow({
       to={`/tag/${tagId}`}
       collapsed
       collapsible={false}
+      canAcceptChildDrop={false}
       renameable
       renaming={renaming}
       setRenaming={setRenaming}
@@ -644,6 +748,8 @@ function OrganizeFolderBranch({
 }) {
   const t = useI18n();
   const { favoriteService } = useServices({ FavoriteService });
+  const workbenchService = useServiceOptional(WorkbenchService);
+  const workspaceDialogService = useServiceOptional(WorkspaceDialogService);
   const createPageInFolder = useCreatePageInFolder();
   const folderId = folder.id ?? "";
   const path = useMemo(
@@ -653,6 +759,10 @@ function OrganizeFolderBranch({
   const [collapsed, setCollapsed] = useTreeCollapsed(path);
   const name = useLiveData(folder.name$) || t["Untitled"]();
   const children = useLiveData(folder.sortedChildren$);
+  const activeLocation = useLiveData(workbenchService?.workbench?.location$);
+  const active =
+    activeLocation?.pathname === "/overview" &&
+    new URLSearchParams(activeLocation.search).get("folder") === folderId;
   const isFavorite = useLiveData(
     favoriteService.favoriteList.isFavorite$("folder", folderId),
   );
@@ -667,6 +777,14 @@ function OrganizeFolderBranch({
     return () => window.clearTimeout(timer);
   }, [folderId, initialRenamingId]);
 
+  const handleSetCollapsed = useCallback(
+    (next: boolean) => {
+      if (next) setNewSubfolderId(null);
+      setCollapsed(next);
+    },
+    [setCollapsed],
+  );
+
   const handleSetRenaming = useCallback(
     (next: boolean) => {
       setRenaming(next);
@@ -675,6 +793,53 @@ function OrganizeFolderBranch({
       }
     },
     [folderId, initialRenamingId, onClearInitialRenaming],
+  );
+
+  const handleSyncFolderLinks = useCallback(
+    (kind: "doc" | "collection" | "tag") => {
+      if (!workspaceDialogService) return;
+      const existingIds = children
+        .filter((child) => child.type$.value === kind)
+        .map((child) => child.data$.value)
+        .filter((id): id is string => Boolean(id));
+      const selector =
+        kind === "doc"
+          ? "doc-selector"
+          : kind === "collection"
+            ? "collection-selector"
+            : "tag-selector";
+      workspaceDialogService.open(
+        selector,
+        { init: existingIds },
+        (selectedIds) => {
+          if (selectedIds === undefined) return;
+          const prevSet = new Set(existingIds);
+          const nextSet = new Set(selectedIds);
+          let mutated = false;
+          for (const id of nextSet) {
+            if (!prevSet.has(id)) {
+              folder.createLink(kind, id, folder.indexAt("after"));
+              mutated = true;
+            }
+          }
+          for (const child of children) {
+            const childId = child.data$.value;
+            if (
+              child.type$.value === kind &&
+              childId &&
+              !nextSet.has(childId)
+            ) {
+              child.delete();
+              mutated = true;
+            }
+          }
+          if (mutated) {
+            setCollapsed(false);
+          }
+        },
+      );
+    },
+    [children, folder, setCollapsed, workspaceDialogService],
   );
 
   const dndData = useMemo<MyoxusDNDData>(
@@ -686,6 +851,32 @@ function OrganizeFolderBranch({
       dropTarget: { at: "structure-tree:organize:folder" },
     }),
     [folderId],
+  );
+
+  const resolveFolderDropEffect = useCallback<StructureTreeNodeDropEffect>(
+    ({ source, treeInstruction }) => {
+      const entity = source.data.entity;
+      if (!entity) return undefined;
+      if (
+        treeInstruction?.type === "reorder-above" ||
+        treeInstruction?.type === "reorder-below"
+      ) {
+        return entity.type === "folder" ||
+          source.data.from?.at === "structure-tree:organize:folder-node"
+          ? "move"
+          : "link";
+      }
+      if (entity.type === "folder") {
+        return folder.id === entity.id || folder.beChildOf(entity.id)
+          ? undefined
+          : "move";
+      }
+      if (source.data.from?.at === "structure-tree:organize:folder-node") {
+        return "move";
+      }
+      return "link";
+    },
+    [folder],
   );
 
   const operations = useMemo<NodeOperation[]>(() => {
@@ -711,6 +902,9 @@ function OrganizeFolderBranch({
           );
           if (typeof created === "string") setNewSubfolderId(created);
         },
+        onAddDocs: workspaceDialogService
+          ? () => handleSyncFolderLinks("doc")
+          : undefined,
         onStartRename: () => setRenaming(true),
         onToggleFavorite: () =>
           favoriteService.favoriteList.toggle("folder", folderId),
@@ -726,14 +920,38 @@ function OrganizeFolderBranch({
         },
       },
     );
+    const addOthersMenu = workspaceDialogService ? (
+      <MenuSub
+        triggerOptions={{ prefixIcon: <PlusThickIcon /> }}
+        items={
+          <>
+            <MenuItem
+              prefixIcon={<TagsIcon />}
+              onSelect={() => handleSyncFolderLinks("tag")}
+            >
+              {t["com.myoxus.rootAppSidebar.organize.folder.add-tags"]()}
+            </MenuItem>
+            <MenuItem
+              prefixIcon={<CollectionsIcon />}
+              onSelect={() => handleSyncFolderLinks("collection")}
+            >
+              {t["com.myoxus.rootAppSidebar.organize.folder.add-collections"]()}
+            </MenuItem>
+          </>
+        }
+      >
+        {t["com.myoxus.rootAppSidebar.organize.folder.add-others"]()}
+      </MenuSub>
+    ) : null;
     return [
       {
         index: 0,
         view: renderGroupedActionMenu(
           items,
           <WorkspaceContentOperationMenuItems
-            selection={{ type: "folder", folderId }}
+            selection={{ type: "folder", folderId, label: name }}
           />,
+          addOthersMenu,
         ),
       },
     ];
@@ -742,21 +960,27 @@ function OrganizeFolderBranch({
     favoriteService,
     folder,
     folderId,
+    handleSyncFolderLinks,
     isFavorite,
     name,
     setCollapsed,
     t,
+    workspaceDialogService,
   ]);
+
+  const hasChildren = children.length > 0;
+  const folderOverviewTo = `/overview?${new URLSearchParams({ folder: folderId })}`;
 
   return (
     <StructureTreeNode
       name={name}
       icon={FolderClosedIcon}
-      collapsed={collapsed}
-      setCollapsed={setCollapsed}
-      onClick={() => {
-        setCollapsed(!collapsed);
-      }}
+      to={folderOverviewTo}
+      active={active}
+      collapsed={!hasChildren || collapsed}
+      collapsible={hasChildren}
+      canAcceptChildDrop
+      setCollapsed={handleSetCollapsed}
       extractEmojiAsIcon
       renameable
       renaming={renaming}
@@ -768,6 +992,7 @@ function OrganizeFolderBranch({
       explorerIconConfig={{ where: "folder", id: folderId }}
       dndData={dndData}
       canDrop={(args) => canDropOnFolderNode(folder, args)}
+      dropEffect={resolveFolderDropEffect}
       onDrop={(data) =>
         applyFolderDrop(folder, data, {
           parentFolder,
@@ -775,9 +1000,6 @@ function OrganizeFolderBranch({
         })
       }
       operations={operations}
-      childrenPlaceholder={t[
-        "com.myoxus.rootAppSidebar.organize.empty-folder"
-      ]()}
       data-testid={`structure-tree-folder-${folderId}`}
       data-structure-path={path.join("/")}
     >
@@ -943,27 +1165,48 @@ const ORGANIZE_ROOT_PATH = ["organize"];
  */
 export function StructureTreeOrganizeTree({
   chrome = "folders",
+  currentDocId,
 }: {
   chrome?: "folders" | "organize";
+  currentDocId?: string;
 }) {
   const t = useI18n();
-  const {
-    organizeService,
-    workspaceService,
-    workspaceServerService,
-    workspaceShareSettingService,
-  } = useServices({
-    OrganizeService,
+  const services = useServices({
     WorkspaceService,
-    WorkspaceServerService,
+    OrganizeService,
     WorkspaceShareSettingService,
+    WorkspaceServerService,
+    StructureTreeStateService,
   });
+  const organizeService = services.organizeService;
+  const structureTreeStateService = services.structureTreeStateService;
+  const workspaceService = services.workspaceService;
+  const workspaceServerService = services.workspaceServerService;
+  const workspaceShareSettingService = services.workspaceShareSettingService;
+  const globalContextService = useServiceOptional(GlobalContextService);
+  const activeDocId =
+    useLiveData(globalContextService?.globalContext.docId.$) ?? undefined;
+  const resolvedDocId = currentDocId ?? activeDocId;
   const navigate = useNavigateHelper();
-  const rootFolder = organizeService.folderTree.rootFolder;
-  const isLoading = useLiveData(organizeService.folderTree.isLoading$);
+  const folderTree = organizeService.folderTree;
+  const rootFolder = folderTree.rootFolder;
+  const isLoading = useLiveData(folderTree.isLoading$);
   const rootChildren = useLiveData(rootFolder.sortedChildren$);
-  const [collapsed, setCollapsed] = useTreeCollapsed(ORGANIZE_ROOT_PATH);
   const [createdFolderId, setCreatedFolderId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      !resolvedDocId ||
+      typeof folderTree.folderPathForLinkedDoc !== "function"
+    )
+      return;
+    const ancestorIds = folderTree.folderPathForLinkedDoc(resolvedDocId);
+    let cursor = ORGANIZE_ROOT_PATH;
+    for (const id of ancestorIds) {
+      cursor = [...cursor, `folder-${id}`];
+      structureTreeStateService.setCollapsed(cursor, false);
+    }
+  }, [folderTree, resolvedDocId, structureTreeStateService]);
 
   const sharePreview = workspaceShareSettingService?.sharePreview;
   const shareLoading = useLiveData(sharePreview?.isLoading$) ?? false;
@@ -986,35 +1229,66 @@ export function StructureTreeOrganizeTree({
       : null;
 
   const handleCreateRootFolder = useCallback(() => {
-    setCollapsed(false);
     const id = rootFolder.createFolder(
       t["com.myoxus.rootAppSidebar.organize.new-folders"](),
       rootFolder.indexAt("before"),
     );
     if (typeof id === "string") setCreatedFolderId(id);
-  }, [rootFolder, setCollapsed, t]);
+    return id;
+  }, [rootFolder, t]);
+
+  const handleLinkDroppedOnRoot = useCallback(
+    (entityType: FolderLinkType, entityId: string) => {
+      const id = rootFolder.createFolder(
+        t["com.myoxus.rootAppSidebar.organize.new-folders"](),
+        rootFolder.indexAt("before"),
+      );
+      if (typeof id !== "string") return;
+      const created = folderTree.folderNode$?.(id)?.value;
+      created?.createLink(entityType, entityId, created.indexAt("after"));
+    },
+    [folderTree, rootFolder, t],
+  );
 
   const canOrganize = useGuard("Workspace_Properties_Update");
 
-  const rootOperations = useMemo<NodeOperation[]>(
-    () =>
-      canOrganize
-        ? [
-            {
-              index: 0,
-              view: (
-                <MenuItem
-                  prefixIcon={<FolderIcon />}
-                  onSelect={handleCreateRootFolder}
-                >
-                  {t["com.myoxus.rootAppSidebar.organize.new-folders"]()}
-                </MenuItem>
-              ),
-            },
-          ]
-        : [],
-    [canOrganize, handleCreateRootFolder, t],
-  );
+  const rootOperations = useMemo<NodeOperation[]>(() => {
+    const list: NodeOperation[] = [];
+    if (canOrganize) {
+      list.push({
+        index: 0,
+        view: (
+          <MenuItem prefixIcon={<PlusIcon />} onSelect={handleCreateRootFolder}>
+            {t["com.myoxus.rootAppSidebar.organize.empty.new-folders-button"]()}
+          </MenuItem>
+        ),
+      });
+    }
+    if (publicUrl) {
+      const globeLabel =
+        t["com.myoxus.workspace-overview.public-status.globe"]();
+      list.push({
+        index: -1,
+        inline: true,
+        alwaysVisible: true,
+        view: (
+          <Tooltip content={globeLabel}>
+            <InlineLink
+              data-testid="workspace-public-root-link"
+              href={publicUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(ev) => ev.stopPropagation()}
+              prefix={<GlobeIcon aria-hidden="true" />}
+            >
+              <VisuallyHidden>{globeLabel}</VisuallyHidden>
+            </InlineLink>
+          </Tooltip>
+        ),
+      });
+    }
+    return list;
+  }, [canOrganize, handleCreateRootFolder, publicUrl, t]);
 
   const rootDndData = useMemo<MyoxusDNDData>(
     () => ({
@@ -1024,50 +1298,45 @@ export function StructureTreeOrganizeTree({
     [],
   );
 
-  const publicGlobe = publicUrl ? (
-    <a
-      href={publicUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={t["com.myoxus.workspace-overview.public-status.globe"]()}
-      onClick={(ev) => ev.stopPropagation()}
-      onKeyDown={(ev) => ev.stopPropagation()}
-    >
-      <WebIcon />
-    </a>
-  ) : undefined;
-
   return (
     <div data-testid="structure-tree-organize">
       {chrome === "folders" ? (
-        <SidebarNavSectionLabel>
+        <SidebarNavSectionHeading>
           {t["com.myoxus.sidebar.hierarchy.folders"]()}
-        </SidebarNavSectionLabel>
+        </SidebarNavSectionHeading>
       ) : null}
 
       {isLoading ? (
         <StructureTreeLoading />
       ) : (
-        <StructureTreeRoot>
+        <StructureTreeRoot density="compact">
           <StructureTreeNode
             name={workspaceName}
             icon={HomeNodeIcon}
-            collapsed={collapsed}
-            setCollapsed={setCollapsed}
-            collapsible={rootChildren.length > 0}
+            collapsed={false}
+            setCollapsed={NOOP_COLLAPSE}
+            collapsible={false}
+            canAcceptChildDrop
             reorderable={false}
             dndData={rootDndData}
             canDrop={canDropOnOrganizeRoot}
+            dropEffect={resolveRootDropEffect}
             onDrop={(data) =>
-              applyOrganizeRootDrop(rootFolder, data, () => {
-                notify.error({
-                  title:
-                    t["com.myoxus.rootAppSidebar.organize.root-folder-only"](),
-                });
-              })
+              applyOrganizeRootDrop(
+                rootFolder,
+                data,
+                () => {
+                  notify.error({
+                    title:
+                      t[
+                        "com.myoxus.rootAppSidebar.organize.root-folder-only"
+                      ](),
+                  });
+                },
+                handleLinkDroppedOnRoot,
+              )
             }
             onClick={() => navigate.jumpToWorkspaceOverview(workspaceId)}
-            postfix={publicGlobe}
             operations={rootOperations}
             data-testid={`structure-tree-workspace-${workspaceId}`}
           >

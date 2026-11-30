@@ -107,7 +107,7 @@ const DeleteAccountModal = ({
       title={t["com.myoxus.setting.account.delete.confirm-title"]()}
       description={
         <Trans
-          i18nKey="com.myoxus.setting.account.delete.confirm-description-2"
+          i18nKey="com.myoxus.setting.account.delete.confirm-delete-description-2"
           components={{
             1: <strong />,
           }}

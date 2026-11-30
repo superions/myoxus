@@ -381,7 +381,7 @@ function ClassAnnotations({
                     if (result.changed) d.set("text", "");
                   }}
                 >
-                  {t["Add"]()}
+                  {t["com.myoxus.editor.mermaid.architecture-add"]()}
                 </Button>
               </>
             ) : null}

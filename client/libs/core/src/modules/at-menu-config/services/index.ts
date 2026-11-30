@@ -507,7 +507,11 @@ export class AtMenuConfigService extends Service {
                           } catch (error) {
                             const err = UserFriendlyError.fromAny(error);
                             notify.error({
-                              title: I18n[`error.${err.name}`](err.data),
+                              title: I18n.t(
+                                `error.${err.name}`,
+                                err.message,
+                                err.data,
+                              ),
                             });
                           }
                         },
@@ -530,7 +534,7 @@ export class AtMenuConfigService extends Service {
               }
 
               notify.error({
-                title: I18n[`error.${err.name}`](err.data),
+                title: I18n.t(`error.${err.name}`, err.message, err.data),
               });
             });
         },

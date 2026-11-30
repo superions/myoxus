@@ -165,7 +165,11 @@ export function TrashButton() {
               console.error(err);
               const friendly = UserFriendlyError.fromAny(err);
               UI.notify({
-                title: copy[`error.${friendly.name}`](friendly.data),
+                title: copy.t(
+                  `error.${friendly.name}`,
+                  friendly.message,
+                  friendly.data,
+                ),
               });
             }
           },

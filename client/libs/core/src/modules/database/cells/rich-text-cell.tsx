@@ -162,7 +162,8 @@ export function DatabaseRichTextCell({
         value={draft}
         onChange={setDraft}
         onFocus={onEditStart}
-        readOnly={readOnly || saving}
+        readOnly={readOnly}
+        busy={saving}
         labels={{
           boldControlLabel: t["com.myoxus.database.rich-text.bold"](),
           italicControlLabel: t["com.myoxus.database.rich-text.italic"](),

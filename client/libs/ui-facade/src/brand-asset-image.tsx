@@ -464,11 +464,62 @@ function staticBrandAssetUrl(
   return runtimeUrl(`/style/${fileName}`, subPath);
 }
 
+function isBuiltInWordmarkSvg(url: string): boolean {
+  return /(?:^|\/)style\/logo\.svg(?:[?#]|$)/.test(url);
+}
+
+function readDocumentColorScheme(): "dark" | "light" | null {
+  if (typeof document === "undefined") return null;
+  const root = document.documentElement;
+  const theme =
+    root.getAttribute("data-theme") ??
+    root.getAttribute("data-mantine-color-scheme");
+  if (theme === "dark" || theme === "light") return theme;
+  return null;
+}
+
+/**
+ * Resolves the active document color scheme so the built-in monochrome
+ * `/style/logo.svg` renders with deterministic contrast regardless of OS
+ * `prefers-color-scheme` or browser `color-scheme` propagation into `<img>`.
+ */
+function useBuiltInWordmarkFilter(enabled: boolean): string | undefined {
+  const [appScheme, setAppScheme] = useState<"dark" | "light" | null>(() =>
+    enabled ? readDocumentColorScheme() : null,
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    setAppScheme(readDocumentColorScheme());
+
+    const observer =
+      typeof MutationObserver !== "undefined" && typeof document !== "undefined"
+        ? new MutationObserver(() => {
+            setAppScheme(readDocumentColorScheme());
+          })
+        : null;
+    if (observer) {
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme", "data-mantine-color-scheme"],
+      });
+    }
+
+    return () => {
+      observer?.disconnect();
+    };
+  }, [enabled]);
+
+  if (!enabled || !appScheme) return undefined;
+  return appScheme === "dark" ? "brightness(0) invert(1)" : "brightness(0)";
+}
+
 export function BrandAssetImage({
   slot = "logo",
   alt,
   fallback,
   onError,
+  style,
   ...imgProps
 }: BrandAssetImageProps) {
   const identity = useBrandIdentity();
@@ -480,6 +531,21 @@ export function BrandAssetImage({
     runtimeEnvironmentSubPath(),
   );
   const loadFailed = assetUrl ? failedAssetUrl === assetUrl : false;
+  const effectiveSrc =
+    loadFailed || !assetUrl
+      ? staticBrandAssetUrl(slot, runtimeEnvironmentSubPath())
+      : assetUrl;
+  const wordmarkFilter = useBuiltInWordmarkFilter(
+    slot === "logo" && isBuiltInWordmarkSvg(effectiveSrc),
+  );
+  const mergedStyle = wordmarkFilter
+    ? {
+        ...style,
+        filter: style?.filter
+          ? `${style.filter} ${wordmarkFilter}`
+          : wordmarkFilter,
+      }
+    : style;
 
   const imageAlt =
     alt ?? (slot === "productMark" ? "Myoxus Product Mark" : "Myoxus Logo");
@@ -490,7 +556,8 @@ export function BrandAssetImage({
       <img
         {...imgProps}
         alt={imageAlt}
-        src={staticBrandAssetUrl(slot, runtimeEnvironmentSubPath())}
+        src={effectiveSrc}
+        style={mergedStyle}
         onError={onError}
       />
     );
@@ -501,6 +568,7 @@ export function BrandAssetImage({
       {...imgProps}
       alt={imageAlt}
       src={assetUrl}
+      style={mergedStyle}
       onError={(event) => {
         setFailedAssetUrl(assetUrl);
         onError?.(event);

@@ -433,7 +433,7 @@ function LocalPageReference({
             </MyoxusText>
           ) : params?.has("blockIds") ? (
             <MyoxusText tone="secondary">
-              {t["com.myoxus.editor.toolbar.open-in-peek"]()}
+              {t["com.myoxus.peek-view-controls.open-doc-in-center-peek"]()}
             </MyoxusText>
           ) : null}
         </Stack>

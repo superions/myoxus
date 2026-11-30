@@ -41,9 +41,11 @@ export interface StructureTreeNodeDropEffectData {
   treeInstruction: DropTargetTreeInstruction | null;
 }
 
+export type StructureTreeDropEffectKind = "copy" | "move" | "link";
+
 export type StructureTreeNodeDropEffect = (
   data: StructureTreeNodeDropEffectData,
-) => ReactNode;
+) => StructureTreeDropEffectKind | undefined;
 
 export interface ExplorerIconConfig {
   where: ExplorerType;
@@ -87,6 +89,7 @@ export interface StructureTreeNodeProps extends Omit<
 > {
   setCollapsed?: CollapseChangeHandler;
   canDrop?: DropTargetOptions<MyoxusDNDData>["canDrop"];
+  canAcceptChildDrop?: boolean;
   dndData?: MyoxusDNDData;
   onDrop?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
   dropEffect?: StructureTreeNodeDropEffect;
@@ -150,6 +153,7 @@ export interface TreeActionRuntime {
   t: ReturnType<typeof useI18n>;
   onCreateDoc?: () => void;
   onCreateSubfolder?: () => void;
+  onAddDocs?: () => void;
   onOpenNewTab?: () => void;
   onStartRename?: () => void;
   onEditCollection?: () => void;
@@ -187,6 +191,15 @@ export function resolveNodeActions(
           t["com.myoxus.rootAppSidebar.organize.folder.create-subfolder"](),
         icon: "folder",
         onSelect: ctx.onCreateSubfolder,
+      });
+    }
+    if (ctx.onAddDocs) {
+      actions.push({
+        id: "folder-add-docs",
+        section: "create",
+        label: t["com.myoxus.rootAppSidebar.organize.folder.add-docs"](),
+        icon: "page",
+        onSelect: ctx.onAddDocs,
       });
     }
   }

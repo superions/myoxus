@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 import {
+  Fragment,
+  isValidElement,
   type PropsWithChildren,
   type CSSProperties,
   type HTMLAttributes,
@@ -1234,6 +1236,27 @@ export interface ListViewToolbarProps extends Omit<
   "data-myoxus-ui-role"?: string;
 }
 
+function hasRenderableToolbarNode(node: ReactNode): boolean {
+  if (
+    node === null ||
+    node === undefined ||
+    typeof node === "boolean" ||
+    node === ""
+  ) {
+    return false;
+  }
+  if (Array.isArray(node)) {
+    return node.some(hasRenderableToolbarNode);
+  }
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    if (node.type === Fragment || node.type === Group || node.type === Stack) {
+      return hasRenderableToolbarNode(node.props.children);
+    }
+    return true;
+  }
+  return true;
+}
+
 /**
  * Standardized control toolbar for list and catalog routes.
  * Renders primary search/scope/filter slots on the left, sort/display/meta/actions
@@ -1252,16 +1275,27 @@ export function ListViewToolbar({
   "data-myoxus-ui-role": uiRole = "list-view-toolbar",
   ...props
 }: ListViewToolbarProps) {
-  const hasPrimary = Boolean(search || scope || filters);
-  const hasSecondary = Boolean(
-    sort || display || viewSwitch || meta || actions,
-  );
+  const hasPrimary =
+    hasRenderableToolbarNode(search) ||
+    hasRenderableToolbarNode(scope) ||
+    hasRenderableToolbarNode(filters);
+  const hasSecondary =
+    hasRenderableToolbarNode(sort) ||
+    hasRenderableToolbarNode(display) ||
+    hasRenderableToolbarNode(viewSwitch) ||
+    hasRenderableToolbarNode(meta) ||
+    hasRenderableToolbarNode(actions);
+  const hasActiveFilters = hasRenderableToolbarNode(activeFilters);
+
+  if (!hasPrimary && !hasSecondary && !hasActiveFilters) {
+    return null;
+  }
 
   return (
     <Stack {...props} gap="xs" data-myoxus-ui-role={uiRole}>
       {hasPrimary || hasSecondary ? (
         <Group
-          justify="space-between"
+          justify={hasPrimary ? "space-between" : "flex-end"}
           align="center"
           wrap="wrap"
           gap="sm"
@@ -1295,7 +1329,7 @@ export function ListViewToolbar({
           ) : null}
         </Group>
       ) : null}
-      {activeFilters ? (
+      {hasActiveFilters ? (
         <Group
           align="center"
           wrap="wrap"

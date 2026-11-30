@@ -165,7 +165,6 @@ function WorkspaceSyncSummary({
   metadata: WorkspaceMetadata;
   profile: WorkspaceProfileInfo;
 }) {
-  const t = useI18n();
   const online = useSystemOnline();
   const workspace = useWorkspace(metadata);
   const localEnabled = canUseLocalWorkspaces();
@@ -185,7 +184,7 @@ function WorkspaceSyncSummary({
       statusNode = (
         <StatusRow
           kind="offline"
-          tooltip={t["com.myoxus.settings.workspace.state.offline"]()}
+          tooltip="Disconnected, please check your network connection"
         />
       );
     } else if (docState && docState.syncing > 0) {
@@ -200,8 +199,8 @@ function WorkspaceSyncSummary({
           kind="syncing"
           tooltip={
             pct > 0
-              ? `${t["com.myoxus.syncing"]()} (${pct}%)`
-              : t["com.myoxus.syncing"]()
+              ? `Syncing with Myoxus Cloud (${pct}%)`
+              : "Syncing with Myoxus Cloud"
           }
         />
       );
@@ -210,8 +209,9 @@ function WorkspaceSyncSummary({
         <StatusRow
           kind="waitForUpload"
           tooltip={
-            docState.syncErrorMessage ||
-            t["com.myoxus.settings.workspace.state.wait-for-upload"]()
+            docState.syncErrorMessage
+              ? `${docState.syncErrorMessage}, reconnecting.`
+              : "Sync disconnected due to unexpected issues, reconnecting."
           }
         />
       );
@@ -594,9 +594,9 @@ function ServerGroupHeading(props: {
       <UI.MenuInlineText prefixIcon={<LeadingIcon />}>
         {props.name}
       </UI.MenuInlineText>
-      {isRemote && props.account?.email ? (
+      {isRemote ? (
         <UI.MenuInlineText tone="secondary">
-          {props.account.email}
+          {props.account?.email ?? "Not signed in"}
         </UI.MenuInlineText>
       ) : null}
     </UI.MenuDetailRow>

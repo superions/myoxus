@@ -37,6 +37,7 @@ import { AIIcon } from "./icons";
  */
 const hideChat: Array<string | ((path: string) => boolean)> = [
   "/chat",
+  "/404",
   (path) => path.includes("attachments"),
   (path) => path.includes("/databases"),
 ];
@@ -64,11 +65,16 @@ export const AIIsland = () => {
   const activeLocation = useLiveData(activeView.location$);
   const toolLayout = useLiveData(activeView.toolLayout$);
   const contextPanelOpen = useLiveData(workbench.contextPanelOpen$);
-  const hiddenByRoute = hideChat.some((item) =>
-    typeof item === "string"
-      ? activeLocation.pathname === item
-      : item(activeLocation.pathname),
-  );
+  const hiddenByRoute =
+    hideChat.some((item) =>
+      typeof item === "string"
+        ? activeLocation.pathname === item
+        : item(activeLocation.pathname),
+    ) ||
+    // Hide the floating corner trigger on 404/unfound routes and full-width
+    // list/catalog routes where it would overlap trailing row actions; retain
+    // it on document views (with a chat surface) and workspace Home.
+    (!hasChatSurface && activeLocation.pathname !== "/home");
 
   useEffect(() => {
     const hiddenByOpenContextChat =

@@ -400,10 +400,11 @@ export type MyoxusNavigationLinkProps = Omit<
 const SIDEBAR_NAV_BLOCK_PADDING =
   "calc(var(--mantine-spacing-xs) + var(--mantine-spacing-2xs))";
 
-// Dense tree rows use their label line height and a small inset. The padding
-// of primary navigation links would compound across consecutive tree rows.
+// Dense tree rows use their label line height and a modest inset. The padding
+// of primary navigation links would compound across consecutive tree rows,
+// while half-2xs left adjacent folder rows slightly too tight.
 const COMPACT_SIDEBAR_NAV_BLOCK_PADDING =
-  "calc(var(--mantine-spacing-2xs) / 2)";
+  "calc(var(--mantine-spacing-2xs) + var(--mantine-spacing-2xs) / 2)";
 
 export const SIDEBAR_NAV_ICON_SIZE =
   "calc(var(--mantine-spacing-lg) + var(--mantine-spacing-2xs))";

@@ -42,14 +42,8 @@ export const IntegrationSetting = () => {
       <SettingsSection data-testid="workspace-integrations-panel">
         <SettingsControlList data-myoxus-ui-role="workspace-integrations-list">
           {integrations.map((item) => {
-            const label =
-              typeof item.name === "string"
-                ? t[item.name]()
-                : t[item.name.i18nKey]();
-            const description =
-              typeof item.desc === "string"
-                ? t[item.desc]()
-                : t[item.desc.i18nKey]();
+            const label = t.t(item.name);
+            const description = t.t(item.desc);
             const externalLink =
               "link" in item && typeof item.link === "string"
                 ? item.link

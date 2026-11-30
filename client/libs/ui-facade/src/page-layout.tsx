@@ -150,7 +150,11 @@ export function PageContentRail({
     miw: fill ? 0 : undefined,
     mx: maxWidth ? "auto" : undefined,
     overflow: fill ? "hidden" : undefined,
-    pb: subnav ? "var(--mantine-spacing-xs)" : scrollPadding,
+    pb: subnav
+      ? "var(--mantine-spacing-xs)"
+      : scroll
+        ? "calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-lg))"
+        : undefined,
     pt: subnav ? subnavPaddingTop : scrollPadding,
     px: isEditorRail ? undefined : inlinePadding,
     style: isEditorRail

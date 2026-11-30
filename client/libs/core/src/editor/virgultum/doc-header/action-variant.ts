@@ -6,4 +6,4 @@ import type { IconButtonProps } from "@myoxus/ui-facade";
  */
 export const getDocumentHeaderActionVariant = (
   active: boolean,
-): IconButtonProps["variant"] => (active ? "primary" : "plain");
+): IconButtonProps["variant"] => (active ? "soft" : "plain");

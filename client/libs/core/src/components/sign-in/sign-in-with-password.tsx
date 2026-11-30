@@ -127,7 +127,7 @@ export const SignInWithPasswordStep = ({
           title: t["com.myoxus.auth.toast.title.failed"](),
           message: error.is("REQUEST_ABORTED")
             ? t["error.NETWORK_ERROR"]()
-            : t[`error.${error.name}`](error.data),
+            : t.t(`error.${error.name}`, error.message, error.data),
         });
       }
     } finally {

@@ -208,4 +208,93 @@ describe("StructureTree facade primitives", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(action).toHaveBeenCalledTimes(1);
   });
+
+  test("applies compact-sidebar row variant, compact disclosure sizing, resting action hiding, and leaf alignment under density='compact'", () => {
+    render(
+      <MyoxusUIProvider>
+        <StructureTreeRoot density="compact">
+          <StructureTreeNodeRoot level={0}>
+            <StructureTreeRow
+              data-testid="compact-root-row"
+              leftSection={
+                <StructureTreeLeading alignDisclosure={false} disclosure={null}>
+                  <StructureTreeIconSlot>
+                    <span aria-hidden="true">H</span>
+                  </StructureTreeIconSlot>
+                </StructureTreeLeading>
+              }
+              label={<StructureTreeLabel>Workspace root</StructureTreeLabel>}
+            />
+          </StructureTreeNodeRoot>
+          <StructureTreeNodeRoot level={1}>
+            <StructureTreeRow
+              collapsible
+              data-testid="compact-branch-row"
+              leftSection={
+                <StructureTreeLeading
+                  alignDisclosure
+                  disclosure={
+                    <StructureTreeCollapseButton
+                      aria-label="Toggle branch"
+                      collapsed
+                      collapsible
+                      data-testid="compact-collapse"
+                    />
+                  }
+                >
+                  <StructureTreeIconSlot>
+                    <span aria-hidden="true">F</span>
+                  </StructureTreeIconSlot>
+                </StructureTreeLeading>
+              }
+              label={<StructureTreeLabel>Compact branch</StructureTreeLabel>}
+              rightSection={<button type="button">Branch action</button>}
+            />
+            <StructureTreeRow
+              data-testid="compact-leaf-row"
+              leftSection={
+                <StructureTreeLeading alignDisclosure disclosure={null}>
+                  <StructureTreeIconSlot>
+                    <span aria-hidden="true">D</span>
+                  </StructureTreeIconSlot>
+                </StructureTreeLeading>
+              }
+              label={<StructureTreeLabel>Compact leaf</StructureTreeLabel>}
+            />
+          </StructureTreeNodeRoot>
+        </StructureTreeRoot>
+      </MyoxusUIProvider>,
+    );
+
+    const rootRow = screen.getByTestId("compact-root-row");
+    const branchRow = screen.getByTestId("compact-branch-row");
+    const leafRow = screen.getByTestId("compact-leaf-row");
+
+    for (const row of [rootRow, branchRow, leafRow]) {
+      expect(row.dataset.myoxusUiVariant).toBe("compact-sidebar");
+    }
+
+    // Level-0 root without alignDisclosure must not reserve a disclosure spacer.
+    const rootLeading = rootRow.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="structure-tree-row-leading"]',
+    );
+    expect(
+      rootLeading?.firstElementChild?.getAttribute("data-myoxus-ui-role"),
+    ).toBe("structure-tree-row-icon");
+
+    // Level-1 leaf with alignDisclosure reserves the disclosure slot so its icon aligns with branches.
+    const leafLeading = leafRow.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="structure-tree-row-leading"]',
+    );
+    expect(leafLeading?.firstElementChild?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+    expect(leafLeading?.children).toHaveLength(2);
+
+    // Compact disclosure button uses the compact token size rather than default "md".
+    const compactToggle = screen.getByTestId("compact-collapse");
+    expect(compactToggle.getAttribute("style")).toContain(
+      "calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))",
+    );
+  });
 });

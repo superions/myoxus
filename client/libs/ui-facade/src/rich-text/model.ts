@@ -10,6 +10,11 @@
  * - Nodes: `doc` -> `paragraph`+ -> (`text` | `hardBreak`)*
  * - Marks: `bold`, `italic`, `strike`, `code`, `link` (`{ href }` with
  *   `http:`, `https:`, or `mailto:` protocol allowlist).
+ *
+ * Linear offsets are measured in UTF-16 code units to align 1:1 with DOM
+ * `Text.length` and Selection offsets; character/word/line deletions respect
+ * `Intl.Segmenter` grapheme and word boundaries so multi-code-unit emoji and
+ * combining sequences are never split into lone surrogates.
  */
 
 export type MyoxusRichTextFormatMarkType =
@@ -54,6 +59,8 @@ export type RichTextSelection = {
   focus: number;
 };
 
+export type RichTextDeleteGranularity = "character" | "word" | "line";
+
 export type RichTextEditResult = {
   doc: CanonicalRichTextDocument;
   selection: RichTextSelection;
@@ -69,6 +76,15 @@ const MARK_ORDER: readonly MyoxusRichTextMarkType[] = [
   "link",
 ];
 const ALLOWED_LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+
+const graphemeSegmenter =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+const wordSegmenter =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "word" })
+    : null;
 
 export const EMPTY_RICH_TEXT_DOCUMENT: CanonicalRichTextDocument = {
   type: "doc",
@@ -327,6 +343,21 @@ export function getDocumentLength(doc: CanonicalRichTextDocument): number {
   return length;
 }
 
+export function extractPlainTextInRange(
+  doc: CanonicalRichTextDocument,
+  selection: RichTextSelection,
+): string {
+  const units = flattenDocument(doc);
+  const { from, to } = selectionBounds(clampSelection(selection, units.length));
+  let out = "";
+  for (let i = from; i < to; i += 1) {
+    const unit = units[i];
+    if (!unit) continue;
+    out += unit.kind === "char" ? unit.char : "\n";
+  }
+  return out;
+}
+
 export function clampSelection(
   selection: RichTextSelection,
   docLength: number,
@@ -384,10 +415,143 @@ export function insertTextAt(
   };
 }
 
+/**
+ * Inserts a canonical rich-text fragment (e.g., parsed from sanitized HTML
+ * clipboard data) at the current selection, preserving allowed marks and
+ * paragraph boundaries.
+ */
+export function insertDocumentFragmentAt(
+  doc: CanonicalRichTextDocument,
+  selection: RichTextSelection,
+  fragment: CanonicalRichTextDocument,
+): RichTextEditResult {
+  const canonicalFragment = canonicalRichTextDocument(fragment);
+  const insertedUnits = flattenDocument(canonicalFragment);
+  const units = flattenDocument(doc);
+  const { from, to, collapsed } = selectionBounds(
+    clampSelection(selection, units.length),
+  );
+  if (insertedUnits.length === 0 && collapsed) {
+    return { doc, selection: { anchor: from, focus: from }, changed: false };
+  }
+  const nextUnits = [
+    ...units.slice(0, from),
+    ...insertedUnits,
+    ...units.slice(to),
+  ];
+  const caret = from + insertedUnits.length;
+  return {
+    doc: unflattenUnits(nextUnits),
+    selection: { anchor: caret, focus: caret },
+    changed: true,
+  };
+}
+
+function findContiguousTextRunBounds(
+  units: readonly FlatUnit[],
+  offset: number,
+): { runStart: number; runEnd: number; text: string } {
+  let runStart = offset;
+  while (runStart > 0 && units[runStart - 1]?.kind === "char") {
+    runStart -= 1;
+  }
+  let runEnd = offset;
+  while (runEnd < units.length && units[runEnd]?.kind === "char") {
+    runEnd += 1;
+  }
+  let text = "";
+  for (let i = runStart; i < runEnd; i += 1) {
+    const unit = units[i];
+    if (unit?.kind === "char") text += unit.char;
+  }
+  return { runStart, runEnd, text };
+}
+
+function findGraphemeStepBackward(text: string, localOffset: number): number {
+  if (localOffset <= 0) return 0;
+  if (graphemeSegmenter) {
+    let prevBoundary = 0;
+    for (const seg of graphemeSegmenter.segment(text)) {
+      if (seg.index >= localOffset) break;
+      prevBoundary = seg.index;
+    }
+    return prevBoundary;
+  }
+  // Fallback: avoid splitting UTF-16 surrogate pair.
+  const low = text.charCodeAt(localOffset - 1);
+  if (localOffset >= 2 && low >= 0xdc00 && low <= 0xdfff) {
+    const high = text.charCodeAt(localOffset - 2);
+    if (high >= 0xd800 && high <= 0xdbff) {
+      return localOffset - 2;
+    }
+  }
+  return localOffset - 1;
+}
+
+function findGraphemeStepForward(text: string, localOffset: number): number {
+  if (localOffset >= text.length) return text.length;
+  if (graphemeSegmenter) {
+    for (const seg of graphemeSegmenter.segment(text)) {
+      const end = seg.index + seg.segment.length;
+      if (end > localOffset) return end;
+    }
+    return text.length;
+  }
+  const high = text.charCodeAt(localOffset);
+  if (localOffset + 1 < text.length && high >= 0xd800 && high <= 0xdbff) {
+    const low = text.charCodeAt(localOffset + 1);
+    if (low >= 0xdc00 && low <= 0xdfff) {
+      return localOffset + 2;
+    }
+  }
+  return localOffset + 1;
+}
+
+function findWordStepBackward(text: string, localOffset: number): number {
+  if (localOffset <= 0) return 0;
+  if (wordSegmenter) {
+    const segments = Array.from(wordSegmenter.segment(text)).filter(
+      (seg) => seg.index < localOffset,
+    );
+    if (segments.length === 0) return 0;
+    let idx = segments.length - 1;
+    // Skip trailing whitespace before the word to delete.
+    while (idx > 0 && /^\s+$/.test(segments[idx]!.segment)) {
+      idx -= 1;
+    }
+    return segments[idx]!.index;
+  }
+  const before = text.slice(0, localOffset);
+  const trimmedEnd = before.replace(/\s+$/, "");
+  const match = trimmedEnd.match(/[^\s]+$/);
+  return match ? trimmedEnd.length - match[0].length : 0;
+}
+
+function findWordStepForward(text: string, localOffset: number): number {
+  if (localOffset >= text.length) return text.length;
+  if (wordSegmenter) {
+    const segments = Array.from(wordSegmenter.segment(text)).filter(
+      (seg) => seg.index + seg.segment.length > localOffset,
+    );
+    if (segments.length === 0) return text.length;
+    let idx = 0;
+    // Skip leading whitespace before the word to delete.
+    while (idx < segments.length - 1 && /^\s+$/.test(segments[idx]!.segment)) {
+      idx += 1;
+    }
+    const target = segments[idx]!;
+    return target.index + target.segment.length;
+  }
+  const after = text.slice(localOffset);
+  const match = after.match(/^\s*[^\s]+/);
+  return match ? localOffset + match[0].length : text.length;
+}
+
 export function deleteSelection(
   doc: CanonicalRichTextDocument,
   selection: RichTextSelection,
   direction: "backward" | "forward",
+  granularity: RichTextDeleteGranularity = "character",
 ): RichTextEditResult {
   const units = flattenDocument(doc);
   const { from, to, collapsed } = selectionBounds(
@@ -401,14 +565,45 @@ export function deleteSelection(
       if (from === 0) {
         return { doc, selection: { anchor: 0, focus: 0 }, changed: false };
       }
-      deleteFrom = from - 1;
-      deleteTo = from;
+      const prevUnit = units[from - 1];
+      if (!prevUnit || prevUnit.kind !== "char") {
+        deleteFrom = from - 1;
+        deleteTo = from;
+      } else {
+        const { runStart, text } = findContiguousTextRunBounds(units, from);
+        const local = from - runStart;
+        if (granularity === "line") {
+          deleteFrom = runStart;
+        } else if (granularity === "word") {
+          deleteFrom = runStart + findWordStepBackward(text, local);
+        } else {
+          deleteFrom = runStart + findGraphemeStepBackward(text, local);
+        }
+        deleteTo = from;
+      }
     } else {
       if (to >= units.length) {
         return { doc, selection: { anchor: to, focus: to }, changed: false };
       }
-      deleteFrom = to;
-      deleteTo = to + 1;
+      const nextUnit = units[to];
+      if (!nextUnit || nextUnit.kind !== "char") {
+        deleteFrom = to;
+        deleteTo = to + 1;
+      } else {
+        const { runStart, runEnd, text } = findContiguousTextRunBounds(
+          units,
+          to,
+        );
+        const local = to - runStart;
+        deleteFrom = to;
+        if (granularity === "line") {
+          deleteTo = runEnd;
+        } else if (granularity === "word") {
+          deleteTo = runStart + findWordStepForward(text, local);
+        } else {
+          deleteTo = runStart + findGraphemeStepForward(text, local);
+        }
+      }
     }
   }
 
@@ -465,6 +660,7 @@ export function getActiveMarksState(
 ): {
   activeFormatMarks: Set<MyoxusRichTextFormatMarkType>;
   activeLinkHref: string | null;
+  hasAnyLink: boolean;
   typingMarks: CanonicalRichTextMark[];
 } {
   const units = flattenDocument(doc);
@@ -486,7 +682,6 @@ export function getActiveMarksState(
         activeFormatMarks.add(mark.type);
       }
     }
-    // Check if caret sits inside an existing link even when storedMarks omits link
     if (activeLinkHref === null) {
       const span = findLinkSpanAt(units, from);
       if (span) activeLinkHref = span.href;
@@ -494,6 +689,7 @@ export function getActiveMarksState(
     return {
       activeFormatMarks,
       activeLinkHref,
+      hasAnyLink: activeLinkHref !== null,
       typingMarks: baseMarks,
     };
   }
@@ -506,6 +702,7 @@ export function getActiveMarksState(
 
   const activeFormatMarks = new Set<MyoxusRichTextFormatMarkType>();
   let activeLinkHref: string | null = null;
+  let hasAnyLink = false;
 
   if (charUnits.length > 0) {
     for (const formatMark of ["bold", "italic", "strike", "code"] as const) {
@@ -517,6 +714,12 @@ export function getActiveMarksState(
         activeFormatMarks.add(formatMark);
       }
     }
+    const firstEncounteredLink = charUnits
+      .map((u) => u.marks.find((m) => m.type === "link"))
+      .find((m): m is { type: "link"; attrs: { href: string } } =>
+        Boolean(m && m.type === "link"),
+      );
+    hasAnyLink = Boolean(firstEncounteredLink);
     const firstLink = charUnits[0]!.marks.find((m) => m.type === "link");
     if (
       firstLink?.type === "link" &&
@@ -527,6 +730,9 @@ export function getActiveMarksState(
       )
     ) {
       activeLinkHref = firstLink.attrs.href;
+    } else if (firstEncounteredLink) {
+      // Pre-fill popover with the first intersected link if the user edits a partial/multi-link range.
+      activeLinkHref = firstEncounteredLink.attrs.href;
     }
   }
 
@@ -536,7 +742,7 @@ export function getActiveMarksState(
       typingMarks.push({ type: formatMark });
     }
   }
-  return { activeFormatMarks, activeLinkHref, typingMarks };
+  return { activeFormatMarks, activeLinkHref, hasAnyLink, typingMarks };
 }
 
 function deriveCollapsedCaretMarks(
@@ -546,8 +752,6 @@ function deriveCollapsedCaretMarks(
   const before = offset > 0 ? units[offset - 1] : undefined;
   const after = offset < units.length ? units[offset] : undefined;
   if (before?.kind === "char") {
-    // Do not leak a link mark past the end of a link unless the next character
-    // carries the exact same link.
     return before.marks.filter((mark) => {
       if (mark.type !== "link") return true;
       return (

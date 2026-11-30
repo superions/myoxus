@@ -331,7 +331,9 @@ export function EditorDocumentOutline({
         <Alert
           title={state.labels.hiddenNoticeTitle}
           withCloseButton
-          closeButtonLabel={t["Close"]()}
+          closeButtonLabel={t[
+            "com.myoxus.workspace-content-operation.action.close"
+          ]()}
           onClose={controls.dismissNotice}
         >
           <MyoxusText>{state.labels.hiddenNoticeBody}</MyoxusText>

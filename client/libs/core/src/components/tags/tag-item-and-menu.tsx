@@ -246,7 +246,7 @@ function buildTagMenuEntries(params: {
     }
     if (onNavigate) {
       entries.push({
-        caption: i18n["com.myoxus.open-tags-page"](),
+        caption: i18n["com.myoxus.page-properties.tags.open-tags-page"](),
         execute: onNavigate,
         glyph: <TagsIcon />,
         id: "jump-to-tag",
@@ -286,7 +286,7 @@ function buildTagMenuEntries(params: {
   );
   if (onNavigate) {
     entries.push({
-      caption: i18n["com.myoxus.open-tags-page"](),
+      caption: i18n["com.myoxus.page-properties.tags.open-tags-page"](),
       execute: onNavigate,
       glyph: <TagsIcon />,
       id: "jump-to-tag",

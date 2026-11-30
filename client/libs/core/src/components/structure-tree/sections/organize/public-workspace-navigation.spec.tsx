@@ -19,9 +19,17 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   services: {} as Record<string, unknown>,
+  optionalServices: new Map<unknown, unknown>(),
   home: vi.fn(),
   rootDrop: undefined as
     ((data: DropTargetDropEvent<MyoxusDNDData>) => void) | undefined,
+  folderProps: new Map<
+    string,
+    {
+      canAcceptChildDrop?: boolean;
+      onDrop?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
+    }
+  >(),
   moveHere: vi.fn(),
   createFolder: vi.fn(),
 }));
@@ -34,6 +42,13 @@ vi.mock("../../tree-row", async (original) => {
       if (props.dndData?.dropTarget?.at === "structure-tree:organize:root") {
         mocks.rootDrop = props.onDrop;
       }
+      const entity = props.dndData?.draggable?.entity;
+      if (entity?.type === "folder") {
+        mocks.folderProps.set(entity.id, {
+          canAcceptChildDrop: props.canAcceptChildDrop,
+          onDrop: props.onDrop,
+        });
+      }
       return <TreeNode {...props} />;
     },
   };
@@ -42,6 +57,7 @@ vi.mock("@myoxus/infra", async (original) => ({
   ...(await original<typeof import("@myoxus/infra")>()),
   useServices: () => mocks.services,
   useService: () => ({}),
+  useServiceOptional: (token: unknown) => mocks.optionalServices.get(token),
 }));
 vi.mock("@myoxus/core/modules/organize", () => ({ OrganizeService: class {} }));
 vi.mock("@myoxus/core/modules/server", () => ({
@@ -49,7 +65,26 @@ vi.mock("@myoxus/core/modules/server", () => ({
 }));
 vi.mock("@myoxus/core/modules/workspace", () => ({
   WorkspaceService: class {},
+  WorkspacesService: class {},
 }));
+vi.mock("@myoxus/core/modules/dialogs", () => ({
+  WorkspaceDialogService: class {},
+}));
+vi.mock("@myoxus/core/modules/doc", () => ({
+  DocsService: class {},
+}));
+vi.mock("@myoxus/core/modules/doc-display-meta", () => ({
+  DocDisplayMetaService: class {},
+}));
+vi.mock("@myoxus/core/modules/global-context", () => ({
+  GlobalContextService: class {},
+}));
+vi.mock(
+  "@myoxus/core/components/workspace-content-operation/menu-items",
+  () => ({
+    WorkspaceContentOperationMenuItems: () => null,
+  }),
+);
 vi.mock("@myoxus/core/modules/structure-tree", () => ({
   StructureTreeStateService: class {},
 }));
@@ -75,7 +110,19 @@ vi.mock("@myoxus/core/modules/workbench", () => ({
   ViewHeader: ({ children }: { children: ReactNode }) => children,
   ViewTitle: () => null,
   ViewIcon: () => null,
-  WorkbenchLink: () => null,
+  WorkbenchLink: ({
+    to,
+    children,
+    className,
+  }: {
+    to: string;
+    children?: ReactNode;
+    className?: string;
+  }) => (
+    <a href={String(to)} className={className}>
+      {children}
+    </a>
+  ),
   WorkbenchService: class {},
 }));
 vi.mock("../../../../desktop/pages/workspace/overview/introduction", () => ({
@@ -109,7 +156,10 @@ vi.mock("@myoxus/i18n", () => ({
     ),
 }));
 
+import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
+import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { StructureTreeOrganizeTree } from "../../organize-tree";
+import { StructureTreeNode, StructureTreeRoot } from "../../tree-row";
 import { WorkspaceOverview } from "../../../../desktop/pages/workspace/overview";
 
 const label = "com.myoxus.workspace-overview.";
@@ -136,6 +186,8 @@ beforeEach(() => {
   mocks.moveHere.mockClear();
   mocks.createFolder.mockClear();
   mocks.rootDrop = undefined;
+  mocks.folderProps.clear();
+  mocks.optionalServices.clear();
   mocks.services = {
     workspaceService: {
       workspace: {
@@ -265,6 +317,332 @@ describe("workspace root navigation", () => {
     );
     fireEvent.click(screen.getByRole("treeitem"));
     expect(mocks.home).toHaveBeenLastCalledWith("workspace-b");
+  });
+
+  test("renders compact tree rows, non-collapsible empty folders linking to overview without an empty placeholder, aligned disclosure slots, active highlight, auto-expand, context menu, and clean SVG props", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      const dialogOpen = vi.fn();
+      const setCollapsed = vi.fn();
+      const emptyMoveHere = vi.fn();
+      const emptyCreateLink = vi.fn();
+      const docLinkNode = {
+        id: "node-doc-1",
+        type$: new LiveData("doc"),
+        data$: new LiveData<string | undefined>("doc-nested"),
+        targetWorkspaceId$: new LiveData<string | undefined>(undefined),
+        name$: new LiveData(""),
+        sortedChildren$: new LiveData([]),
+        indexAt: () => "a0",
+        createFolder: vi.fn(),
+        createLink: vi.fn(),
+        moveHere: vi.fn(),
+        rename: vi.fn(),
+        delete: vi.fn(),
+        beChildOf: () => false,
+      };
+      const emptyFolder = {
+        id: "folder-empty",
+        type$: new LiveData("folder"),
+        data$: new LiveData<string | undefined>(undefined),
+        targetWorkspaceId$: new LiveData<string | undefined>(undefined),
+        name$: new LiveData("Empty Dir"),
+        sortedChildren$: new LiveData([]),
+        indexAt: () => "a0",
+        createFolder: vi.fn(),
+        createLink: emptyCreateLink,
+        moveHere: emptyMoveHere,
+        rename: vi.fn(),
+        delete: vi.fn(),
+        beChildOf: () => false,
+      };
+      const childFolder = {
+        id: "folder-child",
+        type$: new LiveData("folder"),
+        data$: new LiveData<string | undefined>(undefined),
+        targetWorkspaceId$: new LiveData<string | undefined>(undefined),
+        name$: new LiveData("Nested Dir"),
+        sortedChildren$: new LiveData([docLinkNode]),
+        indexAt: () => "a0",
+        createFolder: vi.fn(),
+        createLink: vi.fn(),
+        moveHere: vi.fn(),
+        rename: vi.fn(),
+        delete: vi.fn(),
+        beChildOf: () => false,
+      };
+      const parentFolder = {
+        id: "folder-parent",
+        type$: new LiveData("folder"),
+        data$: new LiveData<string | undefined>(undefined),
+        targetWorkspaceId$: new LiveData<string | undefined>(undefined),
+        name$: new LiveData("Parent Dir"),
+        sortedChildren$: new LiveData([childFolder]),
+        indexAt: () => "a0",
+        createFolder: vi.fn(),
+        createLink: vi.fn(),
+        moveHere: vi.fn(),
+        rename: vi.fn(),
+        delete: vi.fn(),
+        beChildOf: () => false,
+      };
+
+      const RawSvgDocIcon = (props: Record<string, unknown>) => (
+        <svg data-testid="raw-doc-svg" {...props} />
+      );
+
+      mocks.optionalServices.set(WorkbenchService, {
+        workbench: {
+          open: vi.fn(),
+          openDoc: vi.fn(),
+          location$: new LiveData({
+            pathname: "/overview",
+            search: "?folder=folder-parent",
+          }),
+        },
+      });
+      mocks.optionalServices.set(WorkspaceDialogService, {
+        open: dialogOpen,
+      });
+
+      mocks.services.favoriteService = {
+        favoriteList: {
+          isFavorite$: () => new LiveData(false),
+          toggle: vi.fn(),
+        },
+      };
+      mocks.services.docsService = {
+        list: {
+          doc$: () =>
+            new LiveData({
+              trash$: new LiveData(false),
+              moveToTrash: vi.fn(),
+            }),
+        },
+      };
+      mocks.services.docDisplayMetaService = {
+        title$: () => new LiveData("Nested Page"),
+        icon$: () => new LiveData(RawSvgDocIcon),
+      };
+      mocks.services.globalContextService = {
+        globalContext: {
+          docId: { $: new LiveData<string | null>(null) },
+        },
+      };
+      mocks.services.structureTreeStateService = {
+        collapsed$: () => new LiveData(false),
+        setCollapsed,
+      };
+      mocks.services.organizeService = {
+        folderTree: {
+          rootFolder: {
+            sortedChildren$: new LiveData([parentFolder, emptyFolder]),
+            indexAt: () => "a0",
+            moveHere: mocks.moveHere,
+            createFolder: mocks.createFolder,
+          },
+          folderPathForLinkedDoc: (docId: string) =>
+            docId === "doc-nested" ? ["folder-parent", "folder-child"] : [],
+          isLoading$: new LiveData(false),
+        },
+      };
+
+      render(
+        <MyoxusUIProvider>
+          <StructureTreeOrganizeTree
+            chrome="folders"
+            currentDocId="doc-nested"
+          />
+        </MyoxusUIProvider>,
+      );
+
+      // Uses SidebarNavSectionHeading (not bare label) and compact-sidebar density on every row.
+      expect(
+        document.querySelector(
+          '[data-myoxus-ui-role="sidebar-nav-section-heading"]',
+        ),
+      ).not.toBeNull();
+      const rows = document.querySelectorAll<HTMLElement>(
+        '[data-myoxus-ui-role="structure-tree-row"]',
+      );
+      expect(rows.length).toBe(5);
+      for (const row of rows) {
+        expect(row.dataset.myoxusUiVariant).toBe("compact-sidebar");
+      }
+
+      // Auto-expanded ancestor folders for active doc.
+      expect(setCollapsed).toHaveBeenCalledWith(
+        ["organize", "folder-folder-parent"],
+        false,
+      );
+      expect(setCollapsed).toHaveBeenCalledWith(
+        ["organize", "folder-folder-parent", "folder-folder-child"],
+        false,
+      );
+
+      // Workspace Home root is never collapsible and does not reserve a level-0 disclosure spacer.
+      const homeNode = screen.getByTestId(
+        "structure-tree-workspace-workspace-a",
+      );
+      expect(
+        homeNode.querySelector(
+          ':scope > [data-myoxus-ui-role="structure-tree-content"] [data-testid="structure-tree-collapsed-button"]',
+        ),
+      ).toBeNull();
+      expect(
+        homeNode.querySelector(
+          ':scope > [data-myoxus-ui-role="structure-tree-content"] [data-myoxus-ui-role="structure-tree-row-leading"] > span[aria-hidden="true"]',
+        ),
+      ).toBeNull();
+
+      // Populated folder has a collapse button, links to its overview, and marks active state.
+      const parentNode = screen.getByTestId(
+        "structure-tree-folder-folder-parent",
+      );
+      const parentToggle = parentNode.querySelector<HTMLButtonElement>(
+        ':scope > [data-myoxus-ui-role="structure-tree-content"] [data-testid="structure-tree-collapsed-button"]',
+      );
+      expect(parentToggle).not.toBeNull();
+      expect(
+        parentNode
+          .querySelector(
+            ':scope > [data-myoxus-ui-role="structure-tree-content"] a',
+          )
+          ?.getAttribute("href"),
+      ).toBe("/overview?folder=folder-parent");
+      expect(
+        parentNode
+          .querySelector(
+            ':scope > [data-myoxus-ui-role="structure-tree-content"] [data-myoxus-ui-role="structure-tree-row"]',
+          )
+          ?.getAttribute("data-active"),
+      ).toBe("true");
+
+      // Clicking the collapse chevron toggles collapsed state cleanly.
+      fireEvent.click(parentToggle!);
+      expect(setCollapsed).toHaveBeenCalledWith(
+        ["organize", "folder-folder-parent"],
+        true,
+      );
+
+      // Empty folder is NOT collapsible, links to overview, aligns icon via disclosure spacer,
+      // renders ZERO empty-child placeholders, and still accepts child drops.
+      const emptyNode = screen.getByTestId(
+        "structure-tree-folder-folder-empty",
+      );
+      expect(
+        emptyNode.querySelector(
+          '[data-testid="structure-tree-collapsed-button"]',
+        ),
+      ).toBeNull();
+      expect(
+        emptyNode
+          .querySelector(
+            ':scope > [data-myoxus-ui-role="structure-tree-content"] a',
+          )
+          ?.getAttribute("href"),
+      ).toBe("/overview?folder=folder-empty");
+      expect(
+        emptyNode.querySelector(
+          '[data-myoxus-ui-role="structure-tree-row-leading"] > span[aria-hidden="true"]',
+        ),
+      ).not.toBeNull();
+      expect(
+        document.querySelector(
+          '[data-myoxus-ui-role="structure-tree-empty-child"]',
+        ),
+      ).toBeNull();
+      expect(mocks.folderProps.get("folder-empty")?.canAcceptChildDrop).toBe(
+        true,
+      );
+      act(() => {
+        mocks.folderProps.get("folder-empty")?.onDrop?.({
+          source: { data: { entity: { type: "doc", id: "doc-dropped" } } },
+          treeInstruction: {
+            type: "make-child",
+            currentLevel: 1,
+            indentPerLevel: 12,
+          },
+        } as DropTargetDropEvent<MyoxusDNDData>);
+      });
+      expect(emptyCreateLink).toHaveBeenCalledWith("doc", "doc-dropped", "a0");
+
+      // Nested document leaf aligns icon via disclosure spacer and must not leak React props onto SVG.
+      const docNode = screen.getByTestId("structure-tree-doc-doc-nested");
+      expect(
+        docNode.querySelector(
+          '[data-myoxus-ui-role="structure-tree-row-leading"] > span[aria-hidden="true"]',
+        ),
+      ).not.toBeNull();
+      const rawSvg = screen.getByTestId("raw-doc-svg");
+      expect(rawSvg.hasAttribute("draggedover")).toBe(false);
+      expect(rawSvg.hasAttribute("treeinstruction")).toBe(false);
+      expect(rawSvg.hasAttribute("collapsed")).toBe(false);
+
+      // Right-click context menu on a folder exposes Add docs / Add others / Delete at bottom.
+      const parentContent = parentNode.querySelector<HTMLElement>(
+        ':scope > [data-myoxus-ui-role="structure-tree-content"]',
+      );
+      fireEvent.contextMenu(parentContent!);
+      const menuItems = await screen.findAllByRole("menuitem", {
+        hidden: true,
+      });
+      const labels = menuItems.map((el) => el.textContent);
+      expect(labels).toContain(
+        "com.myoxus.rootAppSidebar.organize.folder.add-docs",
+      );
+      expect(labels).toContain(
+        "com.myoxus.rootAppSidebar.organize.folder.add-others",
+      );
+      expect(labels.at(-1)).toBe("Delete");
+      fireEvent.click(
+        menuItems.find(
+          (el) =>
+            el.textContent ===
+            "com.myoxus.rootAppSidebar.organize.folder.add-docs",
+        )!,
+      );
+      expect(dialogOpen).toHaveBeenCalledWith(
+        "doc-selector",
+        { init: [] },
+        expect.any(Function),
+      );
+
+      const reactDomWarnings = consoleErrorSpy.mock.calls
+        .map((args) => args.join(" "))
+        .filter((msg) =>
+          /draggedOver|treeInstruction|non-boolean attribute/i.test(msg),
+        );
+      expect(reactDomWarnings).toEqual([]);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  test("indents childrenPlaceholder inside StructureTreeContent at child level when provided", () => {
+    render(
+      <MyoxusUIProvider>
+        <StructureTreeRoot density="compact">
+          <StructureTreeNode
+            name="Remote linked folder"
+            collapsed={false}
+            collapsible
+            childrenPlaceholder="Loading remote folder"
+          />
+        </StructureTreeRoot>
+      </MyoxusUIProvider>,
+    );
+
+    const emptyChild = screen.getByText("Loading remote folder");
+    const wrapper = emptyChild.closest<HTMLElement>(
+      '[data-myoxus-ui-role="structure-tree-content"]',
+    );
+    expect(wrapper).not.toBeNull();
+    expect(wrapper?.getAttribute("style")).toContain(
+      "--myoxus-ui-structure-tree-indent: var(--mantine-spacing-md)",
+    );
   });
 });
 

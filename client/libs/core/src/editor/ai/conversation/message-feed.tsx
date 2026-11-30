@@ -424,7 +424,9 @@ export function ConversationFeed({
               {activePreview.data.controls}
               <IconButton
                 size="small"
-                aria-label={t["Close"]()}
+                aria-label={t[
+                  "com.myoxus.workspace-content-operation.action.close"
+                ]()}
                 onClick={() => setActivePreview(null)}
               >
                 <CloseIcon />

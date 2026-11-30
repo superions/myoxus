@@ -49,7 +49,7 @@ export const NotificationSettings = () => {
   const errorMessage = useMemo(() => {
     if (!loadError) return null;
     const friendly = UserFriendlyError.fromAny(loadError);
-    return t[`error.${friendly.name}`](friendly.data);
+    return t.t(`error.${friendly.name}`, friendly.message, friendly.data);
   }, [loadError, t]);
 
   const values = preferences?.effectiveValues;
@@ -71,7 +71,11 @@ export const NotificationSettings = () => {
           restoreFocusRef.current = activeControl;
           const friendly = UserFriendlyError.fromAny(error);
           notify.error({
-            title: t[`error.${friendly.name}`](friendly.data),
+            title: t.t(
+              `error.${friendly.name}`,
+              friendly.message,
+              friendly.data,
+            ),
           });
         })
         .finally(() => {

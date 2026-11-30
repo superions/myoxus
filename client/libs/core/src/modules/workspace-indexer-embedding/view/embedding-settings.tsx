@@ -79,7 +79,7 @@ const EmbeddingCloud: React.FC<{ disabled: boolean }> = ({ disabled }) => {
               t[
                 "com.myoxus.settings.workspace.indexer-embedding.embedding.switch.error"
               ](),
-            message: t[`error.${err.name}`](err.data),
+            message: t.t(`error.${err.name}`, err.message, err.data),
           });
         });
     },
@@ -114,7 +114,7 @@ const EmbeddingCloud: React.FC<{ disabled: boolean }> = ({ disabled }) => {
               t[
                 "com.myoxus.settings.workspace.indexer-embedding.embedding.remove-attachment.error"
               ](),
-            message: t[`error.${err.name}`](err.data),
+            message: t.t(`error.${err.name}`, err.message, err.data),
           });
         });
     },
@@ -160,7 +160,7 @@ const EmbeddingCloud: React.FC<{ disabled: boolean }> = ({ disabled }) => {
                 t[
                   "com.myoxus.settings.workspace.indexer-embedding.embedding.update-ignored-docs.error"
                 ](),
-              message: t[`error.${err.name}`](err.data),
+              message: t.t(`error.${err.name}`, err.message, err.data),
             });
           });
       },

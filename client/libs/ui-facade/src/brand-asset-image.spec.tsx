@@ -212,6 +212,16 @@ describe("BrandAssetImage", () => {
       name: "Myoxus Logo",
     });
     expect(image.getAttribute("src")).toBe("/myoxus/style/logo.svg?v=server");
+
+    document.documentElement.setAttribute("data-theme", "dark");
+    await waitFor(() => {
+      expect(image.style.filter).toBe("brightness(0) invert(1)");
+    });
+    document.documentElement.setAttribute("data-theme", "light");
+    await waitFor(() => {
+      expect(image.style.filter).toBe("brightness(0)");
+    });
+    document.documentElement.removeAttribute("data-theme");
   });
 
   test("applies favicon and social metadata from the runtime contract", async () => {

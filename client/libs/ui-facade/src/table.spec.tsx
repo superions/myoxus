@@ -130,6 +130,38 @@ describe("facade table", () => {
     expect(
       container.querySelector('[data-myoxus-ui-role="list-pagination-bar"]'),
     ).toBeNull();
+
+    rerender(
+      <MyoxusUIProvider>
+        <ListPaginationBar
+          mode="pages"
+          totalCount={10}
+          countPerPage={20}
+          pageNum={0}
+          onPageChange={vi.fn()}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      container.querySelector('[data-myoxus-ui-role="list-pagination-bar"]'),
+    ).toBeNull();
+
+    rerender(
+      <MyoxusUIProvider>
+        <ListPaginationBar
+          mode="step"
+          previousLabel="Previous"
+          onPrevious={vi.fn()}
+          canGoPrevious={false}
+          nextLabel="Next"
+          onNext={vi.fn()}
+          canGoNext={false}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      container.querySelector('[data-myoxus-ui-role="list-pagination-bar"]'),
+    ).toBeNull();
   });
 
   test("projects PillsInput, Pagination, CloseButton, Highlight, and Mark onto Myoxus server theme tokens", () => {
@@ -145,11 +177,16 @@ describe("facade table", () => {
         <PillsInput aria-label="Selected tags" />
         <Highlight highlight="wave">Wave 2 harmonization</Highlight>
         <Mark data-testid="themed-mark">Matched</Mark>
+        <Mark data-testid="custom-color-mark" color="yellow">
+          Custom
+        </Mark>
       </MyoxusUIProvider>,
     );
 
     const mark = screen.getByTestId("themed-mark");
     expect(mark.style.color).not.toContain("--mantine-color-black");
+    const customMark = screen.getByTestId("custom-color-mark");
+    expect(customMark.style.backgroundColor).toBe("");
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
   });
 });

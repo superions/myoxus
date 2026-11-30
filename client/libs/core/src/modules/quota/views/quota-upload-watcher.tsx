@@ -31,11 +31,8 @@ export const QuotaUploadWatcher = () => {
       if (state.overCapacity && !wasOverCapacity.current) {
         wasOverCapacity.current = true;
         notify.error({
-          title:
-            t["com.myoxus.quota.storage-limit"]?.() ?? "Storage quota exceeded",
-          message:
-            t["error.BLOB_QUOTA_EXCEEDED"]?.() ??
-            "You have exceeded your blob size quota.",
+          title: t["error.STORAGE_QUOTA_EXCEEDED"](),
+          message: t["error.BLOB_QUOTA_EXCEEDED"](),
         });
         workspaceQuota?.revalidate();
       } else if (!state.overCapacity && wasOverCapacity.current) {

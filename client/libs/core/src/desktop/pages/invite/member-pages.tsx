@@ -204,7 +204,11 @@ export const JoinFailedPage = ({
           </InviteBodyText>
         ) : (
           <InviteBodyText>
-            {t["error." + userFriendlyError.name]()}
+            {t.t(
+              `error.${userFriendlyError.name}`,
+              userFriendlyError.message,
+              userFriendlyError.data,
+            )}
             <br />
             {userFriendlyError.message}
           </InviteBodyText>

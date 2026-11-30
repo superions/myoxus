@@ -84,7 +84,11 @@ export function useRegisterVirgultumEditorCommands(
           console.error(error);
           const userFriendlyError = UserFriendlyError.fromAny(error);
           notify({
-            title: t[`error.${userFriendlyError.name}`](userFriendlyError.data),
+            title: t.t(
+              `error.${userFriendlyError.name}`,
+              userFriendlyError.message,
+              userFriendlyError.data,
+            ),
           });
         }
       },

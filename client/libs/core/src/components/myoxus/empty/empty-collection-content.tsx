@@ -36,7 +36,7 @@ export function EmptyCollectionDetail(props: EmptyCollectionDetailProps) {
       size="large"
       variant="secondary"
     >
-      {translations["com.myoxus.empty.collection-detail.action"]()}
+      {translations["com.myoxus.empty.collection-detail.action.add-rule"]()}
     </Button>
   );
 

@@ -7,6 +7,7 @@ import {
   type CanonicalRichTextDocument,
   type CanonicalRichTextMark,
   type MyoxusRichTextFormatMarkType,
+  type RichTextDeleteGranularity,
   type RichTextSelection,
   canonicalRichTextDocument,
   clampSelection,
@@ -16,12 +17,43 @@ import {
 export type RichTextKeyCommand =
   | { kind: "select-all" }
   | { kind: "move-boundary"; edge: "start" | "end"; extend: boolean }
-  | { kind: "delete"; direction: "backward" | "forward" }
+  | {
+      kind: "delete";
+      direction: "backward" | "forward";
+      granularity: RichTextDeleteGranularity;
+    }
   | { kind: "split-paragraph" }
   | { kind: "insert-hard-break" }
   | { kind: "toggle-mark"; mark: MyoxusRichTextFormatMarkType }
+  | { kind: "close-link-popover" }
   | { kind: "undo" }
   | { kind: "redo" };
+
+const IGNORED_HTML_TAGS = new Set([
+  "SCRIPT",
+  "STYLE",
+  "HEAD",
+  "META",
+  "LINK",
+  "NOSCRIPT",
+  "TEMPLATE",
+  "TITLE",
+]);
+
+const BLOCK_HTML_TAGS = new Set([
+  "P",
+  "DIV",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "LI",
+  "BLOCKQUOTE",
+  "PRE",
+  "TR",
+]);
 
 function isPlaceholderBr(node: Node): boolean {
   if (node.nodeType !== Node.ELEMENT_NODE) return false;
@@ -122,6 +154,33 @@ function offsetWithinContainer(
 }
 
 /**
+ * Reads a `StaticRange` (e.g., from `InputEvent.getTargetRanges()`) inside
+ * `root` as linear offsets for spellcheck replacement and targeted edits.
+ */
+export function readStaticRangeSelection(
+  root: HTMLElement | null,
+  range: Pick<
+    StaticRange,
+    "startContainer" | "startOffset" | "endContainer" | "endOffset"
+  > | null,
+  docLength: number,
+): RichTextSelection | null {
+  if (!root || !range) return null;
+  const anchor = domPointToLinearOffset(
+    root,
+    range.startContainer,
+    range.startOffset,
+  );
+  const focus = domPointToLinearOffset(
+    root,
+    range.endContainer,
+    range.endOffset,
+  );
+  if (anchor === null || focus === null) return null;
+  return clampSelection({ anchor, focus }, docLength);
+}
+
+/**
  * Reads the current browser selection inside `root` as linear offsets.
  * Falls back to `fallbackSelection` (typically document end) when the browser
  * selection is absent or sits outside `root` (e.g., synthetic paste events).
@@ -211,7 +270,6 @@ function resolvePointInParagraph(
       cursor += 1;
       lastPoint = { node: parent, offset: childIdx + 1 };
       if (localOffset === cursor) {
-        // Prefer placing caret at start of immediately following text node if one exists
         const nextText = findLeadingTextNode(current.nextSibling);
         return nextText ? { node: nextText, offset: 0 } : lastPoint;
       }
@@ -238,15 +296,16 @@ function findLeadingTextNode(start: Node | null): Text | null {
 
 /**
  * Restores a linear selection into the browser's Selection API when `root`
- * currently holds focus.
+ * currently holds focus (or when `force` is true after programmatic focus).
  */
 export function writeDomSelection(
   root: HTMLElement | null,
   selection: RichTextSelection,
+  force = false,
 ): void {
   if (!root || typeof window === "undefined") return;
   const active = document.activeElement;
-  if (active !== root && !root.contains(active)) return;
+  if (!force && active !== root && !root.contains(active)) return;
 
   const domSel = window.getSelection();
   if (!domSel) return;
@@ -283,6 +342,112 @@ export function writeDomSelection(
   }
 }
 
+function buildInlineDomNode(
+  ownerDoc: Document,
+  node: CanonicalInlineNode,
+): Node {
+  if (node.type === "hardBreak") {
+    const br = ownerDoc.createElement("br");
+    br.setAttribute("data-rt-hard-break", "true");
+    return br;
+  }
+
+  let current: Node = ownerDoc.createTextNode(node.text);
+  for (const mark of node.marks ?? []) {
+    if (mark.type === "code") {
+      const el = ownerDoc.createElement("code");
+      el.append(current);
+      current = el;
+    } else if (mark.type === "strike") {
+      const el = ownerDoc.createElement("s");
+      el.append(current);
+      current = el;
+    } else if (mark.type === "italic") {
+      const el = ownerDoc.createElement("em");
+      el.append(current);
+      current = el;
+    } else if (mark.type === "bold") {
+      const el = ownerDoc.createElement("strong");
+      el.append(current);
+      current = el;
+    } else if (mark.type === "link") {
+      const el = ownerDoc.createElement("a");
+      el.setAttribute("href", mark.attrs.href);
+      el.setAttribute("target", "_blank");
+      el.setAttribute("rel", "noopener noreferrer");
+      el.append(current);
+      current = el;
+    }
+  }
+  const wrapper = ownerDoc.createElement("span");
+  wrapper.append(current);
+  return wrapper;
+}
+
+function buildParagraphDomNode(
+  ownerDoc: Document,
+  paragraph: CanonicalParagraphNode,
+  index: number,
+  editable: boolean,
+): HTMLParagraphElement {
+  const p = ownerDoc.createElement("p");
+  p.setAttribute("data-rt-p", String(index));
+  const children = paragraph.content ?? [];
+  if (children.length === 0) {
+    if (editable) {
+      const br = ownerDoc.createElement("br");
+      br.setAttribute("data-rt-empty", "true");
+      p.append(br);
+    }
+    return p;
+  }
+  for (const child of children) {
+    p.append(buildInlineDomNode(ownerDoc, child));
+  }
+  if (editable && children[children.length - 1]?.type === "hardBreak") {
+    const trailing = ownerDoc.createElement("br");
+    trailing.setAttribute("data-rt-trailing", "true");
+    p.append(trailing);
+  }
+  return p;
+}
+
+/**
+ * Reconciles the canonical document directly onto the mounted `[contenteditable]`
+ * root without remounting the root element, preserving browser focus and IME
+ * stability across edits, composition end, cut, and spellcheck replacements.
+ */
+export function syncEditableSurfaceDom(
+  root: HTMLElement | null,
+  doc: CanonicalRichTextDocument,
+  editable: boolean,
+): void {
+  if (!root) return;
+  const ownerDoc = root.ownerDocument;
+  const nextParagraphs = doc.content.map((paragraph, index) =>
+    buildParagraphDomNode(ownerDoc, paragraph, index, editable),
+  );
+
+  // Skip DOM writes when the rendered HTML structure is already identical.
+  if (root.childNodes.length === nextParagraphs.length) {
+    let identical = true;
+    for (let i = 0; i < nextParagraphs.length; i += 1) {
+      const existing = root.childNodes[i];
+      if (
+        !existing ||
+        existing.nodeType !== Node.ELEMENT_NODE ||
+        (existing as Element).outerHTML !== nextParagraphs[i]!.outerHTML
+      ) {
+        identical = false;
+        break;
+      }
+    }
+    if (identical) return;
+  }
+
+  root.replaceChildren(...nextParagraphs);
+}
+
 /**
  * Classifies keyboard shortcuts owned by the bounded RichText editor.
  * Deliberately returns `null` for `Mod+Enter` and `Escape` (when the link
@@ -299,9 +464,27 @@ export function classifyRichTextKeyDown(
   const key = event.key;
   const lower = key.toLowerCase();
 
-  // Pass Mod+Enter and Escape (when link popover is closed) through untouched.
+  // Pass Mod+Enter through untouched to owning DatabaseRichTextCell.
   if (key === "Enter" && mod) return null;
-  if (key === "Escape" && !linkPopoverOpen) return null;
+  if (key === "Escape") {
+    return linkPopoverOpen ? { kind: "close-link-popover" } : null;
+  }
+
+  if (key === "Backspace") {
+    if (event.metaKey && !event.ctrlKey && !event.altKey) {
+      return { kind: "delete", direction: "backward", granularity: "line" };
+    }
+    if (event.altKey || event.ctrlKey) {
+      return { kind: "delete", direction: "backward", granularity: "word" };
+    }
+    return { kind: "delete", direction: "backward", granularity: "character" };
+  }
+  if (key === "Delete") {
+    if (event.altKey || event.ctrlKey) {
+      return { kind: "delete", direction: "forward", granularity: "word" };
+    }
+    return { kind: "delete", direction: "forward", granularity: "character" };
+  }
 
   if (mod && !event.altKey) {
     if (lower === "a" && !event.shiftKey) return { kind: "select-all" };
@@ -334,18 +517,187 @@ export function classifyRichTextKeyDown(
 
   if (event.altKey) return null;
 
-  if (key === "Backspace") {
-    return { kind: "delete", direction: "backward" };
-  }
-  if (key === "Delete") {
-    return { kind: "delete", direction: "forward" };
-  }
   if (key === "Enter") {
     return event.shiftKey
       ? { kind: "insert-hard-break" }
       : { kind: "split-paragraph" };
   }
   return null;
+}
+
+function readMarksFromElement(
+  el: Element,
+  inheritedMarks: readonly CanonicalRichTextMark[],
+): CanonicalRichTextMark[] {
+  const nextMarks = [...inheritedMarks];
+  const tag = el.tagName;
+  const styleAttr = (el.getAttribute("style") ?? "").toLowerCase();
+
+  if (
+    tag === "STRONG" ||
+    tag === "B" ||
+    /font-weight\s*:\s*(bold|[6-9]00)\b/.test(styleAttr)
+  ) {
+    nextMarks.push({ type: "bold" });
+  }
+  if (
+    tag === "EM" ||
+    tag === "I" ||
+    /font-style\s*:\s*italic\b/.test(styleAttr)
+  ) {
+    nextMarks.push({ type: "italic" });
+  }
+  if (
+    tag === "S" ||
+    tag === "DEL" ||
+    tag === "STRIKE" ||
+    /text-decoration(?:-line)?\s*:[^;]*line-through/.test(styleAttr)
+  ) {
+    nextMarks.push({ type: "strike" });
+  }
+  if (tag === "CODE") {
+    nextMarks.push({ type: "code" });
+  }
+  if (tag === "A") {
+    const href = normalizeRichTextLinkHref(el.getAttribute("href"));
+    if (href) nextMarks.push({ type: "link", attrs: { href } });
+  }
+  return nextMarks;
+}
+
+function collectInlineNodes(
+  node: Node,
+  inheritedMarks: readonly CanonicalRichTextMark[],
+  out: CanonicalInlineNode[],
+): void {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const text = (node as Text).data;
+    if (text.length > 0) {
+      out.push(
+        inheritedMarks.length > 0
+          ? { type: "text", text, marks: [...inheritedMarks] }
+          : { type: "text", text },
+      );
+    }
+    return;
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return;
+  const el = node as Element;
+  if (IGNORED_HTML_TAGS.has(el.tagName)) return;
+  if (isPlaceholderBr(el)) return;
+  if (isHardBreakElement(el)) {
+    out.push({ type: "hardBreak" });
+    return;
+  }
+
+  const nextMarks = readMarksFromElement(el, inheritedMarks);
+  for (let child = el.firstChild; child; child = child.nextSibling) {
+    collectInlineNodes(child, nextMarks, out);
+  }
+}
+
+function collectBlocksFromContainer(
+  container: Node,
+  inheritedMarks: readonly CanonicalRichTextMark[],
+  paragraphs: CanonicalParagraphNode[],
+  looseInline: CanonicalInlineNode[],
+): void {
+  const flushLoose = () => {
+    if (looseInline.length > 0) {
+      paragraphs.push({ type: "paragraph", content: [...looseInline] });
+      looseInline.length = 0;
+    }
+  };
+
+  for (let child = container.firstChild; child; child = child.nextSibling) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      const raw = (child as Text).data;
+      // Ignore pure indentation whitespace between block-level HTML tags.
+      if (raw.length > 0 && !/^\s*[\r\n]\s*$/.test(raw)) {
+        looseInline.push(
+          inheritedMarks.length > 0
+            ? { type: "text", text: raw, marks: [...inheritedMarks] }
+            : { type: "text", text: raw },
+        );
+      }
+      continue;
+    }
+    if (child.nodeType !== Node.ELEMENT_NODE) continue;
+    const el = child as Element;
+    if (IGNORED_HTML_TAGS.has(el.tagName)) continue;
+
+    if (
+      el.tagName === "UL" ||
+      el.tagName === "OL" ||
+      el.tagName === "TABLE" ||
+      el.tagName === "TBODY" ||
+      el.tagName === "THEAD" ||
+      el.tagName === "SECTION" ||
+      el.tagName === "ARTICLE"
+    ) {
+      flushLoose();
+      collectBlocksFromContainer(el, inheritedMarks, paragraphs, looseInline);
+      flushLoose();
+      continue;
+    }
+
+    if (BLOCK_HTML_TAGS.has(el.tagName)) {
+      flushLoose();
+      const blockMarks = readMarksFromElement(el, inheritedMarks);
+      const hasNestedBlocks = Array.from(el.children).some(
+        (grandChild) =>
+          BLOCK_HTML_TAGS.has(grandChild.tagName) ||
+          grandChild.tagName === "UL" ||
+          grandChild.tagName === "OL",
+      );
+      if (hasNestedBlocks) {
+        collectBlocksFromContainer(el, blockMarks, paragraphs, looseInline);
+        flushLoose();
+      } else {
+        const inline: CanonicalInlineNode[] = [];
+        for (let inner = el.firstChild; inner; inner = inner.nextSibling) {
+          collectInlineNodes(inner, blockMarks, inline);
+        }
+        paragraphs.push(
+          inline.length > 0
+            ? { type: "paragraph", content: inline }
+            : { type: "paragraph" },
+        );
+      }
+      continue;
+    }
+
+    collectInlineNodes(el, inheritedMarks, looseInline);
+  }
+}
+
+/**
+ * Parses clipboard `text/html` through the strict bounded RichText allowlist
+ * (bold, italic, strike, code, safe `http(s)/mailto` links, paragraphs/lists,
+ * and `<br>` hard breaks). Returns `null` when the HTML contains no usable
+ * content so callers fall back to `text/plain`.
+ */
+export function parseHtmlClipboardToDocument(
+  html: string,
+): CanonicalRichTextDocument | null {
+  if (!html.trim() || typeof DOMParser === "undefined") return null;
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  if (!parsed.body) return null;
+
+  const paragraphs: CanonicalParagraphNode[] = [];
+  const looseInline: CanonicalInlineNode[] = [];
+  collectBlocksFromContainer(parsed.body, [], paragraphs, looseInline);
+  if (looseInline.length > 0) {
+    paragraphs.push({ type: "paragraph", content: looseInline });
+  }
+  const canonical = canonicalRichTextDocument({
+    type: "doc",
+    content: paragraphs,
+  });
+  const hasContent = canonical.content.some(
+    (p) => (p.content?.length ?? 0) > 0,
+  );
+  return hasContent ? canonical : null;
 }
 
 /**
@@ -390,48 +742,4 @@ export function extractDocumentFromDom(
     type: "doc",
     content: paragraphs.length > 0 ? paragraphs : [{ type: "paragraph" }],
   });
-}
-
-function collectInlineNodes(
-  node: Node,
-  inheritedMarks: readonly CanonicalRichTextMark[],
-  out: CanonicalInlineNode[],
-): void {
-  if (node.nodeType === Node.TEXT_NODE) {
-    const text = (node as Text).data;
-    if (text.length > 0) {
-      out.push(
-        inheritedMarks.length > 0
-          ? { type: "text", text, marks: [...inheritedMarks] }
-          : { type: "text", text },
-      );
-    }
-    return;
-  }
-  if (node.nodeType !== Node.ELEMENT_NODE) return;
-  const el = node as Element;
-  if (isPlaceholderBr(el)) return;
-  if (isHardBreakElement(el)) {
-    out.push({ type: "hardBreak" });
-    return;
-  }
-
-  const nextMarks = [...inheritedMarks];
-  const tag = el.tagName;
-  if (tag === "STRONG" || tag === "B") {
-    nextMarks.push({ type: "bold" });
-  } else if (tag === "EM" || tag === "I") {
-    nextMarks.push({ type: "italic" });
-  } else if (tag === "S" || tag === "DEL" || tag === "STRIKE") {
-    nextMarks.push({ type: "strike" });
-  } else if (tag === "CODE") {
-    nextMarks.push({ type: "code" });
-  } else if (tag === "A") {
-    const href = normalizeRichTextLinkHref(el.getAttribute("href"));
-    if (href) nextMarks.push({ type: "link", attrs: { href } });
-  }
-
-  for (let child = el.firstChild; child; child = child.nextSibling) {
-    collectInlineNodes(child, nextMarks, out);
-  }
 }

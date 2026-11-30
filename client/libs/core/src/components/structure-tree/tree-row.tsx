@@ -5,9 +5,17 @@ import { AppSidebarService } from "@myoxus/core/modules/app-sidebar";
 import { ExplorerIconService } from "@myoxus/core/modules/explorer-icon/services/explorer-icon";
 import { WorkbenchLink } from "@myoxus/core/modules/workbench";
 import { extractEmojiIcon } from "@myoxus/core/utils";
-import { MoreHorizontalIcon } from "@myoxus/icons/react";
+import { useI18n } from "@myoxus/i18n";
+import {
+  CopyIcon,
+  LinkIcon,
+  MoreHorizontalIcon,
+  MoveToIcon,
+} from "@myoxus/icons/react";
 import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
+  ContextMenu,
+  DropIndicator,
   IconAndNameEditorMenu,
   type IconData,
   IconRenderer,
@@ -19,6 +27,8 @@ import {
   StructureTreeCollapseButton,
   StructureTreeContent,
   StructureTreeDragPreview,
+  StructureTreeDropEffect,
+  StructureTreeDropEffectIcon,
   StructureTreeEmptyChild,
   StructureTreeIconSlot,
   StructureTreeLabel,
@@ -32,10 +42,12 @@ import {
   structureTreeRenameMenuWidth,
 } from "@myoxus/ui-facade";
 import {
+  type ComponentProps,
   Fragment,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type Ref,
   useCallback,
   useContext,
   useEffect,
@@ -43,20 +55,65 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { useTreeNodeDnd } from "./tree-dnd";
 import {
   type NodeOperation,
   StructureTreeContext,
+  type StructureTreeDropEffectKind,
   type StructureTreeNodeProps,
 } from "./tree-model";
 
 const EMPTY_OPS: NodeOperation[] = [];
 
+const DROP_EFFECT_META: Record<
+  StructureTreeDropEffectKind,
+  {
+    icon: () => ReactNode;
+    key:
+      | "com.myoxus.rootAppSidebar.explorer.drop-effect.copy"
+      | "com.myoxus.rootAppSidebar.explorer.drop-effect.move"
+      | "com.myoxus.rootAppSidebar.explorer.drop-effect.link";
+  }
+> = {
+  copy: {
+    icon: () => <CopyIcon />,
+    key: "com.myoxus.rootAppSidebar.explorer.drop-effect.copy",
+  },
+  move: {
+    icon: () => <MoveToIcon />,
+    key: "com.myoxus.rootAppSidebar.explorer.drop-effect.move",
+  },
+  link: {
+    icon: () => <LinkIcon />,
+    key: "com.myoxus.rootAppSidebar.explorer.drop-effect.link",
+  },
+};
+
+function TreeDropEffectPortal({
+  effect,
+  position,
+}: {
+  effect: StructureTreeDropEffectKind;
+  position: { clientX: number; clientY: number };
+}) {
+  const t = useI18n();
+  const meta = DROP_EFFECT_META[effect];
+  return createPortal(
+    <StructureTreeDropEffect x={position.clientX} y={position.clientY}>
+      <StructureTreeDropEffectIcon>{meta.icon()}</StructureTreeDropEffectIcon>
+      {t[meta.key]()}
+    </StructureTreeDropEffect>,
+    document.body,
+  );
+}
+
 interface StructureTreeRootProps {
   readonly children?: ReactNode;
   readonly childrenOperations?: NodeOperation[];
   readonly className?: string;
+  readonly density?: ComponentProps<typeof StructureTreeRootFrame>["density"];
   readonly placeholder?: ReactNode;
 }
 
@@ -64,6 +121,7 @@ interface StructureTreeRootProps {
 export function StructureTreeRoot({
   children,
   childrenOperations = EMPTY_OPS,
+  density,
   placeholder,
   className,
 }: StructureTreeRootProps) {
@@ -81,7 +139,7 @@ export function StructureTreeRoot({
   );
 
   return (
-    <StructureTreeRootFrame className={className}>
+    <StructureTreeRootFrame className={className} density={density}>
       {childCount === 0 ? placeholder : null}
       <StructureTreeContext.Provider value={ctx}>
         {children}
@@ -108,9 +166,10 @@ export function StructureTreeNode({
   extractEmojiAsIcon: _extractEmojiAsIcon,
   setCollapsed,
   canDrop,
+  canAcceptChildDrop,
   dndData,
   onDrop,
-  dropEffect: _dropEffect,
+  dropEffect,
   operations = EMPTY_OPS,
   postfix,
   childrenOperations = EMPTY_OPS,
@@ -174,6 +233,7 @@ export function StructureTreeNode({
     level: parentCtx.level,
     collapsible,
     collapsed,
+    canAcceptChildDrop,
     reorderable,
     canDrop,
     onDrop,
@@ -263,6 +323,9 @@ export function StructureTreeNode({
     dragging,
     CustomDragPreview,
     isDraggedOver,
+    isSelfHover,
+    draggedOverSource,
+    draggedOverPosition,
     treeInstruction,
   } = dnd;
 
@@ -272,11 +335,19 @@ export function StructureTreeNode({
     <span aria-hidden="true">{emoji}</span>
   ) : Icon ? (
     <Icon
-      draggedOver={isDraggedOver}
+      draggedOver={isDraggedOver && !isSelfHover}
       treeInstruction={treeInstruction}
       collapsed={collapsed}
     />
   ) : null;
+
+  const menuItems = useMemo(
+    () =>
+      menuOps.map((op, position) => (
+        <Fragment key={`menu-${op.index}-${position}`}>{op.view}</Fragment>
+      )),
+    [menuOps],
+  );
 
   const hasActions =
     inlineOps.length > 0 || menuOps.length > 0 || Boolean(postfix);
@@ -284,21 +355,17 @@ export function StructureTreeNode({
     menuOpen || inlineOps.some((op) => op.alwaysVisible) || Boolean(postfix);
 
   const rightSection = hasActions ? (
-    <StructureTreeActions>
+    <StructureTreeActions
+      onClick={to ? (event) => event.preventDefault() : undefined}
+    >
       {postfix}
-      {inlineOps.map((op) => (
-        <Fragment key={`inline-${op.index}`}>{op.view}</Fragment>
+      {inlineOps.map((op, position) => (
+        <Fragment key={`inline-${op.index}-${position}`}>{op.view}</Fragment>
       ))}
       {menuOps.length > 0 ? (
         <Menu
           rootOptions={{ open: menuOpen, onOpenChange: setMenuOpen }}
-          items={
-            <>
-              {menuOps.map((op) => (
-                <Fragment key={`menu-${op.index}`}>{op.view}</Fragment>
-              ))}
-            </>
-          }
+          items={menuItems}
         >
           <StructureTreeActionButton
             data-testid="structure-tree-node-operation-button"
@@ -311,11 +378,25 @@ export function StructureTreeNode({
     </StructureTreeActions>
   ) : undefined;
 
+  const collapseControl = collapsible ? (
+    <StructureTreeCollapseButton
+      aria-label={collapsed ? "Expand" : "Collapse"}
+      collapsed={collapsed}
+      collapsible
+      disabled={disabled}
+      data-testid="structure-tree-collapsed-button"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setCollapsed?.(!collapsed);
+      }}
+    />
+  ) : null;
+
   const rowElement = (
     <StructureTreeRow
       ref={(el) => {
         dragRef.current = el;
-        dropTargetRef.current = el;
       }}
       role="treeitem"
       aria-expanded={collapsible ? !collapsed : undefined}
@@ -327,18 +408,10 @@ export function StructureTreeNode({
       onClick={to ? undefined : handleRowActivate}
       onKeyDown={to ? undefined : handleRowKeyDown}
       leftSection={
-        <StructureTreeLeading>
-          {collapsible ? (
-            <StructureTreeCollapseButton
-              collapsed={collapsed}
-              data-testid="structure-tree-collapsed-button"
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setCollapsed?.(!collapsed);
-              }}
-            />
-          ) : null}
+        <StructureTreeLeading
+          alignDisclosure={parentCtx.level > 0}
+          disclosure={collapseControl}
+        >
           {renderedIcon ? (
             <StructureTreeIconSlot>{renderedIcon}</StructureTreeIconSlot>
           ) : null}
@@ -362,57 +435,88 @@ export function StructureTreeNode({
     rowElement
   );
 
+  const showDropIndicator =
+    Boolean(treeInstruction) &&
+    !(treeInstruction?.type !== "reparent" && isSelfHover) &&
+    treeInstruction?.type !== "instruction-blocked";
+
+  const activeDropEffect =
+    isDraggedOver &&
+    !isSelfHover &&
+    dropEffect &&
+    draggedOverSource &&
+    draggedOverPosition
+      ? dropEffect({ source: draggedOverSource, treeInstruction })
+      : undefined;
+
+  const contentElement = (
+    <StructureTreeContent
+      ref={dropTargetRef as Ref<HTMLDivElement>}
+      level={parentCtx.level}
+      open={collapsible ? !collapsed : undefined}
+      selfDraggedOver={isSelfHover}
+      treeInstruction={treeInstruction}
+    >
+      {linkedOrPlainRow}
+      {renameable ? (
+        <IconAndNameEditorMenu
+          open={renaming}
+          onOpenChange={(next) => setRenaming?.(next)}
+          width={structureTreeRenameMenuWidth(sidebarWidth)}
+          contentOptions={STRUCTURE_TREE_RENAME_MENU_CONTENT_OPTIONS}
+          icon={customIcon ?? undefined}
+          iconPlaceholder={renderedIcon}
+          name={rawName ?? ""}
+          onIconChange={handleIconUpdate}
+          onNameChange={(nextName) => onRename?.(nextName)}
+          inputTestId="rename-modal-input"
+        >
+          <StructureTreeRenameAnchor />
+        </IconAndNameEditorMenu>
+      ) : null}
+      {showDropIndicator && treeInstruction ? (
+        <DropIndicator instruction={treeInstruction} />
+      ) : null}
+      {activeDropEffect && draggedOverPosition ? (
+        <TreeDropEffectPortal
+          effect={activeDropEffect}
+          position={draggedOverPosition}
+        />
+      ) : null}
+    </StructureTreeContent>
+  );
+
   return (
     <StructureTreeNodeRoot
       {...otherProps}
       level={parentCtx.level}
       open={collapsible ? !collapsed : undefined}
     >
-      <StructureTreeContent
-        level={parentCtx.level}
-        open={collapsible ? !collapsed : undefined}
-        selfDraggedOver={
-          isDraggedOver && treeInstruction?.type === "make-child"
-        }
-        treeInstruction={treeInstruction}
-      >
-        {linkedOrPlainRow}
-        {renameable ? (
-          <IconAndNameEditorMenu
-            open={renaming}
-            onOpenChange={(next) => setRenaming?.(next)}
-            width={structureTreeRenameMenuWidth(sidebarWidth)}
-            contentOptions={STRUCTURE_TREE_RENAME_MENU_CONTENT_OPTIONS}
-            icon={customIcon ?? undefined}
-            iconPlaceholder={renderedIcon}
-            name={rawName ?? ""}
-            onIconChange={handleIconUpdate}
-            onNameChange={(nextName) => onRename?.(nextName)}
-            inputTestId="rename-modal-input"
-          >
-            <StructureTreeRenameAnchor />
-          </IconAndNameEditorMenu>
-        ) : null}
-      </StructureTreeContent>
+      {menuOps.length > 0 ? (
+        <ContextMenu asChild items={menuItems}>
+          {contentElement}
+        </ContextMenu>
+      ) : (
+        contentElement
+      )}
 
-      {collapsible ? (
-        <StructureTreeChildren hidden={collapsed}>
+      {collapsible || !collapsed ? (
+        <StructureTreeChildren hidden={dragging || collapsed}>
           <StructureTreeContext.Provider value={childCtx}>
             {!collapsed ? children : null}
             {!collapsed && childCount === 0 && childrenPlaceholder ? (
-              <StructureTreeEmptyChild>
-                {childrenPlaceholder}
-              </StructureTreeEmptyChild>
+              <StructureTreeContent level={childCtx.level}>
+                <StructureTreeEmptyChild>
+                  {childrenPlaceholder}
+                </StructureTreeEmptyChild>
+              </StructureTreeContent>
             ) : null}
           </StructureTreeContext.Provider>
         </StructureTreeChildren>
       ) : null}
 
       <CustomDragPreview>
-        <StructureTreeDragPreview>
-          {renderedIcon}
-          <span>{displayName}</span>
-        </StructureTreeDragPreview>
+        <StructureTreeDragPreview>{rowElement}</StructureTreeDragPreview>
       </CustomDragPreview>
     </StructureTreeNodeRoot>
   );

@@ -94,7 +94,11 @@ export const AddStandaloneStep = ({
             ? t["error.NETWORK_ERROR"]()
             : userFriendlyError.is("TOO_MANY_REQUEST")
               ? t["error.TOO_MANY_REQUEST"]()
-              : t[`error.${userFriendlyError.name}`](userFriendlyError.data),
+              : t.t(
+                  `error.${userFriendlyError.name}`,
+                  userFriendlyError.message,
+                  userFriendlyError.data,
+                ),
       });
     } finally {
       setIsConnecting(false);

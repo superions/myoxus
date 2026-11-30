@@ -8,6 +8,7 @@ import {
   type DropTargetGetFeedback,
   type DropTargetOptions,
   type DropTargetTreeInstruction,
+  STRUCTURE_TREE_INDENT_PER_LEVEL,
   useDraggable,
   useDropTarget,
 } from "@myoxus/ui-facade";
@@ -15,6 +16,7 @@ import {
   type FC,
   type PropsWithChildren,
   type RefObject,
+  useId,
   useMemo,
 } from "react";
 
@@ -35,25 +37,32 @@ export function canDropOnOrganizeRoot(
 ): boolean {
   const entity = data.source.data.entity;
   if (!entity) return false;
-  return entity.type === "folder";
+  return entity.type === "folder" || isFolderLinkType(entity.type);
 }
 
 /**
  * Drops a dragged folder onto the workspace root without creating a duplicate
- * folder; preserves folder identity via fractional-index `moveHere`.
+ * folder; preserves folder identity via fractional-index `moveHere`. When a
+ * linkable entity (doc, tag, collection, database) is dropped on root and a
+ * folder-link handler is supplied, delegates creation of a containing folder.
  */
 export function applyOrganizeRootDrop(
   rootFolder: FolderNode,
   data: DropTargetDropEvent<MyoxusDNDData>,
   onUnsupportedDrop: () => void,
+  onLinkDroppedOnRoot?: (type: FolderLinkType, id: string) => void,
 ): void {
   const entity = data.source.data.entity;
   if (!entity) return;
-  if (entity.type !== "folder") {
-    onUnsupportedDrop();
+  if (entity.type === "folder") {
+    rootFolder.moveHere(entity.id, rootFolder.indexAt("before"));
     return;
   }
-  rootFolder.moveHere(entity.id, rootFolder.indexAt("before"));
+  if (isFolderLinkType(entity.type) && onLinkDroppedOnRoot) {
+    onLinkDroppedOnRoot(entity.type, entity.id);
+    return;
+  }
+  onUnsupportedDrop();
 }
 
 /** Checks if a folder node can accept a dragged entity without forming cycles. */
@@ -176,11 +185,16 @@ export function applySiblingEdgeDrop(
   }
 }
 
+type TaggedTreeDndData = MyoxusDNDData & {
+  draggable: { __cid?: string };
+};
+
 export interface TreeNodeDndOptions {
   dndData?: MyoxusDNDData;
   level: number;
   collapsible: boolean;
   collapsed: boolean;
+  canAcceptChildDrop?: boolean;
   reorderable: boolean;
   canDrop?: DropTargetOptions<MyoxusDNDData>["canDrop"];
   onDrop?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
@@ -193,6 +207,9 @@ export interface TreeNodeDndResult {
   dragging: boolean;
   CustomDragPreview: FC<PropsWithChildren>;
   isDraggedOver: boolean;
+  isSelfHover: boolean;
+  draggedOverSource: DropTargetGetFeedback<MyoxusDNDData>["source"] | null;
+  draggedOverPosition: { clientX: number; clientY: number } | null;
   treeInstruction: DropTargetTreeInstruction | null;
 }
 
@@ -202,26 +219,31 @@ export function useTreeNodeDnd({
   level,
   collapsible,
   collapsed,
+  canAcceptChildDrop,
   reorderable,
   canDrop,
   onDrop,
   onExpandOnHover,
 }: TreeNodeDndOptions): TreeNodeDndResult {
+  const rowCid = useId();
   const draggableData = dndData?.draggable;
   const dropTargetData = dndData?.dropTarget;
+  const allowMakeChild = canAcceptChildDrop ?? collapsible;
 
-  const { dragRef, dragging, CustomDragPreview } = useDraggable<MyoxusDNDData>(
-    () => ({
-      data: draggableData,
-      canDrag: Boolean(draggableData?.entity),
-    }),
-    [draggableData],
-  );
+  const { dragRef, dragging, CustomDragPreview } =
+    useDraggable<TaggedTreeDndData>(
+      () => ({
+        data: draggableData ? { ...draggableData, __cid: rowCid } : undefined,
+        canDrag: Boolean(draggableData?.entity),
+        dragPreviewPosition: "pointer-outside",
+      }),
+      [draggableData, rowCid],
+    );
 
   const treeOptions = useMemo(
     () => ({
       currentLevel: level,
-      indentPerLevel: 12,
+      indentPerLevel: STRUCTURE_TREE_INDENT_PER_LEVEL,
       mode: reorderable
         ? collapsible && !collapsed
           ? ("expanded" as const)
@@ -229,42 +251,60 @@ export function useTreeNodeDnd({
         : ("standard" as const),
       block: [
         ...(!reorderable ? (["reorder-above", "reorder-below"] as const) : []),
-        ...(!collapsible ? (["make-child"] as const) : []),
+        ...(!allowMakeChild ? (["make-child"] as const) : []),
         "reparent" as const,
       ],
     }),
-    [collapsed, collapsible, level, reorderable],
+    [allowMakeChild, collapsed, collapsible, level, reorderable],
   );
 
-  const { dropTargetRef, draggedOver, treeInstruction } =
-    useDropTarget<MyoxusDNDData>(
-      () => ({
-        data: dropTargetData,
-        canDrop: (args) => {
-          if (!dropTargetData) return false;
-          if (typeof canDrop === "function") return canDrop(args);
-          return canDrop ?? true;
-        },
-        onDrop: (data) => {
-          onDrop?.(data);
-        },
-        onDragEnter: () => {
-          if (collapsible && collapsed) {
-            onExpandOnHover?.();
-          }
-        },
-        treeInstruction: treeOptions,
-      }),
-      [
-        canDrop,
-        collapsed,
-        collapsible,
-        dropTargetData,
-        onDrop,
-        onExpandOnHover,
-        treeOptions,
-      ],
-    );
+  const {
+    dropTargetRef,
+    draggedOver,
+    draggedOverDraggable,
+    draggedOverPosition,
+    treeInstruction,
+  } = useDropTarget<TaggedTreeDndData>(
+    () => ({
+      data: dropTargetData,
+      allowExternal: true,
+      canDrop: (args) => {
+        if (!dropTargetData) return false;
+        if (
+          !reorderable &&
+          args.treeInstruction?.type &&
+          args.treeInstruction.type !== "make-child"
+        ) {
+          return false;
+        }
+        if (typeof canDrop === "function") return canDrop(args);
+        return canDrop ?? true;
+      },
+      onDrop: (data) => {
+        if (data.source.data.__cid === rowCid) return;
+        onDrop?.(data);
+      },
+      onDragEnter: () => {
+        if (collapsible && collapsed) {
+          onExpandOnHover?.();
+        }
+      },
+      treeInstruction: treeOptions,
+    }),
+    [
+      canDrop,
+      collapsed,
+      collapsible,
+      dropTargetData,
+      onDrop,
+      onExpandOnHover,
+      reorderable,
+      rowCid,
+      treeOptions,
+    ],
+  );
+
+  const isSelfHover = draggedOverDraggable?.data.__cid === rowCid;
 
   return {
     dragRef,
@@ -272,6 +312,9 @@ export function useTreeNodeDnd({
     dragging,
     CustomDragPreview,
     isDraggedOver: Boolean(draggedOver),
+    isSelfHover,
+    draggedOverSource: draggedOverDraggable ?? null,
+    draggedOverPosition: draggedOverPosition ?? null,
     treeInstruction: draggedOver
       ? ((treeInstruction ?? null) as DropTargetTreeInstruction | null)
       : null,

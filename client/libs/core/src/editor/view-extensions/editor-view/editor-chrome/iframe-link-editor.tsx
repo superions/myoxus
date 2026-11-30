@@ -52,7 +52,9 @@ export function EditorIframeLinkEditor({
             {controls.showCloseButton ? (
               <IconButton
                 icon={<CloseIcon />}
-                tooltip={t["Close"]()}
+                tooltip={t[
+                  "com.myoxus.workspace-content-operation.action.close"
+                ]()}
                 onClick={controls.close}
               />
             ) : null}

@@ -389,14 +389,8 @@ describe("Database view host conflicts", () => {
       expect(
         await screen.findByTestId("database-conflict-modal"),
       ).not.toBeNull();
-      const activeEditor = await waitFor(() => {
-        const element = document.querySelector<HTMLElement>(
-          '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
-        );
-        expect(element).not.toBeNull();
-        return element!;
-      });
-      expect(activeEditor.textContent).toContain("123456");
+      expect(editor.isConnected).toBe(true);
+      expect(editor.textContent).toContain("123456");
       if (!initialRowId) {
         expect(
           screen.getByRole("dialog", { name: "Description" }),

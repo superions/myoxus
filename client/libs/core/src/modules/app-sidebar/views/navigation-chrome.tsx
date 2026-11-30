@@ -101,7 +101,7 @@ const RESIZE_SHORTCUT_CLS = "myoxus-app-sidebar-resize-shortcut";
 function SidebarResizeTooltip() {
   const copy = useI18n();
   return (
-    <UI.Stack gap={2}>
+    <UI.Stack gap="2xs">
       <UI.MyoxusText typographySlot="caption">
         {copy["com.myoxus.rootAppSidebar.resize-handle.tooltip.drag"]()}
       </UI.MyoxusText>

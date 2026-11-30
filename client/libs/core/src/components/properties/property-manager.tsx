@@ -6,7 +6,7 @@ import type { DocCustomPropertyInfo } from "@myoxus/core/modules/db";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { WorkspacePropertyService } from "@myoxus/core/modules/workspace-property";
 import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
-import { useI18n } from "@myoxus/i18n";
+import { Trans, useI18n } from "@myoxus/i18n";
 import {
   DeleteIcon,
   InvisibleIcon,
@@ -109,14 +109,17 @@ export function EditWorkspacePropertyMenuItems({
     [onPropertyInfoChange, propertyId, propertyService],
   );
 
+  const propertyType = propertyRecord?.type;
   if (
     !propertyRecord ||
-    !isSupportedWorkspacePropertyType(propertyRecord.type)
+    !isSupportedWorkspacePropertyType(propertyType) ||
+    propertyType === "unknown"
   ) {
     return null;
   }
 
-  const descriptor = WorkspacePropertyTypes[propertyRecord.type];
+  const descriptor = WorkspacePropertyTypes[propertyType];
+  const propertyDisplayName = propertyRecord.name || i18n.t(descriptor.name);
   const currentVisibility = resolveVisibilityOption(propertyRecord.show).mode;
   const renameLocked = descriptor.renameable === false || Boolean(readonly);
 
@@ -125,8 +128,13 @@ export function EditWorkspacePropertyMenuItems({
       cancelText: i18n["Cancel"](),
       confirmButtonOptions: { variant: "error" },
       confirmText: i18n["Delete"](),
-      description:
-        i18n["com.myoxus.settings.workspace.properties.delete-property-desc"](),
+      description: (
+        <Trans
+          i18nKey="com.myoxus.settings.workspace.properties.delete-property-desc"
+          values={{ name: propertyDisplayName }}
+          components={{ 1: <strong /> }}
+        />
+      ),
       onConfirm: () => propertyService.removeProperty(propertyId),
       title: i18n["com.myoxus.settings.workspace.properties.delete-property"](),
     });
@@ -169,7 +177,7 @@ export function EditWorkspacePropertyMenuItems({
       </MenuDetailRow>
       <MenuSeparator />
       <MenuItem disabled prefixIcon={<PropertyIcon />}>
-        {i18n[`com.myoxus.page-properties.property.${propertyRecord.type}`]()}
+        {i18n[`com.myoxus.page-properties.property.${propertyType}`]()}
       </MenuItem>
       <MenuSeparator />
       {VISIBILITY_CATALOG.map((option) => {

@@ -8,6 +8,7 @@ import {
   NumberInput as MantineNumberInput,
   Text,
   Fieldset as MantineFieldset,
+  Group,
   Stack,
   Box,
   CloseButton,
@@ -234,22 +235,44 @@ export const SearchInput = forwardRef(function SearchInput(
       onClick={handleClear}
     />
   ) : null;
-  const resolvedRightSection = endFix ?? rightSection ?? clearButton;
-  const usesBuiltInClear =
-    endFix === undefined && rightSection === undefined && clearButton !== null;
+  const customRightSection = endFix !== undefined ? endFix : rightSection;
+  const resolvedRightSection =
+    clearButton && customRightSection ? (
+      <Group gap="2xs" wrap="nowrap" align="center">
+        {clearButton}
+        {customRightSection}
+      </Group>
+    ) : (
+      (clearButton ?? customRightSection)
+    );
+  const resolvedLeftSection =
+    preFix !== undefined ? (
+      preFix
+    ) : leftSection !== undefined ? (
+      leftSection
+    ) : (
+      <SearchIcon aria-hidden="true" />
+    );
+  const hasBuiltInClear = clearButton !== null;
 
   return (
     <TextInput
       {...props}
       ref={setMergedRef}
       type={type}
-      value={isControlled ? value : uncontrolledValue}
+      value={isControlled ? value : undefined}
+      defaultValue={isControlled ? undefined : defaultValue}
       disabled={disabled}
       readOnly={readOnly}
-      leftSection={preFix ?? leftSection ?? <SearchIcon aria-hidden="true" />}
+      leftSection={resolvedLeftSection}
       rightSection={resolvedRightSection}
+      rightSectionWidth={
+        clearButton && customRightSection
+          ? (props.rightSectionWidth ?? "auto")
+          : props.rightSectionWidth
+      }
       rightSectionPointerEvents={
-        usesBuiltInClear
+        hasBuiltInClear
           ? (rightSectionPointerEvents ?? "auto")
           : rightSectionPointerEvents
       }
@@ -262,6 +285,12 @@ export const SearchInput = forwardRef(function SearchInput(
       data-myoxus-ui-role={uiRole ?? "search-input"}
       classNames={{
         input: inputClassName,
+      }}
+      onInput={(event) => {
+        if (!isControlled) {
+          setUncontrolledValue(event.currentTarget.value);
+        }
+        props.onInput?.(event);
       }}
       onChange={(event) => {
         const nextValue = event.currentTarget.value;

@@ -214,8 +214,7 @@ export function createI18nWrapper(getI18nFn: () => i18n) {
       }
       return false;
     },
-  }) as typeof I18nMethod &
-    MyoxusI18nFunctions & { [unknownKey: string]: () => string };
+  }) as typeof I18nMethod & MyoxusI18nFunctions;
 }
 
 /**

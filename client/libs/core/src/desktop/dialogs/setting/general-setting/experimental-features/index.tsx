@@ -166,8 +166,8 @@ const FeatureFlagRow = ({ flag, flagKey }: { flag: Flag; flagKey: string }) => {
     return null;
   }
 
-  const label = t[flag.displayName]();
-  const description = flag.description ? t[flag.description]() : undefined;
+  const label = t.t(flag.displayName);
+  const description = flag.description ? t.t(flag.description) : undefined;
   const feedbackUrl = flag.feedbackType
     ? (flag.feedbackLink ?? DEFAULT_FEEDBACK_URLS[flag.feedbackType])
     : undefined;

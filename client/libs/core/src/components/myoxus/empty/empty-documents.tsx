@@ -29,35 +29,31 @@ const EMPTY_DOC_COPY: Record<
   EmptyDocsVariant,
   {
     artwork: "documents";
-    titleKey:
-      | "com.myoxus.empty.docs.all-pages"
-      | "com.myoxus.empty.docs.trash"
-      | "com.myoxus.empty.docs.shared"
-      | "com.myoxus.empty.docs.tag";
-    descriptionKey?:
-      | "com.myoxus.empty.docs.all-pages-description"
-      | "com.myoxus.empty.docs.trash-description"
-      | "com.myoxus.empty.docs.shared-description";
+    titleKey: "com.myoxus.empty.docs.title";
+    descriptionKey:
+      | "com.myoxus.empty.docs.all-description"
+      | "com.myoxus.empty.docs.trash-description";
   }
 > = {
   all: {
     artwork: "documents",
-    descriptionKey: "com.myoxus.empty.docs.all-pages-description",
-    titleKey: "com.myoxus.empty.docs.all-pages",
+    descriptionKey: "com.myoxus.empty.docs.all-description",
+    titleKey: "com.myoxus.empty.docs.title",
   },
   shared: {
     artwork: "documents",
-    descriptionKey: "com.myoxus.empty.docs.shared-description",
-    titleKey: "com.myoxus.empty.docs.shared",
+    descriptionKey: "com.myoxus.empty.docs.all-description",
+    titleKey: "com.myoxus.empty.docs.title",
   },
   tag: {
     artwork: "documents",
-    titleKey: "com.myoxus.empty.docs.tag",
+    descriptionKey: "com.myoxus.empty.docs.all-description",
+    titleKey: "com.myoxus.empty.docs.title",
   },
   trash: {
     artwork: "documents",
     descriptionKey: "com.myoxus.empty.docs.trash-description",
-    titleKey: "com.myoxus.empty.docs.trash",
+    titleKey: "com.myoxus.empty.docs.title",
   },
 };
 
@@ -94,7 +90,7 @@ export function EmptyDocs({
             size="large"
             variant="primary"
           >
-            {i18n["com.myoxus.empty.docs.action.new-page"]()}
+            {i18n["com.myoxus.empty.docs.action.new-doc"]()}
           </Button>
         ) : null
       }

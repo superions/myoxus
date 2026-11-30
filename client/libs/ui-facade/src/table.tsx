@@ -267,18 +267,20 @@ export function ListPaginationBar(props: ListPaginationBarProps) {
       ...rest
     } = props;
     restProps = rest;
-    controls = (
-      <Pagination
-        totalCount={totalCount}
-        pageNum={pageNum}
-        countPerPage={countPerPage}
-        onPageChange={onPageChange}
-        disabled={disabled}
-        withEdges={withEdges}
-        previousLabel={previousLabel}
-        nextLabel={nextLabel}
-      />
-    );
+    const totalPages = Math.ceil(totalCount / Math.max(1, countPerPage));
+    controls =
+      totalPages > 1 ? (
+        <Pagination
+          totalCount={totalCount}
+          pageNum={pageNum}
+          countPerPage={countPerPage}
+          onPageChange={onPageChange}
+          disabled={disabled}
+          withEdges={withEdges}
+          previousLabel={previousLabel}
+          nextLabel={nextLabel}
+        />
+      ) : null;
   } else if (props.mode === "step") {
     const {
       mode: _mode,
@@ -295,33 +297,34 @@ export function ListPaginationBar(props: ListPaginationBarProps) {
       ...rest
     } = props;
     restProps = rest;
-    controls = (
-      <Group gap="xs" align="center" wrap="nowrap">
-        <Button
-          variant="secondary"
-          disabled={disabled || !canGoPrevious}
-          onClick={onPrevious}
-        >
-          {previousLabel}
-        </Button>
-        {pageLabel ? (
-          <MyoxusText
-            tone="secondary"
-            typographySlot="body-small"
-            data-myoxus-ui-role="list-pagination-page-label"
+    controls =
+      canGoPrevious || canGoNext ? (
+        <Group gap="xs" align="center" wrap="nowrap">
+          <Button
+            variant="secondary"
+            disabled={disabled || !canGoPrevious}
+            onClick={onPrevious}
           >
-            {pageLabel}
-          </MyoxusText>
-        ) : null}
-        <Button
-          variant="secondary"
-          disabled={disabled || !canGoNext}
-          onClick={onNext}
-        >
-          {nextLabel}
-        </Button>
-      </Group>
-    );
+            {previousLabel}
+          </Button>
+          {pageLabel ? (
+            <MyoxusText
+              tone="secondary"
+              typographySlot="body-small"
+              data-myoxus-ui-role="list-pagination-page-label"
+            >
+              {pageLabel}
+            </MyoxusText>
+          ) : null}
+          <Button
+            variant="secondary"
+            disabled={disabled || !canGoNext}
+            onClick={onNext}
+          >
+            {nextLabel}
+          </Button>
+        </Group>
+      ) : null;
   } else {
     const {
       mode: _mode,

@@ -36,6 +36,7 @@ import {
   FilterChipValueSlot,
   FloatingActionDock,
   FloatingActionTrigger,
+  Group,
   HorizontalPanelRail,
   HorizontalPanelRailAction,
   HorizontalPanelRailItem,
@@ -968,5 +969,31 @@ describe("Surface chrome facade primitives", () => {
     );
     expect(activeRow).not.toBeNull();
     expect(screen.getByText("Tag: Release")).toBeTruthy();
+
+    rerender(
+      <MyoxusUIProvider>
+        <ListViewToolbar
+          data-testid="list-toolbar"
+          search={
+            <>
+              {null}
+              {false}
+            </>
+          }
+          meta={<Group>{false}</Group>}
+          actions={<span>Export</span>}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const row = toolbar.querySelector(
+      '[data-myoxus-ui-role="list-view-toolbar-row"]',
+    ) as HTMLElement | null;
+    expect(row?.style.getPropertyValue("--group-justify")).toBe("flex-end");
+    expect(
+      toolbar.querySelector(
+        '[data-myoxus-ui-role="list-view-toolbar-primary"]',
+      ),
+    ).toBeNull();
   });
 });

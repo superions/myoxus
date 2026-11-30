@@ -62,7 +62,7 @@ import {
 
 const VALUE_LIST_KEYS = ["classification", "retentionPolicy"] as const;
 
-const HEADER_METADATA_LABEL_KEYS: Record<CanonicalMetadataKey, string> = {
+const HEADER_METADATA_LABEL_KEYS = {
   status: "com.myoxus.document-metadata.field.status",
   documentType: "com.myoxus.document-metadata.field.document-type",
   version: "com.myoxus.document-metadata.field.version",
@@ -75,7 +75,7 @@ const HEADER_METADATA_LABEL_KEYS: Record<CanonicalMetadataKey, string> = {
   language: "com.myoxus.document-metadata.field.language",
   audience: "com.myoxus.document-metadata.field.audience",
   retentionPolicy: "com.myoxus.document-metadata.field.retention-policy",
-};
+} as const satisfies Record<CanonicalMetadataKey, string>;
 
 type WorkspaceDocumentSettings = NonNullable<
   WorkspaceDocumentSettingsQuery["workspaceDocumentSettings"]

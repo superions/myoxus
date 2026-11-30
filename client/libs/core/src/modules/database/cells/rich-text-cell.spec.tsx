@@ -265,14 +265,44 @@ describe("DatabaseRichTextCell", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("dialog", { name: "Description" })).not.toBeNull();
-    const activeEditor = await waitFor(() => {
-      const element = document.querySelector<HTMLElement>(
+    // Same mounted editor element survives transient `saving` without unmounting.
+    expect(editor?.isConnected).toBe(true);
+    expect(editor?.textContent).toContain("123456");
+  });
+
+  test("Escape inside the Link popover closes only the popover and preserves the cell edit", async () => {
+    const user = userEvent.setup();
+    render(
+      <MyoxusUIProvider env="test">
+        <DatabaseRichTextCell
+          inline
+          fieldName="Description"
+          value={value}
+          onSave={vi.fn().mockResolvedValue(true)}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Bold project brief" }),
+    );
+    const editor = await waitFor(() =>
+      document.querySelector<HTMLElement>(
         '[data-myoxus-ui-role="input:rich-text"] [contenteditable="true"]',
-      );
-      expect(element).not.toBeNull();
-      return element!;
-    });
-    expect(activeEditor.textContent).toContain("123456");
+      ),
+    );
+    expect(editor).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add link" }));
+    const urlInput = await screen.findByLabelText("Link URL");
+    await waitFor(() => expect(document.activeElement).toBe(urlInput));
+
+    fireEvent.keyDown(urlInput, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByLabelText("Link URL")).toBeNull());
+    expect(
+      screen.getByTestId("database-rich-text-inline-editor"),
+    ).not.toBeNull();
+    expect(document.activeElement).toBe(editor);
   });
 
   test("keeps expanded read-only consumers on the compact projection", () => {

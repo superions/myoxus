@@ -666,7 +666,7 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
                   <UI.Button onClick={() => setDraft(null)} variant="plain">
                     {t["Cancel"]()}
                   </UI.Button>
-                  <UI.Button onClick={saveFilter}>{t["save"]()}</UI.Button>
+                  <UI.Button onClick={saveFilter}>{t["Save"]()}</UI.Button>
                 </UI.FilterBar>
               </UI.ToolbarSurface>
             ) : null}

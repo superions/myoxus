@@ -878,12 +878,15 @@ export const myoxusMantineTheme = createTheme({
       defaultProps: {
         color: "myoxus",
       },
-      styles: {
-        root: {
-          backgroundColor: MYOXUS_PRIMARY_SOFT_HOVER_BG,
-          color: MYOXUS_TEXT_PRIMARY,
-        },
-      },
+      styles: (_theme, props) =>
+        !props.color || props.color === "myoxus"
+          ? {
+              root: {
+                backgroundColor: MYOXUS_PRIMARY_SOFT_HOVER_BG,
+                color: MYOXUS_TEXT_PRIMARY,
+              },
+            }
+          : {},
     }),
     Menu: Menu.extend({
       defaultProps: {
@@ -948,6 +951,17 @@ export const myoxusMantineTheme = createTheme({
         color: "myoxus",
         variant: "light",
       },
+      vars: (_theme, props) =>
+        props.color === "myoxusError"
+          ? {
+              children: {},
+              root: {
+                "--nl-bg": cssVar("backgroundErrorColor"),
+                "--nl-hover": cssVar("backgroundErrorColor"),
+                "--nl-color": cssVar("errorColor"),
+              },
+            }
+          : { children: {}, root: {} },
       styles: {
         description: controlDescriptionStyle,
         label: {

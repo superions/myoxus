@@ -272,7 +272,7 @@ export function CalloutTitle({
         >
           <PopoverTarget>
             <IconButton
-              aria-label={t["Settings"]()}
+              aria-label={t["com.myoxus.settingSidebar.title"]()}
               onClick={() => setSettingsOpened(!settingsOpened)}
             >
               <SettingsIcon />

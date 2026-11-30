@@ -175,8 +175,22 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
     }
   };
 
-  const editAndViewGroup: HeaderActionDescriptor[] = [
-    ...(!isJournal && rename
+  const shareGroup: HeaderActionDescriptor[] = [
+    {
+      icon: <ShareIcon />,
+      id: "share",
+      kind: "command",
+      label: copy["com.myoxus.share-menu.shareButton"](),
+      run: () => {
+        track.$.sharePanel.$.open();
+        openModalChannel("share");
+      },
+      testId: "editor-option-menu-share",
+    },
+  ];
+
+  const renameGroup: HeaderActionDescriptor[] =
+    !isJournal && rename
       ? [
           {
             disabled: !canEdit,
@@ -191,22 +205,9 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
             testId: "editor-option-menu-rename",
           },
         ]
-      : []),
-    ...(!isJournal
-      ? [
-          {
-            icon: <DuplicateIcon />,
-            id: "duplicate",
-            kind: "command" as const,
-            label: copy["com.myoxus.header.option.duplicate"](),
-            run: () => {
-              duplicate(page.id);
-              track.$.header.docOptions.createDoc({ control: "duplicate" });
-            },
-            testId: "editor-option-menu-duplicate",
-          },
-        ]
-      : []),
+      : [];
+
+  const openViewGroup: HeaderActionDescriptor[] = [
     {
       icon: <OpenInNewIcon />,
       id: "new-tab",
@@ -290,18 +291,22 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
       : []),
   ];
 
-  const exportAndShareGroup: HeaderActionDescriptor[] = [
-    {
-      icon: <ShareIcon />,
-      id: "share",
-      kind: "command",
-      label: copy["com.myoxus.share-menu.shareButton"](),
-      run: () => {
-        track.$.sharePanel.$.open();
-        openModalChannel("share");
-      },
-      testId: "editor-option-menu-share",
-    },
+  const duplicateAndTransferGroup: HeaderActionDescriptor[] = [
+    ...(!isJournal
+      ? [
+          {
+            icon: <DuplicateIcon />,
+            id: "duplicate",
+            kind: "command" as const,
+            label: copy["com.myoxus.header.option.duplicate"](),
+            run: () => {
+              duplicate(page.id);
+              track.$.header.docOptions.createDoc({ control: "duplicate" });
+            },
+            testId: "editor-option-menu-duplicate",
+          },
+        ]
+      : []),
     {
       id: "import",
       kind: "slot",
@@ -350,11 +355,13 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
   ];
 
   const orderedSections = [
-    editAndViewGroup,
+    shareGroup,
+    renameGroup,
+    openViewGroup,
     infoAndHistoryGroup,
-    exportAndShareGroup,
+    duplicateAndTransferGroup,
     deleteGroup,
-  ];
+  ].filter((group) => group.length > 0);
 
   return (
     <>

@@ -497,4 +497,34 @@ describe("Facade Input", () => {
     expect(onChange).toHaveBeenCalledWith("");
     expect(screen.queryByRole("button", { name: "Reset filter" })).toBeNull();
   });
+
+  test("SearchInput honors leftSection={null} and composes clear button with custom rightSection", () => {
+    const onChange = vi.fn();
+    render(
+      <MyoxusUIProvider>
+        <SearchInput
+          aria-label="Custom sections"
+          leftSection={null}
+          rightSection={<span data-testid="search-hotkey">⌘K</span>}
+          value="docs"
+          onChange={onChange}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const searchbox = screen.getByRole("searchbox", {
+      name: "Custom sections",
+    });
+    expect(
+      searchbox.parentElement?.querySelector(
+        ".mantine-Input-section[data-position='left']",
+      ),
+    ).toBeNull();
+    expect(screen.getByTestId("search-hotkey")).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: /Clear search|com\.myoxus\.database\.view\.clear-search/,
+      }),
+    ).toBeTruthy();
+  });
 });

@@ -173,7 +173,7 @@ export function ErAppearanceForm({
         <Popover fitViewport opened={addingStyle} onChange={setAddingStyle}>
           <PopoverTarget>
             <Button onClick={() => setAddingStyle(!addingStyle)}>
-              {t["Add"]()}
+              {t["com.myoxus.editor.mermaid.architecture-add"]()}
             </Button>
           </PopoverTarget>
           <PopoverContent>

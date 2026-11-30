@@ -114,7 +114,7 @@ export const SignInWithEmailStep = ({
       const error = UserFriendlyError.fromAny(err);
       notify.error({
         title: t["com.myoxus.auth.toast.title.failed"](),
-        message: t[`error.${error.name}`](error.data),
+        message: t.t(`error.${error.name}`, error.message, error.data),
       });
     }
     setIsSending(false);
