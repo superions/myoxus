@@ -7,7 +7,7 @@ import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { WorkbenchLink } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
 import { DatabaseIcon } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Badge,
@@ -111,7 +111,20 @@ export function TagUsageList({
 }) {
   const t = useI18n();
   const documentIds = useTagDocumentIds(tagId);
-  const docsMap = useLiveData(useService(DocsService).list.docsMap$);
+  const docsService = useService(DocsService);
+  const docTitles = useLiveData(
+    useMemo(
+      () =>
+        LiveData.computed((get) => {
+          const map = new Map<string, string>();
+          for (const [id, doc] of get(docsService.list.docsMap$)) {
+            map.set(id, get(doc.title$)?.trim() ?? "");
+          }
+          return map;
+        }),
+      [docsService],
+    ),
+  );
   const tagList = useService(TagService).tagList;
   const documents = useLiveData(tagList.documentUsageState$(tagId));
   const database = useLiveData(tagList.databaseUsageState$(tagId));
@@ -129,8 +142,7 @@ export function TagUsageList({
   const needle = searchQuery.trim().toLocaleLowerCase();
 
   const filteredDocumentIds = useMemo(() => {
-    const titleOf = (docId: string) =>
-      docsMap.get(docId)?.title$.value?.trim() || untitled;
+    const titleOf = (docId: string) => docTitles.get(docId) || untitled;
     const matched = needle
       ? documentIds.filter((docId) =>
           titleOf(docId).toLocaleLowerCase().includes(needle),
@@ -149,7 +161,7 @@ export function TagUsageList({
       });
     }
     return matched;
-  }, [docsMap, documentIds, needle, sortOrder, t.language, untitled]);
+  }, [docTitles, documentIds, needle, sortOrder, t.language, untitled]);
 
   const filteredDatabaseRows = useMemo(() => {
     const matched = needle
@@ -245,7 +257,7 @@ export function TagUsageList({
       {errorNotice}
       <ListViewToolbar
         meta={
-          hasMore ? (
+          hasMore && (Boolean(needle) || sortOrder !== "default") ? (
             <MyoxusText tone="secondary" typographySlot="body-small">
               {t["com.myoxus.common.list.loaded-items-filter-hint"]()}
             </MyoxusText>

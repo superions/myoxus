@@ -1,0 +1,62 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "myoxus",
+  "version": "0.42.8",
+  "description": "Connect Codex desktop directly to your self-hosted Myoxus server over OAuth 2.0 MCP to search, read, and edit collaborative documents.",
+  "author": {
+    "name": "Myoxus",
+    "url": "https://github.com/superions/myoxus"
+  },
+  "homepage": "https://github.com/superions/myoxus/blob/main/docs/ops/integrations/mcp/README.md",
+  "repository": "https://github.com/superions/myoxus",
+  "license": "AGPL-3.0-or-later",
+  "keywords": [
+    "myoxus",
+    "documents",
+    "knowledge-base",
+    "mcp",
+    "self-hosted",
+    "collaboration"
+  ],
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "onboardingSkill": "./skills/setup/SKILL.md",
+      "interface": {
+        "displayName": "Myoxus",
+        "shortDescription": "Self-hosted Myoxus documents",
+        "longDescription": "Connect Codex desktop directly to your own self-hosted Myoxus instance over OAuth 2.0 MCP without a central relay. Search workspaces, read complete structured documents, and perform revision-checked edits only after explicit write consent.",
+        "developerName": "Myoxus",
+        "category": "Productivity",
+        "capabilities": ["Interactive", "Read", "Write"],
+        "websiteURL": "https://github.com/superions/myoxus/blob/main/docs/ops/integrations/mcp/README.md",
+        "supportURL": "https://github.com/superions/myoxus/issues",
+        "privacyPolicyURL": "https://github.com/superions/myoxus/blob/main/docs/ops/security/privacy.md",
+        "termsOfServiceURL": "https://github.com/superions/myoxus/blob/main/LICENSE",
+        "defaultPrompt": [
+          "Connect Codex to my self-hosted Myoxus server and list my workspaces.",
+          "Search my Myoxus workspace for our release checklist and read its full structure.",
+          "Append a concise meeting summary to my project status document in Myoxus and confirm the saved readback."
+        ],
+        "composerIcon": "./assets/logo.svg",
+        "logo": "./assets/logo.svg"
+      },
+      "publication": {
+        "translations": {
+          "de-DE": {
+            "subtitle": "Self-Hosted-Myoxus-Dokumente",
+            "description": "Verbindet Codex Desktop direkt per OAuth 2.0 MCP mit deiner selbst gehosteten Myoxus-Instanz ohne zentrales Relay. Durchsucht Workspaces, liest vollständige strukturierte Dokumente und bearbeitet Inhalte nur nach ausdrücklicher Schreibfreigabe."
+          },
+          "fr-FR": {
+            "subtitle": "Documents Myoxus auto-hébergés",
+            "description": "Connecte Codex Desktop directement à votre instance Myoxus auto-hébergée via OAuth 2.0 MCP sans relais central. Recherche des espaces de travail, lit des documents structurés complets et applique des modifications uniquement après consentement explicite."
+          },
+          "es-ES": {
+            "subtitle": "Documentos Myoxus propios",
+            "description": "Conecta Codex Desktop directamente con tu instancia autoalojada de Myoxus mediante OAuth 2.0 MCP sin intermediarios. Busca espacios de trabajo, lee documentos estructurados completos y edita contenido solo tras consentimiento explícito."
+          }
+        }
+      }
+    }
+  }
+}

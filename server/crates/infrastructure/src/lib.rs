@@ -65,6 +65,7 @@ pub mod http_retry;
 pub mod mail;
 pub mod maintenance;
 pub mod mcp_idempotency;
+pub mod mcp_oauth;
 pub mod metrics;
 pub mod migrations;
 pub mod mime_policy_config;

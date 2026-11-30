@@ -509,7 +509,7 @@ async function verifyGraphqlChangedPathSelection() {
       runNodeJson([
         "build/scripts/test/run.mjs",
         "--files",
-        "client/libs/graphql/src/fetcher.ts",
+        "client/libs/graphql/src/transport.ts",
         "--dry-run",
         "--json",
       ]),
@@ -530,7 +530,7 @@ async function verifyGraphqlChangedPathSelection() {
       runNodeJson([
         "build/scripts/test/run.mjs",
         "--files",
-        "client/libs/graphql/src/graphql/workspace-role-permissions.gql",
+        "client/libs/graphql/src/graphql/operations/workspaces-and-server.gql",
         "--dry-run",
         "--json",
       ]),

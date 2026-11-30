@@ -9,7 +9,12 @@ import {
   createDocExplorerContext,
   DocExplorerContext,
 } from "../pages-view/explorer-model";
-import { CardViewDoc, ListViewDoc } from "../pages-view/explorer-doc-item";
+import {
+  applySelectionRange,
+  CardViewDoc,
+  ListViewDoc,
+} from "../pages-view/explorer-doc-item";
+import { MixId } from "../pages-view/explorer-model";
 
 const mounts = vi.hoisted(() => ({
   favorite: vi.fn(),
@@ -36,6 +41,12 @@ vi.mock("@myoxus/infra", async (original) => ({
       return { workspace: { flavour: "cloud" } };
     if (service.name === "WorkspacePropertyService")
       return { sortedProperties$: new LiveData([]) };
+    if (service.name === "DefaultServerService")
+      return { server$: new LiveData(null) };
+    if (service.name === "GlobalContextService")
+      return { globalContext: { serverId: { $: new LiveData(null) } } };
+    if (service.name === "ServersService")
+      return { server$: () => new LiveData(null) };
     throw new Error(`Unexpected row service: ${service.name}`);
   },
 }));
@@ -144,3 +155,13 @@ test.each([ListViewDoc, CardViewDoc])(
     expect(mounts.tab).toHaveBeenCalled();
   },
 );
+
+test("applySelectionRange includes ungrouped rows whose groupId is an empty string", () => {
+  const groups = [{ key: "", items: ["doc-1", "doc-2", "doc-3"] }];
+  const anchor = MixId.create("", "doc-1");
+  const cursor = MixId.create("", "doc-3");
+
+  const next = applySelectionRange(groups, ["doc-1"], anchor, cursor);
+
+  expect(next).toEqual(["doc-1", "doc-2", "doc-3"]);
+});

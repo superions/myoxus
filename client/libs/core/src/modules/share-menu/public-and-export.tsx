@@ -7,8 +7,8 @@ import {
   ExportMenuItems,
   PrintMenuItems,
 } from "@myoxus/core/components/page-list/export-menu";
-import { DocService } from "@myoxus/core/modules/doc";
 import { EditorService } from "@myoxus/core/modules/editor";
+import { MermaidDiagramsService } from "@myoxus/core/modules/mermaid-diagrams";
 import { ServerService } from "@myoxus/core/modules/server";
 import { ShareInfoService } from "@myoxus/core/modules/share-doc";
 import { WorkspaceShareSettingService } from "@myoxus/core/modules/share-setting";
@@ -27,17 +27,44 @@ import {
   PublicControlMenuItems,
 } from "./view/share-menu/general-access/public-control-menu-items";
 
-/** Tab 2 body: canonical public link controls, one-click CopyButton, and document export/print items. */
-export function PublicAndExportTab({
+type ShareCopy = ReturnType<typeof useI18n>;
+
+function resolvePublicationBoundaryReason(
+  copy: ShareCopy,
+  {
+    enableSharing,
+    publicDeliveryEnabled,
+    workspacePublic,
+  }: {
+    publicDeliveryEnabled: boolean | null;
+    enableSharing: boolean | null;
+    workspacePublic: boolean | null;
+  },
+): string {
+  // Keep exact 4-branch precedence matching PublicControlMenuItems (c4fc9602b).
+  if (!publicDeliveryEnabled) {
+    return copy["com.myoxus.public-sharing.server-disabled"]();
+  }
+  if (enableSharing === false) {
+    return copy["com.myoxus.public-sharing.workspace-sharing-disabled"]();
+  }
+  if (workspacePublic === false) {
+    return copy["com.myoxus.public-sharing.workspace-private"]();
+  }
+  return copy["com.myoxus.public-sharing.workspace-state-unavailable"]();
+}
+
+/**
+ * General-access public link row embedded inside Tab 1 ("Share").
+ * Uses c4fc9602b status semantics (private vs. public active vs. publication suspended)
+ * and fails closed when the caller lacks Doc_Publish.
+ */
+export function PublicLinkAccessSection({
   currentPage,
-  isCloudWorkspace,
 }: {
   currentPage: Store;
-  isCloudWorkspace: boolean;
 }) {
   const copy = useI18n();
-  const docRecord = useService(DocService).doc;
-  const activeEditor = useService(EditorService).editor;
   const serverBaseUrl = useService(ServerService).server.baseUrl;
   const shareInfo = useService(ShareInfoService).shareInfo;
   const activeWorkspaceId = useService(WorkspaceService).workspace.id;
@@ -46,138 +73,195 @@ export function PublicAndExportTab({
   ).sharePreview;
 
   const canPublishDoc = Boolean(useGuard("Doc_Publish", currentPage.id));
-  const editorMode = useLiveData(activeEditor.mode$);
-  const metadata = useLiveData(docRecord.meta$);
-  const isDiagramDocument =
-    metadata.diagramFormat === "mermaid" || metadata.diagramFormat === "bpmn";
-
   const published = useLiveData(shareInfo.isShared$);
   const publishedMode = useLiveData(shareInfo.sharedMode$);
+  const isRevalidating = useLiveData(shareInfo.isRevalidating$);
   const workspacePubliclyReachable = useLiveData(
     publicationPreview.publiclyAccessible$,
   );
-  const exportActions = useExportPage();
+  const publicDeliveryEnabled = useLiveData(
+    publicationPreview.publicDeliveryEnabled$,
+  );
+  const workspacePublic = useLiveData(publicationPreview.public$);
+  const enableSharing = useLiveData(publicationPreview.enableSharing$);
 
   useEffect(() => {
-    if (!isCloudWorkspace) return;
     shareInfo.revalidate();
     publicationPreview.revalidate();
-  }, [currentPage.id, isCloudWorkspace, publicationPreview, shareInfo]);
+  }, [currentPage.id, publicationPreview, shareInfo]);
 
-  const canonicalUrl =
-    isCloudWorkspace && serverBaseUrl
-      ? canonicalPublicDocUrl({
-          baseUrl: serverBaseUrl,
-          docId: currentPage.id,
-          workspaceId: activeWorkspaceId,
-        })
-      : "";
+  const isPublicActive = Boolean(published && workspacePubliclyReachable);
+  const isPublicationSuspended = Boolean(
+    published && workspacePubliclyReachable !== true,
+  );
 
-  const publishStatusText = published
-    ? publishedMode === PublicDocMode.Edgeless
-      ? copy["com.myoxus.public-sharing.publish-edgeless"]()
-      : copy["com.myoxus.public-sharing.publish-page"]()
-    : copy["com.myoxus.public-sharing.revoke"]();
+  const statusLabel = !published
+    ? copy["com.myoxus.share-menu.option.link.no-access"]()
+    : isPublicationSuspended
+      ? copy["com.myoxus.public-sharing.status.suspended"]()
+      : publishedMode === PublicDocMode.Edgeless
+        ? copy["com.myoxus.public-sharing.status.edgeless"]()
+        : copy["com.myoxus.public-sharing.status.page"]();
+
+  const canonicalUrl = serverBaseUrl
+    ? canonicalPublicDocUrl({
+        baseUrl: serverBaseUrl,
+        docId: currentPage.id,
+        workspaceId: activeWorkspaceId,
+      })
+    : "";
+
+  const suspendedMessage = isPublicationSuspended
+    ? resolvePublicationBoundaryReason(copy, {
+        enableSharing,
+        publicDeliveryEnabled,
+        workspacePublic,
+      })
+    : null;
+
+  const rightControl = canPublishDoc ? (
+    <UI.Menu
+      contentOptions={{ align: "end", panelWidth: "comfortable" }}
+      items={
+        <PublicControlMenuItems disabled={!canPublishDoc} source="share-menu" />
+      }
+      rootOptions={{
+        onOpen: () => {
+          track.$.sharePanel.$.openPublicShareControl({
+            control: "share-menu",
+          });
+        },
+      }}
+    >
+      <UI.MenuTrigger
+        data-testid="share-link-menu-trigger"
+        disabled={isRevalidating}
+        loading={isRevalidating}
+        variant="plain"
+      >
+        {statusLabel}
+      </UI.MenuTrigger>
+    </UI.Menu>
+  ) : (
+    <UI.MenuInlineText tone="disabled" truncate={false}>
+      {statusLabel}
+    </UI.MenuInlineText>
+  );
+
+  return (
+    <UI.Stack data-myoxus-ui-role="share-menu-public-access" gap="xs">
+      <UI.MenuDetailRow right={rightControl}>
+        <UI.Group gap="xs" wrap="nowrap">
+          {isPublicActive ? <GlobeIcon /> : <LockIcon />}
+          <UI.MyoxusText typographySlot="body-small">
+            {copy["com.myoxus.share-menu.option.link.label"]()}
+          </UI.MyoxusText>
+          {isPublicActive ? (
+            <UI.Badge tone="success">
+              {copy["com.myoxus.public-sharing.status.public"]()}
+            </UI.Badge>
+          ) : isPublicationSuspended ? (
+            <UI.Badge tone="warning">
+              {copy["com.myoxus.public-sharing.status.suspended"]()}
+            </UI.Badge>
+          ) : null}
+        </UI.Group>
+      </UI.MenuDetailRow>
+
+      {isPublicActive && canonicalUrl ? (
+        <UI.Group
+          align="center"
+          data-myoxus-ui-role="share-menu-public-url-bar"
+          gap="xs"
+          wrap="nowrap"
+        >
+          <UI.Box flex={1} miw={0}>
+            <UI.Input
+              aria-label={copy["com.myoxus.public-sharing.copy-url"]()}
+              readOnly
+              value={canonicalUrl}
+            />
+          </UI.Box>
+          <UI.CopyButton timeout={2000} value={canonicalUrl}>
+            {({ copied, copy: performCopy }) => (
+              <UI.Button
+                onClick={() => {
+                  performCopy();
+                  track.$.sharePanel.$.copyShareLink({
+                    control: "share-menu",
+                    type: "public",
+                  });
+                }}
+                prefix={copied ? <CheckIcon /> : <CopyIcon />}
+                size="large"
+                variant="secondary"
+              >
+                {copied
+                  ? copy["Copied link to clipboard"]()
+                  : copy["com.myoxus.public-sharing.copy-url"]()}
+              </UI.Button>
+            )}
+          </UI.CopyButton>
+        </UI.Group>
+      ) : null}
+
+      {suspendedMessage ? (
+        <UI.Alert
+          color="myoxusWarning"
+          title={copy["com.myoxus.public-sharing.status.suspended"]()}
+        >
+          {suspendedMessage}
+        </UI.Alert>
+      ) : null}
+    </UI.Stack>
+  );
+}
+
+/** Tab 2 body: strictly document export and print actions. */
+export function ShareExportTab() {
+  const copy = useI18n();
+  const activeEditor = useService(EditorService).editor;
+  const mermaidDiagramsService = useService(MermaidDiagramsService);
+  const editorMode = useLiveData(activeEditor.mode$);
+  const isDiagramDocument = Boolean(
+    useLiveData(
+      mermaidDiagramsService.isDiagramDoc$(activeEditor.doc.virgultumDoc.id),
+    ),
+  );
+  const exportActions = useExportPage();
+
+  if (BUILD_CONFIG.isMobileEdition) {
+    return null;
+  }
 
   return (
     <UI.Stack data-myoxus-ui-role="share-menu-export" gap="md">
-      {isCloudWorkspace ? (
-        <UI.MenuSection>
-          <UI.MenuSectionLabel>
-            {copy["com.myoxus.share-menu.option.link.label"]()}
-          </UI.MenuSectionLabel>
-          <UI.MenuDetailRow>
-            <UI.Group gap="xs" wrap="nowrap">
-              {published ? <GlobeIcon /> : <LockIcon />}
-              <UI.MyoxusText typographySlot="body-small">
-                {publishStatusText}
-              </UI.MyoxusText>
-              {published ? (
-                <UI.Badge
-                  tone={workspacePubliclyReachable ? "success" : "warning"}
-                >
-                  {copy["com.myoxus.public-sharing.status.public"]()}
-                </UI.Badge>
-              ) : null}
-            </UI.Group>
-            <UI.Menu
-              items={
-                <UI.MenuPanel>
-                  <PublicControlMenuItems
-                    disabled={!canPublishDoc}
-                    source="share-menu"
-                  />
-                </UI.MenuPanel>
-              }
-            >
-              <UI.MenuTrigger
-                data-testid="share-link-menu-trigger"
-                variant="secondary"
-              >
-                {publishStatusText}
-              </UI.MenuTrigger>
-            </UI.Menu>
-          </UI.MenuDetailRow>
+      <UI.MenuSection>
+        <UI.MyoxusText tone="secondary" typographySlot="body-small">
+          {copy["com.myoxus.share-menu.ShareViaExportDescription"]()}
+        </UI.MyoxusText>
+        <UI.Stack gap="xs">
+          <ExportMenuItems
+            exportHandler={exportActions}
+            isMermaidDiagram={isDiagramDocument}
+            pageMode={editorMode}
+          />
+        </UI.Stack>
+      </UI.MenuSection>
 
-          {published && workspacePubliclyReachable && canonicalUrl ? (
-            <UI.Group justify="space-between" pt="xs" wrap="wrap">
-              <UI.MyoxusText
-                lineClamp={1}
-                tone="secondary"
-                typographySlot="caption"
-              >
-                {canonicalUrl}
-              </UI.MyoxusText>
-              <UI.CopyButton timeout={2000} value={canonicalUrl}>
-                {({ copied, copy: performCopy }) => (
-                  <UI.Button
-                    onClick={() => {
-                      performCopy();
-                      track.$.sharePanel.$.copyShareLink({
-                        control: "share-menu",
-                        type: "public",
-                      });
-                    }}
-                    prefix={copied ? <CheckIcon /> : <CopyIcon />}
-                    variant="secondary"
-                  >
-                    {copied
-                      ? copy["Copied link to clipboard"]()
-                      : copy["com.myoxus.share-menu.copy"]()}
-                  </UI.Button>
-                )}
-              </UI.CopyButton>
-            </UI.Group>
-          ) : null}
-
-          {published && workspacePubliclyReachable === false ? (
-            <UI.Alert
-              title={copy["com.myoxus.public-sharing.unavailable.title"]()}
-            >
-              {copy["com.myoxus.public-sharing.unavailable.message"]()}
-            </UI.Alert>
-          ) : null}
-        </UI.MenuSection>
-      ) : null}
-
-      {!BUILD_CONFIG.isMobileEdition ? (
+      {editorMode === "page" ? (
         <>
-          {isCloudWorkspace ? <UI.Divider /> : null}
+          <UI.Divider />
           <UI.MenuSection>
-            <UI.MenuSectionLabel>{copy["Export"]()}</UI.MenuSectionLabel>
-            <UI.Stack gap={4}>
-              <ExportMenuItems
+            <UI.MyoxusText tone="secondary" typographySlot="body-small">
+              {copy["com.myoxus.share-menu.ShareViaPrintDescription"]()}
+            </UI.MyoxusText>
+            <UI.Stack gap="xs">
+              <PrintMenuItems
                 exportHandler={exportActions}
                 isMermaidDiagram={isDiagramDocument}
                 pageMode={editorMode}
               />
-              {editorMode === "page" ? (
-                <PrintMenuItems
-                  exportHandler={exportActions}
-                  isMermaidDiagram={isDiagramDocument}
-                  pageMode={editorMode}
-                />
-              ) : null}
             </UI.Stack>
           </UI.MenuSection>
         </>
@@ -185,3 +269,5 @@ export function PublicAndExportTab({
     </UI.Stack>
   );
 }
+
+export { ShareExportTab as PublicAndExportTab };

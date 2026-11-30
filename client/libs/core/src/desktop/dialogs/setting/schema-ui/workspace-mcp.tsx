@@ -38,6 +38,8 @@ const BASE_READ_SCOPES = [
   "read:calendar",
 ] as const;
 
+const MCP_CALENDAR_WRITE_SCOPE = "write:calendar";
+
 type ToolCapability = {
   readonly scope: string;
   readonly toolName: string;
@@ -47,18 +49,18 @@ type ToolCapability = {
 const TOOL_CATALOG: readonly ToolCapability[] = [
   {
     scope: "read:docs",
-    toolName: "doc_read",
+    toolName: "read_doc",
     descriptionKey: "com.myoxus.integration.mcp-server.tools.doc-read",
   },
   {
     scope: "read:docs",
-    toolName: "doc_keyword_search",
+    toolName: "search_docs",
     descriptionKey:
       "com.myoxus.integration.mcp-server.tools.doc-keyword-search",
   },
   {
     scope: "write:docs",
-    toolName: "doc_write",
+    toolName: "create_page / update_doc / delete_page / doc_version_create",
     descriptionKey: "com.myoxus.integration.mcp-server.tools.doc-write",
   },
   {
@@ -68,29 +70,30 @@ const TOOL_CATALOG: readonly ToolCapability[] = [
   },
   {
     scope: "write:docs",
-    toolName: "doc_metadata_write",
+    toolName: "doc_metadata_update / doc_metadata_transition",
     descriptionKey:
       "com.myoxus.integration.mcp-server.tools.doc-metadata-write",
   },
   {
     scope: "write:docs",
-    toolName: "folder_write",
+    toolName: "folder_create / folder_update / folder_delete",
     descriptionKey: "com.myoxus.integration.mcp-server.tools.folder-write",
   },
   {
     scope: "write:docs",
-    toolName: "folder_entry_write",
+    toolName:
+      "folder_entry_list / folder_entry_create / folder_entry_update / folder_entry_delete",
     descriptionKey:
       "com.myoxus.integration.mcp-server.tools.folder-entry-write",
   },
   {
     scope: "read:docs",
-    toolName: "blob_read",
+    toolName: "blob_list / blob_get_metadata / blob_read",
     descriptionKey: "com.myoxus.integration.mcp-server.tools.blob-read",
   },
   {
     scope: "write:docs",
-    toolName: "blob_write",
+    toolName: "blob_upload / blob_delete",
     descriptionKey: "com.myoxus.integration.mcp-server.tools.blob-write",
   },
   {
@@ -100,7 +103,7 @@ const TOOL_CATALOG: readonly ToolCapability[] = [
   },
   {
     scope: "read:calendar",
-    toolName: "calendar_events_overlaps",
+    toolName: "calendar_conflicts_check",
     descriptionKey:
       "com.myoxus.integration.calendar.event-dialog.overlaps-with",
   },
@@ -126,6 +129,13 @@ function lookupI18n(t: ReturnType<typeof useI18n>, key: string): string {
   return typeof fn === "function" ? fn() : key;
 }
 
+type RevealedMcpApiKey = {
+  id: string;
+  name: string;
+  key?: string | null;
+  scopes?: string[];
+};
+
 /**
  * Cleanroom MCP integration settings panel.
  * API keys belong to the authenticated person (`ApiKey.user_id`); the label
@@ -145,82 +155,135 @@ export const McpServerSettingPanel = () => {
   const [writeDocs, setWriteDocs] = useState(true);
   const [writeCalendar, setWriteCalendar] = useState(true);
   const [writeWorkspaces, setWriteWorkspaces] = useState(false);
-  const [freshToken, setFreshToken] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [revealedApiKey, setRevealedApiKey] =
+    useState<RevealedMcpApiKey | null>(null);
+  const [mutating, setMutating] = useState(false);
+
+  const apiKeyName = `mcp:${workspace.id}`;
+  const workspaceName = useLiveData(workspace.name$) ?? workspace.id;
 
   useEffect(() => {
     accessTokenService.revalidate();
   }, [accessTokenService]);
 
+  const mcpApiKey = useMemo(
+    () => keys?.find((key) => key.name === apiKeyName) ?? null,
+    [apiKeyName, keys],
+  );
+
+  const displayedApiKey =
+    revealedApiKey && (!mcpApiKey || revealedApiKey.id === mcpApiKey.id)
+      ? revealedApiKey
+      : mcpApiKey;
+  const hasMcpToken = Boolean(displayedApiKey);
+  const isRedactedDisplay = hasMcpToken && !revealedApiKey?.key;
+
   const selectedScopes = useMemo(
     () => [
       ...BASE_READ_SCOPES,
       ...(writeDocs ? ["write:docs"] : []),
-      ...(writeCalendar ? ["write:calendar"] : []),
+      ...(writeCalendar ? [MCP_CALENDAR_WRITE_SCOPE] : []),
       ...(writeWorkspaces ? ["write:workspaces"] : []),
     ],
     [writeCalendar, writeDocs, writeWorkspaces],
   );
 
-  const handleCreate = useAsyncCallback(async () => {
-    if (creating) return;
-    setCreating(true);
+  const displayedScopes = useMemo(
+    () =>
+      displayedApiKey?.scopes && displayedApiKey.scopes.length > 0
+        ? displayedApiKey.scopes
+        : selectedScopes,
+    [displayedApiKey?.scopes, selectedScopes],
+  );
+
+  const handleGenerateAccessToken = useAsyncCallback(async () => {
+    if (mutating) return;
+    setMutating(true);
     try {
+      if (mcpApiKey) {
+        await accessTokenService.revokeMcpApiKey(mcpApiKey.id);
+      }
       const created = await accessTokenService.createMcpApiKey(
-        `mcp:${workspace.id}`,
+        apiKeyName,
         selectedScopes,
       );
-      setFreshToken(created.key ?? null);
+      setRevealedApiKey(created);
     } catch (err) {
       notify.error({ title: UserFriendlyError.fromAny(err).message });
     } finally {
-      setCreating(false);
+      setMutating(false);
     }
-  }, [accessTokenService, creating, selectedScopes, workspace.id]);
+  }, [accessTokenService, apiKeyName, mcpApiKey, mutating, selectedScopes]);
 
-  const handleRevoke = useAsyncCallback(
-    async (id: string) => {
-      setRevokingId(id);
-      try {
-        await accessTokenService.revokeMcpApiKey(id);
-        setFreshToken(null);
-      } catch (err) {
-        notify.error({ title: UserFriendlyError.fromAny(err).message });
-      } finally {
-        setRevokingId(null);
-      }
-    },
-    [accessTokenService],
-  );
+  const handleRevokeAccessToken = useAsyncCallback(async () => {
+    const targetId = mcpApiKey?.id ?? revealedApiKey?.id;
+    if (!targetId || mutating) return;
+    setMutating(true);
+    try {
+      await accessTokenService.revokeMcpApiKey(targetId);
+      setRevealedApiKey(null);
+    } catch (err) {
+      notify.error({ title: UserFriendlyError.fromAny(err).message });
+    } finally {
+      setMutating(false);
+    }
+  }, [accessTokenService, mcpApiKey?.id, mutating, revealedApiKey?.id]);
 
-  const workspaceName = useLiveData(workspace.name$) ?? workspace.id;
-  const mcpEndpoint = `${server.baseUrl.replace(/\/$/, "")}/api/workspaces/${workspace.id}/mcp`;
-  const configJson = useMemo(
-    () =>
-      JSON.stringify(
-        {
-          mcpServers: {
-            myoxus: {
-              url: mcpEndpoint,
-              headers: {
-                Authorization: `Bearer ${freshToken ?? "<YOUR_MCP_API_KEY>"}`,
-              },
+  const configJson = useMemo(() => {
+    if (!displayedApiKey) return null;
+    const mcpEndpoint = `${server.baseUrl.replace(/\/$/, "")}/mcp`;
+    return JSON.stringify(
+      {
+        mcpServers: {
+          [`myoxus_workspace_${workspace.id}`]: {
+            type: "streamable-http",
+            url: mcpEndpoint,
+            note: t["com.myoxus.integration.mcp-server.config.note"]({
+              name: workspaceName,
+            }),
+            headers: {
+              Authorization: `Bearer ${revealedApiKey?.key ?? "[REDACTED]"}`,
             },
           },
         },
-        null,
-        2,
-      ),
-    [freshToken, mcpEndpoint],
-  );
+      },
+      null,
+      2,
+    );
+  }, [
+    displayedApiKey,
+    revealedApiKey?.key,
+    server.baseUrl,
+    t,
+    workspace.id,
+    workspaceName,
+  ]);
 
-  const scopeBadges = [
-    ...BASE_READ_SCOPES,
-    "write:docs",
-    "write:calendar",
-    "write:workspaces",
-  ];
+  if (keys === null && loading) {
+    return (
+      <Stack gap="md">
+        <IntegrationSettingHeader
+          icon={<McpIcon />}
+          name={t["com.myoxus.integration.mcp-server.name"]()}
+          desc={t["com.myoxus.integration.mcp-server.desc"]()}
+        />
+        <Skeleton height={48} />
+      </Stack>
+    );
+  }
+
+  if (keys === null && error !== null) {
+    return (
+      <Stack gap="md">
+        <IntegrationSettingHeader
+          icon={<McpIcon />}
+          name={t["com.myoxus.integration.mcp-server.name"]()}
+          desc={t["com.myoxus.integration.mcp-server.desc"]()}
+        />
+        <ErrorMessage>{UserFriendlyError.fromAny(error).message}</ErrorMessage>
+      </Stack>
+    );
+  }
 
   return (
     <Stack gap="md">
@@ -234,15 +297,33 @@ export const McpServerSettingPanel = () => {
         title={t["com.myoxus.integration.mcp-server.token.title"]()}
         description={t["com.myoxus.integration.mcp-server.token.description"]()}
         actions={
-          <Button variant="primary" loading={creating} onClick={handleCreate}>
-            {t["com.myoxus.integration.mcp-server.token.create"]()}
-          </Button>
+          hasMcpToken ? (
+            <Button
+              variant="error"
+              loading={mutating}
+              disabled={mutating}
+              onClick={handleRevokeAccessToken}
+            >
+              {t["Delete"]()}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              loading={mutating}
+              disabled={mutating}
+              onClick={handleGenerateAccessToken}
+            >
+              {t["com.myoxus.integration.mcp-server.token.create"]()}
+            </Button>
+          )
         }
       >
         <Stack gap="xs">
-          <Group gap="xs" wrap="wrap">
-            {scopeBadges.map((scope) => (
-              <Badge key={scope}>{scope}</Badge>
+          <Group gap="xs" wrap="wrap" data-myoxus-ui-role="mcp-scope-list">
+            {displayedScopes.map((scope) => (
+              <Badge key={scope} data-myoxus-ui-role="mcp-scope-badge">
+                <MonoText>{scope}</MonoText>
+              </Badge>
             ))}
           </Group>
 
@@ -252,14 +333,14 @@ export const McpServerSettingPanel = () => {
               "com.myoxus.integration.mcp-server.scope.write.desc"
             ]()}
             checked={writeDocs}
+            disabled={hasMcpToken || mutating}
             onChange={setWriteDocs}
           />
           <SettingsSwitchRow
             label={`${t["com.myoxus.integration.calendar.name"]()}: ${t["com.myoxus.integration.mcp-server.scope.write.title"]()}`}
-            description={t[
-              "com.myoxus.integration.mcp-server.scope.write.desc"
-            ]()}
+            description={<MonoText>{MCP_CALENDAR_WRITE_SCOPE}</MonoText>}
             checked={writeCalendar}
+            disabled={hasMcpToken || mutating}
             onChange={setWriteCalendar}
           />
           <SettingsSwitchRow
@@ -270,6 +351,7 @@ export const McpServerSettingPanel = () => {
               "com.myoxus.integration.mcp-server.scope.workspace-write.desc"
             ]()}
             checked={writeWorkspaces}
+            disabled={hasMcpToken || mutating}
             onChange={setWriteWorkspaces}
           />
 
@@ -279,34 +361,25 @@ export const McpServerSettingPanel = () => {
             </ErrorMessage>
           ) : null}
 
-          {loading && !keys ? (
-            <Skeleton height={36} />
-          ) : !keys || keys.length === 0 ? (
-            <SettingsControlEmpty>
-              {t["com.myoxus.integration.mcp-server.config.empty"]()}
-            </SettingsControlEmpty>
-          ) : (
-            <Stack gap="xs">
-              {keys.map((item) => (
-                <Group key={item.id} justify="space-between" align="center">
-                  <Stack gap={2}>
-                    <MonoText>{item.name}</MonoText>
-                    <SettingsListItemMeta>
-                      {(item.scopes ?? []).join(", ")}
-                    </SettingsListItemMeta>
-                  </Stack>
-                  <Button
-                    variant="error"
-                    size="compact"
-                    loading={revokingId === item.id}
-                    onClick={() => handleRevoke(item.id)}
-                  >
-                    {t["Delete"]()}
-                  </Button>
-                </Group>
-              ))}
-            </Stack>
-          )}
+          {displayedApiKey ? (
+            <Group justify="space-between" align="center">
+              <Stack gap="2xs">
+                <MonoText>{displayedApiKey.name}</MonoText>
+                <SettingsListItemMeta>
+                  {(displayedApiKey.scopes ?? []).join(", ")}
+                </SettingsListItemMeta>
+              </Stack>
+              <Button
+                variant="secondary"
+                size="compact"
+                loading={mutating}
+                disabled={mutating}
+                onClick={handleGenerateAccessToken}
+              >
+                {t["com.myoxus.integration.mcp-server.token.create"]()}
+              </Button>
+            </Group>
+          ) : null}
         </Stack>
       </SettingsSection>
 
@@ -316,17 +389,17 @@ export const McpServerSettingPanel = () => {
           name: workspaceName,
         })}
         actions={
-          <CopyButton value={configJson} timeout={2000}>
+          <CopyButton value={configJson ?? ""} timeout={2000}>
             {({ copied, copy }) => (
               <Button
                 prefix={copied ? <DoneIcon /> : <CopyIcon />}
-                disabled={!freshToken}
-                title={
-                  freshToken
-                    ? undefined
-                    : t[
+                disabled={!configJson || mutating || isRedactedDisplay}
+                tooltip={
+                  isRedactedDisplay
+                    ? t[
                         "com.myoxus.integration.mcp-server.copy-json.disabled-hint"
                       ]()
+                    : undefined
                 }
                 onClick={() => {
                   copy();
@@ -339,28 +412,33 @@ export const McpServerSettingPanel = () => {
           </CopyButton>
         }
       >
-        <TerminalPanel>{configJson}</TerminalPanel>
+        {configJson ? (
+          <TerminalPanel>{configJson}</TerminalPanel>
+        ) : (
+          <SettingsControlEmpty>
+            {t["com.myoxus.integration.mcp-server.config.empty"]()}
+          </SettingsControlEmpty>
+        )}
       </SettingsSection>
 
-      <Accordion>
-        <AccordionItem value="mcp-tools">
-          <AccordionControl>
-            {t["com.myoxus.integration.mcp-server.tools.title"]()}
-          </AccordionControl>
-          <AccordionPanel>
-            <Stack gap="xs">
-              {TOOL_CATALOG.map((tool) => (
-                <Stack key={tool.toolName} gap={2}>
-                  <MonoText>{tool.toolName}</MonoText>
-                  <SettingsListItemMeta>
-                    {lookupI18n(t, tool.descriptionKey)}
-                  </SettingsListItemMeta>
-                </Stack>
-              ))}
-            </Stack>
-          </AccordionPanel>
-        </AccordionItem>
-      </Accordion>
+      <SettingsSection
+        title={t["com.myoxus.integration.mcp-server.tools.title"]()}
+      >
+        <Accordion multiple data-myoxus-ui-role="mcp-tool-list">
+          {TOOL_CATALOG.map((tool) => (
+            <AccordionItem key={tool.toolName} value={tool.toolName}>
+              <AccordionControl>
+                <MonoText>{tool.toolName}</MonoText>
+              </AccordionControl>
+              <AccordionPanel>
+                <SettingsListItemMeta>
+                  {lookupI18n(t, tool.descriptionKey)}
+                </SettingsListItemMeta>
+              </AccordionPanel>
+            </AccordionItem>
+          ))}
+        </Accordion>
+      </SettingsSection>
     </Stack>
   );
 };

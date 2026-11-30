@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use myoxus_public_render::{
-  PreviewAsset, PreviewAssetKind, PreviewProjectionLimits, PublicDocIr, document_excerpt_from_yjs,
+  PreviewAsset, PreviewAssetKind, PreviewProjectionLimits, PublicDocIr, document_excerpt_from_yrs_doc,
   resolve_asset_candidates,
 };
 use thiserror::Error;
@@ -97,40 +97,32 @@ impl DocumentPreviewSourceService {
     request: &PreviewSourceRequest,
   ) -> Result<DocumentPreviewSource, PreviewSourceError> {
     let started = Instant::now();
+    let extraction = request.clone();
     let loaded = self
       .load
-      .load_full_doc_with_revision_bounded(request.workspace_id, request.doc_id, request.limits.max_input_bytes)
+      .load_and_project_bounded(
+        request.workspace_id,
+        request.doc_id,
+        request.limits.max_input_bytes,
+        move |doc| {
+          document_excerpt_from_yrs_doc(
+            extraction.workspace_id,
+            extraction.doc_id,
+            &extraction.identity.title,
+            &extraction.identity.public_mode,
+            doc,
+            &extraction.limits,
+          )
+        },
+      )
       .await
       .map_err(map_load_error)?;
     if loaded.revision != request.identity.revision {
       return Err(PreviewSourceError::Stale);
     }
     let source_read_us = started.elapsed().as_micros() as u64;
-    // The API retains its admission permits through preparation and rendering.
-    // Decoding/projection must not occupy an async executor thread either.
     let projection_started = Instant::now();
-    let extraction = request.clone();
-    let (mut ir, loaded) = tokio::task::spawn_blocking(move || {
-      let ir = document_excerpt_from_yjs(
-        extraction.workspace_id,
-        extraction.doc_id,
-        &extraction.identity.title,
-        &extraction.identity.public_mode,
-        &loaded.payload,
-        &extraction.limits,
-      );
-      ir.map(|ir| (ir, loaded))
-    })
-    .await
-    .map_err(|error| {
-      tracing::error!(
-        cancelled = error.is_cancelled(),
-        panicked = error.is_panic(),
-        "document preview projection worker failed"
-      );
-      PreviewSourceError::Unavailable
-    })?
-    .map_err(|diagnostic| match diagnostic.code.as_str() {
+    let mut ir = loaded.projected.map_err(|diagnostic| match diagnostic.code.as_str() {
       "preview_unsupported_mode" => PreviewSourceError::Unsupported,
       code if code.ends_with("_limit") => PreviewSourceError::Limit,
       _ => PreviewSourceError::Invalid,
@@ -371,6 +363,7 @@ fn map_load_error(error: AuthError) -> PreviewSourceError {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use myoxus_public_render::document_excerpt_from_yjs;
 
   #[test]
   fn resolved_preview_fields_keep_admitted_owners_marks_and_expanded_text_limits() {

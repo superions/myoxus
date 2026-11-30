@@ -221,6 +221,10 @@ pub struct ServiceRegistry {
   pub(crate) pdf_export_job_store: Arc<dyn PdfExportJobStore>,
   pub(crate) document_audit_projection_store: Arc<dyn DocumentAuditProjectionStore>,
   pub(crate) api_key_service: ApiKeyService,
+  /// Transactional persistence store for instance-local MCP OAuth grants.
+  pub(crate) mcp_oauth_store: Option<Arc<dyn myoxus_application::mcp_oauth::McpOAuthStore>>,
+  /// On-demand HTTPS CIMD resolver with bounded SSRF policy.
+  pub(crate) mcp_oauth_cimd_resolver: Arc<dyn myoxus_application::mcp_oauth::CimdClientResolver>,
   /// LLM provider registry for copilot AI completions.
   pub(crate) llm_provider_registry: LlmProviderRegistry,
   /// Shared HTTP client for outbound requests (link-preview, image-proxy, OAuth, etc.).
@@ -694,6 +698,11 @@ impl ApiState {
         pdf_export_job_store: Arc::new(UnavailablePdfExportJobStore),
         document_audit_projection_store: Arc::new(UnavailableDocumentAuditProjectionStore),
         api_key_service: ApiKeyService::new(Arc::new(InMemoryApiKeyStore::default())),
+        mcp_oauth_store: None,
+        mcp_oauth_cimd_resolver: Arc::new(
+          myoxus_infrastructure::mcp_oauth::ReqwestCimdClientResolver::new(config.additional_ca.as_ref())
+            .expect("ApiState requires a constructible policy-bound CIMD resolver"),
+        ),
         llm_provider_registry: LlmProviderRegistry::new(),
         // API-RV-01: Disable automatic redirects to prevent SSRF bypass.
         // Proxy handlers must manually follow redirects with re-validation.
@@ -904,6 +913,11 @@ impl ApiState {
         pdf_export_job_store: Arc::new(UnavailablePdfExportJobStore),
         document_audit_projection_store: Arc::new(UnavailableDocumentAuditProjectionStore),
         api_key_service: ApiKeyService::new(Arc::new(InMemoryApiKeyStore::default())),
+        mcp_oauth_store: None,
+        mcp_oauth_cimd_resolver: Arc::new(
+          myoxus_infrastructure::mcp_oauth::ReqwestCimdClientResolver::new(config.additional_ca.as_ref())
+            .expect("ApiState requires a constructible policy-bound CIMD resolver"),
+        ),
         llm_provider_registry: LlmProviderRegistry::new(),
         // API-RV-01: Disable automatic redirects to prevent SSRF bypass.
         // Proxy handlers must manually follow redirects with re-validation.
@@ -1711,6 +1725,9 @@ impl ApiState {
     ));
     self.services.document_audit_projection_store =
       Arc::new(myoxus_infrastructure::audit::PgAuditLogStore::new(pool.clone()));
+    self.services.mcp_oauth_store = Some(Arc::new(myoxus_infrastructure::mcp_oauth::SqlxMcpOAuthStore::new(
+      pool.clone(),
+    )));
     self.runtime.client_update_runtime = Some(Arc::new(ClientUpdateRuntime::new(pool.clone())));
     self.runtime.metrics_pool = Some(pool);
     self
@@ -2463,6 +2480,27 @@ impl ApiState {
 
   pub fn with_api_key_service(mut self, service: ApiKeyService) -> Self {
     self.services.api_key_service = service;
+    self
+  }
+
+  pub fn mcp_oauth_store(&self) -> Option<Arc<dyn myoxus_application::mcp_oauth::McpOAuthStore>> {
+    self.services.mcp_oauth_store.clone()
+  }
+
+  pub fn with_mcp_oauth_store(mut self, store: Arc<dyn myoxus_application::mcp_oauth::McpOAuthStore>) -> Self {
+    self.services.mcp_oauth_store = Some(store);
+    self
+  }
+
+  pub fn mcp_oauth_cimd_resolver(&self) -> Arc<dyn myoxus_application::mcp_oauth::CimdClientResolver> {
+    self.services.mcp_oauth_cimd_resolver.clone()
+  }
+
+  pub fn with_mcp_oauth_cimd_resolver(
+    mut self,
+    resolver: Arc<dyn myoxus_application::mcp_oauth::CimdClientResolver>,
+  ) -> Self {
+    self.services.mcp_oauth_cimd_resolver = resolver;
     self
   }
 

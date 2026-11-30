@@ -32,7 +32,9 @@ export type AdminConfigFieldDispatcherProps = {
   desc?: string;
   defaultValue: unknown;
   onChange: (path: string, value: unknown) => void;
+  disabled?: boolean;
   databaseWritable?: boolean;
+  provenance?: string;
   restartRequired?: boolean;
   suppressYamlBanner?: boolean;
   error?: string;
@@ -55,7 +57,9 @@ export function AdminConfigFieldDispatcher({
   desc = "",
   defaultValue,
   onChange,
+  disabled,
   databaseWritable,
+  provenance,
   restartRequired,
   suppressYamlBanner,
   error,
@@ -76,7 +80,9 @@ export function AdminConfigFieldDispatcher({
     desc,
     defaultValue,
     onChange,
+    disabled,
     databaseWritable,
+    provenance,
     restartRequired,
     suppressYamlBanner,
     error,

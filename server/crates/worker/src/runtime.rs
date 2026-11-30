@@ -182,7 +182,7 @@ async fn run_queue_loop(
   queue: RedisQueue,
   global: RuntimeConfig,
   mut shutdown: watch::Receiver<bool>,
-  config_watch: Option<watch::Receiver<JobConfigSnapshot>>,
+  mut config_watch: Option<watch::Receiver<JobConfigSnapshot>>,
 ) {
   let queue_name = handler.queue_name().to_string();
   let mut current_concurrency = config.concurrency;
@@ -211,8 +211,8 @@ async fn run_queue_loop(
     }
 
     // Read latest config snapshot and adjust concurrency / poll timeout if changed.
-    if let Some(ref cw) = config_watch {
-      let snapshot = cw.borrow().clone();
+    if let Some(ref mut cw) = config_watch {
+      let snapshot = cw.borrow_and_update().clone();
       let effective = snapshot
         .queue_concurrency
         .get(&queue_name)
@@ -275,17 +275,33 @@ async fn run_queue_loop(
       }
     }
 
-    // Try to acquire a concurrency slot.
-    let permit = match semaphore.clone().try_acquire_owned() {
-      Ok(p) => p,
-      Err(_) => {
-        // At max concurrency — wait briefly before checking again.
-        tokio::select! {
-          changed = shutdown.changed() => {
-            if changed.is_err() || *shutdown.borrow() { break; }
-          }
-          _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+    // Wait for a concurrency slot without polling delay; wake immediately when
+    // an active task drops its permit, on shutdown, on live config reload, or
+    // at the next recovery tick.
+    let permit = tokio::select! {
+      biased;
+      changed = shutdown.changed() => {
+        if changed.is_err() || *shutdown.borrow() { break; }
+        continue;
+      }
+      changed = async {
+        match config_watch.as_mut() {
+          Some(cw) => cw.changed().await,
+          None => std::future::pending().await,
         }
+      } => {
+        if changed.is_err() {
+          config_watch = None;
+        }
+        continue;
+      }
+      acquired = semaphore.clone().acquire_owned() => {
+        match acquired {
+          Ok(p) => p,
+          Err(_) => continue,
+        }
+      }
+      _ = tokio::time::sleep_until(next_recovery) => {
         continue;
       }
     };
@@ -581,8 +597,9 @@ mod tests {
     let queue = make_queue();
     let qn = "dispatch-test";
 
-    // Enqueue 3 jobs.
-    for i in 0..3u32 {
+    // Enqueue 10 jobs with concurrency=2 so the loop must refill permits
+    // multiple times without polling stalls.
+    for i in 0..10u32 {
       queue
         .enqueue(qn, &format!("job-{i}"), serde_json::json!({}), JobOptions::default())
         .await
@@ -601,14 +618,15 @@ mod tests {
     runtime.register(
       handler,
       QueueConfig {
-        concurrency: 3,
+        concurrency: 2,
         ..Default::default()
       },
     );
 
     let handles = runtime.spawn();
 
-    // Give the runtime time to process the 3 jobs.
+    // Give the runtime time to process all 10 jobs (<800ms proves permits wake
+    // immediately instead of sleeping 500ms per concurrency batch).
     tokio::time::sleep(std::time::Duration::from_millis(800)).await;
     let _ = shutdown_tx.send(true);
     for h in handles {
@@ -616,7 +634,11 @@ mod tests {
     }
 
     let names = collected.lock().expect("test: collected mutex poisoned").clone();
-    assert_eq!(names.len(), 3, "runtime must process all 3 jobs, processed: {names:?}");
+    assert_eq!(
+      names.len(),
+      10,
+      "runtime must process all 10 jobs without polling stalls, processed: {names:?}"
+    );
   }
 
   #[tokio::test]

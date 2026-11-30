@@ -54,6 +54,7 @@ pub mod git_sync;
 pub mod maintenance;
 pub mod markdown;
 pub mod mcp;
+pub mod mcp_oauth;
 pub mod metrics;
 pub mod migration_plan;
 pub mod mime_policy;

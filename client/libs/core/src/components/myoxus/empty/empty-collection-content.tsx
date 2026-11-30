@@ -4,10 +4,10 @@
 import type { Collection } from "@myoxus/core/modules/collection";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { useI18n } from "@myoxus/i18n";
-import { FilterIcon } from "@myoxus/icons/react";
+import { AllDocsIcon, FilterIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
-import { Button } from "@myoxus/ui-facade";
+import { Button, Group } from "@myoxus/ui-facade";
 
 import {
   type WorkspaceEmptyStateProps,
@@ -24,29 +24,47 @@ export function EmptyCollectionDetail(props: EmptyCollectionDetailProps) {
   const translations = useI18n();
   const dialogs = useService(WorkspaceDialogService);
 
-  const editRulesButton = BUILD_CONFIG.isMobileEdition ? null : (
-    <Button
-      onClick={() =>
-        dialogs.open("collection-editor", {
-          collectionId: collection.id,
-          mode: "rule",
-        })
-      }
-      prefix={<FilterIcon />}
-      size="large"
-      variant="secondary"
+  const actions = BUILD_CONFIG.isMobileEdition ? null : (
+    <Group
+      data-myoxus-ui-role="empty-state-action-group"
+      justify="center"
+      wrap="wrap"
     >
-      {translations["com.myoxus.empty.collection-detail.action.add-rule"]()}
-    </Button>
+      <Button
+        onClick={() =>
+          dialogs.open("collection-editor", {
+            collectionId: collection.id,
+            mode: "page",
+          })
+        }
+        prefix={<AllDocsIcon />}
+        size="large"
+      >
+        {translations["com.myoxus.empty.collection-detail.action.add-doc"]()}
+      </Button>
+      <Button
+        onClick={() =>
+          dialogs.open("collection-editor", {
+            collectionId: collection.id,
+            mode: "rule",
+          })
+        }
+        prefix={<FilterIcon />}
+        size="large"
+        variant="secondary"
+      >
+        {translations["com.myoxus.empty.collection-detail.action.add-rule"]()}
+      </Button>
+    </Group>
   );
 
   return (
     <WorkspaceEmptySurface
-      action={editRulesButton}
+      action={actions}
       description={translations[
         "com.myoxus.empty.collection-detail.description"
       ]()}
-      illustrationLight={getArtworkUrl("collections")}
+      illustrationLight={getArtworkUrl("collection-detail")}
       title={translations["com.myoxus.empty.collection-detail.title"]()}
       {...surfaceProps}
     />

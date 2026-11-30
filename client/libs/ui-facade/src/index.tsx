@@ -74,6 +74,14 @@ export {
   type AudioPlayerProps,
   MiniAudioPlayer,
 } from "./audio-player";
+export {
+  DocumentExcerptPreview,
+  type DocumentExcerptBlock,
+  type DocumentExcerptDocument,
+  type DocumentExcerptListItem,
+  type DocumentExcerptPreviewProps,
+  type DocumentExcerptSpan,
+} from "./document-excerpt-preview";
 export { DragHandle, type DragHandleProps } from "./drag-handle";
 export {
   OrdinalSlider,
@@ -930,6 +938,30 @@ export {
   MobileHomeHeaderFloatingWorkspaceSlot,
   MobileHomeHeaderActions,
 } from "./mobile-app-layout";
+export {
+  NotificationPanelRoot,
+  NotificationPanelFooter,
+  NotificationPanelHeader,
+  NotificationPanelHeaderTitle,
+  NotificationPanelScrollRoot,
+  NotificationPanelViewport,
+  NotificationPanelList,
+  NotificationPanelGroupTitle,
+  NotificationPanelEmpty,
+  NotificationPanelError,
+  type NotificationPanelItemProps,
+  NotificationPanelItem,
+  NotificationPanelLeadingIcon,
+  NotificationPanelItemMain,
+  NotificationPanelItemMessage,
+  NotificationPanelItemDate,
+  NotificationPanelEntity,
+  NotificationPanelEntityIcon,
+  NotificationPanelDeleteAction,
+  NotificationPanelReadAction,
+  NotificationPanelLoadMoreIndicator,
+  NotificationPanelItemSkeleton,
+} from "./notification-panel";
 export {
   type AvatarProps,
   type AvatarStackProps,

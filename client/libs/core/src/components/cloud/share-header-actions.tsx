@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
+import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
 import { GlobalDialogService } from "@myoxus/core/modules/dialogs";
 import { EditorService } from "@myoxus/core/modules/editor";
-import { AuthService, ServerService } from "@myoxus/core/modules/server";
+import { AuthService } from "@myoxus/core/modules/server";
 import { useI18n } from "@myoxus/i18n";
 import { PresentationIcon, SignOutIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
@@ -19,25 +21,22 @@ export interface PublicTemplateImportSpec {
 
 export interface ShareHeaderActionsProps {
   mode: DocMode;
+  isTemplate?: boolean;
   templateImport?: PublicTemplateImportSpec;
 }
 
-/** Opens the workspace template import flow when viewing a template share link. */
+/** Navigates to the template import route when viewing a template share link. */
 export function ImportTemplateAction({
   spec,
 }: {
   spec: PublicTemplateImportSpec;
 }) {
   const copy = useI18n();
-  const dialogs = useService(GlobalDialogService);
+  const { jumpToImportTemplate } = useNavigateHelper();
 
   const launchImport = useCallback(() => {
-    dialogs.open("import-template", {
-      snapshotUrl: spec.snapshotUrl,
-      templateMode: spec.mode,
-      templateName: spec.name,
-    });
-  }, [dialogs, spec.mode, spec.name, spec.snapshotUrl]);
+    jumpToImportTemplate(spec.name, spec.snapshotUrl);
+  }, [jumpToImportTemplate, spec.name, spec.snapshotUrl]);
 
   return (
     <UI.Button onClick={launchImport} variant="primary">
@@ -54,9 +53,10 @@ export function PresentAction() {
 
   return (
     <UI.Button
+      disabled={presenting}
       onClick={() => activeEditor.togglePresentation()}
       prefix={<PresentationIcon />}
-      variant={presenting ? "primary" : "secondary"}
+      variant="primary"
     >
       {copy["com.myoxus.share-page.header.present"]()}
     </UI.Button>
@@ -67,11 +67,10 @@ export function PresentAction() {
 export function ShareSignInAction() {
   const copy = useI18n();
   const dialogs = useService(GlobalDialogService);
-  const activeServerId = useService(ServerService).server.id;
 
   const triggerSignIn = useCallback(() => {
-    dialogs.open("sign-in", { server: activeServerId });
-  }, [activeServerId, dialogs]);
+    dialogs.open("sign-in", {});
+  }, [dialogs]);
 
   return (
     <UI.Button
@@ -79,7 +78,7 @@ export function ShareSignInAction() {
       onClick={triggerSignIn}
       variant="secondary"
     >
-      {copy["com.myoxus.auth.sign.in"]()}
+      {copy["com.myoxus.share-page.header.login"]()}
     </UI.Button>
   );
 }
@@ -88,8 +87,14 @@ export function ShareSignInAction() {
 export function ShareUserAvatarMenu() {
   const copy = useI18n();
   const auth = useService(AuthService);
+  const navigateHelper = useNavigateHelper();
   const currentAccount = useLiveData(auth.session.account$);
   const sessionStatus = useLiveData(auth.session.status$);
+
+  const handleSignOut = useAsyncCallback(async () => {
+    await auth.signOut();
+    navigateHelper.jumpToSignIn();
+  }, [auth, navigateHelper]);
 
   if (sessionStatus === "unauthenticated") {
     return <ShareSignInAction />;
@@ -101,35 +106,47 @@ export function ShareUserAvatarMenu() {
 
   return (
     <UI.Menu
+      contentOptions={{ align: "end" }}
       items={
-        <UI.MenuPanel>
-          <UI.SidebarIdentitySummary>
-            <UI.Avatar
-              name={currentAccount.label}
-              size="sm"
-              url={currentAccount.avatar ?? undefined}
-            />
-            <UI.SidebarIdentityText>
-              <UI.MyoxusText typographySlot="body-small">
-                {currentAccount.label}
-              </UI.MyoxusText>
-              <UI.MyoxusText tone="secondary" typographySlot="caption">
-                {currentAccount.email}
-              </UI.MyoxusText>
-            </UI.SidebarIdentityText>
-          </UI.SidebarIdentitySummary>
+        <>
+          <UI.MenuPanel panelPadding="comfortable">
+            <UI.SidebarIdentitySummary>
+              <UI.Avatar
+                colorfulFallback
+                name={currentAccount.label}
+                size="md"
+                url={currentAccount.avatar ?? undefined}
+              />
+              <UI.SidebarIdentityText>
+                <UI.MyoxusText
+                  component="span"
+                  tone="primary"
+                  truncate
+                  typographySlot="nav"
+                >
+                  {currentAccount.label}
+                </UI.MyoxusText>
+                <UI.MyoxusText
+                  component="span"
+                  tone="secondary"
+                  truncate
+                  typographySlot="body-small"
+                >
+                  {currentAccount.email}
+                </UI.MyoxusText>
+              </UI.SidebarIdentityText>
+            </UI.SidebarIdentitySummary>
+          </UI.MenuPanel>
           <UI.MenuSeparator />
           <UI.MenuItem
             data-testid="share-page-sign-out-option"
-            onSelect={() => {
-              void auth.signOut();
-            }}
+            onSelect={handleSignOut}
             prefixIcon={<SignOutIcon />}
             type="danger"
           >
             {copy["com.myoxus.workspace.cloud.account.logout"]()}
           </UI.MenuItem>
-        </UI.MenuPanel>
+        </>
       }
     >
       <UI.HeaderActionAvatarButton
@@ -137,6 +154,7 @@ export function ShareUserAvatarMenu() {
         data-testid="share-page-user-avatar"
       >
         <UI.Avatar
+          colorfulFallback
           name={currentAccount.label}
           size="sm"
           url={currentAccount.avatar ?? undefined}
@@ -148,25 +166,35 @@ export function ShareUserAvatarMenu() {
 
 /** Right-aligned header action strip for public share pages. */
 export function ShareHeaderActions({
+  isTemplate,
   mode,
   templateImport,
 }: ShareHeaderActionsProps) {
+  if (isTemplate || templateImport) {
+    const spec: PublicTemplateImportSpec = templateImport ?? {
+      mode,
+      name: "",
+      snapshotUrl: "",
+    };
+    return (
+      <UI.HeaderActionGroup data-myoxus-ui-role="share-header-actions">
+        <ImportTemplateAction spec={spec} />
+      </UI.HeaderActionGroup>
+    );
+  }
+
   const canPresent = mode === "edgeless";
-  const hasLeadingActions = Boolean(templateImport || canPresent);
 
   return (
     <UI.HeaderActionGroup data-myoxus-ui-role="share-header-actions">
-      {templateImport ? (
-        <UI.HeaderActionPrioritySlot priority="wide">
-          <ImportTemplateAction spec={templateImport} />
-        </UI.HeaderActionPrioritySlot>
-      ) : null}
       {canPresent ? (
-        <UI.HeaderActionPrioritySlot priority="wide">
-          <PresentAction />
-        </UI.HeaderActionPrioritySlot>
+        <>
+          <UI.HeaderActionPrioritySlot priority="wide">
+            <PresentAction />
+          </UI.HeaderActionPrioritySlot>
+          <UI.HeaderActionDivider priority="wide" />
+        </>
       ) : null}
-      {hasLeadingActions ? <UI.HeaderActionDivider /> : null}
       <ShareUserAvatarMenu />
     </UI.HeaderActionGroup>
   );

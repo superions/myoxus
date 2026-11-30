@@ -383,7 +383,7 @@ export function PageFormatting({
     {
       id: "d.template-variable",
       label: t["com.myoxus.editor.field.document-fields"](),
-      icon: "TextTypeIcon",
+      icon: "InsertIntoPageIcon",
       disabled: false,
       run: () => {
         const isTemplate = Boolean(templateList?.isTemplate$(page.id).value);

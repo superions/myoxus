@@ -1114,6 +1114,7 @@
   "admin.config.mailer.fallbackSMTP.sender.desc": "Sender of all emails (e.g. Myoxus Self Hosted <noreply@example.com>)",
   "admin.config.mailer.fallbackSMTP.username.desc": "Username used to authenticate the email server",
   "admin.config.mcp.enabled.desc": "Enable MCP API key management endpoints and operations.",
+  "admin.config.mcp.oauth.enabled.desc": "Enable MCP OAuth 2.0 sign-in for external clients. Requires MCP to be enabled; manual API keys remain unaffected.",
   "admin.config.metrics.cardinalityLimitPerMetric.desc": "Hard upper bound on distinct label combinations per metric name. Samples beyond the limit are dropped and counted in myoxus_metrics_cardinality_drops_total (INV-MET-06).",
   "admin.config.metrics.cardinalityLimitPerMetric.label": "Cardinality limit",
   "admin.config.metrics.categories.desc": "Per-category enablement for auth, workspace, doc, collab, ai. Service hooks in a disabled category short-circuit before touching the recorder (INV-MET-01).",

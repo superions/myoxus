@@ -1,0 +1,105 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+query getDocLastAccessedMembers($workspaceId: String!, $docId: String!, $pagination: PaginationInput!, $query: String, $includeTotal: Boolean) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      lastAccessedMembers(
+        pagination: $pagination
+        query: $query
+        includeTotal: $includeTotal
+      ) {
+        totalCount
+        pageInfo {
+          hasNextPage
+          hasPreviousPage
+          startCursor
+          endCursor
+        }
+        edges {
+          cursor
+          node {
+            user {
+              name
+              avatarUrl
+            }
+            lastAccessedAt
+            lastDocId
+          }
+        }
+      }
+    }
+  }
+}
+
+query getInviteInfo($inviteId: String!) {
+  getInviteInfo(inviteId: $inviteId) {
+    workspace {
+      id
+      name
+      avatar
+    }
+    user {
+      id
+      name
+      avatarUrl
+    }
+    status
+    invitee {
+      id
+      name
+      email
+      avatarUrl
+    }
+  }
+}
+
+query getMembersByWorkspaceId($workspaceId: String!, $skip: Int, $take: Int, $query: String) {
+  workspace(id: $workspaceId) {
+    memberCount
+    members(skip: $skip, take: $take, query: $query) {
+      id
+      name
+      email
+      avatarUrl
+      directRole
+      ouRole
+      ouNames
+      permission
+      inviteId
+      emailVerified
+      status
+    }
+  }
+}
+
+mutation leaveWorkspace($workspaceId: String!, $sendLeaveMail: Boolean) {
+  leaveWorkspace(workspaceId: $workspaceId, sendLeaveMail: $sendLeaveMail)
+}
+
+mutation revokeMemberPermission($workspaceId: String!, $userId: String!) {
+  revokeMember(workspaceId: $workspaceId, userId: $userId)
+}
+
+mutation acceptInviteByInviteId($workspaceId: String!, $inviteId: String!) {
+  acceptInviteById(workspaceId: $workspaceId, inviteId: $inviteId)
+}
+
+mutation createInviteLink($workspaceId: String!, $expireTime: WorkspaceInviteLinkExpireTime!) {
+  createInviteLink(workspaceId: $workspaceId, expireTime: $expireTime) {
+    link
+    expireTime
+  }
+}
+
+mutation revokeInviteLink($workspaceId: String!) {
+  revokeInviteLink(workspaceId: $workspaceId)
+}
+
+mutation approveWorkspaceMember($workspaceId: String!, $userId: String!) {
+  approveMember(workspaceId: $workspaceId, userId: $userId)
+}
+
+mutation grantWorkspaceMember($workspaceId: String!, $userId: String!, $permission: Permission!) {
+  grantMember(workspaceId: $workspaceId, userId: $userId, permission: $permission)
+}

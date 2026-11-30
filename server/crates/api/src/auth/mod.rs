@@ -6,6 +6,8 @@
 
 pub mod base;
 pub(crate) mod capabilities;
+#[allow(dead_code)] // Mounted in MXP-05/MXP-06; preparatory MXP-01 protocol edge.
+pub(crate) mod mcp_oauth;
 pub mod oauth;
 pub(crate) mod oidc;
 

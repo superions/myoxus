@@ -14,8 +14,12 @@ import { StoredAnswerText } from "../../components/ai-message-content/stored-ans
 import { StreamObjectsView } from "../../conversation/message-feed";
 import { collectToolCreatedFileIds } from "../../components/ai-tools/create-file-tool";
 import type { ChatMessage, ChatStatus } from "../../conversation/types";
-import { EdgelessEditorActions, PageEditorActions } from "../../engine";
-import { AIChatErrorRenderer } from "../../engine";
+import {
+  AIChatErrorRenderer,
+  type ChatAction,
+  EdgelessEditorActions,
+  PageEditorActions,
+} from "../../engine";
 import type { AIError } from "../../engine";
 import { mergeStreamContent } from "../../engine";
 
@@ -31,6 +35,7 @@ type ReplyProps = Omit<
   error: AIError | null;
   retry?: () => void;
   sessionId?: string;
+  actions?: ChatAction[];
 };
 
 export function AssistantReply({
@@ -39,6 +44,7 @@ export function AssistantReply({
   error,
   retry,
   sessionId,
+  actions: actionsOverride,
   ...context
 }: ReplyProps) {
   const { host, pageBridge, independentMode, notificationService } = context;
@@ -47,7 +53,9 @@ export function AssistantReply({
   const generating = status === "transmitting";
   const state = generating ? "generating" : "finished";
   const failure =
-    status === "error" && error ? AIChatErrorRenderer(error, host) : null;
+    status === "error" && error
+      ? AIChatErrorRenderer(error, host, retry)
+      : null;
   const identity = (
     <ChatAssistantIdentity
       withDocs={/\[\^\d+\]:\{"type":"doc","docId":"[^"]+"\}/.test(item.content)}
@@ -70,11 +78,12 @@ export function AssistantReply({
         pageBridge={independentMode ? null : pageBridge}
         sessionId={sessionId}
         actions={
-          host && text && !independentMode
+          actionsOverride ??
+          (host && text && !independentMode
             ? isInsidePageEditor(host)
               ? PageEditorActions
               : EdgelessEditorActions
-            : undefined
+            : undefined)
         }
         content={text}
         messageId={item.id}

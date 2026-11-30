@@ -25,9 +25,30 @@ import { Trans, useI18n } from "@myoxus/i18n";
 import { EdgelessIcon, PageIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
-import { useEffect, useMemo, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import { WorkspaceDocPicker } from "../selectors/workspace-doc-picker";
+
+const ACTIVE_DOC_FILTER: FilterParams = {
+  type: "system",
+  key: "trash",
+  method: "is",
+  value: "false",
+};
+
+const NON_EMPTY_JOURNAL_FILTER: FilterParams = {
+  type: "system",
+  key: "empty-journal",
+  method: "is",
+  value: "false",
+};
+
+function collectionValuesSignature(
+  allowList: readonly string[],
+  filters: readonly FilterParams[],
+) {
+  return JSON.stringify({ allowList, filters });
+}
 
 function IncludedDocChip({
   id,
@@ -74,6 +95,7 @@ function RulesWorkbench(p: {
   allowList: string[];
   onFilters: (next: FilterParams[]) => void;
   onAllowList: (next: string[]) => void;
+  onReset: () => void;
   onManual: () => void;
   onCancel: () => void;
   onSave: () => void;
@@ -82,14 +104,40 @@ function RulesWorkbench(p: {
   const rulesSvc = useService(CollectionRulesService);
   const [matched, setMatched] = useState<string[]>([]);
   const [showPreview, setShowPreview] = useState(true);
-  const ctx = useMemo(() => createDocExplorerContext({ view: "list" }), []);
+  const ctx = useMemo(
+    () =>
+      createDocExplorerContext({
+        view: "list",
+        displayProperties: [
+          "system:createdAt",
+          "system:updatedAt",
+          "system:tags",
+        ],
+        showDragHandle: false,
+        showMoreOperation: false,
+        quickFavorite: true,
+        groupBy: undefined,
+        orderBy: undefined,
+      }),
+    [],
+  );
 
   useEffect(() => {
-    if (!p.filters.length) return setMatched([]);
-    const sub = rulesSvc.watch({ filters: p.filters }).subscribe({
-      next: (res) => setMatched(res.groups.flatMap((g) => g.items)),
-      error: () => setMatched([]),
-    });
+    if (!p.filters.length) {
+      setMatched([]);
+      return;
+    }
+    const sub = rulesSvc
+      .watch({
+        filters: p.filters,
+        extraFilters: [ACTIVE_DOC_FILTER, NON_EMPTY_JOURNAL_FILTER],
+        orderBy: { type: "system", key: "updatedAt", desc: true },
+      })
+      .subscribe({
+        next: (res) =>
+          setMatched(Array.from(new Set(res.groups.flatMap((g) => g.items)))),
+        error: () => setMatched([]),
+      });
     return () => sub.unsubscribe();
   }, [p.filters, rulesSvc]);
 
@@ -111,12 +159,18 @@ function RulesWorkbench(p: {
           <UI.MyoxusText typographySlot="body-small" tone="secondary">
             {t["com.myoxus.editCollection.rules"]()}
           </UI.MyoxusText>
-          <UI.Button
-            variant={showPreview ? "primary" : "secondary"}
-            onClick={() => setShowPreview((v) => !v)}
-          >
-            {t["com.myoxus.editCollection.rules.preview"]()}
-          </UI.Button>
+          <UI.Group gap="xs">
+            <UI.Button
+              aria-pressed={showPreview}
+              variant={showPreview ? "primary" : "secondary"}
+              onClick={() => setShowPreview((v) => !v)}
+            >
+              {t["com.myoxus.editCollection.rules.preview"]()}
+            </UI.Button>
+            <UI.Button variant="plain" onClick={p.onReset}>
+              {t["com.myoxus.editCollection.rules.reset"]()}
+            </UI.Button>
+          </UI.Group>
         </UI.Group>
         <Filters filters={p.filters} onChange={p.onFilters} />
       </UI.Flex>
@@ -176,7 +230,9 @@ function RulesWorkbench(p: {
                     Please <strong>add rules</strong> to save this collection or
                     switch to <strong>Pages</strong>, use manual selection mode
                   </Trans>
-                ) : undefined
+                ) : (
+                  t["com.myoxus.editCollection.rules.empty.noResults.tips"]()
+                )
               }
               cta={
                 emptyRules && (
@@ -207,7 +263,11 @@ function RulesWorkbench(p: {
       <UI.DialogFooter>
         <UI.DialogFooterActions data-myoxus-ui-role="collection-editor-actions">
           <UI.Button onClick={p.onCancel}>{t["Cancel"]()}</UI.Button>
-          <UI.Button variant="primary" onClick={p.onSave}>
+          <UI.Button
+            data-testid="save-collection"
+            variant="primary"
+            onClick={p.onSave}
+          >
             {t["com.myoxus.editCollection.save"]()}
           </UI.Button>
         </UI.DialogFooterActions>
@@ -216,35 +276,75 @@ function RulesWorkbench(p: {
   );
 }
 
-/** Collection editor modal powered by Mantine `useForm`, `Tabs`, and `WorkspaceDocPicker`. */
-export function CollectionEditorDialog({
-  close,
-  collectionId,
+function CollectionEditorForm({
+  data,
   mode,
+  svc,
   returnFocusRef,
-}: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA["collection-editor"]>) {
+  close,
+}: {
+  data: CollectionInfo;
+  mode?: "page" | "rule";
+  svc: CollectionService;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+  close: () => void;
+}) {
   const i18n = useI18n();
-  const svc = useService(CollectionService);
-  const entry = useLiveData(svc.collection$(collectionId));
-  const data = useLiveData(entry?.info$);
-
   const [visible, setVisible] = useState(true);
   const [tab, setTab] = useState<"page" | "rule">(
-    () => mode ?? (data && data.rules.filters.length > 0 ? "rule" : "page"),
+    () => mode ?? (data.rules.filters.length > 0 ? "rule" : "page"),
   );
+  const userChangedTabRef = useRef(false);
   const form = UI.useForm<{ allowList: string[]; filters: FilterParams[] }>({
     initialValues: {
-      allowList: data?.allowList ?? [],
-      filters: data?.rules.filters ?? [],
+      allowList: [...data.allowList],
+      filters: [...data.rules.filters],
     },
   });
+  const formRef = useRef(form);
+  formRef.current = form;
+  const syncedSigRef = useRef(
+    collectionValuesSignature(data.allowList, data.rules.filters),
+  );
 
-  if (!entry || !data) return null;
+  useEffect(() => {
+    const nextSig = collectionValuesSignature(
+      data.allowList,
+      data.rules.filters,
+    );
+    if (nextSig !== syncedSigRef.current && !formRef.current.isDirty()) {
+      const next = {
+        allowList: [...data.allowList],
+        filters: [...data.rules.filters],
+      };
+      formRef.current.setInitialValues(next);
+      formRef.current.setValues(next);
+      formRef.current.resetDirty(next);
+      syncedSigRef.current = nextSig;
+      if (!mode && !userChangedTabRef.current) {
+        setTab(next.filters.length > 0 ? "rule" : "page");
+      }
+    }
+  }, [data.allowList, data.rules.filters, mode]);
 
   const persist = (allowList: string[], filters: FilterParams[]) => {
-    const next: CollectionInfo = { ...data, allowList, rules: { filters } };
+    const next: CollectionInfo = {
+      ...data,
+      allowList,
+      rules: { ...data.rules, filters },
+    };
     svc.updateCollection(next.id, next);
     setVisible(false);
+  };
+
+  const resetForm = () => {
+    const base = {
+      allowList: [...data.allowList],
+      filters: [...data.rules.filters],
+    };
+    form.setInitialValues(base);
+    form.setValues(base);
+    form.resetDirty(base);
   };
 
   return (
@@ -267,7 +367,12 @@ export function CollectionEditorDialog({
         <UI.Tabs
           fill
           value={tab}
-          onChange={(val) => (val === "page" || val === "rule") && setTab(val)}
+          onChange={(val) => {
+            if (val === "page" || val === "rule") {
+              userChangedTabRef.current = true;
+              setTab(val);
+            }
+          }}
         >
           <UI.TabsList data-myoxus-ui-role="collection-editor-tabs">
             <UI.TabsTrigger value="page">
@@ -281,6 +386,8 @@ export function CollectionEditorDialog({
             <WorkspaceDocPicker
               initialIds={form.values.allowList}
               multiSelect
+              confirmLabel={i18n["com.myoxus.editCollection.save"]()}
+              onChange={(ids) => form.setFieldValue("allowList", ids)}
               onCancel={() => setVisible(false)}
               onConfirm={(ids) => {
                 form.setFieldValue("allowList", ids);
@@ -294,7 +401,11 @@ export function CollectionEditorDialog({
               allowList={form.values.allowList}
               onFilters={(next) => form.setFieldValue("filters", next)}
               onAllowList={(next) => form.setFieldValue("allowList", next)}
-              onManual={() => setTab("page")}
+              onReset={resetForm}
+              onManual={() => {
+                userChangedTabRef.current = true;
+                setTab("page");
+              }}
               onCancel={() => setVisible(false)}
               onSave={() => persist(form.values.allowList, form.values.filters)}
             />
@@ -302,5 +413,33 @@ export function CollectionEditorDialog({
         </UI.Tabs>
       </UI.Stack>
     </UI.Modal>
+  );
+}
+
+/** Collection editor modal powered by Mantine `useForm`, `Tabs`, and `WorkspaceDocPicker`. */
+export function CollectionEditorDialog({
+  close,
+  collectionId,
+  mode,
+  returnFocusRef,
+}: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA["collection-editor"]>) {
+  const svc = useService(CollectionService);
+  const entry = useLiveData(svc.collection$(collectionId));
+  const data = useLiveData(entry?.info$);
+
+  const ready = Boolean(
+    entry && data?.id && data.rules && Array.isArray(data.allowList),
+  );
+  if (!ready || !data) return null;
+
+  return (
+    <CollectionEditorForm
+      key={data.id}
+      data={data}
+      mode={mode}
+      svc={svc}
+      returnFocusRef={returnFocusRef}
+      close={close}
+    />
   );
 }

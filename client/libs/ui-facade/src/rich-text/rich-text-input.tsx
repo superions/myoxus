@@ -431,12 +431,12 @@ export function RichTextInput({
     if (readOnly) return;
     const surface = surfaceRef.current;
     if (!surface || isComposingRef.current) return;
-    syncEditableSurfaceDom(surface, doc, !busy);
+    syncEditableSurfaceDom(surface, doc, true);
     if (pendingSelectionSyncRef.current) {
       pendingSelectionSyncRef.current = false;
       writeDomSelection(surface, selectionRef.current);
     }
-  }, [busy, doc, readOnly, selection]);
+  }, [doc, readOnly, selection]);
 
   // Autofocus once on initial editable mount (never jump caret on later flips).
   useEffect(() => {
@@ -1258,7 +1258,7 @@ export function RichTextInput({
       <Typography styles={RICH_TEXT_SURFACE_STYLES}>
         <Box
           ref={surfaceRef}
-          contentEditable={!busy}
+          contentEditable
           suppressContentEditableWarning
           role="textbox"
           aria-multiline="true"

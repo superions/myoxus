@@ -964,6 +964,16 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "mcp api key created outbox",
       sha384(include_bytes!("../migrations/1121_mcp_api_key_created_outbox.sql")),
     ),
+    (
+      1122,
+      "doc preview excerpts",
+      sha384(include_bytes!("../migrations/1122_doc_preview_excerpts.sql")),
+    ),
+    (
+      1123,
+      "mcp oauth grants",
+      sha384(include_bytes!("../migrations/1123_mcp_oauth_grants.sql")),
+    ),
   ]
 }
 
@@ -992,7 +1002,7 @@ async fn assert_forward_schema(pool: &PgPool) {
        EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='git_sync_scope_exclusions'::regclass
          AND conname='git_sync_scope_exclusions_destination_profile_id_fkey' AND confdeltype='n'),
        NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='git_sync_scope_exclusions'::regclass
-         AND conname LIKE '%originating_operation%')",
+         AND conname LIKE '%originating_operation%' AND contype <> 'n')",
   )
   .fetch_one(pool)
   .await
@@ -1793,6 +1803,340 @@ async fn audio_results_upgrade_preserves_existing_rows_models_and_legacy_payload
   cleanup.expect("remove isolated audio migration database");
   match result {
     Ok(result) => result.expect("verify durable audio upgrade"),
+    Err(panic) => std::panic::resume_unwind(panic),
+  }
+}
+
+#[tokio::test]
+async fn mcp_oauth_grant_owner_migration_transactions_and_retention() {
+  use chrono::{Duration, Utc};
+  use futures_util::FutureExt;
+  use myoxus_application::api_key::{ApiKeyStore, NewApiKey, generate_key_material, hash_secret_token};
+  use myoxus_application::auth::AuthStore;
+  use myoxus_application::maintenance::RetentionRepository;
+  use myoxus_application::mcp_oauth::{
+    BindAuthorizationCodeInput, MCP_OAUTH_ACCESS_TOKEN_PREFIX, MCP_OAUTH_AUTH_CODE_PREFIX, McpOAuthStore,
+    NewAuthorizationRequest,
+  };
+  use myoxus_infrastructure::api_key::SqlxApiKeyStore;
+  use myoxus_infrastructure::auth::SqlxAuthStore;
+  use myoxus_infrastructure::maintenance::SqlxRetentionRepository;
+  use myoxus_infrastructure::mcp_oauth::SqlxMcpOAuthStore;
+
+  let mut harness = DatabaseHarness::new().await.expect("connect migration harness");
+  let mut pools = Vec::new();
+  let result = std::panic::AssertUnwindSafe(async {
+    let pool = harness.create("mcp_oauth_owner").await?;
+    pools.push(pool.clone());
+    myoxus_infrastructure::migrations::run(&pool)
+      .await
+      .expect("run migrations on fresh DB");
+    assert_current_ledger(&pool).await;
+
+    // Verify cascade FKs and S256 constraint on 1123_mcp_oauth_grants.
+    let schema_ok: (bool, bool, bool) = sqlx::query_as(
+      "SELECT
+         EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='mcp_oauth_grants'::regclass
+           AND conname='mcp_oauth_grants_api_key_id_fkey' AND confdeltype='c' AND convalidated),
+         EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='mcp_oauth_refresh_tokens'::regclass
+           AND conname='mcp_oauth_refresh_tokens_grant_id_fkey' AND confdeltype='c' AND convalidated),
+         EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='mcp_oauth_authorization_requests'::regclass
+           AND conname='chk_mcp_oauth_auth_req_pkce_s256' AND convalidated)",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(schema_ok, (true, true, true));
+
+    let oauth_store = SqlxMcpOAuthStore::new(pool.clone());
+    let api_key_store = SqlxApiKeyStore::new(pool.clone());
+    let auth_store = SqlxAuthStore::from_pool(pool.clone());
+    let retention = SqlxRetentionRepository::new(pool.clone());
+
+    let user_id = Uuid::new_v4();
+    let suspended_user_id = Uuid::new_v4();
+    for (uid, email, status) in [
+      (user_id, format!("oauth-active-{user_id}@test.invalid"), "active"),
+      (
+        suspended_user_id,
+        format!("oauth-suspended-{suspended_user_id}@test.invalid"),
+        "active",
+      ),
+    ] {
+      sqlx::query("INSERT INTO users (id, email, name, status) VALUES ($1, $2, 'OAuth User', $3)")
+        .bind(uid)
+        .bind(email)
+        .bind(status)
+        .execute(&pool)
+        .await?;
+    }
+
+    // 1. Atomic code issuance, exchange, single outbox event, and replay rejection.
+    let now = Utc::now();
+    let auth_req = oauth_store
+      .create_authorization_request(NewAuthorizationRequest {
+        csrf_token_hash: hash_secret_token("csrf-token-1"),
+        client_id: "https://client.example.invalid/oauth/metadata.json".into(),
+        client_name: "Antigravity IDE".into(),
+        client_origin: "https://client.example.invalid".into(),
+        redirect_uri: "http://127.0.0.1:43210/callback".into(),
+        resource: "https://docs.example.invalid/mcp".into(),
+        state: Some("state-123".into()),
+        code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM".into(),
+        scope_omitted: true,
+        requested_scopes: vec!["read:workspaces".into(), "read:docs".into()],
+        refresh_allowed: true,
+        user_id: Some(user_id),
+        session_id: None,
+        expires_at: now + Duration::minutes(5),
+      })
+      .await
+      .expect("create pending auth request");
+
+    let code = generate_key_material(MCP_OAUTH_AUTH_CODE_PREFIX);
+    oauth_store
+      .issue_authorization_code_for_request(BindAuthorizationCodeInput {
+        request_id: auth_req.id,
+        user_id,
+        session_id: None,
+        granted_scopes: vec!["read:workspaces".into(), "read:docs".into(), "offline_access".into()],
+        refresh_allowed: true,
+        code_hash: code.key_hash.clone(),
+      })
+      .await
+      .expect("bind single-use code");
+
+    let issued = oauth_store
+      .exchange_code_for_grant(
+        auth_req.id,
+        &code.key_hash,
+        "Antigravity IDE".into(),
+        vec!["read:workspaces".into(), "read:docs".into()],
+        vec!["read:workspaces".into(), "read:docs".into(), "offline_access".into()],
+        now,
+      )
+      .await
+      .expect("exchange code for grant");
+    assert!(issued.access_token.starts_with(MCP_OAUTH_ACCESS_TOKEN_PREFIX));
+    let rt1 = issued.refresh_token.clone().expect("gen-1 refresh token");
+    assert_eq!(issued.api_key.scopes, vec!["read:workspaces", "read:docs"]);
+
+    // Exactly one security outbox row carrying CIMD client_name and zero secrets.
+    let outbox_rows: Vec<(String, serde_json::Value)> = sqlx::query_as(
+      "SELECT aggregate_id, payload FROM outbox_events WHERE event_type = 'mcp_api_key_created' AND aggregate_id = $1",
+    )
+    .bind(issued.api_key.id.to_string())
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(outbox_rows.len(), 1);
+    assert_eq!(outbox_rows[0].1["name"], "Antigravity IDE");
+    assert!(!outbox_rows[0].1.to_string().contains(&issued.access_token));
+
+    // Replaying the consumed code must fail closed.
+    assert!(
+      oauth_store
+        .exchange_code_for_grant(
+          auth_req.id,
+          &code.key_hash,
+          "Antigravity IDE".into(),
+          vec!["read:workspaces".into(), "read:docs".into()],
+          vec!["read:workspaces".into(), "read:docs".into(), "offline_access".into()],
+          now,
+        )
+        .await
+        .is_err()
+    );
+
+    // 2. Atomic in-place refresh rotation preserves ApiKey.id and emits ZERO duplicate outbox rows.
+    let rt1_hash = hash_secret_token(&rt1);
+    let refreshed = oauth_store
+      .rotate_refresh_token(&rt1_hash, None, None, now + Duration::minutes(55))
+      .await
+      .expect("in-place refresh rotation");
+    assert_eq!(refreshed.api_key_id, issued.api_key.id);
+    assert_ne!(refreshed.access_token, issued.access_token);
+    assert_ne!(refreshed.refresh_token, rt1);
+    let outbox_count_after_refresh: i64 = sqlx::query_scalar(
+      "SELECT COUNT(*) FROM outbox_events WHERE event_type = 'mcp_api_key_created' AND aggregate_id = $1",
+    )
+    .bind(issued.api_key.id.to_string())
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+      outbox_count_after_refresh, 1,
+      "refresh must not emit duplicate key-creation emails"
+    );
+
+    // 3. Replay of consumed gen-1 refresh token revokes the entire grant family (including gen-2 & api_key).
+    assert!(
+      oauth_store
+        .rotate_refresh_token(&rt1_hash, None, None, now + Duration::minutes(56))
+        .await
+        .is_err()
+    );
+    let rt2_hash = hash_secret_token(&refreshed.refresh_token);
+    assert!(
+      oauth_store
+        .recover_refresh_token(&rt2_hash, now + Duration::minutes(57))
+        .await
+        .expect("recover gen-2 after reuse")
+        .is_none()
+    );
+    let surviving_key: Option<Uuid> = sqlx::query_scalar("SELECT id FROM api_keys WHERE id = $1")
+      .bind(issued.api_key.id)
+      .fetch_optional(&pool)
+      .await?;
+    assert!(
+      surviving_key.is_none(),
+      "reuse detection must delete bound api_keys row"
+    );
+
+    // 4. Rollback on suspended account leaves no usable partial grant or orphaned api_key.
+    let susp_req = oauth_store
+      .create_authorization_request(NewAuthorizationRequest {
+        csrf_token_hash: hash_secret_token("csrf-susp"),
+        client_id: "https://client.example.invalid/oauth/metadata.json".into(),
+        client_name: "Suspended Test Client".into(),
+        client_origin: "https://client.example.invalid".into(),
+        redirect_uri: "http://127.0.0.1:43210/callback".into(),
+        resource: "https://docs.example.invalid/mcp".into(),
+        state: None,
+        code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM".into(),
+        scope_omitted: false,
+        requested_scopes: vec!["read:docs".into()],
+        refresh_allowed: false,
+        user_id: Some(suspended_user_id),
+        session_id: None,
+        expires_at: now + Duration::minutes(5),
+      })
+      .await
+      .expect("create suspended user request");
+    let susp_code = generate_key_material(MCP_OAUTH_AUTH_CODE_PREFIX);
+    oauth_store
+      .issue_authorization_code_for_request(BindAuthorizationCodeInput {
+        request_id: susp_req.id,
+        user_id: suspended_user_id,
+        session_id: None,
+        granted_scopes: vec!["read:docs".into()],
+        refresh_allowed: false,
+        code_hash: susp_code.key_hash.clone(),
+      })
+      .await
+      .expect("issue code before suspension");
+    // Suspend user atomically -> clears pending authorization request & rejects exchange.
+    auth_store
+      .commit_user_suspension(suspended_user_id, now)
+      .await
+      .expect("suspend user");
+    assert!(
+      oauth_store
+        .find_authorization_request(susp_req.id)
+        .await
+        .expect("lookup suspended user request")
+        .is_none()
+    );
+    assert!(
+      oauth_store
+        .exchange_code_for_grant(
+          susp_req.id,
+          &susp_code.key_hash,
+          "Suspended Test Client".into(),
+          vec!["read:docs".into()],
+          vec!["read:docs".into()],
+          now,
+        )
+        .await
+        .is_err()
+    );
+    let susp_keys: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM api_keys WHERE user_id = $1")
+      .bind(suspended_user_id)
+      .fetch_one(&pool)
+      .await?;
+    assert_eq!(susp_keys, 0);
+
+    // 5. Retention deletes expired auth requests + expired grant families & bound api_keys,
+    //    while preserving manual API keys and leaving zero orphaned keys.
+    let manual_key = api_key_store
+      .create(NewApiKey {
+        user_id,
+        name: "Manual Key".into(),
+        key_hash: hash_secret_token("myoxus_manual_retained_key"),
+        scopes: vec!["read:docs".into()],
+        expires_at: None,
+      })
+      .await
+      .expect("create manual key");
+
+    let expired_req = oauth_store
+      .create_authorization_request(NewAuthorizationRequest {
+        csrf_token_hash: hash_secret_token("csrf-exp"),
+        client_id: "https://client.example.invalid/oauth/metadata.json".into(),
+        client_name: "Expired Grant Client".into(),
+        client_origin: "https://client.example.invalid".into(),
+        redirect_uri: "http://127.0.0.1:43210/callback".into(),
+        resource: "https://docs.example.invalid/mcp".into(),
+        state: None,
+        code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM".into(),
+        scope_omitted: false,
+        requested_scopes: vec!["read:docs".into()],
+        refresh_allowed: true,
+        user_id: Some(user_id),
+        session_id: None,
+        expires_at: now + Duration::minutes(5),
+      })
+      .await
+      .expect("create request for retention test");
+    let exp_code = generate_key_material(MCP_OAUTH_AUTH_CODE_PREFIX);
+    oauth_store
+      .issue_authorization_code_for_request(BindAuthorizationCodeInput {
+        request_id: expired_req.id,
+        user_id,
+        session_id: None,
+        granted_scopes: vec!["read:docs".into(), "offline_access".into()],
+        refresh_allowed: true,
+        code_hash: exp_code.key_hash.clone(),
+      })
+      .await
+      .expect("issue code for retention");
+    let expired_grant = oauth_store
+      .exchange_code_for_grant(
+        expired_req.id,
+        &exp_code.key_hash,
+        "Expired Grant Client".into(),
+        vec!["read:docs".into()],
+        vec!["read:docs".into(), "offline_access".into()],
+        now - Duration::days(31),
+      )
+      .await
+      .expect("mint already-expired grant family");
+    sqlx::query("UPDATE mcp_oauth_authorization_requests SET expires_at = now() - interval '10 minutes' WHERE id = $1")
+      .bind(expired_req.id)
+      .execute(&pool)
+      .await?;
+
+    let cleaned = retention
+      .clean_expired_mcp_oauth()
+      .await
+      .expect("run mcp oauth retention");
+    assert!(cleaned >= 2);
+    let expired_key_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM api_keys WHERE id = $1)")
+      .bind(expired_grant.api_key.id)
+      .fetch_one(&pool)
+      .await?;
+    assert!(!expired_key_exists, "retention must delete bound api_keys row");
+    let manual_key_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM api_keys WHERE id = $1)")
+      .bind(manual_key.id)
+      .fetch_one(&pool)
+      .await?;
+    assert!(manual_key_exists, "retention must preserve manual api_keys");
+
+    Ok::<(), sqlx::Error>(())
+  })
+  .catch_unwind()
+  .await;
+  let cleanup = harness.cleanup(pools).await;
+  cleanup.expect("remove isolated mcp_oauth migration database");
+  match result {
+    Ok(result) => result.expect("verify mcp_oauth grant owner transactions and retention"),
     Err(panic) => std::panic::resume_unwind(panic),
   }
 }

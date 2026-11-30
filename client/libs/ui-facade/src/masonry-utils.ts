@@ -110,6 +110,14 @@ export const calcLayout = (
     const ratioStack = Array.from({ length: columns }, () => 0);
     let rowHeight = 0;
     let rowTop = 0;
+    let rowItemIds: string[] = [];
+    const finalizeGridRow = () => {
+      for (const id of rowItemIds) {
+        const entry = layout.get(id);
+        if (entry) entry.h = rowHeight;
+      }
+      rowItemIds = [];
+    };
     if (index !== 0) {
       finalHeight += groupsGap;
     }
@@ -151,6 +159,7 @@ export const calcLayout = (
       if (layoutMode === "grid") {
         const column = itemIndex % columns;
         if (column === 0 && itemIndex > 0) {
+          finalizeGridRow();
           rowTop += rowHeight + gapY;
           rowHeight = 0;
         }
@@ -162,6 +171,7 @@ export const calcLayout = (
           w: width,
           h: height,
         });
+        rowItemIds.push(itemId);
         rowHeight = Math.max(rowHeight, height);
       } else if (ratioMode) {
         const minRatio = Math.min(...ratioStack);
@@ -189,6 +199,10 @@ export const calcLayout = (
         layout.set(itemId, { type: "item", x, y, w: width, h: height });
       }
     });
+
+    if (layoutMode === "grid") {
+      finalizeGridRow();
+    }
 
     finalHeight +=
       (layoutMode === "grid" ? rowTop + rowHeight : Math.max(...heightStack)) +

@@ -54,6 +54,8 @@ export function EditorInlinePopup({
           }
           if (event.key === "Escape") {
             event.preventDefault();
+            event.stopPropagation();
+            event.nativeEvent.stopPropagation();
             controls.close();
           }
         }}

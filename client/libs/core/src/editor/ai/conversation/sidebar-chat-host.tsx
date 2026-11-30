@@ -54,11 +54,12 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
 
   const pageBridge = useMemo(
     () =>
-      doc
+      doc && !host
         ? createPageAiBridge({
             store: doc,
-            getSelectedBlockIds: () => [],
-            getActiveBlockId: () => null,
+            getSelectedBlockIds: () => activeEditor?.selectedPageBlocks() ?? [],
+            getActiveBlockId: () =>
+              activeEditor?.pageSelection?.focus.id ?? null,
             notificationService: bundle.notificationService,
             peekViewService: bundle.peekViewService,
             serverBaseUrl: serverService?.server.baseUrl ?? "",
@@ -66,9 +67,11 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
           })
         : null,
     [
+      activeEditor,
       bundle.notificationService,
       bundle.peekViewService,
       doc,
+      host,
       openDocument,
       serverService,
     ],
@@ -87,15 +90,35 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
     const applyCtx = (
       ctx?: { quote?: string; markdown?: string; images?: File[] } | null,
     ) => {
-      if (ctx?.quote || ctx?.markdown)
+      if (ctx?.quote || ctx?.markdown) {
         store.setSelectionContext(ctx.quote ?? "", ctx.markdown);
+      }
       if (ctx?.images?.length) store.addImages(ctx.images);
     };
+    const matchesDoc = (req: { host?: { store?: { id?: string } } | null }) => {
+      const targetDocId = req.host?.store?.id;
+      return !targetDocId || !store.docId || targetDocId === store.docId;
+    };
     const subOpen = AIProvider.slots.requestOpenWithChat.subscribe((req) => {
-      if (req) applyCtx(req.context);
+      if (!req || !matchesDoc(req)) return;
+      // Consume immediately so navigating to another doc never replays stale open requests.
+      AIProvider.slots.requestOpenWithChat.next(null);
+      applyCtx(req.context);
+      if (req.autoSelect && store.docId) {
+        void store.addChip({ docId: store.docId, state: "processing" });
+      }
+      if (req.input) {
+        if (req.fromAnswer) {
+          store.setSelectionContext(req.input, req.input);
+        } else {
+          store.setPendingDraft(req.input);
+        }
+      }
     });
     const subSend = AIProvider.slots.requestSendWithChat.subscribe((req) => {
-      if (!req) return;
+      if (!req || !matchesDoc(req)) return;
+      // Consume immediately so remounts/navigation never re-send old prompts.
+      AIProvider.slots.requestSendWithChat.next(null);
       applyCtx(req.context);
       void store.sendPrompt(req.input);
     });
@@ -110,8 +133,13 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
     const sid = bundle.store?.session$.value?.sessionId;
     if (sid) params.set("sessionId", sid);
     if (docId) params.set("fromDocId", docId);
+    const mode = new URLSearchParams(workbench.location$.value.search).get(
+      "mode",
+    );
+    if (mode === "edgeless") params.set("fromMode", "edgeless");
     const suffix = params.toString() ? `?${params.toString()}` : "";
-    workbench.open(`/chat${suffix}`);
+    workbench.open(`/chat${suffix}`, { at: "active" });
+    workbench.closeContextPanel();
   }, [bundle.store, docId, workbench]);
 
   if (!bundle.store) {

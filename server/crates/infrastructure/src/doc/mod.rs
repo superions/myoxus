@@ -39,7 +39,16 @@ mod registration;
 
 use crate::document_version::edit_capture_state::{self, lock_key as workspace_document_lock_key};
 
-const HISTORY_SERIALIZATION_CONFLICT: &str = "document history capture serialization conflict";
+pub(crate) const HISTORY_SERIALIZATION_CONFLICT: &str = "document history capture serialization conflict";
+
+fn is_history_serialization_conflict(error: &myoxus_application::doc::history::HistoryCaptureError) -> bool {
+  matches!(
+    error,
+    myoxus_application::doc::history::HistoryCaptureError::Repository(
+      myoxus_domain::repositories::RepositoryError::Conflict(HISTORY_SERIALIZATION_CONFLICT)
+    )
+  )
+}
 
 fn history_capture_lock_error(error: sqlx::Error) -> myoxus_application::doc::history::HistoryCaptureError {
   if is_serialization_failure(&error) {
@@ -531,11 +540,11 @@ impl SqlxDocStore {
     .bind(provenance.actor_id)
     .fetch_one(&mut **tx)
     .await
-    .map_err(Self::map_db_err)?;
+    .map_err(history_capture_lock_error)?;
 
     crate::history_git_sync::record_history_capture(tx, workspace_id, history_id)
       .await
-      .map_err(Self::map_db_err)?;
+      .map_err(history_capture_lock_error)?;
 
     Self::acknowledge_edit_capture_in_tx(tx, workspace_id, doc_id, &snapshot).await?;
 
@@ -1925,6 +1934,151 @@ impl DocMetadataStore for SqlxDocStore {
         })
         .collect(),
     )
+  }
+
+  #[instrument(skip_all)]
+  async fn preview_source_identities_with_excerpts(
+    &self,
+    workspace_id: Uuid,
+    doc_ids: &[Uuid],
+  ) -> AuthResult<HashMap<Uuid, myoxus_application::doc::DocPreviewSourceWithExcerpt>> {
+    if doc_ids.is_empty() {
+      return Ok(HashMap::new());
+    }
+    let rows = sqlx::query(
+      r#"
+      SELECT d.id,
+             d.title,
+             COALESCE(d.public_mode, 'page') AS public_mode,
+             d.deleted_at IS NOT NULL AS deleted,
+             (EXTRACT(EPOCH FROM d.updated_at) * 1000000)::BIGINT AS metadata_revision,
+             GREATEST(
+               COALESCE(s.last_sequence, 0),
+               COALESCE((SELECT MAX(u.sequence) FROM doc_updates u
+                         WHERE u.workspace_id = d.workspace_id AND u.doc_id = d.id), 0)
+             ) AS revision,
+             p.revision AS cached_revision,
+             p.metadata_revision AS cached_metadata_revision,
+             p.title AS cached_title,
+             p.public_mode AS cached_public_mode,
+             p.excerpt_version AS cached_excerpt_version,
+             p.policy_revision AS cached_policy_revision,
+             p.payload AS cached_payload,
+             p.asset_revisions AS cached_asset_revisions,
+             p.empty AS cached_empty
+      FROM docs d
+      LEFT JOIN doc_snapshots s
+        ON s.workspace_id = d.workspace_id AND s.doc_id = d.id
+      LEFT JOIN doc_preview_excerpts p
+        ON p.workspace_id = d.workspace_id AND p.doc_id = d.id
+      WHERE d.workspace_id = $1 AND d.id = ANY($2) AND NOT d.blocked
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(doc_ids)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    let mut out = HashMap::with_capacity(rows.len());
+    for row in rows {
+      let doc_id: Uuid = row.get("id");
+      let identity = myoxus_application::doc::DocPreviewSourceIdentity {
+        revision: row.get("revision"),
+        metadata_revision: row.get("metadata_revision"),
+        title: row.get::<Option<String>, _>("title").unwrap_or_default(),
+        public_mode: row.get("public_mode"),
+        deleted: row.get("deleted"),
+      };
+      let persisted = match (
+        row.get::<Option<i64>, _>("cached_revision"),
+        row.get::<Option<i64>, _>("cached_metadata_revision"),
+        row.get::<Option<String>, _>("cached_title"),
+        row.get::<Option<String>, _>("cached_public_mode"),
+        row.get::<Option<String>, _>("cached_excerpt_version"),
+        row.get::<Option<String>, _>("cached_policy_revision"),
+        row.get::<Option<serde_json::Value>, _>("cached_payload"),
+        row.get::<Option<serde_json::Value>, _>("cached_asset_revisions"),
+        row.get::<Option<bool>, _>("cached_empty"),
+      ) {
+        (
+          Some(revision),
+          Some(metadata_revision),
+          Some(title),
+          Some(public_mode),
+          Some(excerpt_version),
+          Some(policy_revision),
+          Some(payload),
+          Some(asset_revisions_json),
+          Some(empty),
+        ) => serde_json::from_value::<Vec<(String, Option<String>)>>(asset_revisions_json)
+          .ok()
+          .map(|asset_revisions| myoxus_application::doc::PersistedPreviewExcerpt {
+            workspace_id,
+            doc_id,
+            revision,
+            metadata_revision,
+            title,
+            public_mode,
+            excerpt_version,
+            policy_revision,
+            payload,
+            asset_revisions,
+            empty,
+          }),
+        _ => None,
+      };
+      out.insert(
+        doc_id,
+        myoxus_application::doc::DocPreviewSourceWithExcerpt { identity, persisted },
+      );
+    }
+    Ok(out)
+  }
+
+  #[instrument(skip_all)]
+  async fn upsert_persisted_preview_excerpt(
+    &self,
+    record: &myoxus_application::doc::PersistedPreviewExcerpt,
+  ) -> AuthResult<()> {
+    let asset_revisions =
+      serde_json::to_value(&record.asset_revisions).map_err(|e| AuthError::Storage(e.to_string()))?;
+    sqlx::query(
+      r#"
+      INSERT INTO doc_preview_excerpts (
+        workspace_id, doc_id, revision, metadata_revision, title, public_mode,
+        excerpt_version, policy_revision, payload, asset_revisions, empty, updated_at
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+      ON CONFLICT (workspace_id, doc_id) DO UPDATE SET
+        revision = EXCLUDED.revision,
+        metadata_revision = EXCLUDED.metadata_revision,
+        title = EXCLUDED.title,
+        public_mode = EXCLUDED.public_mode,
+        excerpt_version = EXCLUDED.excerpt_version,
+        policy_revision = EXCLUDED.policy_revision,
+        payload = EXCLUDED.payload,
+        asset_revisions = EXCLUDED.asset_revisions,
+        empty = EXCLUDED.empty,
+        updated_at = now()
+      WHERE doc_preview_excerpts.revision <= EXCLUDED.revision
+      "#,
+    )
+    .bind(record.workspace_id)
+    .bind(record.doc_id)
+    .bind(record.revision)
+    .bind(record.metadata_revision)
+    .bind(&record.title)
+    .bind(&record.public_mode)
+    .bind(&record.excerpt_version)
+    .bind(&record.policy_revision)
+    .bind(&record.payload)
+    .bind(&asset_revisions)
+    .bind(record.empty)
+    .execute(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok(())
   }
 
   #[instrument(skip_all)]
@@ -4227,7 +4381,7 @@ impl DocHistoryStore for SqlxDocStore {
     // A repeatable-read snapshot can predate a competing document lock holder.
     // Retry the complete transaction, including replay admission, not the read
     // inside the stale snapshot; reservations and history roll back together.
-    for attempt in 0..3 {
+    for attempt in 0..5 {
       let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
       sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
@@ -4251,8 +4405,9 @@ impl DocHistoryStore for SqlxDocStore {
       .fetch_optional(&mut *tx)
       .await;
       let existing = match existing {
-        Err(error) if attempt < 2 && is_serialization_failure(&error) => {
+        Err(error) if attempt < 4 && is_serialization_failure(&error) => {
           tx.rollback().await.map_err(Self::map_db_err)?;
+          tokio::time::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1))).await;
           continue;
         }
         result => result.map_err(history_capture_lock_error)?,
@@ -4271,7 +4426,8 @@ impl DocHistoryStore for SqlxDocStore {
           HistoryCapture::Snapshot(history_id)
         };
         if let Err(error) = tx.commit().await {
-          if attempt < 2 && is_serialization_failure(&error) {
+          if attempt < 4 && is_serialization_failure(&error) {
+            tokio::time::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1))).await;
             continue;
           }
           return Err(history_capture_lock_error(error));
@@ -4292,12 +4448,9 @@ impl DocHistoryStore for SqlxDocStore {
         )
         .await
       {
-        Err(HistoryCaptureError::Repository(myoxus_domain::repositories::RepositoryError::Conflict(
-          HISTORY_SERIALIZATION_CONFLICT,
-        )))
-          if attempt < 2 =>
-        {
+        Err(error) if attempt < 4 && is_history_serialization_conflict(&error) => {
           tx.rollback().await.map_err(Self::map_db_err)?;
+          tokio::time::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1))).await;
           continue;
         }
         result => result?,
@@ -4325,8 +4478,9 @@ impl DocHistoryStore for SqlxDocStore {
       .await;
       if let Err(error) = inserted {
         let code = error.as_database_error().and_then(|error| error.code());
-        if attempt < 2 && matches!(code.as_deref(), Some("40001" | "23505")) {
+        if attempt < 4 && matches!(code.as_deref(), Some("40001" | "23505")) {
           tx.rollback().await.map_err(Self::map_db_err)?;
+          tokio::time::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1))).await;
           continue;
         }
         if matches!(code.as_deref(), Some("23505")) {
@@ -4335,7 +4489,8 @@ impl DocHistoryStore for SqlxDocStore {
         return Err(history_capture_lock_error(error));
       }
       if let Err(error) = tx.commit().await {
-        if attempt < 2 && is_serialization_failure(&error) {
+        if attempt < 4 && is_serialization_failure(&error) {
+          tokio::time::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1))).await;
           continue;
         }
         return Err(history_capture_lock_error(error));
@@ -4475,7 +4630,7 @@ impl DocHistoryStore for SqlxDocStore {
     named: Option<myoxus_application::doc::history::NamedHistoryCapture>,
   ) -> Result<myoxus_application::doc::history::HistoryCapture, myoxus_application::doc::history::HistoryCaptureError>
   {
-    for attempt in 0..3 {
+    for attempt in 0..5 {
       let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
       sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
@@ -4485,16 +4640,16 @@ impl DocHistoryStore for SqlxDocStore {
         .capture_history_in_tx(&mut tx, workspace_id, doc_id, provenance, named.clone())
         .await
       {
-        Err(myoxus_application::doc::history::HistoryCaptureError::Repository(
-          myoxus_domain::repositories::RepositoryError::Conflict(HISTORY_SERIALIZATION_CONFLICT),
-        )) if attempt < 2 => {
+        Err(error) if attempt < 4 && is_history_serialization_conflict(&error) => {
           tx.rollback().await.map_err(Self::map_db_err)?;
+          tokio::time::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1))).await;
           continue;
         }
         result => result?,
       };
       if let Err(error) = tx.commit().await {
-        if attempt < 2 && is_serialization_failure(&error) {
+        if attempt < 4 && is_serialization_failure(&error) {
+          tokio::time::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1))).await;
           continue;
         }
         return Err(history_capture_lock_error(error));

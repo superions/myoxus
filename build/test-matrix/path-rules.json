@@ -853,10 +853,9 @@
     "id": "graphql-codegen-tooling",
     "paths": [
       "client/libs/graphql/codegen.mjs",
-      "client/libs/graphql/codegen.yml",
       "client/libs/graphql/schema-loader.cjs",
-      "client/libs/graphql/export-gql-plugin.d.cts",
-      "client/libs/graphql/export-gql-plugin.cjs"
+      "client/libs/graphql/operations-emitter.d.mts",
+      "client/libs/graphql/operations-emitter.mjs"
     ],
     "select_suites": [
       "graphql.client.vitest",
@@ -896,7 +895,7 @@
     "paths": [
       "client/libs/graphql/package.json",
       "client/libs/graphql/tsconfig.json",
-      "client/libs/graphql/src/fetcher.ts"
+      "client/libs/graphql/src/transport.ts"
     ],
     "select_suites": ["graphql.client.vitest", "graphql.client.typecheck"],
     "reason": "GraphQL package and transport changes need package-owned behavior and type coverage without the complete Core project."

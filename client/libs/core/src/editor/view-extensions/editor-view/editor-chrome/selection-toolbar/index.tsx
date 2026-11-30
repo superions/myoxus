@@ -16,10 +16,56 @@ import type {
   EditorSelectionControls,
   SelectionAction,
 } from "@virgultum/editor/shared/services";
-import { type PointerEvent, useRef, useSyncExternalStore } from "react";
+import {
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { SelectionActions } from "./block-actions";
 import { TextFormatControl } from "./text-format";
 import { SurfacePropertyControl } from "./surface-property";
+
+const EDITOR_BOUNDARY_SELECTOR =
+  ".myoxus-page-viewport, .myoxus-edgeless-viewport, [data-testid='workbench-view-body'], [data-page-renderer='page'], main";
+const TOOLBAR_VIEWPORT_PADDING_PX = 8;
+
+function resolveToolbarDropdown(
+  floating: HTMLElement | null,
+): HTMLElement | null {
+  if (!floating) return null;
+  return floating.closest<HTMLElement>(".mantine-Popover-dropdown") ?? floating;
+}
+
+function clampToolbarWithinEditorBoundary(
+  anchor: HTMLElement | null,
+  floating: HTMLElement | null,
+) {
+  const dropdown = resolveToolbarDropdown(floating);
+  if (!anchor || !dropdown) return;
+  const boundaryEl =
+    anchor.closest<HTMLElement>(EDITOR_BOUNDARY_SELECTOR) ??
+    anchor.ownerDocument.querySelector<HTMLElement>(EDITOR_BOUNDARY_SELECTOR);
+  if (!boundaryEl) return;
+  const boundary = boundaryEl.getBoundingClientRect();
+  const rect = dropdown.getBoundingClientRect();
+  if (boundary.width <= 0 || rect.width <= 0) return;
+
+  const minLeft = boundary.left + TOOLBAR_VIEWPORT_PADDING_PX;
+  const maxRight = boundary.right - TOOLBAR_VIEWPORT_PADDING_PX;
+  let shiftX = 0;
+  if (rect.left < minLeft) {
+    shiftX = minLeft - rect.left;
+  } else if (rect.right > maxRight) {
+    shiftX = Math.max(minLeft - rect.left, maxRight - rect.right);
+  }
+  if (Math.abs(shiftX) < 0.5) return;
+
+  const parsedLeft = Number.parseFloat(dropdown.style.left);
+  const baseLeft = Number.isFinite(parsedLeft) ? parsedLeft : rect.left;
+  dropdown.style.left = `${baseLeft + shiftX}px`;
+}
 
 export function renderControl(
   action: SelectionAction,
@@ -52,6 +98,69 @@ export function EditorSelectionToolbar({
   );
   const t = useI18n();
   const moreMenu = useRef<MenuRef>(null);
+  const anchorRef = useRef<HTMLSpanElement | null>(null);
+  const floatingRef = useRef<HTMLDivElement | null>(null);
+  const clampCleanupRef = useRef<(() => void) | null>(null);
+
+  const attachClampObserver = useCallback((node: HTMLDivElement | null) => {
+    clampCleanupRef.current?.();
+    clampCleanupRef.current = null;
+    const dropdown = resolveToolbarDropdown(node);
+    if (!dropdown) return;
+    let clamping = false;
+    const applyClamp = () => {
+      if (clamping) return;
+      clamping = true;
+      try {
+        clampToolbarWithinEditorBoundary(anchorRef.current, node);
+      } finally {
+        clamping = false;
+      }
+    };
+    applyClamp();
+    const raf = requestAnimationFrame(applyClamp);
+    const observer = new MutationObserver(applyClamp);
+    observer.observe(dropdown, {
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+    const resizeObserver = new ResizeObserver(applyClamp);
+    resizeObserver.observe(dropdown);
+    clampCleanupRef.current = () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+      resizeObserver.disconnect();
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      clampCleanupRef.current?.();
+      clampCleanupRef.current = null;
+    },
+    [],
+  );
+
+  const setAnchor = useCallback(
+    (node: HTMLSpanElement | null) => {
+      anchorRef.current = node;
+      controls.setAnchor(node);
+      if (node && floatingRef.current) {
+        clampToolbarWithinEditorBoundary(node, floatingRef.current);
+      }
+    },
+    [controls],
+  );
+
+  const setFloating = useCallback(
+    (node: HTMLDivElement | null) => {
+      floatingRef.current = node;
+      controls.setFloating(node);
+      attachClampObserver(node);
+    },
+    [attachClampObserver, controls],
+  );
+
   // A dismissed canvas toolbar must stop intercepting gestures immediately.
   if (!state.open) return null;
   const preserveSelection = (event: PointerEvent) => {
@@ -77,10 +186,10 @@ export function EditorSelectionToolbar({
       closeOnClickOutside={false}
     >
       <PopoverTarget>
-        <span aria-hidden ref={controls.setAnchor} />
+        <span aria-hidden ref={setAnchor} />
       </PopoverTarget>
       <PopoverContent
-        ref={controls.setFloating}
+        ref={setFloating}
         role="toolbar"
         aria-label={t["com.myoxus.editor.toolbar.selection"]()}
         data-testid="selection-toolbar"

@@ -499,6 +499,34 @@ impl EffectiveConfig {
       .map(|s| s.to_string())
       .unwrap_or_else(|| self.base.logging.level.clone())
   }
+
+  /// Resolve effective `mcp.enabled` (live override with file baseline fallback).
+  pub fn mcp_enabled(&self) -> bool {
+    self.bool("mcp.enabled").unwrap_or(self.base.mcp.enabled)
+  }
+
+  /// Resolve raw effective `mcp.oauth.enabled` without applying the global
+  /// `mcp.enabled` precedence gate.
+  pub fn mcp_oauth_setting_enabled(&self) -> bool {
+    self.bool("mcp.oauth.enabled").unwrap_or(self.base.mcp.oauth.enabled)
+  }
+
+  /// Authoritative MCP OAuth runtime policy: `mcp.enabled && mcp.oauth.enabled`.
+  ///
+  /// Global `mcp.enabled` always retains precedence so disabling MCP disables
+  /// every OAuth discovery, authorization, exchange, refresh, and bearer path
+  /// immediately without restart.
+  pub fn mcp_oauth_effectively_enabled(&self) -> bool {
+    self.mcp_enabled() && self.mcp_oauth_setting_enabled()
+  }
+
+  /// Resolve the canonical instance-bound OAuth issuer and MCP resource from
+  /// `server.origin` (never from request `Host` or forwarded headers).
+  pub fn mcp_oauth_instance_origin(
+    &self,
+  ) -> Result<myoxus_application::mcp_oauth::McpOAuthInstanceOrigin, myoxus_application::mcp_oauth::McpOAuthError> {
+    myoxus_application::mcp_oauth::McpOAuthInstanceOrigin::from_effective_origin(&self.server_origin())
+  }
 }
 
 #[cfg(test)]
@@ -700,5 +728,41 @@ mod tests {
     };
     let effective = EffectiveConfig::new(Arc::new(base), Arc::new(invalid));
     assert_eq!(effective.websocket_max_connections_per_second_per_client(), 10);
+  }
+
+  #[test]
+  fn mcp_oauth_effective_policy_defaults_off_and_honors_mcp_enabled_precedence() {
+    use myoxus_contracts::effective_config::{ConfigValueType, ConfigWritePolicy};
+
+    let descriptor = CONFIG_REGISTRY
+      .iter()
+      .find(|item| item.path == "mcp.oauth.enabled")
+      .expect("mcp.oauth.enabled registered");
+    assert_eq!(descriptor.value_type, ConfigValueType::Boolean);
+    assert_eq!(descriptor.write_policy, ConfigWritePolicy::DatabaseWritable);
+    assert!(descriptor.immediate_apply);
+    assert!(!descriptor.restart_required);
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/default.yaml");
+    let raw = fs::read_to_string(path).expect("read bundled config");
+    let base: AppConfig = decode_typed_yaml_document(&raw).expect("parse bundled config");
+    assert!(base.mcp.enabled);
+    assert!(!base.mcp.oauth.enabled);
+
+    let base = Arc::new(base);
+    let snapshot = |values| EffectiveConfig::new(base.clone(), Arc::new(ConfigOverrides::new(values)));
+
+    assert!(!snapshot(HashMap::new()).mcp_oauth_effectively_enabled());
+    assert!(
+      snapshot(HashMap::from([("mcp.oauth.enabled".into(), serde_json::json!(true))])).mcp_oauth_effectively_enabled()
+    );
+    assert!(
+      !snapshot(HashMap::from([
+        ("mcp.enabled".into(), serde_json::json!(false)),
+        ("mcp.oauth.enabled".into(), serde_json::json!(true)),
+      ]))
+      .mcp_oauth_effectively_enabled(),
+      "global mcp.enabled=false must retain precedence over mcp.oauth.enabled=true"
+    );
   }
 }

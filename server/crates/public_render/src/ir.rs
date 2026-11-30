@@ -558,6 +558,51 @@ pub fn document_excerpt_from_yjs(
     block_id: None,
   })?;
   let decode_us = decode_started.elapsed().as_micros() as u64;
+  document_excerpt_from_yrs_doc_inner(
+    workspace_id,
+    doc_id,
+    fallback_title,
+    public_mode,
+    &doc,
+    limits,
+    yjs_payload.len(),
+    decode_us,
+  )
+}
+
+/// Project a bounded Page preview excerpt directly from an already decoded
+/// [`yrs::Doc`], avoiding a second binary encode/decode round-trip and scanning
+/// only the visited excerpt blocks rather than copying every document block.
+#[instrument(skip(doc, limits, fallback_title))]
+pub fn document_excerpt_from_yrs_doc(
+  workspace_id: Uuid,
+  doc_id: Uuid,
+  fallback_title: &str,
+  public_mode: &str,
+  doc: &yrs::Doc,
+  limits: &PreviewProjectionLimits,
+) -> Result<PublicDocIr, RenderDiagnostic> {
+  if !public_mode.eq_ignore_ascii_case("page") {
+    return Err(RenderDiagnostic {
+      code: "preview_unsupported_mode".to_string(),
+      message: "Only Page documents support generated previews.".to_string(),
+      block_id: None,
+    });
+  }
+  document_excerpt_from_yrs_doc_inner(workspace_id, doc_id, fallback_title, public_mode, doc, limits, 0, 0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn document_excerpt_from_yrs_doc_inner(
+  workspace_id: Uuid,
+  doc_id: Uuid,
+  fallback_title: &str,
+  public_mode: &str,
+  doc: &yrs::Doc,
+  limits: &PreviewProjectionLimits,
+  input_bytes: usize,
+  decode_us: u64,
+) -> Result<PublicDocIr, RenderDiagnostic> {
   let projection_started = std::time::Instant::now();
   let blocks_map = doc.get_or_insert_map("blocks");
   let txn = doc.transact_mut();
@@ -573,25 +618,15 @@ pub fn document_excerpt_from_yjs(
     });
   }
 
-  let mut sources = std::collections::HashMap::with_capacity(source_count);
-  for (id, value) in blocks_map.iter(&txn) {
-    let yrs::Out::YMap(map) = value else {
-      continue;
-    };
-    sources.insert(
-      id.to_string(),
-      PreviewBlockSource {
-        flavour: get_block_string(&map, &txn, "flavour").unwrap_or_default(),
-        children_ids: get_children_ids(&map, &txn),
-        map,
-      },
-    );
-  }
-
-  let root_id = sources
-    .iter()
-    .find(|(_, block)| yjs::resolve_flavour(&block.flavour) == "myoxus:page")
-    .map(|(id, _)| id.clone())
+  let root_id = blocks_map
+    .iter(&txn)
+    .find_map(|(id, value)| {
+      let yrs::Out::YMap(map) = value else {
+        return None;
+      };
+      let flavour = get_block_string(&map, &txn, "flavour")?;
+      (yjs::resolve_flavour(&flavour) == "myoxus:page").then(|| id.to_string())
+    })
     .ok_or_else(|| RenderDiagnostic {
       code: "preview_missing_page_root".to_string(),
       message: "Document has no Page root.".to_string(),
@@ -599,7 +634,7 @@ pub fn document_excerpt_from_yjs(
     })?;
 
   let mut ctx = PreviewProjectionContext {
-    sources: &sources,
+    blocks_map: &blocks_map,
     txn: &txn,
     limits,
     blocks: Vec::new(),
@@ -628,7 +663,7 @@ pub fn document_excerpt_from_yjs(
     target: "myoxus_preview_perf",
     %workspace_id,
     %doc_id,
-    input_bytes = yjs_payload.len(),
+    input_bytes,
     source_blocks = source_count,
     projected_blocks = ctx.projected_blocks,
     decode_us,
@@ -664,7 +699,7 @@ struct PreviewBlockSource {
 
 struct PreviewProjectionContext<'a, 'doc> {
   native_fields: Vec<Result<yjs::document_field::DocumentField, ()>>,
-  sources: &'a std::collections::HashMap<String, PreviewBlockSource>,
+  blocks_map: &'a yrs::MapRef,
   txn: &'a yrs::TransactionMut<'doc>,
   limits: &'a PreviewProjectionLimits,
   blocks: Vec<Block>,
@@ -676,6 +711,17 @@ struct PreviewProjectionContext<'a, 'doc> {
   text_chars: usize,
   visuals: usize,
   stopped: bool,
+}
+
+fn load_preview_block_source(id: &str, ctx: &PreviewProjectionContext<'_, '_>) -> Option<PreviewBlockSource> {
+  let yrs::Out::YMap(map) = ctx.blocks_map.get(ctx.txn, id)? else {
+    return None;
+  };
+  Some(PreviewBlockSource {
+    flavour: get_block_string(&map, ctx.txn, "flavour").unwrap_or_default(),
+    children_ids: get_children_ids(&map, ctx.txn),
+    map,
+  })
 }
 
 fn project_preview_block(id: &str, depth: usize, ctx: &mut PreviewProjectionContext<'_, '_>) {
@@ -702,7 +748,7 @@ fn project_preview_block(id: &str, depth: usize, ctx: &mut PreviewProjectionCont
     });
     return;
   }
-  let Some(source) = ctx.sources.get(id) else {
+  let Some(source) = load_preview_block_source(id, ctx) else {
     ctx.diagnostics.push(RenderDiagnostic {
       code: "preview_missing_block".to_string(),
       message: "A referenced block is missing from the document.".to_string(),
@@ -710,6 +756,7 @@ fn project_preview_block(id: &str, depth: usize, ctx: &mut PreviewProjectionCont
     });
     return;
   };
+  let source = &source;
 
   let flavour = yjs::resolve_flavour(&source.flavour);
   if matches!(flavour, "myoxus:page" | "myoxus:note" | "myoxus:surface") {

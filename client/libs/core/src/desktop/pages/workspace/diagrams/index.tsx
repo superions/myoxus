@@ -1,6 +1,7 @@
 import { MermaidDiagramsService } from "@myoxus/core/modules/mermaid-diagrams";
 import { DocsService, type DocRecord } from "@myoxus/core/modules/doc";
 import { DocumentLifecycleStore } from "@myoxus/core/modules/doc/stores/document-lifecycle";
+import { GuardService } from "@myoxus/core/modules/permissions";
 import { useGuard } from "@myoxus/core/components/guard/use-guard";
 import {
   ViewBody,
@@ -11,10 +12,10 @@ import {
 } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
 import { PlusIcon } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import {
+  AspectRatio,
   Badge,
-  Box,
   Button,
   EmptyState,
   FilterBar,
@@ -142,11 +143,9 @@ function formatRecentDate(language: string | undefined, timestamp?: number) {
 function RecentDiagram({
   diagram,
   onOpen,
-  searchNeedle,
 }: {
   diagram: DocRecord;
   onOpen: (id: string) => void;
-  searchNeedle: string;
 }) {
   const t = useI18n();
   const metadata = useLiveData(diagram.meta$);
@@ -159,14 +158,6 @@ function RecentDiagram({
   const canRead = useGuard("Doc_Read", diagram.id, {
     revalidate: "if-missing",
   });
-  // A cached root title is not permission to expose or match a denied document's name.
-  if (searchNeedle) {
-    if (canRead !== true) return null;
-    const authorizedTitle = (
-      metadata.title || t.Untitled()
-    ).toLocaleLowerCase();
-    if (!authorizedTitle.includes(searchNeedle)) return null;
-  }
   const status = metadata.trash
     ? t.Deleted()
     : state === "not-found"
@@ -252,6 +243,7 @@ export const DiagramsPage = () => {
   const t = useI18n();
   const diagramsLabel = t["com.myoxus.workspaceSubPath.diagrams"]();
   const mermaidDiagramsService = useService(MermaidDiagramsService);
+  const guardService = useService(GuardService);
   const workbench = useService(WorkbenchService).workbench;
   const diagrams = useLiveData(mermaidDiagramsService.diagramDocs$);
   const listReady = useLiveData(useService(DocsService).list.isReady$);
@@ -306,10 +298,35 @@ export const DiagramsPage = () => {
         .includes(normalizedSearch);
     });
   }, [category, normalizedSearch, t]);
-  const selectedEntry =
-    DIAGRAM_CATALOG.find((entry) => entry.id === selectedId) ??
-    DIAGRAM_CATALOG[0];
+  const visibleSelectedEntry =
+    visibleCatalog.find((entry) => entry.id === selectedId) ??
+    visibleCatalog[0] ??
+    null;
   const recentDiagrams = useMemo(() => recentDiagramDocs(diagrams), [diagrams]);
+  useEffect(() => {
+    for (const diagram of recentDiagrams) {
+      guardService.revalidateDocPermissionIfMissing?.("Doc_Read", diagram.id);
+    }
+  }, [guardService, recentDiagrams]);
+  const visibleRecentDiagrams = useLiveData(
+    useMemo(
+      () =>
+        LiveData.computed((get) => {
+          if (!normalizedSearch) return recentDiagrams;
+          const untitled = t.Untitled();
+          return recentDiagrams.filter((diagram) => {
+            if (get(guardService.can$("Doc_Read", diagram.id)) !== true) {
+              return false;
+            }
+            const title = (
+              get(diagram.meta$).title || untitled
+            ).toLocaleLowerCase();
+            return title.includes(normalizedSearch);
+          });
+        }),
+      [guardService, normalizedSearch, recentDiagrams, t],
+    ),
+  );
 
   const changeCategory = useCallback((nextCategory: DiagramCatalogCategory) => {
     setCategory(nextCategory);
@@ -317,21 +334,26 @@ export const DiagramsPage = () => {
   }, []);
 
   const createDiagram = useCallback(async () => {
-    if (creationBlocked || mermaidDiagramsService.creation$.value?.busy) return;
+    if (
+      !visibleSelectedEntry ||
+      creationBlocked ||
+      mermaidDiagramsService.creation$.value?.busy
+    )
+      return;
     try {
       const pending =
-        selectedEntry.format === "bpmn"
+        visibleSelectedEntry.format === "bpmn"
           ? mermaidDiagramsService.createDiagram({
               format: "bpmn",
-              title: selectedEntry.label,
+              title: visibleSelectedEntry.label,
               type: "bpmn",
             })
           : mermaidDiagramsService.createDiagram({
               format: "mermaid",
-              source: selectedEntry.source,
-              edgelessPlacement: selectedEntry.edgelessPlacement,
-              title: selectedEntry.label,
-              type: selectedEntry.id,
+              source: visibleSelectedEntry.source,
+              edgelessPlacement: visibleSelectedEntry.edgelessPlacement,
+              title: visibleSelectedEntry.label,
+              type: visibleSelectedEntry.id,
             });
       const target = mermaidDiagramsService.creation$.value?.docId;
       if (target) retainTarget(target);
@@ -345,9 +367,8 @@ export const DiagramsPage = () => {
     creationBlocked,
     mermaidDiagramsService,
     retainTarget,
-    selectedEntry,
+    visibleSelectedEntry,
     t,
-    workbench,
   ]);
 
   const retryCreation = async () => {
@@ -396,13 +417,15 @@ export const DiagramsPage = () => {
               variant="primary"
               prefix={<PlusIcon />}
               onClick={createDiagram}
-              disabled={creationBlocked}
+              disabled={creationBlocked || !visibleSelectedEntry}
               aria-busy={creating}
               data-testid="create-selected-diagram-button"
             >
-              {t["com.myoxus.diagrams.catalog.create"]({
-                type: selectedEntry.label,
-              })}
+              {visibleSelectedEntry
+                ? t["com.myoxus.diagrams.catalog.create"]({
+                    type: visibleSelectedEntry.label,
+                  })
+                : t["com.myoxus.diagrams.catalog.new-title"]()}
             </Button>
           }
         />
@@ -416,9 +439,14 @@ export const DiagramsPage = () => {
           data-myoxus-ui-role="diagrams-content-rail"
         >
           <Stack gap="lg" w="100%" data-myoxus-ui-role="diagram-catalog">
-            <MyoxusText tone="secondary">
-              {t["com.myoxus.diagrams.catalog.new-description"]()}
-            </MyoxusText>
+            <Stack gap="xs">
+              <MyoxusTitle order={2} typographySlot="section-title">
+                {t["com.myoxus.diagrams.catalog.new-title"]()}
+              </MyoxusTitle>
+              <MyoxusText tone="secondary">
+                {t["com.myoxus.diagrams.catalog.new-description"]()}
+              </MyoxusText>
+            </Stack>
 
             {creation && (creation.busy || creation.failed) && (
               <Notice
@@ -488,7 +516,7 @@ export const DiagramsPage = () => {
 
             {visibleCatalog.length > 0 ? (
               <RadioCardGroup
-                value={selectedId}
+                value={visibleSelectedEntry?.id ?? ""}
                 onChange={(value) => setSelectedId(value as DiagramCatalogId)}
                 aria-label={t["com.myoxus.diagrams.catalog.selection-label"]()}
               >
@@ -499,15 +527,19 @@ export const DiagramsPage = () => {
                       <RadioCard
                         key={entry.id}
                         value={entry.id}
-                        square
                         density="compact"
+                        h="100%"
                         data-testid={`diagram-type-${entry.id}`}
                         data-myoxus-ui-role="diagram-catalog-card"
                       >
                         <Stack gap="xs" h="100%">
-                          <Box flex="1 1 auto" mih={0} aria-hidden="true">
+                          <AspectRatio
+                            ratio={120 / 82}
+                            w="100%"
+                            aria-hidden="true"
+                          >
                             <DiagramCatalogPreview kind={entry.preview} />
-                          </Box>
+                          </AspectRatio>
                           <Group
                             align="flex-start"
                             justify="space-between"
@@ -581,19 +613,28 @@ export const DiagramsPage = () => {
               {t["com.myoxus.diagrams.catalog.recent"]()}
             </MyoxusTitle>
             {recentDiagrams.length ? (
-              <SurfaceList
-                label={t["com.myoxus.diagrams.catalog.recent"]()}
-                data-testid="recent-diagrams-list"
-              >
-                {recentDiagrams.map((diagram) => (
-                  <RecentDiagram
-                    key={diagram.id}
-                    diagram={diagram}
-                    onOpen={openDiagram}
-                    searchNeedle={normalizedSearch}
-                  />
-                ))}
-              </SurfaceList>
+              visibleRecentDiagrams.length ? (
+                <SurfaceList
+                  label={t["com.myoxus.diagrams.catalog.recent"]()}
+                  data-testid="recent-diagrams-list"
+                >
+                  {visibleRecentDiagrams.map((diagram) => (
+                    <RecentDiagram
+                      key={diagram.id}
+                      diagram={diagram}
+                      onOpen={openDiagram}
+                    />
+                  ))}
+                </SurfaceList>
+              ) : (
+                <MyoxusText
+                  data-testid="recent-diagrams-no-results"
+                  tone="secondary"
+                  typographySlot="body-small"
+                >
+                  {t["com.myoxus.cmdk.no-results"]()}
+                </MyoxusText>
+              )
             ) : listReady ? (
               <EmptyState
                 title={t["com.myoxus.diagrams.catalog.recent-empty"]()}

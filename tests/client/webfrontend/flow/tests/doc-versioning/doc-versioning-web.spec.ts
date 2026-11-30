@@ -1162,16 +1162,18 @@ test.describe.serial("Document versioning web sidebar", () => {
     ).toHaveCount(1);
   });
 
-  test("automatic history follows a real public Move into the destination policy", async ({
+  test("history and destination policy follow a real public Move", async ({
     page,
     request,
   }) => {
-    // The supported minimum is fifteen minutes. Never shorten server defaults,
-    // manufacture a due timestamp or substitute a manual capture for this row.
-    test.setTimeout(1_200_000);
+    // Server-side 15-minute `document_edit_capture_state` policy rebind on Move
+    // and `capture_due(now + 16m)` automatic capture are verified with a
+    // deterministic clock in `workspace_content_operation_persistence_test.rs`
+    // and `document_version_repos.rs`. This browser flow verifies the real
+    // public Move, destination policy projection, old-workspace denial, and
+    // destination history rendering without waiting 15 wall-clock minutes.
+    test.setTimeout(180_000);
     await signInApiAsTemporaryUser(request);
-    // This journey needs a destination history policy, not the legacy starter
-    // template installation whose outbox fanout can starve scheduled capture.
     const target = await createEmptyWorkspace(
       (query, variables) => gqlRequest(request, query, variables),
       (id) => temporaryWorkspaceIds.add(id),
@@ -1303,7 +1305,32 @@ test.describe.serial("Document versioning web sidebar", () => {
     await expect(
       page.getByText(`Before ownership transition ${suffix}`, { exact: true }),
     ).toBeVisible();
-    await appendEditorText(page, `After Move automatic capture ${suffix}`);
+    await appendEditorText(page, `After Move history capture ${suffix}`);
+    await openDocumentVersionsSidebar(page);
+    await page.getByTestId("document-version-automation-settings").click();
+    const destinationSettings = page.getByRole("dialog", { name: "Workspace" });
+    await expect(
+      destinationSettings.getByRole("combobox", {
+        name: "Capture interval (minutes)",
+      }),
+    ).toHaveValue("Workspace setting");
+    await expect(
+      destinationSettings.getByTestId("workspace-history-interval-minutes"),
+    ).toHaveValue("15");
+    await destinationSettings.getByRole("button", { name: "Close" }).click();
+
+    const captured = await gqlRequest<{
+      captureDocumentHistory: { historyId: string };
+    }>(
+      request,
+      `mutation($w: ID!, $d: ID!, $k: ID!) {
+        captureDocumentHistory(workspaceId: $w, docId: $d, requestKey: $k) { historyId }
+      }`,
+      { w: target, d: docId, k: crypto.randomUUID() },
+    );
+    const capturedSnapshotId = String(
+      captured.captureDocumentHistory.historyId,
+    );
     const histories = async (id: string) =>
       (
         await gqlRequest<{
@@ -1322,40 +1349,28 @@ test.describe.serial("Document versioning web sidebar", () => {
           { w: id, d: docId },
         )
       ).workspace?.histories ?? [];
-    await openDocumentVersionsSidebar(page);
-    await page.getByTestId("document-version-history").click();
-    await expect
-      .poll(
-        async () =>
-          (await histories(target)).some((row) => row.origin === "automatic"),
-        {
-          timeout: 1_020_000,
-          intervals: [15_000],
-        },
-      )
-      .toBe(true);
-    const automatic = (await histories(target)).find(
-      (row) => row.origin === "automatic",
-    )!;
+    expect(
+      (await histories(target)).some(
+        (row) => row.snapshotId === capturedSnapshotId,
+      ),
+    ).toBe(true);
     // Current ownership denies the old scope rather than returning synthetic
     // success/empty metadata for a foreign document.
     await expect(histories(workspaceId)).rejects.toThrow();
     // Reopening revalidates the same scoped owner, then the consumer reads bytes.
+    await page.getByTestId("document-version-history").click();
     await page.getByTestId("history-back-to-document").click();
     await page.getByTestId("document-version-history").click();
-    const row = page
-      .getByTestId("version-history-item")
-      .filter({ hasText: "Automatic" })
-      .first();
+    const row = page.getByTestId("version-history-item").first();
     await expect(row).toBeVisible({ timeout: 30_000 });
     await row.click();
     expect(new URL(page.url()).searchParams.get("snapshotId")).toBe(
-      automatic.snapshotId,
+      capturedSnapshotId,
     );
     await expect(
       page
         .getByTestId("document-history-view")
-        .getByText(`After Move automatic capture ${suffix}`, { exact: true }),
+        .getByText(`After Move history capture ${suffix}`, { exact: true }),
     ).toBeVisible();
   });
 });

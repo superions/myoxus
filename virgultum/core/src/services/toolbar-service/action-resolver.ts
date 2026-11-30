@@ -159,12 +159,19 @@ function evalGuard(
   return typeof guard === "function" ? guard(ctx) : (guard ?? fallback);
 }
 
-function isPlainRecord(val: unknown): val is Record<string, unknown> {
+function isIdentifiedEntryArray(
+  values: unknown[],
+): values is ToolbarGenericAction[] {
   return (
-    typeof val === "object" &&
-    val !== null &&
-    !Array.isArray(val) &&
-    Object.getPrototypeOf(val) === Object.prototype
+    values.length > 0 &&
+    values.every(
+      (item) =>
+        typeof item === "object" &&
+        item !== null &&
+        "id" in item &&
+        typeof (item as { id?: unknown }).id === "string" &&
+        (item as { id: string }).id.length > 0,
+    )
   );
 }
 
@@ -176,13 +183,14 @@ function mergeEntryObjects(
   for (const [prop, incoming] of Object.entries(override)) {
     const existing = output[prop];
     if (Array.isArray(existing) && Array.isArray(incoming)) {
-      output[prop] = deduplicateEntries([
-        ...(existing as ToolbarGenericAction[]),
-        ...(incoming as ToolbarGenericAction[]),
-      ]);
-    } else if (isPlainRecord(existing) && isPlainRecord(incoming)) {
-      output[prop] = mergeEntryObjects(existing, incoming);
+      // Only deduplicate nested action arrays with explicit string IDs; preserve
+      // primitive or unkeyed arrays verbatim instead of collapsing on key `undefined`.
+      output[prop] =
+        isIdentifiedEntryArray(existing) && isIdentifiedEntryArray(incoming)
+          ? deduplicateEntries([...existing, ...incoming])
+          : [...incoming];
     } else if (incoming !== undefined) {
+      // Replace non-array object slots cleanly so stale keys from base entries do not leak.
       output[prop] = incoming;
     }
   }

@@ -34,15 +34,26 @@ export function formatAttachmentSize(size: number | undefined): string {
   return formatSize(size) ?? "";
 }
 
+const AUDIO_EXTENSIONS = new Set([
+  "mp3",
+  "wav",
+  "ogg",
+  "flac",
+  "m4a",
+  "aac",
+  "opus",
+]);
+
 export function classifyAttachment(
   model: AttachmentBlockModel,
 ): AttachmentPreviewKind {
   const mime = (model.props.type ?? "").toLowerCase();
   const name = (model.props.name ?? "").toLowerCase();
-  if (mime === "application/pdf" || name.endsWith(".pdf")) {
+  const ext = splitAttachmentFilename(name).extension.toLowerCase();
+  if (mime === "application/pdf" || ext === "pdf") {
     return "pdf";
   }
-  if (mime.startsWith("audio/")) {
+  if (mime.startsWith("audio/") || AUDIO_EXTENSIONS.has(ext)) {
     return "audio";
   }
   return "unsupported";

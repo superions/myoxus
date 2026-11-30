@@ -1,0 +1,372 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+.myoxus-doc-excerpt-host {
+  container-type: inline-size;
+  width: 100%;
+}
+
+.myoxus-doc-excerpt-host[data-mode="fill"] {
+  height: 100%;
+}
+
+.myoxus-doc-excerpt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.42em;
+  width: 100%;
+  padding: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: transparent;
+  color: var(--myoxus-text-primary-color);
+  font-family: var(--myoxus-typography-body-family, var(--mantine-font-family));
+  /* Scale typography smoothly with card width across Compact / Normal / Large */
+  font-size: clamp(10.5px, 3.65cqi, 15px);
+  line-height: 1.46;
+  text-align: left;
+  pointer-events: none;
+  user-select: none;
+  word-break: break-word;
+}
+
+.myoxus-doc-excerpt > * {
+  flex: 0 0 auto;
+}
+
+.myoxus-doc-excerpt[data-mode="grid"] {
+  aspect-ratio: 640 / 400;
+  mask-image: linear-gradient(to bottom, currentColor 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    currentColor 90%,
+    transparent 100%
+  );
+}
+
+.myoxus-doc-excerpt[data-mode="fill"] {
+  height: 100%;
+  padding: 0.75em 0.9em;
+  background: var(--myoxus-background-primary-color);
+  mask-image: linear-gradient(to bottom, currentColor 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    currentColor 90%,
+    transparent 100%
+  );
+}
+
+.myoxus-doc-excerpt[data-mode="masonry"] {
+  min-height: 0;
+  max-height: 19em;
+}
+
+.myoxus-doc-excerpt[data-mode="masonry"][data-clipped="true"] {
+  mask-image: linear-gradient(to bottom, currentColor 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    currentColor 90%,
+    transparent 100%
+  );
+}
+
+.myoxus-doc-excerpt-p {
+  margin: 0;
+}
+
+.myoxus-doc-excerpt-h {
+  margin: 0.25em 0 0;
+  font-family: var(
+    --myoxus-typography-h2-family,
+    var(--mantine-font-family-headings)
+  );
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--myoxus-text-primary-color);
+}
+
+.myoxus-doc-excerpt-h:first-child {
+  margin-top: 0;
+}
+
+.myoxus-doc-excerpt-h[data-level="1"] {
+  font-size: 1.2em;
+}
+
+.myoxus-doc-excerpt-h[data-level="2"] {
+  font-size: 1.08em;
+}
+
+.myoxus-doc-excerpt-h[data-level="3"] {
+  font-size: 1em;
+}
+
+.myoxus-doc-excerpt-quote {
+  margin: 0;
+  padding-left: 0.7em;
+  border-left: 2px solid
+    var(--myoxus-accent-primary, var(--myoxus-primary-color));
+  color: var(--myoxus-text-secondary-color);
+}
+
+.myoxus-doc-excerpt-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+  padding: 0.55em 0.7em;
+  border-radius: var(--mantine-radius-xs);
+  background: var(
+    --myoxus-background-code-block,
+    var(--myoxus-background-secondary-color)
+  );
+  border: 1px solid var(--myoxus-border-color);
+}
+
+.myoxus-doc-excerpt-callout[data-appearance="accent"] {
+  border-left: 3px solid
+    var(--myoxus-accent-primary, var(--myoxus-primary-color));
+}
+
+.myoxus-doc-excerpt-callout[data-appearance="outline"] {
+  background: transparent;
+}
+
+.myoxus-doc-excerpt-callout-title {
+  font-weight: 600;
+  font-size: 0.96em;
+}
+
+.myoxus-doc-excerpt-footnote {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  padding-left: 0.55em;
+  border-left: 1px solid var(--myoxus-border-color);
+  color: var(--myoxus-text-secondary-color);
+  font-size: 0.9em;
+}
+
+.myoxus-doc-excerpt-footnote-label {
+  font-weight: 600;
+}
+
+.myoxus-doc-excerpt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.24em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.myoxus-doc-excerpt-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+}
+
+.myoxus-doc-excerpt-list-marker {
+  flex: 0 0 auto;
+  color: var(--myoxus-text-secondary-color);
+  font-size: 0.92em;
+  line-height: 1.46;
+  min-width: 0.95em;
+}
+
+.myoxus-doc-excerpt-todo-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.92em;
+  height: 0.92em;
+  margin-top: 0.27em;
+  border-radius: 2px;
+  border: 1px solid var(--myoxus-border-color);
+  font-size: 0.72em;
+  line-height: 1;
+}
+
+.myoxus-doc-excerpt-todo-box[data-checked="true"] {
+  background: var(--myoxus-accent-primary, var(--myoxus-primary-color));
+  border-color: var(--myoxus-accent-primary, var(--myoxus-primary-color));
+  color: var(--myoxus-background-primary-color);
+}
+
+.myoxus-doc-excerpt-list-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.24em;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.myoxus-doc-excerpt-list-body[data-checked="true"] {
+  text-decoration: line-through;
+  color: var(--myoxus-text-secondary-color);
+}
+
+.myoxus-doc-excerpt-code {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  padding: 0.5em 0.65em;
+  border-radius: var(--mantine-radius-xs);
+  background: var(
+    --myoxus-background-code-block,
+    var(--myoxus-background-secondary-color)
+  );
+  font-family: var(
+    --myoxus-typography-monospace-family,
+    var(--mantine-font-family-monospace)
+  );
+  font-size: 0.86em;
+  line-height: 1.4;
+  overflow: hidden;
+}
+
+.myoxus-doc-excerpt-code-lang {
+  font-size: 0.84em;
+  font-weight: 600;
+  color: var(--myoxus-text-secondary-color);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.myoxus-doc-excerpt-code-pre {
+  margin: 0;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: inherit;
+}
+
+.myoxus-doc-excerpt-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.9em;
+  line-height: 1.38;
+}
+
+.myoxus-doc-excerpt-table th,
+.myoxus-doc-excerpt-table td {
+  padding: 0.28em 0.45em;
+  text-align: left;
+  vertical-align: top;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.myoxus-doc-excerpt-table[data-density="compact"] th,
+.myoxus-doc-excerpt-table[data-density="compact"] td {
+  padding: 0.18em 0.35em;
+}
+
+.myoxus-doc-excerpt-table th {
+  font-weight: 600;
+  background: var(
+    --myoxus-background-code-block,
+    var(--myoxus-background-secondary-color)
+  );
+}
+
+.myoxus-doc-excerpt-table[data-appearance="grid"] th,
+.myoxus-doc-excerpt-table[data-appearance="grid"] td {
+  border: 1px solid var(--myoxus-border-color);
+}
+
+.myoxus-doc-excerpt-table[data-appearance="ruled"] th,
+.myoxus-doc-excerpt-table[data-appearance="ruled"] td {
+  border-bottom: 1px solid var(--myoxus-border-color);
+}
+
+.myoxus-doc-excerpt-divider {
+  width: 100%;
+  height: 1px;
+  margin: 0.2em 0;
+  background: var(--myoxus-border-color);
+}
+
+.myoxus-doc-excerpt-chip {
+  display: inline-block;
+  font-weight: 500;
+  color: var(--myoxus-text-secondary-color);
+  font-size: 0.92em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.myoxus-doc-excerpt-visual {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+  width: 100%;
+}
+
+.myoxus-doc-excerpt-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 15.5em;
+  object-fit: contain;
+  border-radius: var(--mantine-radius-xs);
+}
+
+.myoxus-doc-excerpt[data-mode="grid"] .myoxus-doc-excerpt-img,
+.myoxus-doc-excerpt[data-mode="fill"] .myoxus-doc-excerpt-img {
+  max-height: 11.5em;
+}
+
+.myoxus-doc-excerpt-mermaid-frame {
+  position: relative;
+  border-radius: var(--mantine-radius-xs);
+  overflow: hidden;
+}
+
+.myoxus-doc-excerpt-mermaid-badge {
+  position: absolute;
+  top: 0.25em;
+  right: 0.45em;
+  font-size: 0.85em;
+  color: var(--myoxus-text-secondary-color);
+}
+
+.myoxus-doc-excerpt-caption {
+  font-size: 0.88em;
+  color: var(--myoxus-text-secondary-color);
+}
+
+.myoxus-doc-excerpt-placeholder {
+  padding: 0.35em 0.65em;
+  border-radius: var(--mantine-radius-xs);
+  border: 1px dashed var(--myoxus-border-color);
+  background: var(
+    --myoxus-background-code-block,
+    var(--myoxus-background-secondary-color)
+  );
+  color: var(--myoxus-text-secondary-color);
+  font-size: 0.9em;
+}
+
+.myoxus-doc-excerpt-inline-code {
+  padding: 0.04em 0.3em;
+  border-radius: 3px;
+  background: var(
+    --myoxus-background-code-block,
+    var(--myoxus-background-secondary-color)
+  );
+  font-family: var(
+    --myoxus-typography-monospace-family,
+    var(--mantine-font-family-monospace)
+  );
+  font-size: 0.92em;
+}
+
+.myoxus-doc-excerpt-inline-link {
+  color: var(--myoxus-accent-primary, var(--myoxus-primary-color));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

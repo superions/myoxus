@@ -700,4 +700,64 @@ describe("Notification feeds", () => {
       );
     },
   );
+
+  test("preserves current actor error when stale count request fails and ignores post-dispose calls", async () => {
+    const account$ = new LiveData<AuthAccountInfo | null>({
+      id: "actor-a",
+      label: "Actor A",
+    });
+    let rejectStale!: (error: Error) => void;
+    const actorBErrorInstance = new Error("Actor B error");
+    const store = {
+      watchNotificationCountCache: () => of(0),
+      getNotificationCount: vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<number>((_resolve, fail) => {
+              rejectStale = fail;
+            }),
+        )
+        .mockRejectedValue(actorBErrorInstance),
+      setNotificationCountCache: vi.fn(),
+    };
+    const framework = new Framework();
+    framework
+      .store(NotificationStore, store as unknown as NotificationStore)
+      .service(AuthService, {
+        session: {
+          status$: new LiveData("authenticated"),
+          account$,
+        },
+      } as unknown as AuthService)
+      .service(NotificationCountService, [NotificationStore, AuthService]);
+    const count = framework.provider().get(NotificationCountService);
+    counts.add(count);
+
+    count.revalidate();
+    await vi.waitFor(() =>
+      expect(store.getNotificationCount).toHaveBeenCalledTimes(1),
+    );
+
+    account$.setValue({ id: "actor-b", label: "Actor B" });
+    count.eventBus.emit(AccountChanged, account$.value);
+    await vi.waitFor(() => expect(count.error$.value).toBeTruthy(), {
+      timeout: 3000,
+    });
+    const actorBError = count.error$.value;
+
+    rejectStale(new Error("Actor A late failure"));
+    await Promise.resolve();
+    expect(count.error$.value).toBe(actorBError);
+    expect(count.isLoading$.value).toBe(false);
+
+    const setCallsBeforeDispose =
+      store.setNotificationCountCache.mock.calls.length;
+    count.dispose();
+    count.setCount(42);
+    count.handleAccountChanged();
+    expect(store.setNotificationCountCache).toHaveBeenCalledTimes(
+      setCallsBeforeDispose,
+    );
+  });
 });

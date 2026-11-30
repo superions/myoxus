@@ -9,6 +9,7 @@ import { captureException } from "@sentry/react";
 import { BehaviorSubject, Subject } from "rxjs";
 import { z } from "zod";
 
+import { persistAttachmentWithBlobSync } from "../provider/request-attachments";
 import {
   type CopilotClient,
   downloadSavedCopilotFile,
@@ -357,8 +358,14 @@ export function setupAIProvider(
   client: CopilotClient,
   dialogs: GlobalDialogService,
   auth: AuthService,
-  _workspace: WorkspaceService,
+  workspace: WorkspaceService,
 ): () => void {
+  const makeAttachmentPersister = (signal?: AbortSignal) => {
+    const blobSync = workspace?.workspace?.docCollection?.blobSync;
+    if (!blobSync) return undefined;
+    return (attachment: Blob | File) =>
+      persistAttachmentWithBlobSync(blobSync, attachment, signal);
+  };
   const openSession = async (opts: VirgultumPresets.AICreateSessionOptions) => {
     if (opts.sessionId) return opts.sessionId;
     if (opts.retry && state.LAST_ACTION_SESSIONID) {
@@ -472,9 +479,12 @@ export function setupAIProvider(
     pollEmbeddingStatus: async (ws, onPoll, signal) => {
       while (!signal?.aborted) {
         const s = await client.getEmbeddingStatus(ws);
+        if (signal?.aborted) return;
         if (s) {
           onPoll(s);
-          if (s.embedded >= s.total) return;
+          // Finished/failed are terminal, including an unconfigured endpoint.
+          // Do not leave a workspace-wide timer running after a known outcome.
+          if (s.status !== "processing") return;
         }
         await delayWithAbort(EMBEDDING_POLL_MS, signal);
       }
@@ -496,6 +506,7 @@ export function setupAIProvider(
         content: opts.input,
         attachments: opts.attachments,
         host: opts.host,
+        persistAttachment: makeAttachmentPersister(opts.signal),
         stream: opts.stream,
         retry: opts.retry,
         requestId: opts.requestId,
@@ -534,7 +545,7 @@ export function setupAIProvider(
         retry: opts.retry,
       }),
       content: opts.input,
-      params: { tone: opts.tone },
+      params: { tone: opts.tone.toLowerCase() },
       stream: opts.stream,
       retry: opts.retry,
       signal: opts.signal,
@@ -556,9 +567,25 @@ export function setupAIProvider(
       content: opts.input,
       attachments: opts.attachments,
       host: opts.host,
+      persistAttachment: makeAttachmentPersister(opts.signal),
       params: {
         ...opts.params,
-        ...(opts.contexts ? { contexts: opts.contexts } : {}),
+        ...(opts.contexts?.docs !== undefined
+          ? { docs: opts.contexts.docs }
+          : {}),
+        ...(opts.contexts?.files !== undefined
+          ? { files: opts.contexts.files }
+          : {}),
+        ...(opts.contexts?.selectedSnapshot !== undefined
+          ? { selectedSnapshot: opts.contexts.selectedSnapshot }
+          : {}),
+        ...(opts.contexts?.selectedMarkdown !== undefined
+          ? { selectedMarkdown: opts.contexts.selectedMarkdown }
+          : {}),
+        ...(opts.contexts?.html !== undefined
+          ? { html: opts.contexts.html }
+          : {}),
+        ...(opts.docId ? { currentDocId: opts.docId } : {}),
       },
       stream: opts.stream,
       retry: opts.retry,

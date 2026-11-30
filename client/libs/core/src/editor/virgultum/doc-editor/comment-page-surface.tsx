@@ -8,11 +8,14 @@ import { computed, signal } from "@preact/signals-core";
 import type { CodeBlockModel, LatexBlockModel } from "@virgultum/core/models";
 import type {
   EditorDocumentPickerControls,
+  EditorDocumentPickerItem,
   EditorDocumentPickerState,
 } from "@virgultum/core/services";
 import type { Store } from "@virgultum/core/store";
 import { getNumberPrefix } from "@virgultum/core/utils";
+import Fuse from "fuse.js";
 import {
+  type CSSProperties,
   forwardRef,
   lazy,
   Suspense,
@@ -57,6 +60,25 @@ const PageEquation = lazy(() => import("./page-equation"));
 const LinkMenu = lazy(() => import("./page-link"));
 
 const BULLET_GLYPHS = ["•", "◦", "▪"] as const;
+const MAX_VISIBLE_MEMBERS = 3;
+const MEMBER_OVERFLOW_ITEM_ID = "member:overflow";
+
+function headingStyle(
+  heading: NonNullable<PageLine["heading"]>,
+): CSSProperties {
+  const slot = heading === "h6" ? "h5" : heading;
+  return {
+    fontFamily: `var(--myoxus-typography-${slot}-family)`,
+    fontSize: `calc(var(--myoxus-font-h-${heading[1]}) * var(--myoxus-document-reading-scale,1))`,
+    fontWeight: `var(--myoxus-typography-${slot}-weight)`,
+    fontStyle: `var(--myoxus-typography-${slot}-font-style)`,
+    lineHeight: `var(--myoxus-typography-${slot}-line-height)`,
+    letterSpacing: `var(--myoxus-typography-${slot}-letter-spacing)`,
+    textDecoration: `var(--myoxus-typography-${slot}-decoration)`,
+    textTransform:
+      `var(--myoxus-typography-${slot}-text-transform)` as CSSProperties["textTransform"],
+  };
+}
 
 export interface CommentMentionMember {
   readonly id: string;
@@ -128,6 +150,7 @@ function CommentMentionPicker({
     const membersSignal = signal<readonly CommentMentionMember[]>([]);
     const loadingSignal = signal(false);
     const querySignal = signal("");
+    const expandedSignal = signal(false);
     const keys = new Set<(event: KeyboardEvent) => void>();
     let selectedId: string | null = null;
     let releaseAnchor: (() => void) | undefined;
@@ -142,16 +165,61 @@ function CommentMentionPicker({
       return input.getBoundingClientRect();
     };
 
+    const toPickerItem = (
+      member: CommentMentionMember,
+      highlights?: readonly (readonly [number, number])[],
+    ): EditorDocumentPickerItem => ({
+      id: `member:${member.id}`,
+      name: member.name || member.email || member.id,
+      icon: "AccountIcon" as const,
+      avatar: member.avatarUrl ?? undefined,
+      highlights,
+    });
+
     const snapshot = computed<EditorDocumentPickerState>(() => {
       const members = membersSignal.value;
       const loading = loadingSignal.value;
       const query = querySignal.value;
-      const items = members.map((member) => ({
-        id: `member:${member.id}`,
-        name: member.name || member.email || member.id,
-        icon: "AccountIcon" as const,
-        avatar: member.avatarUrl ?? undefined,
-      }));
+      const expanded = expandedSignal.value;
+
+      let matchedItems: EditorDocumentPickerItem[];
+      if (query.length === 0) {
+        matchedItems = members.map((member) => toPickerItem(member));
+      } else {
+        const searchable = members.map((member) => ({
+          member,
+          displayName: member.name || member.email || member.id,
+        }));
+        const fuse = new Fuse(searchable, {
+          keys: ["displayName"],
+          includeMatches: true,
+          includeScore: true,
+          ignoreLocation: true,
+          threshold: 0.0,
+        });
+        matchedItems = fuse.search(query).map((hit) => {
+          const highlights = hit.matches?.flatMap((match) =>
+            match.indices.map(([from, to]) => [from, to + 1] as const),
+          );
+          return toPickerItem(hit.item.member, highlights);
+        });
+      }
+
+      const items: EditorDocumentPickerItem[] =
+        !expanded && matchedItems.length > MAX_VISIBLE_MEMBERS
+          ? [
+              ...matchedItems.slice(0, MAX_VISIBLE_MEMBERS),
+              {
+                id: MEMBER_OVERFLOW_ITEM_ID,
+                name: tRef.current[
+                  "com.myoxus.editor.at-menu.more-members-hint"
+                ]({
+                  count: String(matchedItems.length - MAX_VISIBLE_MEMBERS),
+                }),
+                icon: "MoreHorizontalIcon" as const,
+              },
+            ]
+          : matchedItems;
 
       return {
         open: true,
@@ -159,9 +227,7 @@ function CommentMentionPicker({
         groups: [
           {
             id: "members",
-            name: tRef.current[
-              "com.myoxus.setting.notifications.email.mention.title"
-            ](),
+            name: tRef.current["com.myoxus.editor.at-menu.mention-members"](),
             loading,
             emptyMessage:
               !loading && items.length === 0
@@ -192,6 +258,7 @@ function CommentMentionPicker({
       if (lastQuery === activeRange.query) return;
       lastQuery = activeRange.query;
       querySignal.value = activeRange.query;
+      expandedSignal.value = false;
 
       if (searchMembersRef.current) {
         loadingSignal.value = false;
@@ -221,6 +288,7 @@ function CommentMentionPicker({
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
         cancel();
         return;
       }
@@ -268,6 +336,10 @@ function CommentMentionPicker({
         selectedId = id;
       },
       choose: (id) => {
+        if (id === MEMBER_OVERFLOW_ITEM_ID) {
+          expandedSignal.value = true;
+          return;
+        }
         const memberId = id.replace(/^member:/, "");
         const activeRange = owner.pickerRange(start);
         const query = activeRange?.query ?? querySignal.value;
@@ -391,7 +463,12 @@ function CommentBlockNode({
       <blockquote
         data-page-block="quote"
         data-block-id={line.model.id}
-        style={indentStyle}
+        style={{
+          margin: 0,
+          borderInlineStart: "2px solid var(--myoxus-primary-color)",
+          paddingInlineStart: "var(--mantine-spacing-xs)",
+          ...indentStyle,
+        }}
       >
         {field}
       </blockquote>
@@ -460,7 +537,13 @@ function CommentBlockNode({
     <p
       data-page-block="paragraph"
       data-block-id={line.model.id}
-      style={indentStyle}
+      role={line.heading ? "heading" : undefined}
+      aria-level={line.heading ? Number(line.heading[1]) : undefined}
+      data-heading={line.heading}
+      style={{
+        ...(line.heading ? headingStyle(line.heading) : {}),
+        ...indentStyle,
+      }}
     >
       {field}
     </p>

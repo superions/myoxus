@@ -98,14 +98,6 @@ const renderNotice = (spec: {
 export function AllDocsHeader(cfg: HeaderProps) {
   const t = useI18n();
   const rulesText = t["com.myoxus.editCollection.rules"]();
-  const editItem = cfg.onEditCollectionRules ? (
-    <UI.MenuItem
-      onSelect={cfg.onEditCollectionRules}
-      prefixIcon={<FilterIcon />}
-    >
-      {rulesText}
-    </UI.MenuItem>
-  ) : null;
   return (
     <UI.WorkbenchHeaderFrame
       data-myoxus-ui-role="all-docs-header-frame"
@@ -130,6 +122,17 @@ export function AllDocsHeader(cfg: HeaderProps) {
       }
       right={
         <>
+          {cfg.onEditCollectionRules ? (
+            <UI.Button
+              data-testid="all-docs-edit-collection-rules"
+              onClick={cfg.onEditCollectionRules}
+              prefix={<FilterIcon />}
+              size="small"
+              variant="secondary"
+            >
+              {rulesText}
+            </UI.Button>
+          ) : null}
           {cfg.createAction}
           {cfg.view !== "graph" ? (
             <UI.HeaderMenuButton
@@ -138,7 +141,6 @@ export function AllDocsHeader(cfg: HeaderProps) {
               items={
                 <EXP.ExplorerDisplayMenu
                   displayPreference={cfg.displayPreference}
-                  leadingItems={editItem}
                   onDisplayPreferenceChange={cfg.onDisplayPreferenceChange}
                 />
               }
@@ -378,7 +380,7 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
     });
 
   const saveFilter = () => {
-    const filters = draft?.filters ?? [];
+    const filters = draft?.preview ?? draft?.filters ?? [];
     if (sfId && activeSaved) {
       s.allDocsSavedFiltersService.updateSavedFilter(sfId, { filters });
       return setDraft(null);
@@ -444,13 +446,17 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
   ) : undefined;
 
   const isCloud = ws.flavour !== "local";
+  const isCollectionEmpty = Boolean(
+    col &&
+    colMeta?.allowList.length === 0 &&
+    colMeta.rules.filters.length === 0,
+  );
   const hideForMeta =
     isCloud && metaIdx.rows.length === 0 && metaIdx.phase !== "ready";
   const renderViewport = () => {
     if (hideForMeta) return null;
     if (col)
-      return colMeta?.allowList.length === 0 &&
-        colMeta.rules.filters.length === 0 ? (
+      return isCollectionEmpty ? (
         <EmptyCollectionDetail collection={col} />
       ) : (
         <EXP.DocsExplorer empty={searchEmptyState} listScrollOwner="parent" />
@@ -610,16 +616,18 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
           >
             <PageRegistrationRecovery />
             {col ? (
-              <UI.ListViewToolbar
-                search={
-                  <UI.SearchInput
-                    aria-label={t["com.myoxus.common.search"]()}
-                    onChange={setSearchQuery}
-                    placeholder={t["com.myoxus.common.search"]()}
-                    value={searchQuery}
-                  />
-                }
-              />
+              isCollectionEmpty ? null : (
+                <UI.ListViewToolbar
+                  search={
+                    <UI.SearchInput
+                      aria-label={t["com.myoxus.common.search"]()}
+                      onChange={setSearchQuery}
+                      placeholder={t["com.myoxus.common.search"]()}
+                      value={searchQuery}
+                    />
+                  }
+                />
+              )
             ) : (
               <AllDocsSavedFilters
                 activeSavedFilterId={sfId}
@@ -633,7 +641,14 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
                 onAddFilter={(seed) => {
                   if (nav.kind !== "savedFilter" && nav.kind !== "tags")
                     view.push(NAV.allDocsNavigationTo({ kind: "all" }));
-                  setDraft({ filters: [], preview: [seed], seed });
+                  const baseFilters = activeSaved?.filters
+                    ? [...activeSaved.filters]
+                    : [];
+                  setDraft({
+                    filters: baseFilters,
+                    preview: [...baseFilters, seed],
+                    seed,
+                  });
                 }}
                 onEditSavedFilter={onEditSavedFilter}
                 onRemoveSavedFilter={onRemoveSavedFilter}
@@ -730,7 +745,15 @@ export function AllPage() {
         <Suspense
           fallback={
             <UI.PageContentRail fill width="full">
-              <UI.Loading />
+              <UI.Stack
+                align="center"
+                flex="1 1 auto"
+                justify="center"
+                mih={0}
+                w="100%"
+              >
+                <UI.Loading />
+              </UI.Stack>
             </UI.PageContentRail>
           }
         >

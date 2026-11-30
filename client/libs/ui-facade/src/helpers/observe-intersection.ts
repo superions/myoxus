@@ -5,60 +5,82 @@ type ObserveIntersection = {
   dispose: () => void;
 };
 
-let sharedObserver: IntersectionObserver | null = null;
-const elementListeners = new WeakMap<Element, ObserveIntersection[]>();
+type ObserveIntersectionOptions = {
+  rootMargin?: string;
+};
 
-function getIntersectionObserver(): IntersectionObserver {
-  if (sharedObserver) {
-    return sharedObserver;
+const sharedObservers = new Map<string, IntersectionObserver>();
+const observerListeners = new WeakMap<
+  IntersectionObserver,
+  WeakMap<Element, ObserveIntersection[]>
+>();
+
+function getIntersectionObserver(rootMargin = ""): IntersectionObserver {
+  const existing = sharedObservers.get(rootMargin);
+  if (existing) {
+    return existing;
   }
 
-  sharedObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      const listeners = elementListeners.get(entry.target) ?? [];
-      for (const listener of listeners) {
-        listener.callback(entry);
+  const listenersMap = new WeakMap<Element, ObserveIntersection[]>();
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const listeners = listenersMap.get(entry.target) ?? [];
+        for (const listener of listeners) {
+          listener.callback(entry);
+        }
       }
-    }
-  });
+    },
+    rootMargin ? { rootMargin } : undefined,
+  );
 
-  return sharedObserver;
+  sharedObservers.set(rootMargin, observer);
+  observerListeners.set(observer, listenersMap);
+  return observer;
 }
 
-function removeListener(element: Element, listener: ObserveIntersection): void {
-  const listeners = elementListeners.get(element) ?? [];
+function removeListener(
+  observer: IntersectionObserver,
+  element: Element,
+  listener: ObserveIntersection,
+): void {
+  const listenersMap = observerListeners.get(observer);
+  if (!listenersMap) return;
+  const listeners = listenersMap.get(element) ?? [];
   const nextListeners = listeners.filter((item) => item !== listener);
 
   if (nextListeners.length === 0) {
-    getIntersectionObserver().unobserve(element);
-    elementListeners.delete(element);
+    observer.unobserve(element);
+    listenersMap.delete(element);
     return;
   }
 
-  elementListeners.set(element, nextListeners);
+  listenersMap.set(element, nextListeners);
 }
 
 /**
- * Shares one IntersectionObserver across facade consumers while keeping each
- * element callback independently disposable. This avoids importing the legacy
- * component helper from product paths and keeps observer lifetime explicit.
+ * Shares one IntersectionObserver per rootMargin across facade consumers while
+ * keeping each element callback independently disposable. This avoids importing
+ * the legacy component helper from product paths and keeps observer lifetime explicit.
  */
 export function observeIntersection(
   element: Element,
   callback: ObserveIntersection["callback"],
+  options?: ObserveIntersectionOptions,
 ): () => void {
-  const observer = getIntersectionObserver();
-  const existingListeners = elementListeners.get(element) ?? [];
+  const observer = getIntersectionObserver(options?.rootMargin ?? "");
+  const listenersMap = observerListeners.get(observer)!;
+  const existingListeners = listenersMap.get(element) ?? [];
   const listener: ObserveIntersection = {
     callback,
-    dispose: () => removeListener(element, listener),
+    dispose: () => removeListener(observer, element, listener),
   };
 
   if (existingListeners.length === 0) {
     observer.observe(element);
   }
 
-  elementListeners.set(element, [...existingListeners, listener]);
+  listenersMap.set(element, [...existingListeners, listener]);
 
   return listener.dispose;
 }

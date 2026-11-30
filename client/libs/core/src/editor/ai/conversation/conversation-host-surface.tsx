@@ -18,14 +18,15 @@ import {
   Alert,
   Button,
   Group,
+  MyoxusLoader,
   MyoxusText,
   useConfirmModal,
 } from "@myoxus/ui-facade";
 import type { EditorHost } from "@virgultum/editor/std";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { ChatToolbar } from "../components/ai-chat-toolbar/toolbar";
-import type { CopilotClient } from "../engine";
+import { AIProvider, type CopilotClient } from "../engine";
 import { ConversationComposer } from "./composer";
 import {
   consumeSessionIdFromSearch,
@@ -63,6 +64,7 @@ export function useConversationHostBundle({
   const workbench = useService(WorkbenchService).workbench;
   const modals = useConfirmModal();
   const chatCfg = useAIChatConfig();
+  const lastAccountIdRef = useRef<string | null | undefined>(undefined);
 
   const aiToolsConfigService = framework.get(AIToolsConfigService);
   const aiModelService = framework.get(AIModelService);
@@ -107,12 +109,42 @@ export function useConversationHostBundle({
 
   useEffect(() => {
     if (!store) return;
+    store.activate();
+    let active = true;
     const { sessionId } = consumeSessionIdFromSearch(
       workbench.location$.value.search,
     );
-    void store.hydrate(sessionId);
+    void store.hydrate(sessionId).then((consumed) => {
+      if (!active || !consumed || !sessionId) return;
+      const current = new URLSearchParams(workbench.location$.value.search).get(
+        "sessionId",
+      );
+      if (current === sessionId) {
+        workbench.activeView$.value.updateQueryString(
+          { sessionId: undefined },
+          { replace: true },
+        );
+      }
+    });
     store.startEmbeddingMonitor();
-    return () => store.dispose();
+
+    const userSub = AIProvider.slots.userInfo.subscribe((info) => {
+      const nextId = info?.id ?? null;
+      if (
+        lastAccountIdRef.current !== undefined &&
+        lastAccountIdRef.current !== nextId
+      ) {
+        store.startNewThread();
+        void store.hydrate(null);
+      }
+      lastAccountIdRef.current = nextId;
+    });
+
+    return () => {
+      active = false;
+      userSub.unsubscribe();
+      store.dispose();
+    };
   }, [store, workbench]);
 
   return {
@@ -164,7 +196,7 @@ export function ConversationHostToolbar({
   );
 }
 
-/** Shared feed + error banner + composer surface used by both sidebar and `/chat`. */
+/** Shared feed + error banner + embedding status + composer surface used by both sidebar and `/chat`. */
 export function ConversationHostSurface({
   bundle,
   host,
@@ -184,10 +216,31 @@ export function ConversationHostSurface({
   const store = bundle.store;
   const session = useSignalValue(store?.session$);
   const sessionError = useSignalValue(store?.sessionError$);
+  const embeddingProgress = useSignalValue(store?.embeddingProgress$) ?? [0, 0];
   if (!store) return null;
+
+  const [done, total] = embeddingProgress;
+  const isEmbedding = total > 0 && done < total;
 
   return (
     <>
+      {isEmbedding ? (
+        <Group
+          gap="xs"
+          px={alertMargin}
+          py="xs"
+          align="center"
+          data-testid="chat-embedding-progress"
+        >
+          <MyoxusLoader size="xs" />
+          <MyoxusText typographySlot="caption" tone="secondary">
+            {i18n["com.myoxus.ai.chat-panel.embedding-progress"]({
+              done: String(done),
+              total: String(total),
+            })}
+          </MyoxusText>
+        </Group>
+      ) : null}
       {sessionError ? (
         <Alert color="myoxusError" role="alert" m={alertMargin}>
           <Group justify="space-between" wrap="nowrap">

@@ -374,10 +374,11 @@ export function KanbanBoard({
           type="auto"
           viewportRef={scrollViewportRef}
         >
-          <Group align="stretch" gap="md" wrap="nowrap" w="max-content">
+          <Group align="stretch" gap="md" wrap="nowrap" miw="100%">
             <Group
               component="ul"
               align="stretch"
+              flex="1 0 auto"
               gap="md"
               wrap="nowrap"
               role="list"

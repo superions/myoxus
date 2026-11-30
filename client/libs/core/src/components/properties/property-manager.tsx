@@ -11,7 +11,6 @@ import {
   DeleteIcon,
   InvisibleIcon,
   MoreHorizontalIcon,
-  PropertyIcon,
   ViewIcon,
 } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
@@ -23,6 +22,7 @@ import {
   MenuDetailRow,
   MenuInlineText,
   MenuItem,
+  MenuPanel,
   MenuSeparator,
   PropertyName,
   PropertyRoot,
@@ -35,7 +35,7 @@ import {
   useDraggable,
   useDropTarget,
 } from "@myoxus/ui-facade";
-import { type HTMLAttributes, useCallback, useState } from "react";
+import { type HTMLAttributes, useCallback, useEffect, useState } from "react";
 
 import {
   isSupportedWorkspacePropertyType,
@@ -99,7 +99,13 @@ export function EditWorkspacePropertyMenuItems({
   const propertyService = useService(WorkspacePropertyService);
   const confirmModal = useConfirmModal();
   const propertyRecord = useLiveData(propertyService.propertyInfo$(propertyId));
-  const [draftTitle, setDraftTitle] = useState(propertyRecord?.name ?? "");
+  const persistedName = propertyRecord?.name ?? "";
+  const [draftTitle, setDraftTitle] = useState(persistedName);
+
+  // Keep draft synchronized with remote/LiveData updates.
+  useEffect(() => {
+    setDraftTitle(persistedName);
+  }, [persistedName]);
 
   const applyField = useCallback(
     (field: keyof DocCustomPropertyInfo, nextValue: string) => {
@@ -107,6 +113,14 @@ export function EditWorkspacePropertyMenuItems({
       onPropertyInfoChange?.(field, nextValue);
     },
     [onPropertyInfoChange, propertyId, propertyService],
+  );
+
+  const commitTitleIfChanged = useCallback(
+    (candidate: string) => {
+      if (candidate === persistedName) return;
+      applyField("name", candidate);
+    },
+    [applyField, persistedName],
   );
 
   const propertyType = propertyRecord?.type;
@@ -122,17 +136,18 @@ export function EditWorkspacePropertyMenuItems({
   const propertyDisplayName = propertyRecord.name || i18n.t(descriptor.name);
   const currentVisibility = resolveVisibilityOption(propertyRecord.show).mode;
   const renameLocked = descriptor.renameable === false || Boolean(readonly);
+  const rowDensity = BUILD_CONFIG.isMobileEdition ? "spacious" : "default";
 
   const requestPropertyDeletion = () => {
     confirmModal.openConfirmModal({
       cancelText: i18n["Cancel"](),
       confirmButtonOptions: { variant: "error" },
-      confirmText: i18n["Delete"](),
+      confirmText: i18n["Confirm"](),
       description: (
         <Trans
+          components={{ 1: <strong /> }}
           i18nKey="com.myoxus.settings.workspace.properties.delete-property-desc"
           values={{ name: propertyDisplayName }}
-          components={{ 1: <strong /> }}
         />
       ),
       onConfirm: () => propertyService.removeProperty(propertyId),
@@ -141,10 +156,10 @@ export function EditWorkspacePropertyMenuItems({
   };
 
   return (
-    <>
+    <MenuPanel panelWidth="wide">
       <MenuDetailRow
         data-testid="edit-property-menu-item"
-        density={BUILD_CONFIG.isMobileEdition ? "spacious" : "default"}
+        density={rowDensity}
         justify="start"
         panelWidth="wide"
       >
@@ -154,12 +169,10 @@ export function EditWorkspacePropertyMenuItems({
           readonly={readonly}
         />
         {renameLocked ? (
-          <MenuInlineText>
-            {propertyRecord.name || i18n.t(descriptor.name)}
-          </MenuInlineText>
+          <MenuInlineText>{propertyDisplayName}</MenuInlineText>
         ) : (
           <Input
-            onBlur={() => applyField("name", draftTitle)}
+            onBlur={() => commitTitleIfChanged(draftTitle)}
             onChange={setDraftTitle}
             onKeyDown={(keyboardEvent) => {
               if (keyboardEvent.key !== "Escape") {
@@ -167,18 +180,31 @@ export function EditWorkspacePropertyMenuItems({
               }
               if (keyboardEvent.key === "Enter") {
                 keyboardEvent.preventDefault();
-                applyField("name", draftTitle);
+                commitTitleIfChanged(draftTitle);
               }
             }}
+            placeholder={
+              propertyRecord.name ? i18n["unnamed"]() : i18n.t(descriptor.name)
+            }
             size="large"
             value={draftTitle}
           />
         )}
       </MenuDetailRow>
-      <MenuSeparator />
-      <MenuItem disabled prefixIcon={<PropertyIcon />}>
-        {i18n[`com.myoxus.page-properties.property.${propertyType}`]()}
-      </MenuItem>
+      <MenuDetailRow
+        density={rowDensity}
+        panelWidth="wide"
+        right={
+          <MenuInlineText
+            prefixIcon={<WorkspacePropertyIcon propertyInfo={propertyRecord} />}
+            tone="secondary"
+          >
+            {i18n[`com.myoxus.page-properties.property.${propertyType}`]()}
+          </MenuInlineText>
+        }
+      >
+        {i18n["com.myoxus.page-properties.create-property.menu.header"]()}
+      </MenuDetailRow>
       <MenuSeparator />
       {VISIBILITY_CATALOG.map((option) => {
         const Glyph = option.glyph;
@@ -200,19 +226,16 @@ export function EditWorkspacePropertyMenuItems({
           </MenuItem>
         );
       })}
-      {readonly ? null : (
-        <>
-          <MenuSeparator />
-          <MenuItem
-            onClick={requestPropertyDeletion}
-            prefixIcon={<DeleteIcon />}
-            type="danger"
-          >
-            {i18n["Delete"]()}
-          </MenuItem>
-        </>
-      )}
-    </>
+      <MenuSeparator />
+      <MenuItem
+        disabled={readonly}
+        onClick={requestPropertyDeletion}
+        prefixIcon={<DeleteIcon />}
+        type="danger"
+      >
+        {i18n["com.myoxus.settings.workspace.properties.delete-property"]()}
+      </MenuItem>
+    </MenuPanel>
   );
 }
 
@@ -222,23 +245,29 @@ function usePropertyReorderRefs(propertyId: string, canReorder: boolean) {
 
   const { dragRef } = useDraggable<MyoxusDNDData>(
     () => ({
+      canDrag: canReorder,
       data: {
         entity: { id: propertyId, type: "custom-property" },
         from: { at: "doc-property:manager", workspaceId },
       },
     }),
-    [propertyId, workspaceId],
+    [canReorder, propertyId, workspaceId],
   );
 
   const { closestEdge, dropTargetRef } = useDropTarget<MyoxusDNDData>(
     () => ({
-      allowedEdges: ["top", "bottom"],
       canDrop: ({ source }) =>
         canReorder &&
+        source.data.from?.at === "doc-property:manager" &&
+        source.data.from?.workspaceId === workspaceId &&
         source.data.entity?.type === "custom-property" &&
         source.data.entity.id !== propertyId,
+      closestEdge: {
+        allowedEdges: ["top", "bottom"],
+      },
       isSticky: true,
       onDrop: ({ closestEdge: dropEdge, source }) => {
+        if (dropEdge !== "bottom" && dropEdge !== "top") return;
         const movedId = source.data.entity?.id;
         if (!movedId || movedId === propertyId) return;
         const placement = dropEdge === "bottom" ? "after" : "before";
@@ -247,7 +276,7 @@ function usePropertyReorderRefs(propertyId: string, canReorder: boolean) {
         });
       },
     }),
-    [canReorder, propertyId, propertyService],
+    [canReorder, propertyId, propertyService, workspaceId],
   );
 
   const attachRef = useCallback(

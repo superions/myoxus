@@ -69,16 +69,56 @@ export interface DragHost extends HTMLElement {
   hide(force?: boolean): void;
 }
 
+function computeIndicatorZIndex(host: HTMLElement): number {
+  let maxZ = 2;
+  let cursor: HTMLElement | null = host;
+  while (cursor) {
+    const raw =
+      cursor.ownerDocument.defaultView?.getComputedStyle(cursor).zIndex;
+    const parsed =
+      raw && raw !== "auto" ? Number.parseInt(raw, 10) : Number.NaN;
+    if (Number.isFinite(parsed) && parsed >= maxZ) {
+      maxZ = parsed + 1;
+    }
+    if (
+      cursor.matches?.('[role="dialog"], [data-peek-view-wrapper]') &&
+      maxZ < 10001
+    ) {
+      maxZ = 10001;
+    }
+    cursor = cursor.parentElement;
+  }
+  return maxZ;
+}
+
 export function attachDragDnd(h: DragHost): () => void {
   const { std } = h;
   const targets = new Map<string, Array<() => void>>();
   let ind: DropIndicator | null = null;
+  let dimmedBlocks: Array<{ el: HTMLElement; prevOpacity: string }> = [];
   const edge = () => Hit.isEdgeless(std);
   const scale = () =>
-    edge() ? std.get(Gfx.GfxControllerIdentifier).viewport.zoom : 1;
+    edge()
+      ? (std.getOptional(Gfx.GfxControllerIdentifier)?.viewport.zoom ?? 1)
+      : 1;
   const clearInd = () => (ind?.remove(), (ind = null));
+  const restoreDimmed = () => {
+    for (const { el, prevOpacity } of dimmedBlocks) {
+      el.style.opacity = prevOpacity;
+    }
+    dimmedBlocks = [];
+  };
+  const dimDraggedBlocks = () => {
+    restoreDimmed();
+    if (stateMode(h.dragState) !== "block") return;
+    for (const blk of h.dragBlocks()) {
+      dimmedBlocks.push({ el: blk, prevOpacity: blk.style.opacity });
+      blk.style.opacity = "0.7";
+    }
+  };
   const finish = () => (
     clearInd(),
+    restoreDimmed(),
     h.dispatchDrag({ type: "end" }),
     h.hide(true),
     std.selection.setGroup("gfx", [])
@@ -87,12 +127,22 @@ export function attachDragDnd(h: DragHost): () => void {
     std.dnd.draggable<Commit.DragBlockEntity>({
       element: el,
       canDrag: () => h.dragState.kind !== "idle",
-      onDragStart: () => h.dispatchDrag({ type: "start" }),
+      onDragStart: () => {
+        dimDraggedBlocks();
+        h.dispatchDrag({ type: "start" });
+      },
       onDrop: finish,
       setDragPreview: ({ source, container, setOffset }) => {
         const e = source.data?.bsEntity;
         if (e?.modelIds.length && e.snapshot)
-          setOffset(Commit.mountDragPreviewBadge(std, e.snapshot, container));
+          setOffset(
+            Commit.mountDragPreviewBadge(
+              std,
+              e.snapshot,
+              container,
+              e.fromMode ?? "block",
+            ),
+          );
       },
       setDragData: () => {
         const s = h.dragState;
@@ -192,7 +242,9 @@ export function attachDragDnd(h: DragHost): () => void {
       const toC = edge() && U.matchModels(ctx.blk.model, [M.RootBlockModel]);
       h.dispatchDrag({ type: toC ? "canvas" : "note" });
       if (!ind) {
-        ind = Object.assign(new DropIndicator(), { zIndex: 2 });
+        ind = Object.assign(new DropIndicator(), {
+          zIndex: computeIndicatorZIndex(h),
+        });
         h.ownerDocument.body.append(ind);
       }
       const noteEl = ctx.blk.closest("myoxus-note, myoxus-edgeless-note");

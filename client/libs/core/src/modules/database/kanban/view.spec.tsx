@@ -394,14 +394,7 @@ describe("Database Kanban view", () => {
         { name: "Add task" },
       ),
     ).toBeNull();
-    const contextToolbar = screen.getByTestId("database-view-context-toolbar");
-    expect(within(contextToolbar).queryByText("Only you")).toBeNull();
-    expect(
-      within(contextToolbar).queryByRole("button", { name: "View actions" }),
-    ).toBeNull();
-    expect(
-      within(contextToolbar).queryByRole("button", { name: "Database menu" }),
-    ).toBeNull();
+    expect(screen.queryByTestId("database-view-context-toolbar")).toBeNull();
     expect(
       within(sharedToolbar).queryByRole("button", { name: "View actions" }),
     ).toBeNull();

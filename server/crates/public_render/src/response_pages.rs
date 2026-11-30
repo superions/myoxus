@@ -38,6 +38,85 @@ pub fn render_workspace_page(renderer: &HtmlRenderer, context: &WorkspacePageCon
   renderer.render("workspace_page.html.tera", &context)
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpOAuthPageState {
+  Login,
+  Consent,
+  AccountChanged,
+  InvalidRequest,
+  Expired,
+  Denied,
+  SubmissionError,
+  Connections,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct McpOAuthScopeView {
+  pub code: String,
+  pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct McpOAuthSsoProviderView {
+  pub id: String,
+  pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct McpOAuthGrantView {
+  pub id: String,
+  pub client_name: String,
+  pub client_origin: Option<String>,
+  pub scopes_display: String,
+  pub expires_display: String,
+}
+
+/// Credential-free display context for server-rendered MCP OAuth login, consent,
+/// error, and connected-clients pages (`mcp_oauth.html.tera`).
+#[derive(Serialize)]
+pub struct McpOAuthPageContext<'a> {
+  pub state: McpOAuthPageState,
+  pub locale: &'a str,
+  pub instance_origin: Option<&'a str>,
+  pub request_id: Option<&'a str>,
+  pub csrf_token: Option<&'a str>,
+  pub login_target: Option<&'a str>,
+  pub account_email: Option<&'a str>,
+  pub account_name: Option<&'a str>,
+  pub client_name: Option<&'a str>,
+  pub client_origin: Option<&'a str>,
+  pub requested_scopes: Vec<McpOAuthScopeView>,
+  pub can_offer_optional_write: bool,
+  pub can_issue_refresh_token: bool,
+  pub captcha_enabled: bool,
+  pub sso_providers: Vec<McpOAuthSsoProviderView>,
+  pub grants: Vec<McpOAuthGrantView>,
+  pub error_message: Option<&'a str>,
+  pub status_notice: Option<&'a str>,
+}
+
+/// Maps a canonical MCP OAuth scope token to its localized plain-language label.
+pub fn localize_mcp_oauth_scope(renderer: &HtmlRenderer, locale: &str, scope: &str) -> String {
+  let labels = renderer.mcp_oauth_labels(locale);
+  match scope {
+    "read:workspaces" => labels.scope_read_workspaces.clone(),
+    "read:docs" => labels.scope_read_docs.clone(),
+    "write:docs" => labels.scope_write_docs.clone(),
+    "offline_access" => labels.scope_offline_access.clone(),
+    other => other.to_string(),
+  }
+}
+
+pub fn render_mcp_oauth_page(renderer: &HtmlRenderer, context: &McpOAuthPageContext<'_>) -> Result<String, String> {
+  let mut tera_ctx = Context::from_serialize(context).map_err(|err| err.to_string())?;
+  let lang = renderer.normalized_language(context.locale);
+  let labels = renderer.mcp_oauth_labels(lang);
+  tera_ctx.insert("lang", lang);
+  tera_ctx.insert("labels", labels);
+  renderer.render("mcp_oauth.html.tera", &tera_ctx)
+}
+
 pub fn render_rsvp_page(renderer: &HtmlRenderer, context: &RsvpPageContext<'_>) -> Result<String, String> {
   let mut context = Context::from_serialize(context).map_err(|err| err.to_string())?;
   // Only the catalog stylesheet is trusted markup; all display values autoescape.
@@ -83,6 +162,64 @@ pub(crate) fn validate_catalog(renderer: &HtmlRenderer) -> Result<(), String> {
             failure: populated.then_some("<Failure & detail>"),
           },
         )?;
+      }
+    }
+  }
+  for locale in ["en", "de", "fr", "es"] {
+    for state in [
+      McpOAuthPageState::Login,
+      McpOAuthPageState::Consent,
+      McpOAuthPageState::AccountChanged,
+      McpOAuthPageState::InvalidRequest,
+      McpOAuthPageState::Expired,
+      McpOAuthPageState::Denied,
+      McpOAuthPageState::SubmissionError,
+      McpOAuthPageState::Connections,
+    ] {
+      for can_offer_optional_write in [false, true] {
+        let html = render_mcp_oauth_page(
+          renderer,
+          &McpOAuthPageContext {
+            state,
+            locale,
+            instance_origin: Some("https://docs.example.test"),
+            request_id: Some("00000000-0000-0000-0000-000000000000"),
+            csrf_token: Some("csrf-probe"),
+            login_target: Some("authorize"),
+            account_email: Some("user+<x>@example.test"),
+            account_name: Some("<User & Name>"),
+            client_name: Some("<Client & App>"),
+            client_origin: Some("https://client.example.test"),
+            requested_scopes: vec![McpOAuthScopeView {
+              code: "read:docs".into(),
+              description: localize_mcp_oauth_scope(renderer, locale, "read:docs"),
+            }],
+            can_offer_optional_write,
+            can_issue_refresh_token: true,
+            captcha_enabled: true,
+            sso_providers: vec![McpOAuthSsoProviderView {
+              id: "oidc".into(),
+              label: "<SSO & Provider>".into(),
+            }],
+            grants: vec![McpOAuthGrantView {
+              id: "00000000-0000-0000-0000-000000000001".into(),
+              client_name: "<Connected & Client>".into(),
+              client_origin: Some("https://client.example.test".into()),
+              scopes_display: "read:workspaces, read:docs".into(),
+              expires_display: "2026-12-30".into(),
+            }],
+            error_message: Some("<Error & Detail>"),
+            status_notice: Some("<Notice & Status>"),
+          },
+        )?;
+        if html.contains("<script>")
+          || html.contains("<script ") && !html.contains("/api/auth/mcp/oauth/assets/mcp-oauth.js")
+        {
+          return Err("mcp_oauth.html.tera must not contain inline scripts".into());
+        }
+        if html.contains("<Client & App>") || html.contains("<Error & Detail>") {
+          return Err("mcp_oauth.html.tera failed to escape untrusted display values".into());
+        }
       }
     }
   }

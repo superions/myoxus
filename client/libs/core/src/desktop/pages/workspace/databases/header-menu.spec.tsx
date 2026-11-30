@@ -33,8 +33,6 @@ import { DatabasesHeaderMenuButton } from ".";
 afterEach(cleanup);
 
 function renderMenu(callbacks: {
-  onCreateDatabase: () => void;
-  onCreateProject: () => void;
   onImportCsv: () => void;
   onImportJson: () => void;
   onImportNotion: () => void;
@@ -42,7 +40,6 @@ function renderMenu(callbacks: {
   return render(
     <MyoxusUIProvider>
       <DatabasesHeaderMenuButton
-        createDatabaseIsMutating={false}
         csvBusy={false}
         jsonBusy={false}
         notionBusy={false}
@@ -64,10 +61,8 @@ async function openImportSubmenu() {
 }
 
 describe("DatabasesHeaderMenuButton", () => {
-  test("owns both creation commands and invokes every existing import path", async () => {
+  test("owns import actions without duplicating creation commands from the header split button", async () => {
     const callbacks = {
-      onCreateDatabase: vi.fn(),
-      onCreateProject: vi.fn(),
       onImportCsv: vi.fn(),
       onImportJson: vi.fn(),
       onImportNotion: vi.fn(),
@@ -80,26 +75,18 @@ describe("DatabasesHeaderMenuButton", () => {
 
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getAllByRole("menuitem")).toHaveLength(3);
-    fireEvent.click(
-      within(menu).getByRole("menuitem", { name: "New database" }),
-    );
-    expect(callbacks.onCreateDatabase).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(trigger);
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(1);
     expect(
-      within(await screen.findByRole("menu")).getByRole("menuitem", {
-        name: "Create Project",
-      }),
-    ).toBeTruthy();
-    fireEvent.click(
-      within(await screen.findByRole("menu")).getByRole("menuitem", {
-        name: "Create Project",
-      }),
-    );
-    expect(callbacks.onCreateProject).toHaveBeenCalledTimes(1);
+      within(menu).queryByRole("menuitem", { name: "New database" }),
+    ).toBeNull();
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Create Project" }),
+    ).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+
+    // Close menu before reopening via helper for each import path.
+    fireEvent.click(trigger);
 
     for (const [name, callback] of [
       ["Import CSV", callbacks.onImportCsv],
@@ -116,12 +103,9 @@ describe("DatabasesHeaderMenuButton", () => {
     render(
       <MyoxusUIProvider>
         <DatabasesHeaderMenuButton
-          createDatabaseIsMutating={false}
           csvBusy
           jsonBusy={false}
           notionBusy={false}
-          onCreateDatabase={vi.fn()}
-          onCreateProject={vi.fn()}
           onImportCsv={vi.fn()}
           onImportJson={vi.fn()}
           onImportNotion={vi.fn()}

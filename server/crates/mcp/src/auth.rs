@@ -7,13 +7,16 @@
 
 use axum::{
   extract::Request,
-  http::{HeaderMap, StatusCode},
+  http::{HeaderMap, HeaderValue, StatusCode, header},
   middleware::Next,
   response::{IntoResponse, Response},
 };
+use chrono::Utc;
 use std::sync::Arc;
 
+use myoxus_application::api_key::hash_secret_token;
 use myoxus_application::auth::AuthError;
+use myoxus_application::mcp_oauth::MCP_OAUTH_ACCESS_TOKEN_PREFIX;
 use serde::Serialize;
 use tracing::{debug, instrument, warn};
 use uuid::Uuid;
@@ -57,7 +60,7 @@ struct McpError {
   message: String,
 }
 
-fn auth_error_response(code: i32, message: &str) -> Response {
+fn auth_error_response(code: i32, message: &str, www_authenticate: Option<&str>) -> Response {
   let body = serde_json::to_string(&McpErrorResponse {
     jsonrpc: "2.0",
     error: McpError {
@@ -68,7 +71,24 @@ fn auth_error_response(code: i32, message: &str) -> Response {
   })
   .unwrap_or_default();
 
-  (StatusCode::UNAUTHORIZED, [("content-type", "application/json")], body).into_response()
+  let mut resp = (StatusCode::UNAUTHORIZED, [("content-type", "application/json")], body).into_response();
+  if let Some(challenge) = www_authenticate
+    && let Ok(val) = HeaderValue::from_str(challenge)
+  {
+    resp.headers_mut().insert(header::WWW_AUTHENTICATE, val);
+  }
+  resp
+}
+
+async fn oauth_www_authenticate(state: &McpState) -> Option<String> {
+  if !state.availability.oauth_enabled().await {
+    return None;
+  }
+  state
+    .availability
+    .resource_metadata_url()
+    .await
+    .map(|url| format!("Bearer resource_metadata=\"{url}\""))
 }
 
 /// Extract the raw Bearer token from `Authorization` header.
@@ -81,9 +101,12 @@ pub fn extract_bearer(headers: &HeaderMap) -> Option<String> {
   Some(token.to_string())
 }
 
-/// Axum middleware that validates the `Authorization: Bearer myoxus_<key>` header.
+/// Axum middleware that validates `Authorization: Bearer myoxus_<key>` (manual)
+/// and `Authorization: Bearer myoxus_oauth_<key>` (instance-local OAuth) headers.
 ///
-/// Injects [`McpAuthContext`] on success; returns 401 JSON-RPC error on failure.
+/// Injects [`McpAuthContext`] on success; returns 401 JSON-RPC error (with RFC
+/// 9728/6750 `WWW-Authenticate: Bearer resource_metadata="..."` when OAuth is
+/// effectively enabled) on failure.
 #[instrument(skip(state, req, next))]
 pub async fn mcp_auth_middleware(
   axum::extract::State(state): axum::extract::State<Arc<McpState>>,
@@ -106,15 +129,75 @@ pub async fn mcp_auth_middleware(
       state.record_auth_denied("missing_token");
       state.record_transport_request("auth_denied", "unknown");
       warn!("MCP request missing Authorization header");
-      return auth_error_response(-32001, "Missing or invalid Authorization header");
+      let challenge = oauth_www_authenticate(&state).await;
+      return auth_error_response(-32001, "Missing or invalid Authorization header", challenge.as_deref());
     }
   };
+
+  if token.starts_with(MCP_OAUTH_ACCESS_TOKEN_PREFIX) {
+    // OAuth bearer tokens NEVER fall back to manual API-key auth and require
+    // live `mcp.oauth.enabled`, canonical `<origin>/mcp` resource match, active
+    // grant/user state, and unexpired access key.
+    if !state.availability.oauth_enabled().await {
+      state.record_auth_denied("oauth_disabled");
+      state.record_transport_request("auth_denied", "unknown");
+      warn!("MCP OAuth bearer token rejected because MCP OAuth is disabled");
+      return auth_error_response(-32001, "Invalid or expired API key", None);
+    }
+    let challenge = oauth_www_authenticate(&state).await;
+    let Some(expected_resource) = state.availability.oauth_resource().await else {
+      state.record_auth_denied("invalid_resource");
+      state.record_transport_request("auth_denied", "unknown");
+      warn!("MCP OAuth bearer token rejected because canonical resource is unavailable");
+      return auth_error_response(-32001, "Invalid or expired API key", challenge.as_deref());
+    };
+    let Some(oauth_store) = state.oauth_store.as_ref() else {
+      state.record_auth_denied("oauth_unavailable");
+      state.record_transport_request("auth_denied", "unknown");
+      warn!("MCP OAuth bearer token rejected because OAuth store is unavailable");
+      return auth_error_response(-32001, "Invalid or expired API key", challenge.as_deref());
+    };
+    let token_hash = hash_secret_token(&token);
+    return match oauth_store
+      .find_active_grant_by_access_key_hash(&token_hash, &expected_resource, Utc::now())
+      .await
+    {
+      Ok(Some(active)) => {
+        state.key_service.touch_last_used_async(active.api_key.id);
+        debug!(
+          key_id = %active.api_key.id,
+          grant_id = %active.grant.id,
+          user_id = %active.api_key.user_id,
+          "MCP OAuth request authenticated"
+        );
+        req.extensions_mut().insert(McpAuthContext {
+          user_id: active.api_key.user_id,
+          scopes: active.api_key.scopes,
+          key_id: active.api_key.id,
+        });
+        next.run(req).await
+      }
+      Ok(None) => {
+        state.record_auth_denied("invalid_token");
+        state.record_transport_request("auth_denied", "unknown");
+        warn!("MCP OAuth bearer token invalid, expired, revoked, or wrong resource");
+        auth_error_response(-32001, "Invalid or expired API key", challenge.as_deref())
+      }
+      Err(err) => {
+        state.record_auth_denied("other");
+        state.record_transport_request("auth_denied", "unknown");
+        warn!(error = %err, "MCP OAuth bearer token lookup failed");
+        auth_error_response(-32001, "Invalid or expired API key", challenge.as_deref())
+      }
+    };
+  }
 
   if !token.starts_with("myoxus_") {
     state.record_auth_denied("invalid_token");
     state.record_transport_request("auth_denied", "unknown");
     warn!("MCP request has non-myoxus Bearer token prefix");
-    return auth_error_response(-32001, "Invalid API key format");
+    let challenge = oauth_www_authenticate(&state).await;
+    return auth_error_response(-32001, "Invalid API key format", challenge.as_deref());
   }
 
   match state.key_service.authenticate(&token).await {
@@ -131,7 +214,8 @@ pub async fn mcp_auth_middleware(
       state.record_auth_denied(auth_denied_reason(&e));
       state.record_transport_request("auth_denied", "unknown");
       warn!(error = %e, "MCP API key authentication failed");
-      auth_error_response(-32001, "Invalid or expired API key")
+      let challenge = oauth_www_authenticate(&state).await;
+      auth_error_response(-32001, "Invalid or expired API key", challenge.as_deref())
     }
   }
 }

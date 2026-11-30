@@ -464,20 +464,202 @@ pub async fn preflight(
 ///
 /// An existing session cookie (from a previously logged-in browser tab) is
 /// linked into the new session's group so that multi-account switching works.
+/// Server-completed authenticated user and session returned by shared sign-in
+/// helpers used across Web JSON auth, upstream SSO callbacks, and instance-local
+/// MCP OAuth server-rendered login.
+pub(crate) struct CompletedAuthSession {
+  pub user: AuthUser,
+  pub session: AuthSession,
+}
+
+/// Resolve the active session represented by the caller's cookies (including
+/// multi-account `affine_user_id` selection). Rejects disabled/deleted accounts.
+pub(crate) async fn resolve_active_cookie_session(
+  state: &ApiState,
+  headers: &HeaderMap,
+) -> Result<Option<CompletedAuthSession>, ApiError> {
+  let cookies = parse_cookies(headers);
+  let Some(session_id) = parse_uuid_cookie(&cookies, SESSION_COOKIE_NAME) else {
+    return Ok(None);
+  };
+  let requested_user_id = parse_uuid_cookie(&cookies, USER_COOKIE_NAME);
+
+  let mut snapshot = state
+    .auth()
+    .refresh_session_if_needed(session_id)
+    .await
+    .map_err(map_auth_error)?;
+  if let (Some(requested_user_id), Some(current_snapshot)) = (requested_user_id, snapshot.clone())
+    && requested_user_id != current_snapshot.user.id
+    && let Some(target_session_id) = find_session_for_user(state, session_id, requested_user_id).await?
+  {
+    snapshot = state
+      .auth()
+      .refresh_session_if_needed(target_session_id)
+      .await
+      .map_err(map_auth_error)?;
+  }
+
+  match snapshot {
+    Some(snapshot) if !snapshot.user.disabled => Ok(Some(CompletedAuthSession {
+      user: snapshot.user,
+      session: snapshot.session,
+    })),
+    _ => Ok(None),
+  }
+}
+
+/// Shared server-side password authentication owner enforcing captcha, password
+/// verification, personal-workspace provisioning, and session-group linking.
+pub(crate) async fn complete_password_sign_in(
+  state: &ApiState,
+  headers: &HeaderMap,
+  email: &str,
+  password: &str,
+) -> Result<CompletedAuthSession, ApiError> {
+  let previous_session_id = parse_uuid_cookie(&parse_cookies(headers), SESSION_COOKIE_NAME);
+  let context = SessionContext {
+    user_agent: header_to_string(headers, USER_AGENT),
+    ip_address: x_forwarded_for(headers),
+  };
+  let account = if email.is_empty() { None } else { Some(email) };
+  verify_captcha_for_request(state, headers, account).await?;
+
+  let result = state
+    .auth()
+    .sign_in(email, Some(password), context)
+    .await
+    .map_err(|e| {
+      state
+        .metrics()
+        .record(MetricsCategory::Auth, "user_signin_failed", &[("method", "password")]);
+      map_auth_error(e)
+    })?;
+
+  match result {
+    SignInResult::PasswordSignIn { user, session } => {
+      if let Err(e) = state
+        .workspace()
+        .ensure_personal_workspace(user.id, user.name.as_deref())
+        .await
+      {
+        tracing::warn!(user_id = %user.id, error = %e, "sign_in: failed to ensure personal workspace");
+      }
+      link_session_group_after_sign_in(state, previous_session_id, &session, user.id).await?;
+      state
+        .metrics()
+        .record(MetricsCategory::Auth, "user_signin", &[("method", "password")]);
+      Ok(CompletedAuthSession {
+        user,
+        session: *session,
+      })
+    }
+    _ => Err(ApiError::Internal("Unexpected sign in result".into())),
+  }
+}
+
+/// Shared server-side magic-link/OTP request owner enforcing captcha, signup
+/// gate, and domain policy.
+pub(crate) async fn request_magic_link_sign_in(
+  state: &ApiState,
+  headers: &HeaderMap,
+  email: &str,
+  callback_url: &str,
+  client_nonce: Option<String>,
+) -> Result<(), ApiError> {
+  let account = if email.is_empty() { None } else { Some(email) };
+  verify_captcha_for_request(state, headers, account).await?;
+
+  let user_exists = state
+    .auth()
+    .store
+    .get_user_by_email(email)
+    .await
+    .ok()
+    .flatten()
+    .is_some();
+
+  if !user_exists && !is_signup_allowed(state).await {
+    return Err(ApiError::Forbidden {
+      name: "SIGNUP_DISABLED".into(),
+      message: "New user signup is disabled".into(),
+    });
+  }
+
+  if !user_exists && let Err(reason) = validate_email_domain_for_signup(state, email).await {
+    return Err(ApiError::Forbidden {
+      name: "EMAIL_DOMAIN_INVALID".into(),
+      message: reason,
+    });
+  }
+
+  state
+    .auth()
+    .request_magic_link(email, callback_url, client_nonce)
+    .await
+    .map_err(map_auth_error)?;
+  state.metrics().record(
+    MetricsCategory::Auth,
+    "magic_link_requested",
+    &[("new_user", if user_exists { "false" } else { "true" })],
+  );
+  Ok(())
+}
+
+/// Shared server-side magic-link/OTP verification owner enforcing captcha, OTP
+/// consumption, session creation, personal workspace, and session-group linking.
+pub(crate) async fn complete_magic_link_sign_in(
+  state: &ApiState,
+  headers: &HeaderMap,
+  email: &str,
+  token: &str,
+  client_nonce: Option<String>,
+) -> Result<CompletedAuthSession, ApiError> {
+  let previous_session_id = parse_uuid_cookie(&parse_cookies(headers), SESSION_COOKIE_NAME);
+  verify_captcha_for_request(state, headers, Some(email)).await?;
+
+  let user = state
+    .auth()
+    .consume_magic_link_otp(email, token, client_nonce)
+    .await
+    .map_err(|e| {
+      state
+        .metrics()
+        .record(MetricsCategory::Auth, "user_signin_failed", &[("method", "magic_link")]);
+      map_auth_error(e)
+    })?;
+
+  let context = SessionContext {
+    user_agent: header_to_string(headers, USER_AGENT),
+    ip_address: x_forwarded_for(headers),
+  };
+  let session = state
+    .auth()
+    .create_user_session(user.id, context)
+    .await
+    .map_err(map_auth_error)?;
+  if let Err(e) = state
+    .workspace()
+    .ensure_personal_workspace(user.id, user.name.as_deref())
+    .await
+  {
+    tracing::warn!(user_id = %user.id, error = %e, "magic_link_sign_in: failed to ensure personal workspace");
+  }
+  link_session_group_after_sign_in(state, previous_session_id, &session, user.id).await?;
+  state
+    .metrics()
+    .record(MetricsCategory::Auth, "user_signin", &[("method", "magic_link")]);
+  Ok(CompletedAuthSession { user, session })
+}
+
 #[instrument(skip(state, headers, request))]
 pub async fn sign_in(
   State(state): State<ApiState>,
   headers: HeaderMap,
   Json(request): Json<SignInRequest>,
 ) -> Result<Response, ApiError> {
-  let previous_session_id = parse_uuid_cookie(&parse_cookies(&headers), SESSION_COOKIE_NAME);
   let email = request.email.unwrap_or_default();
   let callback_url = request.callback_url.unwrap_or_else(|| "/magic-link".to_string());
-  let client_nonce = request.client_nonce;
-  let context = SessionContext {
-    user_agent: header_to_string(&headers, USER_AGENT),
-    ip_address: x_forwarded_for(&headers),
-  };
 
   // P-Captcha-C: honeypot trap — non-empty decoy field signals a bot.
   if honeypot_triggered(&state, &request.extra) {
@@ -489,78 +671,11 @@ pub async fn sign_in(
     });
   }
 
-  // P-Captcha-C: captcha verification (no-op when disabled).
-  let account = if email.is_empty() { None } else { Some(email.as_str()) };
-  verify_captcha_for_request(&state, &headers, account).await?;
-
-  if request.password.is_some() {
-    let result = state
-      .auth()
-      .sign_in(&email, request.password.as_deref(), context)
-      .await
-      .map_err(|e| {
-        state
-          .metrics()
-          .record(MetricsCategory::Auth, "user_signin_failed", &[("method", "password")]);
-        map_auth_error(e)
-      })?;
-
-    match result {
-      SignInResult::PasswordSignIn { user, session } => {
-        // Ensure personal workspace exists (INV-WS-01).
-        // Users created before P12-B or via CLI may lack one.
-        if let Err(e) = state
-          .workspace()
-          .ensure_personal_workspace(user.id, user.name.as_deref())
-          .await
-        {
-          tracing::warn!(user_id = %user.id, error = %e, "sign_in: failed to ensure personal workspace");
-        }
-        link_session_group_after_sign_in(&state, previous_session_id, &session, user.id).await?;
-        state
-          .metrics()
-          .record(MetricsCategory::Auth, "user_signin", &[("method", "password")]);
-        Ok(create_session_user_response(&state, user, *session))
-      }
-      _ => Err(ApiError::Internal("Unexpected sign in result".into())),
-    }
+  if let Some(password) = request.password.as_deref() {
+    let completed = complete_password_sign_in(&state, &headers, &email, password).await?;
+    Ok(create_session_user_response(&state, completed.user, completed.session))
   } else {
-    let user_exists = state
-      .auth()
-      .store
-      .get_user_by_email(&email)
-      .await
-      .ok()
-      .flatten()
-      .is_some();
-
-    // Gate signup: if auth.allowSignup is false and the user doesn't exist,
-    // reject the magic-link request rather than creating a new account.
-    if !user_exists && !is_signup_allowed(&state).await {
-      return Err(ApiError::Forbidden {
-        name: "SIGNUP_DISABLED".into(),
-        message: "New user signup is disabled".into(),
-      });
-    }
-
-    // P42-B-01: Domain verification for new signups.
-    if !user_exists && let Err(reason) = validate_email_domain_for_signup(&state, &email).await {
-      return Err(ApiError::Forbidden {
-        name: "EMAIL_DOMAIN_INVALID".into(),
-        message: reason,
-      });
-    }
-
-    state
-      .auth()
-      .request_magic_link(&email, &callback_url, client_nonce)
-      .await
-      .map_err(map_auth_error)?;
-    state.metrics().record(
-      MetricsCategory::Auth,
-      "magic_link_requested",
-      &[("new_user", if user_exists { "false" } else { "true" })],
-    );
+    request_magic_link_sign_in(&state, &headers, &email, &callback_url, request.client_nonce).await?;
     Ok(Json(MagicLinkResponse { email }).into_response())
   }
 }
@@ -575,8 +690,6 @@ pub async fn magic_link_sign_in(
   headers: HeaderMap,
   Json(req): Json<MagicLinkSignInRequest>,
 ) -> Result<Response, ApiError> {
-  let previous_session_id = parse_uuid_cookie(&parse_cookies(&headers), SESSION_COOKIE_NAME);
-
   // P-Captcha-C: honeypot + captcha verification on magic-link consumption.
   if honeypot_triggered(&state, &req.extra) {
     warn!(email = %req.email, "magic_link_sign_in: honeypot field set, rejecting");
@@ -586,45 +699,9 @@ pub async fn magic_link_sign_in(
       data: None,
     });
   }
-  verify_captcha_for_request(&state, &headers, Some(req.email.as_str())).await?;
 
-  let user = state
-    .auth()
-    .consume_magic_link_otp(&req.email, &req.token, req.client_nonce)
-    .await
-    .map_err(|e| {
-      state
-        .metrics()
-        .record(MetricsCategory::Auth, "user_signin_failed", &[("method", "magic_link")]);
-      map_auth_error(e)
-    })?;
-
-  let context = SessionContext {
-    user_agent: header_to_string(&headers, USER_AGENT),
-    ip_address: x_forwarded_for(&headers),
-  };
-  let session = state
-    .auth()
-    .create_user_session(user.id, context)
-    .await
-    .map_err(map_auth_error)?;
-  // Ensure personal workspace exists (INV-WS-01).
-  if let Err(e) = state
-    .workspace()
-    .ensure_personal_workspace(user.id, user.name.as_deref())
-    .await
-  {
-    tracing::warn!(user_id = %user.id, error = %e, "magic_link_sign_in: failed to ensure personal workspace");
-  }
-  link_session_group_after_sign_in(&state, previous_session_id, &session, user.id).await?;
-
-  // If the user record was created just now (via magic-link first sign-in),
-  // `registered` flips from false → true before reaching here; count the
-  // signup event on the first consumed magic link.
-  state
-    .metrics()
-    .record(MetricsCategory::Auth, "user_signin", &[("method", "magic_link")]);
-  Ok(create_session_user_response(&state, user, session))
+  let completed = complete_magic_link_sign_in(&state, &headers, &req.email, &req.token, req.client_nonce).await?;
+  Ok(create_session_user_response(&state, completed.user, completed.session))
 }
 
 /// `GET /api/auth/open-app/sign-in-code` — issue a short-lived code for the desktop app.

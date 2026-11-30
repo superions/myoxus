@@ -87,10 +87,10 @@ independently of package labels. Unclassified or changed source requires review;
 regeneration alone does not classify it. Package declarations describe the
 resulting distribution and never choose a file's license.
 
-Client/editor inventory checkpoint: **8 November 2026** — 5,476 exact client paths,
-3,798 Virgultum paths (3,788 in the public projection), 74 editor packages and
-nine embedded editor components. The Server inventory retains the reviewed
-fonts/ICC/vendor evidence, including 494 parsed font files. This baseline covers
+Client/editor inventory checkpoint: **30 November 2026** — 5,068 exact client paths,
+3,063 Virgultum paths (3,052 in the public projection), 10 editor packages and
+eight embedded editor components. The Server inventory retains the reviewed
+fonts/ICC/vendor evidence, including 541 parsed font files. This baseline covers
 the recorded paths and retained evidence under the file-level policy above.
 Release archives, reproducible builds and binary publication retain their own
 acceptance gates.

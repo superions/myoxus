@@ -208,8 +208,19 @@ pub fn build_http_client(
   builder: reqwest::ClientBuilder,
   bundle: Option<&ValidatedCaBundle>,
 ) -> Result<reqwest::Client, String> {
+  build_http_client_with_resolver(builder, bundle, Arc::new(http_error::SystemResolver))
+}
+
+/// Build a consumer-specific HTTP client with the immutable startup trust and
+/// a caller-supplied DNS resolver (for example an SSRF-filtering resolver that
+/// blocks non-public destinations at connection time).
+pub fn build_http_client_with_resolver<R: reqwest::dns::Resolve + 'static>(
+  builder: reqwest::ClientBuilder,
+  bundle: Option<&ValidatedCaBundle>,
+  resolver: Arc<R>,
+) -> Result<reqwest::Client, String> {
   initialize_crypto_provider();
-  let builder = builder.dns_resolver(Arc::new(http_error::SystemResolver));
+  let builder = builder.dns_resolver(resolver);
   let builder = match bundle {
     Some(bundle) => add_reqwest_roots(builder, bundle)?,
     None => builder,

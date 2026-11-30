@@ -639,6 +639,8 @@ impl AuthStore for SqlxAuthStore {
       "DELETE FROM sessions WHERE user_id=$1",
       "DELETE FROM access_tokens WHERE user_id=$1",
       "DELETE FROM mcp_idempotency_keys WHERE user_id=$1",
+      "DELETE FROM mcp_oauth_authorization_requests WHERE user_id=$1",
+      "DELETE FROM mcp_oauth_grants WHERE user_id=$1",
       "DELETE FROM api_keys WHERE user_id=$1",
       "DELETE FROM connected_accounts WHERE user_id=$1",
       "DELETE FROM user_features WHERE user_id=$1",
@@ -827,9 +829,21 @@ impl AuthStore for SqlxAuthStore {
     .await
     .map_err(Self::map_db_err)?;
 
+    sqlx::query("DELETE FROM mcp_oauth_authorization_requests WHERE user_id = $1")
+      .bind(user_id)
+      .execute(&mut *transaction)
+      .await
+      .map_err(Self::map_db_err)?;
+
     let deleted_api_key_ids = sqlx::query_scalar::<_, Uuid>("DELETE FROM api_keys WHERE user_id = $1 RETURNING id")
       .bind(user_id)
       .fetch_all(&mut *transaction)
+      .await
+      .map_err(Self::map_db_err)?;
+
+    sqlx::query("DELETE FROM mcp_oauth_grants WHERE user_id = $1")
+      .bind(user_id)
+      .execute(&mut *transaction)
       .await
       .map_err(Self::map_db_err)?;
 

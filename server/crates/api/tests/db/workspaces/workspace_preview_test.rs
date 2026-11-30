@@ -54,6 +54,41 @@ async fn conditional_request(
   (status, headers, body)
 }
 
+async fn post_excerpts(
+  app: &axum::Router,
+  workspace_id: Uuid,
+  doc_ids: &[String],
+  session_id: Option<Uuid>,
+) -> (StatusCode, Value) {
+  let mut builder = Request::builder()
+    .method("POST")
+    .uri(format!("/api/workspaces/{workspace_id}/docs/preview-excerpts"))
+    .header("content-type", "application/json");
+  if let Some(session_id) = session_id {
+    builder = builder.header(COOKIE, format!("affine_session={session_id}"));
+  }
+  let response = app
+    .clone()
+    .oneshot(
+      builder
+        .body(Body::from(
+          serde_json::to_vec(&serde_json::json!({ "docIds": doc_ids })).expect("batch request body"),
+        ))
+        .expect("excerpts request"),
+    )
+    .await
+    .expect("excerpts response");
+  let status = response.status();
+  let body = response
+    .into_body()
+    .collect()
+    .await
+    .expect("collect excerpts body")
+    .to_bytes();
+  let json = serde_json::from_slice(&body).unwrap_or(Value::Null);
+  (status, json)
+}
+
 #[test]
 fn page_preview_is_authorized_revision_fresh_cached_and_format_safe() {
   helpers::block_on_large_stack("page-preview-rest", || async {
@@ -508,6 +543,84 @@ fn page_preview_is_authorized_revision_fresh_cached_and_format_safe() {
     let invalid_json: Value = serde_json::from_slice(&invalid_body).expect("structured preview error");
     assert_eq!(invalid_json["code"], "invalid_format");
 
+    // Verify batched structured preview excerpts, persistence rules in
+    // doc_preview_excerpts (actor-independent persists; dynamic-field doc stays
+    // actor-isolated), and revocation enforcement.
+    let static_doc_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, title, meta, is_workspace_root, public_mode, created_by, updated_by) \
+       VALUES ($1, $2, 'Static excerpt contract', '{}'::jsonb, false, 'page', $3, $3)",
+    )
+    .bind(static_doc_id)
+    .bind(workspace_id)
+    .bind(owner_id)
+    .execute(&pool)
+    .await
+    .expect("insert static preview doc");
+    sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+      .bind(static_doc_id)
+      .bind(workspace_id)
+      .bind(&first_update)
+      .execute(&pool)
+      .await
+      .expect("insert static preview content");
+
+    let missing_key = Uuid::new_v4().to_string();
+    let doc_key = doc_id.to_string();
+    let static_doc_key = static_doc_id.to_string();
+    let (batch_unauth, _) = post_excerpts(&app, workspace_id, std::slice::from_ref(&doc_key), None).await;
+    assert_eq!(batch_unauth, StatusCode::UNAUTHORIZED);
+
+    let (batch_status, batch_json) = post_excerpts(
+      &app,
+      workspace_id,
+      &[doc_key.clone(), static_doc_key.clone(), missing_key.clone()],
+      Some(reader_session),
+    )
+    .await;
+    assert_eq!(batch_status, StatusCode::OK);
+    assert_eq!(batch_json["items"][&doc_key]["status"], "ready");
+    assert_eq!(batch_json["items"][&static_doc_key]["status"], "ready");
+    assert_eq!(batch_json["items"][&missing_key]["status"], "unavailable");
+    assert!(
+      batch_json["items"][&doc_key]["excerpt"]["blocks"]
+        .as_array()
+        .is_some_and(|blocks| !blocks.is_empty()),
+      "structured excerpt must contain projected blocks"
+    );
+    assert!(
+      batch_json["items"][&static_doc_key]["excerpt"]["blocks"]
+        .as_array()
+        .is_some_and(|blocks| {
+          blocks
+            .iter()
+            .any(|b| b["kind"] == "image" && b["dataUri"].as_str().is_some_and(|u| u.starts_with("data:image/")))
+        }),
+      "static structured excerpt must include camelCase image dataUri"
+    );
+    let dynamic_persisted_rows: i64 =
+      sqlx::query_scalar("SELECT COUNT(*) FROM doc_preview_excerpts WHERE workspace_id = $1 AND doc_id = $2")
+        .bind(workspace_id)
+        .bind(doc_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count dynamic persisted excerpt rows");
+    assert_eq!(
+      dynamic_persisted_rows, 0,
+      "actor-dependent dynamic-field excerpt must never persist into the shared Postgres table"
+    );
+    let static_persisted_rows: i64 =
+      sqlx::query_scalar("SELECT COUNT(*) FROM doc_preview_excerpts WHERE workspace_id = $1 AND doc_id = $2")
+        .bind(workspace_id)
+        .bind(static_doc_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count static persisted excerpt rows");
+    assert_eq!(
+      static_persisted_rows, 1,
+      "actor-independent excerpt must persist in Postgres"
+    );
+
     sqlx::query("DELETE FROM workspace_memberships WHERE workspace_id = $1 AND user_id = $2")
       .bind(workspace_id)
       .bind(reader_id)
@@ -519,6 +632,13 @@ fn page_preview_is_authorized_revision_fresh_cached_and_format_safe() {
       denied,
       StatusCode::FORBIDDEN,
       "a warm cache must not bypass revoked access"
+    );
+    let (batch_denied, _) =
+      post_excerpts(&app, workspace_id, std::slice::from_ref(&doc_key), Some(reader_session)).await;
+    assert_eq!(
+      batch_denied,
+      StatusCode::FORBIDDEN,
+      "batched excerpts must not bypass revoked workspace access"
     );
 
     helpers::add_workspace_member(&pool, workspace_id, reader_id).await;

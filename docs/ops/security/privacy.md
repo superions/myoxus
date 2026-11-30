@@ -27,20 +27,34 @@ For the authoritative EU text, see
 
 ## Data inventory
 
-| Store or channel                      | Potential personal data                                            | Myoxus control                                            |
-| ------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------- |
-| `users`                               | Name, e-mail address, locale, provider subject                     | Admin UI and `myoxus-cli users`                           |
-| `sessions`, access tokens, API keys   | Account link, user agent, IP/session metadata, credential state    | Session/API-key revocation and account suspension         |
-| Workspaces, documents, history, blobs | User-authored content and attachments                              | Workspace UI, export, retention, deletion                 |
-| Calendar accounts and events          | Provider account data, encrypted credentials, titles and attendees | Account unlinking and calendar operations                 |
-| `telemetry_events`                    | User/client/session identifiers and scrubbed event JSON            | Telemetry export, purge, category and master switches     |
-| `telemetry_daily`                     | Aggregated daily counters without a `user_id` column               | Configured aggregate retention                            |
-| Audit records and application logs    | Actor, target, request and diagnostic metadata                     | Operator retention and access policy                      |
-| Backups and external monitoring       | Copies of any included data                                        | Operator-owned encryption, retention and deletion process |
+| Store or channel                                      | Potential personal data                                                                   | Myoxus control                                                                                    |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `users`                                               | Name, e-mail address, locale, provider subject                                            | Admin UI and `myoxus-cli users`                                                                   |
+| `sessions`, access tokens, API keys, MCP OAuth grants | Account link, user agent, IP/session metadata, CIMD client label/origin, credential state | Session/API-key/OAuth-grant revocation (`/api/auth/mcp/oauth/connections`) and account suspension |
+| Workspaces, documents, history, blobs                 | User-authored content and attachments                                                     | Workspace UI, export, retention, deletion                                                         |
+| Calendar accounts and events                          | Provider account data, encrypted credentials, titles and attendees                        | Account unlinking and calendar operations                                                         |
+| `telemetry_events`                                    | User/client/session identifiers and scrubbed event JSON                                   | Telemetry export, purge, category and master switches                                             |
+| `telemetry_daily`                                     | Aggregated daily counters without a `user_id` column                                      | Configured aggregate retention                                                                    |
+| Audit records and application logs                    | Actor, target, request and diagnostic metadata                                            | Operator retention and access policy                                                              |
+| Backups and external monitoring                       | Copies of any included data                                                               | Operator-owned encryption, retention and deletion process                                         |
 
 Do not assume that logs are free of personal data merely because secrets and
 raw payloads are prohibited. Treat logs, metrics labels, support bundles and
 backups according to the fields actually collected in the deployed system.
+
+### External MCP OAuth clients and AI providers
+
+Instance-local MCP OAuth (for example via the Google Antigravity plugin) connects
+the user's AI client **directly** to the configured self-hosted Myoxus instance
+over HTTPS without a central Myoxus relay or shared token broker. Direct
+transport means Myoxus does not route credentials or document payloads through a
+third-party Myoxus service; however, any document titles, excerpts, metadata, or
+structured content retrieved during an AI session are still transmitted by the
+client to the user's selected AI model provider under that provider's own
+privacy terms and data-processing controls. Operators should evaluate both
+server-side MCP scope/ACL policy (default read-only, opt-in `write:docs`,
+immediate revocation at `/api/auth/mcp/oauth/connections`) and their approved AI
+provider list before enabling `mcp.oauth.enabled`.
 
 ## Prepare a request
 

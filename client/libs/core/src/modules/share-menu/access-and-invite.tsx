@@ -11,6 +11,7 @@ import {
   DocGrantedUsersService,
   type GrantedUser,
   type Member,
+  WorkspacePermissionService,
 } from "@myoxus/core/modules/permissions";
 import { ShareInfoService } from "@myoxus/core/modules/share-doc";
 import type { WorkspaceMetadata } from "@myoxus/core/modules/workspace";
@@ -18,6 +19,7 @@ import { UserFriendlyError } from "@myoxus/error";
 import { DocRole, WorkspaceMemberStatus } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
+  BlockIcon,
   EdgelessIcon,
   InformationIcon,
   LinkIcon,
@@ -27,7 +29,18 @@ import { useLiveData, useService } from "@myoxus/infra";
 import track from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
 import type { Store } from "@virgultum/editor/store";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  forwardRef,
+  type HTMLAttributes,
+  type PropsWithChildren,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { Virtuoso } from "react-virtuoso";
+
+import { PublicLinkAccessSection } from "./public-and-export";
 
 type ShareCopy = ReturnType<typeof useI18n>;
 
@@ -53,11 +66,42 @@ const ROLE_COPY_KEY: Partial<Record<DocRole, keyof ShareCopy>> = {
   [DocRole.None]: "com.myoxus.share-menu.option.permission.no-access",
 };
 
+const SHARE_MENU_VIRTUAL_LIST_HEIGHT =
+  "min(calc(calc(var(--mantine-spacing-xl) + var(--mantine-spacing-xs) + var(--mantine-spacing-2xs)) * 8 + var(--mantine-spacing-xl)), calc(calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)) * 13))";
+
+const ShareMenuVirtualScroller = forwardRef<
+  HTMLDivElement,
+  PropsWithChildren<HTMLAttributes<HTMLDivElement>>
+>(({ children, style, ...props }, ref) => (
+  <UI.Scrollable.Root>
+    <UI.Scrollable.VirtualizedViewport
+      {...props}
+      ref={ref}
+      style={{
+        ...style,
+        height: SHARE_MENU_VIRTUAL_LIST_HEIGHT,
+        maxHeight: SHARE_MENU_VIRTUAL_LIST_HEIGHT,
+        minHeight: SHARE_MENU_VIRTUAL_LIST_HEIGHT,
+      }}
+    >
+      {children}
+    </UI.Scrollable.VirtualizedViewport>
+    <UI.Scrollable.Scrollbar />
+  </UI.Scrollable.Root>
+));
+
+ShareMenuVirtualScroller.displayName = "ShareMenuVirtualScroller";
+
 function formatRoleLabel(copy: ShareCopy, role: DocRole): string {
   const key =
     ROLE_COPY_KEY[role] ?? "com.myoxus.share-menu.option.permission.no-access";
   const fn = copy[key];
   return typeof fn === "function" ? (fn as () => string)() : role;
+}
+
+function formatLocalizedError(copy: ShareCopy, cause: unknown): string {
+  const err = UserFriendlyError.fromAny(cause);
+  return copy.t(`error.${err.name}`, err.message, err.data);
 }
 
 function isAssignableRole(value: string | null): value is DocRole {
@@ -68,31 +112,76 @@ function isWorkspaceDefaultRole(value: string | null): value is DocRole {
   return Boolean(value && WORKSPACE_DEFAULT_ROLES.includes(value as DocRole));
 }
 
-/** Private document link copy split-button supporting default, page, and edgeless modes. */
+/** Private document link copy split-button supporting default, page, edgeless, and selected block modes. */
 export function PrivateLinkCopyFooter({
   docId,
+  secondary,
   workspaceId,
 }: {
   workspaceId: string;
   docId: string;
+  secondary?: boolean;
 }) {
   const copy = useI18n();
   const activeEditor = useService(EditorService).editor;
   const activeMode = useLiveData(activeEditor.mode$);
+  const editorContainer = useLiveData(activeEditor.editorContainer$);
+  const { ref: containerRef, width: containerWidth } =
+    UI.useResponsiveElementSize<HTMLDivElement>();
+  const showDesktopShortcut =
+    BUILD_CONFIG.isDesktopEdition &&
+    (containerWidth === 0 || containerWidth > 320);
+
+  const [selected, setSelected] = useState<{
+    blockIds: string[];
+    elementIds: string[];
+  }>({ blockIds: [], elementIds: [] });
+
+  useEffect(() => {
+    let active = true;
+    const host = editorContainer?.host;
+    if (host) {
+      void import("@myoxus/core/components/hooks/myoxus/selected-host-nodes")
+        .then(({ getSelectedNodes }) => {
+          if (active) {
+            setSelected(getSelectedNodes(host, activeMode));
+          }
+        })
+        .catch(console.error);
+    } else {
+      setSelected({
+        blockIds: activeEditor.selectedPageBlocks(),
+        elementIds: [],
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [activeEditor, activeMode, editorContainer]);
+
   const sharing = useSharingUrl({ pageId: docId, workspaceId });
 
+  // Standard Copy Link intentionally omits mode so recipients open the document's default view.
   const copyDefaultUrl = useCallback(() => {
-    sharing.onClickCopyLink(activeMode);
-  }, [activeMode, sharing]);
+    sharing.onClickCopyLink();
+  }, [sharing]);
+
+  const copySelectedBlockUrl = useCallback(() => {
+    sharing.onClickCopyLink(activeMode, selected.blockIds, selected.elementIds);
+  }, [activeMode, selected.blockIds, selected.elementIds, sharing]);
+
+  const hasSelectedNodes =
+    selected.blockIds.length + selected.elementIds.length > 0;
 
   return (
     <UI.SplitMenuButton
+      ref={containerRef}
       actionIcon={<LinkIcon />}
       actionTestId="share-menu-copy-link-button"
       label={copy["com.myoxus.share-menu.copy"]()}
       menuAriaLabel={copy["com.myoxus.common.open-menu"]()}
       menuItems={
-        <UI.MenuPanel>
+        <>
           <UI.MenuItem
             data-testid="share-link-menu-copy-page"
             onSelect={() => sharing.onClickCopyLink("page")}
@@ -107,10 +196,26 @@ export function PrivateLinkCopyFooter({
           >
             {copy["com.myoxus.share-menu.copy.edgeless"]()}
           </UI.MenuItem>
-        </UI.MenuPanel>
+          <UI.MenuItem
+            data-testid="share-link-menu-copy-block"
+            disabled={!hasSelectedNodes}
+            onSelect={copySelectedBlockUrl}
+            prefixIcon={<BlockIcon />}
+          >
+            {copy["com.myoxus.share-menu.copy.block"]()}
+          </UI.MenuItem>
+        </>
       }
       onClick={copyDefaultUrl}
-      variant="primary"
+      shortcut={
+        showDesktopShortcut
+          ? environment.isMacOs
+            ? "⌘ + ⌥ + C"
+            : "Ctrl + Shift + C"
+          : undefined
+      }
+      spacing={secondary ? "section" : "none"}
+      variant={secondary ? "secondary" : "primary"}
     />
   );
 }
@@ -126,7 +231,7 @@ export function ShareCollaboratorInvite({
   const copy = useI18n();
   const grantedUsersService = useService(DocGrantedUsersService);
   const [pickedMembers, setPickedMembers] = useState<Member[]>([]);
-  const [chosenRole, setChosenRole] = useState<DocRole>(DocRole.Reader);
+  const [chosenRole, setChosenRole] = useState<DocRole>(DocRole.Manager);
   const [sending, setSending] = useState(false);
 
   const roleChoices = useMemo(
@@ -152,11 +257,12 @@ export function ShareCollaboratorInvite({
       grantedUsersService.loadMore();
       setPickedMembers([]);
       UI.notify.success({
-        title: copy["com.myoxus.share-menu.member-management.update-success"](),
+        title: copy["Invitation sent"](),
       });
     } catch (cause) {
-      const err = UserFriendlyError.fromAny(cause);
-      UI.notify.error({ message: err.message, title: err.name });
+      UI.notify.error({
+        title: formatLocalizedError(copy, cause),
+      });
     } finally {
       setSending(false);
     }
@@ -199,6 +305,7 @@ export function ShareCollaboratorInvite({
           disabled={disabled || pickedMembers.length === 0 || sending}
           loading={sending}
           onClick={submitInvite}
+          size="large"
           variant="primary"
         >
           {copy["com.myoxus.share-menu.invite-editor.invite"]()}
@@ -227,19 +334,34 @@ function CollaboratorAccessRow({
       if (mutating || nextRole === record.role) return;
       setMutating(true);
       try {
-        await grantedUsersService.updateUserRole(record.user.id, nextRole);
+        const updated = await grantedUsersService.updateUserRole(
+          record.user.id,
+          nextRole,
+        );
         track.$.sharePanel.$.modifyUserDocRole({
           control: "member list",
           role: nextRole,
         });
+        if (updated) {
+          UI.notify.success({
+            title:
+              copy["com.myoxus.share-menu.member-management.update-success"](),
+          });
+        } else {
+          UI.notify.error({
+            title:
+              copy["com.myoxus.share-menu.member-management.update-fail"](),
+          });
+        }
       } catch (cause) {
-        const err = UserFriendlyError.fromAny(cause);
-        UI.notify.error({ message: err.message, title: err.name });
+        UI.notify.error({
+          title: formatLocalizedError(copy, cause),
+        });
       } finally {
         setMutating(false);
       }
     },
-    [grantedUsersService, mutating, record.role, record.user.id],
+    [copy, grantedUsersService, mutating, record.role, record.user.id],
   );
 
   const requestOwnershipTransfer = useCallback(() => {
@@ -264,24 +386,77 @@ function CollaboratorAccessRow({
     setMutating(true);
     try {
       await grantedUsersService.revokeUsersRole(record.user.id);
+      grantedUsersService.loadMore();
       track.$.sharePanel.$.modifyUserDocRole({
         control: "member list",
         role: "remove",
       });
     } catch (cause) {
-      const err = UserFriendlyError.fromAny(cause);
-      UI.notify.error({ message: err.message, title: err.name });
+      UI.notify.error({
+        title: formatLocalizedError(copy, cause),
+      });
     } finally {
       setMutating(false);
     }
-  }, [grantedUsersService, mutating, record.user.id]);
+  }, [copy, grantedUsersService, mutating, record.user.id]);
 
   const personLabel =
     record.user.name || record.user.email || copy["Unknown User"]();
   const canEditEntry = allowManage && record.role !== DocRole.Owner;
 
+  const roleControl = canEditEntry ? (
+    <UI.Menu
+      contentOptions={{ align: "end" }}
+      items={
+        <>
+          {ASSIGNABLE_ROLES.map((role) => (
+            <UI.MenuItem
+              key={role}
+              disabled={mutating}
+              onSelect={() => applyRoleUpdate(role)}
+              selected={record.role === role}
+            >
+              {formatRoleLabel(copy, role)}
+            </UI.MenuItem>
+          ))}
+          {allowTransfer ? (
+            <>
+              <UI.MenuSeparator />
+              <UI.MenuItem
+                disabled={mutating}
+                onSelect={requestOwnershipTransfer}
+              >
+                {copy["com.myoxus.share-menu.member-management.set-as-owner"]()}
+              </UI.MenuItem>
+            </>
+          ) : null}
+          <UI.MenuSeparator />
+          <UI.MenuItem
+            disabled={mutating}
+            onSelect={revokeAccess}
+            type="danger"
+          >
+            {copy["com.myoxus.share-menu.member-management.remove"]()}
+          </UI.MenuItem>
+        </>
+      }
+    >
+      <UI.MenuTrigger disabled={mutating} variant="plain">
+        {formatRoleLabel(copy, record.role)}
+      </UI.MenuTrigger>
+    </UI.Menu>
+  ) : (
+    <UI.MenuInlineText tone="secondary">
+      {formatRoleLabel(copy, record.role)}
+    </UI.MenuInlineText>
+  );
+
   return (
-    <UI.MenuDetailRow data-myoxus-ui-role="share-menu-managed-member-row">
+    <UI.MenuDetailRow
+      data-myoxus-ui-role="share-menu-managed-member-row"
+      justify="start"
+      right={roleControl}
+    >
       <UI.Group gap="xs" miw={0} wrap="nowrap">
         <UI.Avatar
           name={personLabel}
@@ -297,58 +472,11 @@ function CollaboratorAccessRow({
           ) : null}
         </UI.SurfaceListItemMain>
       </UI.Group>
-      {canEditEntry ? (
-        <UI.Menu
-          items={
-            <UI.MenuPanel>
-              {ASSIGNABLE_ROLES.map((role) => (
-                <UI.MenuItem
-                  key={role}
-                  checked={record.role === role}
-                  disabled={mutating}
-                  onSelect={() => applyRoleUpdate(role)}
-                >
-                  {formatRoleLabel(copy, role)}
-                </UI.MenuItem>
-              ))}
-              {allowTransfer ? (
-                <>
-                  <UI.MenuSeparator />
-                  <UI.MenuItem
-                    disabled={mutating}
-                    onSelect={requestOwnershipTransfer}
-                  >
-                    {copy[
-                      "com.myoxus.share-menu.member-management.set-as-owner"
-                    ]()}
-                  </UI.MenuItem>
-                </>
-              ) : null}
-              <UI.MenuSeparator />
-              <UI.MenuItem
-                disabled={mutating}
-                onSelect={revokeAccess}
-                type="danger"
-              >
-                {copy["com.myoxus.share-menu.member-management.remove"]()}
-              </UI.MenuItem>
-            </UI.MenuPanel>
-          }
-        >
-          <UI.MenuTrigger disabled={mutating} variant="plain">
-            {formatRoleLabel(copy, record.role)}
-          </UI.MenuTrigger>
-        </UI.Menu>
-      ) : (
-        <UI.MenuInlineText tone="secondary">
-          {formatRoleLabel(copy, record.role)}
-        </UI.MenuInlineText>
-      )}
     </UI.MenuDetailRow>
   );
 }
 
-/** Tab 1 body: inline member invitation, workspace default access, collaborators, and link copy. */
+/** Tab 1 body: inline member invitation, workspace + public general access, collaborators, and link copy. */
 export function AccessAndInviteTab({
   currentPage,
   workspaceMetadata,
@@ -360,6 +488,7 @@ export function AccessAndInviteTab({
   const shareInfoService = useService(ShareInfoService);
   const grantedUsersService = useService(DocGrantedUsersService);
   const dialogService = useService(WorkspaceDialogService);
+  const workspacePermissionService = useService(WorkspacePermissionService);
 
   const allowManageUsers = Boolean(
     useGuard("Doc_Users_Manage", currentPage.id),
@@ -367,14 +496,16 @@ export function AccessAndInviteTab({
   const allowTransferOwner = Boolean(
     useGuard("Doc_TransferOwner", currentPage.id),
   );
-  const isWorkspaceAdmin = Boolean(useGuard("Workspace_Administrators_Manage"));
+  const isWorkspaceOwner = Boolean(
+    useLiveData(workspacePermissionService.permission.isOwner$),
+  );
+  const canTransferOwner = allowTransferOwner && isWorkspaceOwner;
 
   const shareInfo = useLiveData(shareInfoService.shareInfo.info$);
   const shareError = useLiveData(shareInfoService.shareInfo.error$);
   const collaborators = useLiveData(grantedUsersService.grantedUsers$);
   const loadingCollaborators = useLiveData(grantedUsersService.isLoading$);
   const collaboratorsError = useLiveData(grantedUsersService.error$);
-  const hasMoreCollaborators = useLiveData(grantedUsersService.hasMore$);
   const totalCollaborators = useLiveData(grantedUsersService.grantedUserCount$);
 
   useEffect(() => {
@@ -402,13 +533,30 @@ export function AccessAndInviteTab({
         shareInfoService.shareInfo.revalidate();
         track.$.sharePanel.$.modifyDocDefaultRole({ role: candidate });
       } catch (cause) {
-        const err = UserFriendlyError.fromAny(cause);
-        UI.notify.error({ message: err.message, title: err.name });
+        UI.notify.error({
+          title: formatLocalizedError(copy, cause),
+        });
       } finally {
         setSavingDefaultRole(false);
       }
     },
-    [grantedUsersService, shareInfoService],
+    [copy, grantedUsersService, shareInfoService],
+  );
+
+  const loadMoreCollaborators = useCallback(() => {
+    grantedUsersService.loadMore();
+  }, [grantedUsersService]);
+
+  const renderVirtualCollaborator = useCallback(
+    (_index: number, entry: GrantedUser) => (
+      <CollaboratorAccessRow
+        key={entry.user.id}
+        allowManage={allowManageUsers}
+        allowTransfer={canTransferOwner}
+        record={entry}
+      />
+    ),
+    [allowManageUsers, canTransferOwner],
   );
 
   const existingCollaboratorIds = useMemo(
@@ -450,11 +598,31 @@ export function AccessAndInviteTab({
   }
 
   const activeDefaultRole = shareInfo?.defaultRole ?? DocRole.None;
+  const showDefaultRoleTips =
+    activeDefaultRole === DocRole.Reader ||
+    activeDefaultRole === DocRole.Editor ||
+    activeDefaultRole === DocRole.None;
   const collaboratorHeading = copy[
     "com.myoxus.share-menu.member-management.header"
   ]({
     memberCount: String(totalCollaborators),
   });
+
+  const workspaceDefaultControl = allowManageUsers ? (
+    <UI.Select
+      allowDeselect={false}
+      aria-label={copy["com.myoxus.share-menu.option.permission.label"]()}
+      contentSized
+      data={defaultRoleChoices}
+      disabled={savingDefaultRole}
+      onChange={(next) => void updateWorkspaceDefaultRole(next)}
+      value={activeDefaultRole}
+    />
+  ) : (
+    <UI.MenuInlineText tone="secondary">
+      {formatRoleLabel(copy, activeDefaultRole)}
+    </UI.MenuInlineText>
+  );
 
   return (
     <UI.Stack data-myoxus-ui-role="share-menu-page" gap="md">
@@ -466,35 +634,26 @@ export function AccessAndInviteTab({
         <UI.MenuSectionLabel>
           {copy["com.myoxus.share-menu.generalAccess"]()}
         </UI.MenuSectionLabel>
-        <UI.MenuDetailRow>
-          <UI.Group gap="xs" wrap="nowrap">
-            <UI.MyoxusText typographySlot="body-small">
-              {copy["com.myoxus.share-menu.option.permission.label"]()}
-            </UI.MyoxusText>
-            <UI.Tooltip
-              content={copy["com.myoxus.share-menu.option.permission.tips"]()}
-            >
-              <InformationIcon />
-            </UI.Tooltip>
-          </UI.Group>
-          {allowManageUsers ? (
-            <UI.Select
-              allowDeselect={false}
-              aria-label={copy[
-                "com.myoxus.share-menu.option.permission.label"
-              ]()}
-              contentSized
-              data={defaultRoleChoices}
-              disabled={savingDefaultRole}
-              onChange={(next) => void updateWorkspaceDefaultRole(next)}
-              value={activeDefaultRole}
-            />
-          ) : (
-            <UI.MenuInlineText tone="secondary">
-              {formatRoleLabel(copy, activeDefaultRole)}
-            </UI.MenuInlineText>
-          )}
-        </UI.MenuDetailRow>
+        <UI.Stack gap="xs">
+          <UI.MenuDetailRow right={workspaceDefaultControl}>
+            <UI.Group gap="xs" wrap="nowrap">
+              <UI.MyoxusText typographySlot="body-small">
+                {copy["com.myoxus.share-menu.option.permission.label"]()}
+              </UI.MyoxusText>
+              {showDefaultRoleTips ? (
+                <UI.Tooltip
+                  content={copy[
+                    "com.myoxus.share-menu.option.permission.tips"
+                  ]()}
+                >
+                  <InformationIcon />
+                </UI.Tooltip>
+              ) : null}
+            </UI.Group>
+          </UI.MenuDetailRow>
+
+          <PublicLinkAccessSection currentPage={currentPage} />
+        </UI.Stack>
       </UI.MenuSection>
 
       <UI.MenuSection data-myoxus-ui-role="share-menu-managed-members-list">
@@ -532,32 +691,33 @@ export function AccessAndInviteTab({
             <UI.Skeleton height={32} />
             <UI.Skeleton height={32} />
           </UI.Stack>
-        ) : (
-          <UI.MenuScrollableSection>
+        ) : collaborators.length < 8 ? (
+          <UI.MenuScrollableSection maxHeight="default">
             <UI.Stack gap="xs">
               {collaborators.map((entry) => (
                 <CollaboratorAccessRow
                   key={entry.user.id}
                   allowManage={allowManageUsers}
-                  allowTransfer={allowTransferOwner && isWorkspaceAdmin}
+                  allowTransfer={canTransferOwner}
                   record={entry}
                 />
               ))}
-              {hasMoreCollaborators ? (
-                <UI.Group justify="center" pt="xs">
-                  <UI.Button
-                    loading={loadingCollaborators}
-                    onClick={() => grantedUsersService.loadMore()}
-                    variant="secondary"
-                  >
-                    {copy[
-                      "com.myoxus.history.confirm-restore-modal.load-more"
-                    ]()}
-                  </UI.Button>
-                </UI.Group>
-              ) : null}
             </UI.Stack>
           </UI.MenuScrollableSection>
+        ) : (
+          <UI.Stack
+            flex="1 1 auto"
+            mah={SHARE_MENU_VIRTUAL_LIST_HEIGHT}
+            mih={0}
+          >
+            <Virtuoso
+              components={{ Scroller: ShareMenuVirtualScroller }}
+              data={collaborators}
+              endReached={loadMoreCollaborators}
+              itemContent={renderVirtualCollaborator}
+              totalCount={totalCollaborators}
+            />
+          </UI.Stack>
         )}
       </UI.MenuSection>
 

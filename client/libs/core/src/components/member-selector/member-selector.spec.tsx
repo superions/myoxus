@@ -4,6 +4,7 @@
  */
 
 import type { Member } from "@myoxus/core/modules/permissions";
+import { PublicUserService } from "@myoxus/core/modules/server";
 import { I18n } from "@myoxus/i18n";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -29,7 +30,11 @@ vi.mock("../mobile", () => ({
     open ? <div data-testid="config-modal">{children}</div> : null,
 }));
 
-import { MemberSelector, WorkspaceMemberPicker } from "./index";
+import {
+  MemberSelector,
+  MemberSelectorInline,
+  WorkspaceMemberPicker,
+} from "./index";
 
 const members = [
   {
@@ -53,6 +58,12 @@ const memberSearchService = {
   search: vi.fn(),
 };
 
+const publicUserService = {
+  isLoading$: vi.fn(() => Symbol("public-user-loading")),
+  publicUser$: vi.fn(() => Symbol("public-user")),
+  revalidate: vi.fn(),
+};
+
 function renderWithProvider(ui: ReactNode) {
   return render(<MyoxusUIProvider>{ui}</MyoxusUIProvider>);
 }
@@ -60,7 +71,9 @@ function renderWithProvider(ui: ReactNode) {
 describe("MemberSelector facade migration", () => {
   beforeEach(() => {
     vi.stubGlobal("BUILD_CONFIG", { isMobileEdition: false });
-    infraMocks.useService.mockReturnValue(memberSearchService);
+    infraMocks.useService.mockImplementation((service: unknown) =>
+      service === PublicUserService ? publicUserService : memberSearchService,
+    );
     infraMocks.useLiveData.mockImplementation((source) =>
       source === memberSearchService.result$ ? members : null,
     );
@@ -145,5 +158,65 @@ describe("MemberSelector facade migration", () => {
     );
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Backspace" });
     expect(onChange).toHaveBeenLastCalledWith([]);
+  });
+
+  test("WorkspaceMemberPicker uses localized empty state and localized pill remove label", () => {
+    infraMocks.useLiveData.mockImplementation((source) =>
+      source === memberSearchService.result$ ? [] : null,
+    );
+    const { container } = renderWithProvider(
+      <WorkspaceMemberPicker
+        selectedMembers={[members[0]!]}
+        onChange={vi.fn()}
+      />,
+    );
+
+    const expectedLabel = I18n["com.myoxus.common.remove-item"]({
+      item: "Alice",
+    });
+    const removeBtn = container.querySelector(
+      `button[aria-label="${expectedLabel}"]`,
+    );
+    expect(removeBtn).toBeTruthy();
+
+    fireEvent.focus(screen.getByRole("textbox"));
+    expect(
+      screen.getByText(
+        I18n[
+          "com.myoxus.settings.workspace.organization.members.user-search-empty"
+        ](),
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/no tags/i)).toBeNull();
+  });
+
+  test("single-select MemberSelector fires onSelectionComplete on deselect and MemberSelectorInline wraps placeholder in list item", () => {
+    const onChange = vi.fn();
+    const onSelectionComplete = vi.fn();
+    renderWithProvider(
+      <MemberSelector
+        selectionMode="single"
+        selected={["alice-id"]}
+        onChange={onChange}
+        onSelectionComplete={onSelectionComplete}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("menuitem", { name: /alice/i }));
+    expect(onChange).toHaveBeenCalledWith([]);
+    expect(onSelectionComplete).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    const { container } = renderWithProvider(
+      <MemberSelectorInline
+        selected={[]}
+        onChange={vi.fn()}
+        placeholder="Pick member"
+      />,
+    );
+    const listItem = container.querySelector(
+      "li[data-myoxus-ui-role='badge-list-item']",
+    );
+    expect(listItem?.textContent).toContain("Pick member");
   });
 });

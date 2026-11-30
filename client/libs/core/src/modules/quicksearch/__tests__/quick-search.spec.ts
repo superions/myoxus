@@ -9,15 +9,25 @@ import { useSource } from "../../../desktop/pages/workspace/search/use-search-re
 import { Observable, of, throwError } from "rxjs";
 import { describe, expect, type Mock, test, vi } from "vitest";
 
+vi.mock("@myoxus/i18n", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@myoxus/i18n")>();
+  return {
+    ...actual,
+    i18nTime: (value: unknown) => String(value),
+  };
+});
+
 import {
   CURATED_WORKSPACE_COMMAND_IDS,
   MyoxusCommandRegistry,
   registerMyoxusCommand,
 } from "../../../commands";
 import { DocsService } from "../../doc";
+import { WorkspaceDialogService } from "../../dialogs";
 import { DocDisplayMetaService } from "../../doc-display-meta";
 import { DocsSearchService } from "../../docs-search";
 import { GlobalContextService } from "../../global-context";
+import { JournalService } from "../../journal";
 import { WorkbenchService } from "../../workbench";
 import { WorkspaceLocalState, WorkspaceService } from "../../workspace";
 import type {
@@ -41,6 +51,8 @@ import {
   CreationQuickSearchSession,
   DocsQuickSearchSession,
   ExternalLinksQuickSearchSession,
+  JournalsQuickSearchSession,
+  LinksQuickSearchSession,
   RecentDocsQuickSearchSession,
   TagsQuickSearchSession,
 } from "../sources";
@@ -959,6 +971,7 @@ describe("CMDKQuickSearchService", () => {
       await vi.waitFor(() =>
         expect(notifyError).toHaveBeenCalledWith(
           expect.objectContaining({
+            title: expect.not.stringContaining("command:failure"),
             message: commandError.message,
           }),
         ),
@@ -966,5 +979,165 @@ describe("CMDKQuickSearchService", () => {
     } finally {
       notifyError.mockRestore();
     }
+  });
+
+  test("preserves edgeless mode on creation and routes favorite collections/tags (b3ba98709)", () => {
+    let submitResult: ((result: QuickSearchItem | null) => void) | undefined;
+    const show$ = new LiveData(false);
+    const show = vi.fn((_sessions, callback) => {
+      submitResult = callback;
+      show$.next(true);
+    });
+    const openDoc = vi.fn();
+    const openCollection = vi.fn();
+    const openTag = vi.fn();
+    const createDoc = vi.fn(() => ({ id: "new-edgeless-1" }));
+    const framework = new Framework();
+    for (const session of [
+      RecentTargetsQuickSearchSession,
+      FavoritesQuickSearchSession,
+      CollectionsQuickSearchSession,
+      CommandsQuickSearchSession,
+      CreationQuickSearchSession,
+      DocsQuickSearchSession,
+      DatabasesQuickSearchSession,
+      DatabaseRowsQuickSearchSession,
+      TagsQuickSearchSession,
+    ]) {
+      framework.entity(session as any, () => createSession([]) as any);
+    }
+    framework
+      .service(QuickSearchService, {
+        quickSearch: { hide: vi.fn(), show, show$ },
+      } as any)
+      .service(WorkbenchService, {
+        workbench: { openDoc, openCollection, openTag, open: vi.fn() },
+      } as any)
+      .service(DocsService, { createDoc } as any)
+      .service(WorkspaceService, { workspace: { flavour: "cloud" } } as any)
+      .service(CMDKQuickSearchService, [
+        QuickSearchService,
+        WorkbenchService,
+        DocsService,
+        WorkspaceService,
+      ]);
+
+    framework.provider().get(CMDKQuickSearchService).toggle();
+    submitResult?.({
+      id: "creation:create-edgeless",
+      source: "creation",
+      label: "Create edgeless",
+      payload: { mode: "edgeless", title: "Board" },
+    });
+    expect(createDoc).toHaveBeenCalledWith({
+      primaryMode: "edgeless",
+      title: "Board",
+    });
+    expect(openDoc).toHaveBeenCalledWith({
+      docId: "new-edgeless-1",
+      mode: "edgeless",
+    });
+
+    submitResult?.({
+      id: "favorite:collection:col-1",
+      source: "favorites",
+      label: "Collection",
+      payload: {
+        type: "collection",
+        collectionId: "col-1",
+        route: "/all?collection=col-1",
+      },
+    });
+    expect(openCollection).toHaveBeenCalledWith("col-1");
+
+    submitResult?.({
+      id: "favorite:tag:tag-1",
+      source: "favorites",
+      label: "Tag",
+      payload: { type: "tag", tagId: "tag-1", route: "/tag/tag-1" },
+    });
+    expect(openTag).toHaveBeenCalledWith("tag-1");
+  });
+});
+
+describe("JournalsQuickSearchSession & LinksQuickSearchSession", () => {
+  test("exposes journal:pick-a-date dialog trigger and localized date suggestions", async () => {
+    const close = vi.fn();
+    const open = vi.fn(
+      (_type: string, opts: { onSelect: (d: string) => void }) => {
+        queueMicrotask(() => opts.onSelect("2026-11-30"));
+        return "dlg-1";
+      },
+    );
+    const ensureJournalByDate = vi.fn((date: string) => ({
+      id: `journal-${date}`,
+    }));
+    const framework = new Framework();
+    framework
+      .service(JournalService, { ensureJournalByDate } as any)
+      .service(WorkspaceDialogService, { open, close } as any)
+      .service(DocDisplayMetaService, {
+        getJournalIcon: vi.fn(() => undefined),
+      } as any)
+      .entity(JournalsQuickSearchSession, [
+        JournalService,
+        WorkspaceDialogService,
+        DocDisplayMetaService,
+      ]);
+
+    const session = framework
+      .provider()
+      .createEntity(JournalsQuickSearchSession);
+    expect(session.items$.value.map((item) => item.id)).toEqual([
+      expect.stringMatching(/^journal:date-\d{4}-\d{2}-\d{2}$/),
+      "journal:pick-a-date",
+    ]);
+    const pickItem = session.items$.value.find(
+      (item) => item.id === "journal:pick-a-date",
+    )!;
+    const pickedId = await pickItem.payload.getDocId();
+    expect(pickedId).toBe("journal-2026-11-30");
+    expect(open).toHaveBeenCalledWith(
+      "date-selector",
+      expect.any(Object),
+      expect.any(Function),
+    );
+    expect(close).toHaveBeenCalledWith("dlg-1");
+
+    session.query("tomorrow");
+    expect(session.items$.value[0]?.id).toMatch(
+      /^journal:date-\d{4}-\d{2}-\d{2}$/,
+    );
+    expect(session.items$.value[1]?.id).toBe("journal:pick-a-date");
+  });
+
+  test("omits unregistered create commands and trashed workspace links", () => {
+    const creationSession = createEntity(CreationQuickSearchSession);
+    creationSession.query("Unregistered");
+    expect(creationSession.items$.value).toEqual([]);
+
+    const trashedDoc = {
+      id: "trashed-doc",
+      trash$: new LiveData(true),
+    };
+    const framework = new Framework();
+    framework
+      .service(WorkspaceService, { workspace: { id: "ws-1" } } as any)
+      .service(DocsService, {
+        list: { doc$: vi.fn(() => new LiveData(trashedDoc)) },
+      } as any)
+      .service(DocDisplayMetaService, {
+        getDocDisplayMeta: vi.fn(() => ({ title: "Trashed" })),
+      } as any)
+      .entity(LinksQuickSearchSession, [
+        WorkspaceService,
+        DocsService,
+        DocDisplayMetaService,
+      ]);
+    const linksSession = framework
+      .provider()
+      .createEntity(LinksQuickSearchSession);
+    linksSession.query(`${window.location.origin}/workspace/ws-1/trashed-doc`);
+    expect(linksSession.items$.value).toEqual([]);
   });
 });

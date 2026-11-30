@@ -18,7 +18,11 @@ import {
   downloadResourceWithUrl,
   resourceUrlToBlob,
 } from "../../../../utils/resource";
-import { GenericImagePreviewModal } from "./index";
+import {
+  computeViewportFitScale,
+  GenericImagePreviewModal,
+  ImagePreviewPeekView,
+} from "./lightbox";
 
 vi.mock("@myoxus/i18n", async (importActual) => {
   const actual = await importActual<Record<string, unknown>>();
@@ -202,5 +206,105 @@ describe("image preview facade lightbox", () => {
 
     fireEvent.click(rotateButton);
     expect(zoomArea.getAttribute("data-rotation-deg")).toBe("0");
+  });
+
+  test("resets scale button to 100% while fit-to-screen restores fitScale and swaps 90-degree fit dimensions", () => {
+    const origWidth = window.innerWidth;
+    const origHeight = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 1000,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 1000,
+    });
+
+    try {
+      // Wide 2000x500 image: at 0 deg fit = min(800/2000, 720/500) = 0.4;
+      // at 90 deg swapped fit = min(800/500, 720/2000) = 0.36.
+      expect(computeViewportFitScale(2000, 500, 0)).toBe(0.4);
+      expect(computeViewportFitScale(2000, 500, 90)).toBe(0.36);
+      expect(computeViewportFitScale(2000, 500, 270)).toBe(0.36);
+
+      renderImagePreviewModal();
+      const modal = screen.getByTestId("image-preview-modal");
+      // No opaque light background on the lightbox root (uses dark modal backdrop).
+      expect(modal.style.backgroundColor).toBe("");
+
+      const img = screen.getByTestId("image-content") as HTMLImageElement;
+      Object.defineProperty(img, "naturalWidth", {
+        configurable: true,
+        value: 2000,
+      });
+      Object.defineProperty(img, "naturalHeight", {
+        configurable: true,
+        value: 500,
+      });
+      fireEvent.load(img);
+      expect(screen.getByTestId("reset-scale-button").textContent).toBe("40%");
+
+      // Rotating 90 deg recomputes swapped fit scale (36%).
+      fireEvent.click(screen.getByTestId("rotate-image-button"));
+      expect(screen.getByTestId("reset-scale-button").textContent).toBe("36%");
+
+      // Clicking reset-scale-button sets actual 100% (1.0), NOT fitScale.
+      fireEvent.click(screen.getByTestId("reset-scale-button"));
+      expect(screen.getByTestId("reset-scale-button").textContent).toBe("100%");
+
+      // Mouse-wheel zoom in/out works.
+      fireEvent.wheel(window, { deltaY: -120 });
+      expect(screen.getByTestId("reset-scale-button").textContent).toBe("110%");
+
+      // Dragging pans the zoomed image.
+      fireEvent.mouseDown(img, { button: 0, clientX: 100, clientY: 100 });
+      fireEvent.mouseMove(window, { clientX: 145, clientY: 120 });
+      fireEvent.mouseUp(window);
+      expect(img.style.transform).toContain("translate(45px, 20px)");
+
+      // Fit-to-screen resets back to rotated fitScale (36%) and clears pan.
+      fireEvent.click(screen.getByTestId("fit-to-screen-button"));
+      expect(screen.getByTestId("reset-scale-button").textContent).toBe("36%");
+      expect(img.style.transform).not.toContain("translate(");
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: origWidth,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: origHeight,
+      });
+    }
+  });
+
+  test("keeps close button visible in ImagePreviewPeekView during loading and error states", () => {
+    const onClose = vi.fn();
+    const pendingBlob = new Promise<Blob | null>(() => {});
+    const fakeDoc = {
+      readonly: false,
+      slots: { blockUpdated: { subscribe: () => ({ unsubscribe: vi.fn() }) } },
+      getBlocksByFlavour: () => [
+        {
+          model: {
+            id: "img-1",
+            props: { sourceId: "blob-1", caption: "Loading image" },
+          },
+        },
+      ],
+      blobSync: { get: vi.fn(() => pendingBlob) },
+      deleteBlock: vi.fn(),
+    } as unknown as Parameters<typeof ImagePreviewPeekView>[0]["doc"];
+
+    render(
+      <MyoxusUIProvider>
+        <ImagePreviewPeekView doc={fakeDoc} blockId="img-1" onClose={onClose} />
+      </MyoxusUIProvider>,
+    );
+
+    const closeBtn = screen.getByTestId("image-preview-close-button");
+    expect(closeBtn).toBeTruthy();
+    fireEvent.click(closeBtn);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

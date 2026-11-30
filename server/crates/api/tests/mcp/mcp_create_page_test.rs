@@ -97,6 +97,7 @@ fn document_read_router_with_hub(
     key_service: myoxus_application::api_key::ApiKeyService::new(Arc::new(
       myoxus_infrastructure::api_key::SqlxApiKeyStore::new(pool.clone()),
     )),
+    oauth_store: None,
     tool_state,
     subscriptions: hub,
     availability: Arc::new(myoxus_mcp::router::StaticMcpAvailability(true)),

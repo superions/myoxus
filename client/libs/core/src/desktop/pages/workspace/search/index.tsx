@@ -291,6 +291,12 @@ export const Component = () => {
                       placeholder={t["com.myoxus.common.search"]()}
                       value={input}
                       onChange={setInput}
+                      onClear={() => {
+                        setInput("");
+                        workbench.open(getSearchResultsPath(""), {
+                          at: "active",
+                        });
+                      }}
                     />
                     <Button type="submit" variant="primary">
                       {t["com.myoxus.common.search"]()}
@@ -395,7 +401,9 @@ export const Component = () => {
                   {!group.state.loading &&
                   !group.state.error &&
                   !group.state.items.length ? (
-                    <EmptyState title={t["com.myoxus.cmdk.no-results"]()} />
+                    <MyoxusText tone="secondary" typographySlot="body-small">
+                      {t["com.myoxus.cmdk.no-results"]()}
+                    </MyoxusText>
                   ) : null}
                   {group.state.items.length > 0 ? (
                     <Box component="nav" aria-label={group.title}>

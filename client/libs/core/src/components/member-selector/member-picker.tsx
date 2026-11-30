@@ -179,9 +179,11 @@ export function MemberSelector({
       onChange(selected.filter((item) => item !== member.id));
     } else if (selectionMode === "single") {
       onChange([member.id]);
-      onSelectionComplete?.();
     } else {
       onChange([...selected, member.id]);
+    }
+    if (selectionMode === "single") {
+      onSelectionComplete?.();
     }
     setQuery("");
     runSearch("");
@@ -224,14 +226,16 @@ export function MemberSelector({
           </BadgeListItem>
         </InlineMemberList>
       )}
-      renderOptions={(focusedOption, onPicked) =>
+      renderOptions={(focusedOption, onPicked, onHoverOption) =>
         results.length === 0 ? (
           <MyoxusText
             component="div"
             tone="secondary"
             typographySlot="body-small"
           >
-            Nothing here yet
+            {t[
+              "com.myoxus.settings.workspace.organization.members.user-search-empty"
+            ]()}
           </MyoxusText>
         ) : (
           results.map((member, idx) => (
@@ -243,6 +247,7 @@ export function MemberSelector({
               data-focused={focusedOption === idx}
               data-member-id={member.id}
               data-member-name={member.name}
+              data-option-index={idx}
               data-testid="tag-selector-item"
               closeMenuOnClick={
                 selectionMode === "single" && onSelectionComplete
@@ -260,6 +265,7 @@ export function MemberSelector({
                 toggle(member);
                 onPicked();
               }}
+              onMouseEnter={() => onHoverOption(idx)}
             >
               {member.name}
             </MenuItem>
@@ -294,7 +300,15 @@ export function MemberSelectorInline({
   };
   const trigger = isEmpty ? (
     <BadgeList {...triggerProps} grow>
-      {placeholder}
+      <BadgeListItem grow>
+        <MyoxusText
+          component="span"
+          tone="secondary"
+          typographySlot="body-small"
+        >
+          {placeholder}
+        </MyoxusText>
+      </BadgeListItem>
     </BadgeList>
   ) : (
     <InlineMemberList {...triggerProps} members={selected} />
@@ -417,17 +431,25 @@ export function WorkspaceMemberPicker({
           }
         >
           <Pill.Group>
-            {selectedMembers.map((member) => (
-              <Pill
-                key={member.id}
-                withRemoveButton={!disabled}
-                onRemove={() =>
-                  onChange(selectedMembers.filter((m) => m.id !== member.id))
-                }
-              >
-                {member.name || member.email || t["Unknown User"]()}
-              </Pill>
-            ))}
+            {selectedMembers.map((member) => {
+              const label = member.name || member.email || t["Unknown User"]();
+              return (
+                <Pill
+                  key={member.id}
+                  removeButtonProps={{
+                    "aria-label": t["com.myoxus.common.remove-item"]({
+                      item: label,
+                    }),
+                  }}
+                  withRemoveButton={!disabled}
+                  onRemove={() =>
+                    onChange(selectedMembers.filter((m) => m.id !== member.id))
+                  }
+                >
+                  {label}
+                </Pill>
+              );
+            })}
             <CommandCombobox.EventsTarget>
               <PillsInput.Field
                 aria-label={fieldPlaceholder}
@@ -472,7 +494,10 @@ export function WorkspaceMemberPicker({
             </Group>
           ) : options.length === 0 ? (
             <CommandCombobox.Empty>
-              {emptyText ?? t["com.myoxus.rootAppSidebar.tags.empty"]()}
+              {emptyText ??
+                t[
+                  "com.myoxus.settings.workspace.organization.members.user-search-empty"
+                ]()}
             </CommandCombobox.Empty>
           ) : (
             options.map((member) => (

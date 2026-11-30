@@ -160,6 +160,28 @@ impl SqlxRetentionRepository {
           .execute(&self.pool)
           .await
         }
+        RetentionOperation::McpOAuthAuthorizationRequests => {
+          sqlx::query(
+            "DELETE FROM mcp_oauth_authorization_requests \
+             WHERE id IN (SELECT id FROM mcp_oauth_authorization_requests WHERE expires_at < NOW() LIMIT $1)",
+          )
+          .bind(BATCH_LIMIT)
+          .execute(&self.pool)
+          .await
+        }
+        RetentionOperation::McpOAuthGrants => {
+          // Delete through `api_keys` so PostgreSQL cascades `mcp_oauth_grants`
+          // and `mcp_oauth_refresh_tokens` in the same statement without ever
+          // leaving an orphaned key or touching manual API keys.
+          sqlx::query(
+            "DELETE FROM api_keys \
+             WHERE id IN (SELECT api_key_id FROM mcp_oauth_grants \
+               WHERE family_expires_at < NOW() OR revoked_at IS NOT NULL LIMIT $1)",
+          )
+          .bind(BATCH_LIMIT)
+          .execute(&self.pool)
+          .await
+        }
       }
       .map_err(|error| AuthError::Storage(error.to_string()))?;
       let affected = result.rows_affected();
@@ -181,6 +203,8 @@ enum RetentionOperation {
   RegisteredOccurrences,
   MergedDocumentUpdates,
   OrphanedSessionLinks,
+  McpOAuthAuthorizationRequests,
+  McpOAuthGrants,
 }
 
 #[async_trait]
@@ -215,5 +239,11 @@ impl RetentionRepository for SqlxRetentionRepository {
 
   async fn clean_orphaned_session_links(&self) -> AuthResult<u64> {
     self.drain(RetentionOperation::OrphanedSessionLinks).await
+  }
+
+  async fn clean_expired_mcp_oauth(&self) -> AuthResult<u64> {
+    let requests = self.drain(RetentionOperation::McpOAuthAuthorizationRequests).await?;
+    let grants = self.drain(RetentionOperation::McpOAuthGrants).await?;
+    Ok(requests + grants)
   }
 }

@@ -1,81 +1,127 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { DocumentExcerptDocument } from "@myoxus/ui-facade";
+
 import type { Server } from "../../modules/server/entities/server";
 import type { ServerConfig } from "../../modules/server/types";
 
-export type PagePreviewResult =
+export type PagePreviewExcerptResult =
   | {
       state: "ready";
-      blob: Blob;
+      excerpt: DocumentExcerptDocument;
       revision: string | null;
-      contentHeight: number;
-      partial: boolean | null;
-      truncated: boolean | null;
     }
   | { state: "empty" | "unsupported" | "failed" | "unavailable" };
 
-type WaitingRequest = { start: () => void; cancel: () => void };
-type RequestQueue = {
-  active: number;
-  limit: number;
-  waiting: WaitingRequest[];
+type RawExcerptBatchItem = {
+  status?: unknown;
+  revision?: unknown;
+  excerpt?: unknown;
 };
-const queues = new WeakMap<Server, RequestQueue>();
 
-function previewDimension(
-  value: string | null,
-  maximum: number,
-): number | null {
-  if (value === null || !/^[1-9]\d*$/.test(value)) return null;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed <= maximum ? parsed : null;
+type RawExcerptBatchResponse = {
+  items?: Record<string, RawExcerptBatchItem>;
+};
+
+const MAX_BATCH_SIZE = 64;
+const BATCH_COALESCE_MS = 12;
+const MAX_CLIENT_CACHE_ENTRIES = 500;
+
+type Waiter = {
+  signal: AbortSignal;
+  resolve: (result: PagePreviewExcerptResult) => void;
+  reject: (reason: unknown) => void;
+  onAbort: () => void;
+};
+
+type PendingBatch = {
+  timer: ReturnType<typeof setTimeout> | null;
+  policy: NonNullable<ServerConfig["preview"]>;
+  docWaiters: Map<string, Set<Waiter>>;
+};
+
+const serverBatches = new WeakMap<Server, Map<string, PendingBatch>>();
+const clientExcerptCaches = new WeakMap<
+  Server,
+  Map<string, PagePreviewExcerptResult>
+>();
+
+export function buildPreviewExcerptCacheKey(parts: {
+  accountId: string;
+  workspaceId: string;
+  docId: string;
+  updatedAt: number | null | undefined;
+  revision: number;
+}): string {
+  return `${parts.accountId}\0${parts.workspaceId}\0${parts.docId}\0${parts.updatedAt ?? ""}\0${parts.revision}`;
 }
 
-function previewStatus(value: string | null): boolean | null {
-  return value === "true" ? true : value === "false" ? false : null;
-}
-
-function drain(queue: RequestQueue) {
-  while (queue.active < queue.limit && queue.waiting.length) {
-    queue.waiting.shift()!.start();
-  }
-}
-
-// A server-scoped queue bounds visible-card bursts. Aborted cards leave the
-// waiting queue immediately; active requests keep their slot until fetch exits.
-function admitted<T>(
+export function getCachedPagePreviewExcerpt(
   server: Server,
-  limit: number,
-  signal: AbortSignal,
-  work: () => Promise<T>,
-): Promise<T> {
-  signal.throwIfAborted();
-  const queue = queues.get(server) ?? { active: 0, limit, waiting: [] };
-  queue.limit = limit;
-  queues.set(server, queue);
-  return new Promise<T>((resolve, reject) => {
-    const request: WaitingRequest = {
-      cancel() {
-        const index = queue.waiting.indexOf(request);
-        if (index !== -1) queue.waiting.splice(index, 1);
-        signal.removeEventListener("abort", request.cancel);
-        reject(signal.reason);
-      },
-      start() {
-        signal.removeEventListener("abort", request.cancel);
-        queue.active++;
-        void work()
-          .then(resolve, reject)
-          .finally(() => {
-            queue.active--;
-            drain(queue);
-          });
-      },
-    };
-    signal.addEventListener("abort", request.cancel, { once: true });
-    queue.waiting.push(request);
-    drain(queue);
-  });
+  cacheKey: string,
+): PagePreviewExcerptResult | undefined {
+  const cache = clientExcerptCaches.get(server);
+  if (!cache) return undefined;
+  const hit = cache.get(cacheKey);
+  if (!hit) return undefined;
+  // Promote to MRU.
+  cache.delete(cacheKey);
+  cache.set(cacheKey, hit);
+  return hit;
+}
+
+export function setCachedPagePreviewExcerpt(
+  server: Server,
+  cacheKey: string,
+  result: PagePreviewExcerptResult,
+): void {
+  if (result.state === "failed") return;
+  let cache = clientExcerptCaches.get(server);
+  if (!cache) {
+    cache = new Map();
+    clientExcerptCaches.set(server, cache);
+  }
+  if (cache.has(cacheKey)) {
+    cache.delete(cacheKey);
+  } else if (cache.size >= MAX_CLIENT_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(cacheKey, result);
+}
+
+function isExcerptDocument(value: unknown): value is DocumentExcerptDocument {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.title === "string" &&
+    Array.isArray(candidate.blocks) &&
+    typeof candidate.partial === "boolean" &&
+    typeof candidate.truncated === "boolean"
+  );
+}
+
+function parseBatchItem(
+  item: RawExcerptBatchItem | undefined,
+): PagePreviewExcerptResult {
+  if (!item || typeof item !== "object") return { state: "failed" };
+  switch (item.status) {
+    case "ready":
+      if (!isExcerptDocument(item.excerpt)) return { state: "failed" };
+      return {
+        state: "ready",
+        excerpt: item.excerpt,
+        revision: typeof item.revision === "string" ? item.revision : null,
+      };
+    case "empty":
+      return { state: "empty" };
+    case "unsupported":
+      return { state: "unsupported" };
+    case "unavailable":
+      return { state: "unavailable" };
+    default:
+      return { state: "failed" };
+  }
 }
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {
@@ -93,108 +139,209 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function requestPagePreview(
+async function fetchExcerptBatch(
+  server: Server,
+  workspaceId: string,
+  docIds: string[],
+  policy: NonNullable<ServerConfig["preview"]>,
+  signal: AbortSignal,
+): Promise<Map<string, PagePreviewExcerptResult>> {
+  const timeout = new AbortController();
+  const timer = setTimeout(
+    () => timeout.abort(new Error("Preview timed out")),
+    policy.requestTimeoutMs,
+  );
+  const operationSignal = AbortSignal.any([signal, timeout.signal]);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const response = await server.fetch(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/docs/preview-excerpts`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ docIds }),
+          signal: operationSignal,
+          credentials: "include",
+          cache: "no-store",
+          timeout: 0,
+          throwOnHttpError: false,
+        },
+      );
+      if ([401, 403, 404].includes(response.status)) {
+        return new Map(docIds.map((id) => [id, { state: "unavailable" }]));
+      }
+      if (response.ok) {
+        const body = (await response.json()) as RawExcerptBatchResponse;
+        const rawItems =
+          body && typeof body === "object" && body.items ? body.items : {};
+        return new Map(docIds.map((id) => [id, parseBatchItem(rawItems[id])]));
+      }
+      if (
+        ![409, 429, 503].includes(response.status) ||
+        attempt >= policy.retryCount
+      ) {
+        return new Map(docIds.map((id) => [id, { state: "failed" }]));
+      }
+      const seconds = Number(response.headers.get("retry-after") ?? 0);
+      await delay(
+        Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0,
+        operationSignal,
+      );
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function dispatchChunk(
+  server: Server,
+  workspaceId: string,
+  entries: Array<[string, Set<Waiter>]>,
+  policy: NonNullable<ServerConfig["preview"]>,
+) {
+  const docIds = entries.map(([docId]) => docId);
+  const batchController = new AbortController();
+  const activeWaiters = new Set<Waiter>();
+
+  for (const [, waiters] of entries) {
+    for (const waiter of waiters) {
+      waiter.signal.removeEventListener("abort", waiter.onAbort);
+      if (waiter.signal.aborted) {
+        waiters.delete(waiter);
+        waiter.reject(waiter.signal.reason);
+        continue;
+      }
+      activeWaiters.add(waiter);
+      const onFlightAbort = () => {
+        activeWaiters.delete(waiter);
+        waiters.delete(waiter);
+        waiter.reject(waiter.signal.reason);
+        if (activeWaiters.size === 0) {
+          batchController.abort(waiter.signal.reason);
+        }
+      };
+      waiter.onAbort = onFlightAbort;
+      waiter.signal.addEventListener("abort", onFlightAbort, { once: true });
+    }
+  }
+
+  if (activeWaiters.size === 0) return;
+
+  void fetchExcerptBatch(
+    server,
+    workspaceId,
+    docIds,
+    policy,
+    batchController.signal,
+  ).then(
+    (results) => {
+      for (const [docId, waiters] of entries) {
+        const result = results.get(docId) ?? { state: "failed" as const };
+        for (const waiter of waiters) {
+          waiter.signal.removeEventListener("abort", waiter.onAbort);
+          if (!waiter.signal.aborted) {
+            waiter.resolve(result);
+          }
+        }
+      }
+    },
+    (error: unknown) => {
+      for (const [, waiters] of entries) {
+        for (const waiter of waiters) {
+          waiter.signal.removeEventListener("abort", waiter.onAbort);
+          if (!waiter.signal.aborted) {
+            waiter.reject(error);
+          }
+        }
+      }
+    },
+  );
+}
+
+function flushBatch(server: Server, workspaceId: string, batch: PendingBatch) {
+  if (batch.timer !== null) {
+    clearTimeout(batch.timer);
+    batch.timer = null;
+  }
+  const entries = [...batch.docWaiters.entries()].filter(
+    ([, waiters]) => waiters.size > 0,
+  );
+  batch.docWaiters.clear();
+  if (entries.length === 0) return;
+
+  for (let offset = 0; offset < entries.length; offset += MAX_BATCH_SIZE) {
+    dispatchChunk(
+      server,
+      workspaceId,
+      entries.slice(offset, offset + MAX_BATCH_SIZE),
+      batch.policy,
+    );
+  }
+}
+
+/**
+ * Coalesces visible document preview requests within a short frame window into
+ * one batched POST to `/api/workspaces/{workspaceId}/docs/preview-excerpts`.
+ */
+export function requestPagePreviewExcerpt(
   server: Server,
   workspaceId: string,
   docId: string,
   policy: NonNullable<ServerConfig["preview"]>,
   signal: AbortSignal,
-  colorScheme: "light" | "dark",
-): Promise<PagePreviewResult> {
+): Promise<PagePreviewExcerptResult> {
   if (
-    !Number.isSafeInteger(policy.maxConcurrentRequests) ||
-    policy.maxConcurrentRequests <= 0 ||
     !Number.isSafeInteger(policy.retryCount) ||
     policy.retryCount < 0 ||
     !Number.isSafeInteger(policy.requestTimeoutMs) ||
     policy.requestTimeoutMs <= 0
   ) {
-    return { state: "failed" };
+    return Promise.resolve({ state: "failed" });
   }
-  return admitted<PagePreviewResult>(
-    server,
-    policy.maxConcurrentRequests,
-    signal,
-    async () => {
-      // Queueing is backpressure, not a running request. Each admitted fetch
-      // gets the configured budget, including retries and body consumption;
-      // card cancellation still removes waiting work immediately.
-      const timeout = new AbortController();
-      const timer = setTimeout(
-        () => timeout.abort(new Error("Preview timed out")),
-        policy.requestTimeoutMs,
-      );
-      const operationSignal = AbortSignal.any([signal, timeout.signal]);
-      try {
-        for (let attempt = 0; ; attempt++) {
-          const response = await server.fetch(
-            `/api/workspaces/${encodeURIComponent(workspaceId)}/docs/${encodeURIComponent(docId)}/preview?${new URLSearchParams({ colorScheme })}`,
-            {
-              signal: operationSignal,
-              credentials: "include",
-              // The browser merges an authorized 304 with its retained body.
-              cache: "no-cache",
-              timeout: 0,
-              throwOnHttpError: false,
-            },
-          );
-          if (response.status === 204) return { state: "empty" };
-          if ([401, 403, 404].includes(response.status))
-            return { state: "unavailable" };
-          if (response.ok) {
-            if (
-              response.headers.get("content-type")?.split(";")[0] !==
-              "image/svg+xml"
-            ) {
-              return { state: "failed" };
-            }
-            return {
-              state: "ready",
-              blob: await response.blob(),
-              revision: response.headers.get("x-doc-revision"),
-              contentHeight:
-                previewDimension(
-                  response.headers.get("x-preview-content-height"),
-                  previewDimension(
-                    response.headers.get("x-preview-height"),
-                    400,
-                  ) ?? 400,
-                ) ?? 400,
-              partial: previewStatus(response.headers.get("x-preview-partial")),
-              truncated: previewStatus(
-                response.headers.get("x-preview-truncated"),
-              ),
-            };
-          }
-          if (
-            response.status === 422 &&
-            response.headers.get("content-type")?.includes("application/json")
-          ) {
-            const body: unknown = await response.json();
-            if (
-              body &&
-              typeof body === "object" &&
-              "code" in body &&
-              body.code === "unsupported_mode"
-            ) {
-              return { state: "unsupported" };
-            }
-          }
-          if (
-            ![409, 429, 503].includes(response.status) ||
-            attempt >= policy.retryCount
-          ) {
-            return { state: "failed" };
-          }
-          const seconds = Number(response.headers.get("retry-after") ?? 0);
-          await delay(
-            Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0,
-            operationSignal,
-          );
+  if (signal.aborted) {
+    return Promise.reject(signal.reason);
+  }
+
+  let byWorkspace = serverBatches.get(server);
+  if (!byWorkspace) {
+    byWorkspace = new Map();
+    serverBatches.set(server, byWorkspace);
+  }
+  let batch = byWorkspace.get(workspaceId);
+  if (!batch) {
+    batch = { timer: null, policy, docWaiters: new Map() };
+    byWorkspace.set(workspaceId, batch);
+  }
+  batch.policy = policy;
+
+  return new Promise<PagePreviewExcerptResult>((resolve, reject) => {
+    let waiters = batch.docWaiters.get(docId);
+    if (!waiters) {
+      waiters = new Set();
+      batch.docWaiters.set(docId, waiters);
+    }
+    const waiter: Waiter = {
+      signal,
+      resolve,
+      reject,
+      onAbort() {
+        waiters?.delete(waiter);
+        if (waiters && waiters.size === 0) {
+          batch.docWaiters.delete(docId);
         }
-      } finally {
-        clearTimeout(timer);
-      }
-    },
-  );
+        reject(signal.reason);
+      },
+    };
+    waiters.add(waiter);
+    signal.addEventListener("abort", waiter.onAbort, { once: true });
+
+    if (batch.docWaiters.size >= MAX_BATCH_SIZE) {
+      flushBatch(server, workspaceId, batch);
+    } else if (batch.timer === null) {
+      batch.timer = setTimeout(
+        () => flushBatch(server, workspaceId, batch),
+        BATCH_COALESCE_MS,
+      );
+    }
+  });
 }

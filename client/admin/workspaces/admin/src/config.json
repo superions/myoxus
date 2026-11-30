@@ -419,6 +419,9 @@
   "mcp": {
     "enabled": {
       "desc": "admin.config.mcp.enabled.desc"
+    },
+    "oauth.enabled": {
+      "desc": "admin.config.mcp.oauth.enabled.desc"
     }
   },
   "metrics": {

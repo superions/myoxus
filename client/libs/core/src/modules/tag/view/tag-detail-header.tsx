@@ -12,8 +12,10 @@ import { useI18n } from "@myoxus/i18n";
 import { MoreHorizontalIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
+  ColorSwatch,
   Group,
   IconButton,
+  MyoxusText,
   WorkbenchHeaderContextPath,
   WorkbenchHeaderFrame,
 } from "@myoxus/ui-facade";
@@ -92,7 +94,22 @@ export const TagDetailHeader = ({
         ) : undefined
       }
       title={
-        <WorkbenchHeaderContextPath current={title} parents={[t["Tags"]()]} />
+        <WorkbenchHeaderContextPath
+          current={
+            <Group align="center" gap="xs" miw={0} wrap="nowrap">
+              <ColorSwatch
+                data-myoxus-ui-role="tag-detail-header-color"
+                shape="circle"
+                size="var(--mantine-spacing-xs)"
+                tagColorRole={color ?? "tag.grey"}
+              />
+              <MyoxusText component="span" truncate typographySlot="body">
+                {title}
+              </MyoxusText>
+            </Group>
+          }
+          parents={[t["Tags"]()]}
+        />
       }
     />
   );

@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { QuickSearchItem } from "../contracts";
-import { CMDK, QuickSearchModal } from "../palette-views";
+import { buildGroupSections, CMDK, QuickSearchModal } from "../palette-views";
 
 vi.mock("@myoxus/i18n", async (importActual) => {
   const actual = await importActual<Record<string, unknown>>();
@@ -248,6 +248,182 @@ describe("CMDK quicksearch listbox", () => {
     );
 
     expect(screen.getByText("com.myoxus.cmdk.no-results")).toBeTruthy();
+  });
+
+  test("never auto-selects creation on zero search hits even after loading finishes (0a78a8036)", () => {
+    const onSubmit = vi.fn();
+    const creation = {
+      id: "creation:create-page",
+      source: "creation",
+      group: { id: "creation", label: "Create", score: -1 },
+      label: 'Create "nonexistent"',
+    };
+    renderQuickSearch(
+      <CMDK
+        query="nonexistent"
+        placeholder="Search commands"
+        loading={false}
+        groups={[
+          {
+            group: { id: "creation", label: "Create", score: -1 },
+            items: [creation],
+          },
+        ]}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    const root = screen.getByTestId("cmdk-quick-search");
+    expect(
+      screen
+        .getByRole("option", { name: /Create/ })
+        .getAttribute("aria-selected"),
+    ).toBe("false");
+    fireEvent.keyDown(root, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(root, { key: "ArrowDown" });
+    expect(
+      screen
+        .getByRole("option", { name: /Create/ })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+    fireEvent.keyDown(root, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(creation);
+  });
+
+  test("preserves manual arrow selection when async search groups arrive (0a78a8036)", () => {
+    const onSubmit = vi.fn();
+    const docA: QuickSearchItem = {
+      id: "doc:a",
+      source: "docs",
+      label: "Doc A",
+    };
+    const docB: QuickSearchItem = {
+      id: "doc:b",
+      source: "docs",
+      label: "Doc B",
+    };
+    const dbHit: QuickSearchItem = {
+      id: "db:1",
+      source: "databases",
+      label: "Database 1",
+    };
+
+    const view = renderQuickSearch(
+      <CMDK
+        query="doc"
+        placeholder="Search commands"
+        groups={[
+          {
+            group: { id: "docs", label: "Docs", score: 20 },
+            items: [docA, docB],
+          },
+        ]}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    const root = screen.getByTestId("cmdk-quick-search");
+    fireEvent.keyDown(root, { key: "ArrowDown" });
+    expect(
+      screen
+        .getByRole("option", { name: /Doc B/ })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+
+    view.rerender(
+      <MyoxusUIProvider>
+        <CMDK
+          query="doc"
+          placeholder="Search commands"
+          groups={[
+            {
+              group: { id: "docs", label: "Docs", score: 20 },
+              items: [docA, docB],
+            },
+            {
+              group: { id: "databases", label: "Databases", score: 18 },
+              items: [dbHit],
+            },
+          ]}
+          onSubmit={onSubmit}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      screen
+        .getByRole("option", { name: /Doc B/ })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+
+  test("ranks QUICK ACTIONS above RECENT and sorts items within each group by score", () => {
+    const sections = buildGroupSections(
+      [
+        {
+          id: "recent-1",
+          source: "recent-target",
+          group: { id: "recent-targets", label: "Recent", score: 20 },
+          label: "Recent doc",
+          score: 5,
+        },
+        {
+          id: "action-low",
+          source: "commands",
+          group: { id: "quick-actions", label: "Quick actions", score: 30 },
+          label: "Second action",
+          score: 1,
+        },
+        {
+          id: "action-high",
+          source: "commands",
+          group: { id: "quick-actions", label: "Quick actions", score: 30 },
+          label: "First action",
+          score: 10,
+        },
+      ],
+      [],
+    );
+
+    expect(sections.map((s) => s.group?.id)).toEqual([
+      "quick-actions",
+      "recent-targets",
+    ]);
+    expect(sections[0]?.items.map((item) => item.id)).toEqual([
+      "action-high",
+      "action-low",
+    ]);
+  });
+
+  test("highlights query matches in plain document titles and truncates long prefixes", () => {
+    const longPrefix =
+      "An intentionally long leading context snippet before the actual Wiki architecture reference appears here";
+    renderQuickSearch(
+      <CMDK
+        query="Wiki"
+        placeholder="Search commands"
+        groups={[
+          {
+            group: { id: "docs", label: "Docs", score: 20 },
+            items: [
+              {
+                id: "doc:wiki",
+                source: "docs",
+                label: { title: "Team Wiki Handbook", subTitle: longPrefix },
+              },
+            ],
+          },
+        ]}
+      />,
+    );
+
+    const marks = Array.from(document.querySelectorAll("mark")).map(
+      (node) => node.textContent,
+    );
+    expect(marks).toEqual(["Wiki", "Wiki"]);
+    expect(screen.getByTestId("cmdk-label").textContent).toContain("...");
   });
 });
 

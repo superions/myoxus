@@ -10,7 +10,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { DocService } from "../../modules/doc";
 import { JournalService } from "../../modules/journal";
 import { WorkbenchService } from "../../modules/workbench";
-import { JournalValue } from "./controls";
+import { JournalValue, TextFilterValue } from "./controls";
 
 vi.mock("@myoxus/i18n", async (importActual) => {
   const actual = await importActual<Record<string, unknown>>();
@@ -142,5 +142,41 @@ describe("JournalValue", () => {
 
     expect(third.setJournalDate).not.toHaveBeenCalled();
     expect(third.removeJournalDate).not.toHaveBeenCalled();
+  });
+
+  test("TextFilterValue commits on Enter and reverts draft on Escape", () => {
+    const onChange = vi.fn();
+    const onDraftCompleted = vi.fn();
+
+    render(
+      <MyoxusUIProvider>
+        <TextFilterValue
+          filter={{
+            type: "property",
+            key: "prop-text",
+            method: "is",
+            value: "initial",
+          }}
+          isDraft
+          onChange={onChange}
+          onDraftCompleted={onDraftCompleted}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "aborted" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onDraftCompleted).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText("initial"));
+    const reopened = screen.getByRole("textbox") as HTMLInputElement;
+    expect(reopened.value).toBe("initial");
+    fireEvent.change(reopened, { target: { value: "committed" } });
+    fireEvent.keyDown(reopened, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ value: "committed" }),
+    );
   });
 });

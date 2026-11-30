@@ -44,9 +44,14 @@ export function getPreviewThemeExtension(framework: FrameworkProvider) {
             ? ColorScheme.Dark
             : ColorScheme.Light;
         });
+      const initialScheme =
+        typeof document !== "undefined" &&
+        document.documentElement.dataset.theme === ColorScheme.Dark
+          ? ColorScheme.Dark
+          : ColorScheme.Light;
       const { signal, cleanup } = createSignalFromObservable<ColorScheme>(
         theme$,
-        ColorScheme.Light,
+        initialScheme,
       );
       this.theme = signal;
       this.disposables.push(cleanup);

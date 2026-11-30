@@ -112,7 +112,11 @@ export function NotificationButton(props: { compact?: boolean }) {
 
   const dropdown = (
     <UI.Menu
-      contentOptions={{ panelPadding: "none", side: "right" }}
+      contentOptions={{
+        align: "start",
+        panelPadding: "none",
+        side: isCompact ? "bottom" : "right",
+      }}
       items={<NotificationList onOpenInbox={goToInbox} />}
       rootOptions={{ onOpenChange: togglePopover, open: popoverOpen }}
     >

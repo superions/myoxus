@@ -29,13 +29,16 @@ import {
   Dropzone,
   Group,
   IconButton,
-  IconButtonGroup,
-  MyoxusLoader,
+  MediaPreviewFrame,
+  MediaPreviewIcon,
+  MediaPreviewImage,
   MyoxusText,
   notify,
-  Paper,
   Stack,
+  SurfaceListAction,
 } from "@myoxus/ui-facade";
+import { formatByteSize } from "@virgultum/core/primitives/utils";
+import { getAttachmentFileIconRC } from "@virgultum/editor/components/icons";
 import { type DocSnapshot, nanoid, type Store } from "@virgultum/editor/store";
 import { isValidUrl, openFilesWith } from "@virgultum/editor/shared/utils";
 import {
@@ -77,6 +80,7 @@ export interface CommentEditorProps {
     attachmentId: string,
     file: File,
   ) => Promise<string>;
+  readonly onChange?: (snapshot: DocSnapshot) => void;
   readonly onCommit?: () => void;
   readonly onCancel?: () => void;
 }
@@ -94,10 +98,13 @@ function isImageAttachment(attachment: CommentAttachment): boolean {
 
 function useResolvedCommentStore(
   snapshotHelper: SnapshotHelper,
-  providedDoc?: Store,
-  defaultSnapshot?: DocSnapshot,
+  providedDoc: Store | undefined,
+  defaultSnapshot: DocSnapshot | undefined,
+  readonly: boolean,
 ): Store | null {
   const [resolved, setResolved] = useState<Store | null>(providedDoc ?? null);
+  const readonlyRef = useRef(readonly);
+  readonlyRef.current = readonly;
 
   useEffect(() => {
     if (providedDoc) {
@@ -114,6 +121,9 @@ function useResolvedCommentStore(
       .createStore(defaultSnapshot)
       .then((store) => {
         if (!cancelled) {
+          if (store) {
+            store.readonly = readonlyRef.current;
+          }
           setResolved(store ?? null);
         }
       })
@@ -128,6 +138,12 @@ function useResolvedCommentStore(
       cancelled = true;
     };
   }, [defaultSnapshot, providedDoc, snapshotHelper]);
+
+  useEffect(() => {
+    if (!providedDoc && resolved) {
+      resolved.readonly = readonly;
+    }
+  }, [providedDoc, readonly, resolved]);
 
   return resolved;
 }
@@ -148,6 +164,7 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
       attachments = [],
       onAttachmentsChange,
       uploadCommentAttachment,
+      onChange,
       onCommit,
       onCancel,
     },
@@ -160,8 +177,10 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
       snapshotHelper,
       providedDoc,
       defaultSnapshot,
+      readonly,
     );
 
+    const composerRootRef = useRef<HTMLDivElement | null>(null);
     const surfaceRef = useRef<CommentPageSurfaceHandle | null>(null);
     const [empty, setEmpty] = useState<boolean>(() =>
       activeDoc ? snapshotHelper.isDocEmpty(activeDoc) : true,
@@ -177,6 +196,8 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
     attachmentsRef.current = attachments;
     const onAttachmentsChangeRef = useRef(onAttachmentsChange);
     onAttachmentsChangeRef.current = onAttachmentsChange;
+    const onChangeRef = useRef(onChange);
+    onChangeRef.current = onChange;
     const pendingBlobUrlsRef = useRef<Map<string, string>>(new Map());
     const mountedRef = useRef(true);
 
@@ -199,6 +220,7 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
     useEffect(() => {
       if (!autoFocus || readonly || !activeDoc) return;
       const raf = requestAnimationFrame(() => {
+        composerRootRef.current?.scrollIntoView?.({ block: "nearest" });
         surfaceRef.current?.focusLastTextEnd();
       });
       return () => cancelAnimationFrame(raf);
@@ -210,6 +232,12 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
         return;
       }
       setEmpty(snapshotHelper.isDocEmpty(activeDoc));
+      if (onChangeRef.current) {
+        const snapshot = snapshotHelper.getSnapshot(activeDoc);
+        if (snapshot) {
+          onChangeRef.current(snapshot);
+        }
+      }
     }, [activeDoc, snapshotHelper]);
 
     useImperativeHandle(
@@ -379,14 +407,31 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
     const handleKeyDown = useCallback(
       (event: KeyboardEvent<HTMLDivElement>) => {
         if (readonly) return;
-        if (event.key === "Escape" && !mentionPickerOpen && !linkPopoverOpen) {
+        if (event.key === "Escape") {
+          if (
+            mentionPickerOpen ||
+            linkPopoverOpen ||
+            surfaceRef.current?.isMentionPickerOpen()
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          event.nativeEvent.stopPropagation();
           onCancel?.();
           return;
         }
         if (event.key !== "Enter") return;
 
         const target = event.target as HTMLElement | null;
-        if (target?.closest("[data-page-code], textarea, input")) {
+        // Scope bare Enter-to-submit strictly to the editable comment body so
+        // toolbar and attachment buttons retain native keyboard activation.
+        if (
+          !target?.closest("[data-page-body]") ||
+          target.closest(
+            "[data-page-code], textarea, input, button, a, [role='button']",
+          )
+        ) {
           return;
         }
 
@@ -564,101 +609,120 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
                     index: String(index + 1),
                   })
                 : t["com.myoxus.comment.attachment.file-fallback"]());
+            const FileIcon = !isImg
+              ? getAttachmentFileIconRC(
+                  attachment.mimeType ||
+                    attachment.filename?.split(".").pop() ||
+                    "none",
+                )
+              : undefined;
+
+            const overlayAction = !readonly ? (
+              <Group gap="2xs" wrap="nowrap">
+                {uploadState?.status === "failed" ? (
+                  <IconButton
+                    size="xs"
+                    variant="plain"
+                    icon={<ResetIcon />}
+                    aria-label={t["com.myoxus.comment.attachment.retry-upload"](
+                      { name: displayName },
+                    )}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      startFileUpload(attachment.id, uploadState.file);
+                    }}
+                  />
+                ) : null}
+                <IconButton
+                  size="xs"
+                  loading={uploadState?.status === "uploading"}
+                  variant="danger"
+                  icon={<CloseIcon />}
+                  aria-label={t["com.myoxus.comment.attachment.remove"]({
+                    name: displayName,
+                  })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    removeAttachment(attachment.id);
+                  }}
+                />
+              </Group>
+            ) : undefined;
 
             return (
-              <Paper
+              <SurfaceListAction
                 key={attachment.id}
-                withBorder
-                p="2xs"
-                radius="sm"
+                aria-label={displayName}
+                component="div"
+                mediaPreview={isImg ? "image" : "file"}
+                overlayAction={overlayAction}
+                role="button"
+                surface
+                tabIndex={0}
                 data-myoxus-ui-role="comment-attachment-item"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (isImg) {
+                    if (previewSrc) openImageLightbox(attachment.id);
+                  } else {
+                    downloadAttachmentFile(attachment);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.currentTarget.click();
+                }}
               >
-                <Group gap="xs" wrap="nowrap" align="center">
-                  {isImg ? (
-                    previewSrc ? (
-                      <Box
-                        component="button"
-                        type="button"
-                        onClick={() => openImageLightbox(attachment.id)}
-                        style={{
-                          border: 0,
-                          padding: 0,
-                          background: "transparent",
-                          cursor: "pointer",
-                          display: "inline-flex",
-                        }}
-                      >
-                        <img
-                          src={previewSrc}
-                          alt={displayName}
-                          style={{
-                            maxHeight: "3rem",
-                            maxWidth: "4.5rem",
-                            objectFit: "cover",
-                            borderRadius: "var(--mantine-radius-xs)",
-                          }}
-                        />
-                      </Box>
+                {isImg ? (
+                  <MediaPreviewFrame fit="cover">
+                    {previewSrc ? (
+                      <MediaPreviewImage
+                        alt={displayName}
+                        fit="cover"
+                        src={previewSrc}
+                      />
                     ) : (
-                      <MyoxusText tone="secondary" typographySlot="caption">
-                        {t[
+                      <MediaPreviewIcon
+                        aria-label={t[
                           "com.myoxus.comment.attachment.image-preview-unavailable"
                         ]()}
-                      </MyoxusText>
-                    )
-                  ) : (
-                    <Box
-                      component="button"
-                      type="button"
-                      onClick={() => downloadAttachmentFile(attachment)}
-                      style={{
-                        border: 0,
-                        padding: 0,
-                        background: "transparent",
-                        cursor: attachment.url ? "pointer" : "default",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "var(--mantine-spacing-2xs)",
-                      }}
-                    >
-                      <AttachmentIcon />
-                      <MyoxusText typographySlot="caption" truncate>
+                      >
+                        <AttachmentIcon />
+                      </MediaPreviewIcon>
+                    )}
+                  </MediaPreviewFrame>
+                ) : (
+                  <Group align="center" gap="xs" miw={0} w="100%" wrap="nowrap">
+                    {FileIcon ? (
+                      <MediaPreviewIcon previewSize="file">
+                        <FileIcon />
+                      </MediaPreviewIcon>
+                    ) : null}
+                    <Stack gap={0} miw={0}>
+                      <MyoxusText truncate typographySlot="body-small">
                         {displayName}
                       </MyoxusText>
-                    </Box>
-                  )}
-
-                  {uploadState?.status === "uploading" ? (
-                    <MyoxusLoader size="xs" />
-                  ) : null}
-
-                  {uploadState?.status === "failed" ? (
-                    <IconButton
-                      size="xs"
-                      variant="plain"
-                      icon={<ResetIcon />}
-                      aria-label={t[
-                        "com.myoxus.comment.attachment.retry-upload"
-                      ]({ name: displayName })}
-                      onClick={() =>
-                        startFileUpload(attachment.id, uploadState.file)
-                      }
-                    />
-                  ) : null}
-
-                  {!readonly ? (
-                    <IconButton
-                      size="xs"
-                      variant="plain"
-                      icon={<CloseIcon />}
-                      aria-label={t["com.myoxus.comment.attachment.remove"]({
-                        name: displayName,
-                      })}
-                      onClick={() => removeAttachment(attachment.id)}
-                    />
-                  ) : null}
-                </Group>
-              </Paper>
+                      <MyoxusText
+                        tone={
+                          uploadState?.status === "failed"
+                            ? "danger"
+                            : "secondary"
+                        }
+                        truncate
+                        typographySlot="caption"
+                      >
+                        {uploadState?.status === "failed"
+                          ? t["com.myoxus.comment.attachment.upload-failed"]()
+                          : attachment.size
+                            ? formatByteSize(attachment.size)
+                            : ""}
+                      </MyoxusText>
+                    </Stack>
+                  </Group>
+                )}
+              </SurfaceListAction>
             );
           })}
         </Group>
@@ -697,10 +761,9 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
           },
         }}
       >
-        <Paper
-          withBorder
-          p="xs"
-          radius="md"
+        <Box
+          ref={composerRootRef}
+          pt="2xs"
           data-readonly="false"
           data-myoxus-ui-role="comment-editor"
           onClick={handleSurfaceClick}
@@ -721,86 +784,83 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
 
             {attachmentStrip}
 
-            <Group justify="space-between" align="center" wrap="nowrap">
-              <Group gap="2xs" wrap="nowrap">
-                <IconButtonGroup>
-                  <IconButton
-                    size="xs"
-                    variant="plain"
-                    icon={<BoldIcon />}
-                    aria-label={t["com.myoxus.keyboardShortcuts.bold"]()}
-                    tooltip={t["com.myoxus.keyboardShortcuts.bold"]()}
-                    onMouseDown={keepSelection}
-                    onClick={() => surfaceRef.current?.format("bold")}
-                  />
-                  <IconButton
-                    size="xs"
-                    variant="plain"
-                    icon={<ItalicIcon />}
-                    aria-label={t["com.myoxus.keyboardShortcuts.italic"]()}
-                    tooltip={t["com.myoxus.keyboardShortcuts.italic"]()}
-                    onMouseDown={keepSelection}
-                    onClick={() => surfaceRef.current?.format("italic")}
-                  />
-                  <IconButton
-                    size="xs"
-                    variant="plain"
-                    icon={<UnderLineIcon />}
-                    aria-label={t["com.myoxus.keyboardShortcuts.underline"]()}
-                    tooltip={t["com.myoxus.keyboardShortcuts.underline"]()}
-                    onMouseDown={keepSelection}
-                    onClick={() => surfaceRef.current?.format("underline")}
-                  />
-                  <IconButton
-                    size="xs"
-                    variant="plain"
-                    icon={<StrikeThroughIcon />}
-                    aria-label={t[
-                      "com.myoxus.keyboardShortcuts.strikethrough"
-                    ]()}
-                    tooltip={t["com.myoxus.keyboardShortcuts.strikethrough"]()}
-                    onMouseDown={keepSelection}
-                    onClick={() => surfaceRef.current?.format("strike")}
-                  />
-                  <IconButton
-                    size="xs"
-                    variant="plain"
-                    icon={<CodeIcon />}
-                    aria-label={t["com.myoxus.keyboardShortcuts.inlineCode"]()}
-                    tooltip={t["com.myoxus.keyboardShortcuts.inlineCode"]()}
-                    onMouseDown={keepSelection}
-                    onClick={() => surfaceRef.current?.format("code")}
-                  />
-                  <IconButton
-                    ref={linkButtonRef}
-                    size="xs"
-                    variant="plain"
-                    icon={<LinkIcon />}
-                    aria-label={t["com.myoxus.editor.keyboard.link"]()}
-                    tooltip={t["com.myoxus.editor.keyboard.link"]()}
-                    onMouseDown={keepSelection}
-                    onClick={openLinkDialog}
-                  />
-                  {linkPopoverOpen ? (
-                    <EditorLinkEditor controls={linkEditorControls} />
-                  ) : null}
-                  <IconButton
-                    size="xs"
-                    variant="plain"
-                    icon={<AtSignIcon />}
-                    aria-label={t[
-                      "com.myoxus.setting.notifications.email.mention.title"
-                    ]()}
-                    tooltip={t[
-                      "com.myoxus.setting.notifications.email.mention.title"
-                    ]()}
-                    onMouseDown={keepSelection}
-                    onClick={() => surfaceRef.current?.openMentionPicker()}
-                  />
-                </IconButtonGroup>
+            <Group
+              justify="space-between"
+              align="center"
+              wrap="nowrap"
+              gap="xs"
+            >
+              <Group gap="xs" wrap="wrap">
+                <IconButton
+                  size="xs"
+                  variant="plain"
+                  icon={<BoldIcon />}
+                  aria-label={t["com.myoxus.keyboardShortcuts.bold"]()}
+                  tooltip={t["com.myoxus.keyboardShortcuts.bold"]()}
+                  onMouseDown={keepSelection}
+                  onClick={() => surfaceRef.current?.format("bold")}
+                />
+                <IconButton
+                  size="xs"
+                  variant="plain"
+                  icon={<ItalicIcon />}
+                  aria-label={t["com.myoxus.keyboardShortcuts.italic"]()}
+                  tooltip={t["com.myoxus.keyboardShortcuts.italic"]()}
+                  onMouseDown={keepSelection}
+                  onClick={() => surfaceRef.current?.format("italic")}
+                />
+                <IconButton
+                  size="xs"
+                  variant="plain"
+                  icon={<UnderLineIcon />}
+                  aria-label={t["com.myoxus.keyboardShortcuts.underline"]()}
+                  tooltip={t["com.myoxus.keyboardShortcuts.underline"]()}
+                  onMouseDown={keepSelection}
+                  onClick={() => surfaceRef.current?.format("underline")}
+                />
+                <IconButton
+                  size="xs"
+                  variant="plain"
+                  icon={<StrikeThroughIcon />}
+                  aria-label={t["com.myoxus.keyboardShortcuts.strikethrough"]()}
+                  tooltip={t["com.myoxus.keyboardShortcuts.strikethrough"]()}
+                  onMouseDown={keepSelection}
+                  onClick={() => surfaceRef.current?.format("strike")}
+                />
+                <IconButton
+                  size="xs"
+                  variant="plain"
+                  icon={<CodeIcon />}
+                  aria-label={t["com.myoxus.keyboardShortcuts.inlineCode"]()}
+                  tooltip={t["com.myoxus.keyboardShortcuts.inlineCode"]()}
+                  onMouseDown={keepSelection}
+                  onClick={() => surfaceRef.current?.format("code")}
+                />
+                <IconButton
+                  ref={linkButtonRef}
+                  size="xs"
+                  variant="plain"
+                  icon={<LinkIcon />}
+                  aria-label={t["com.myoxus.editor.keyboard.link"]()}
+                  tooltip={t["com.myoxus.editor.keyboard.link"]()}
+                  onMouseDown={keepSelection}
+                  onClick={openLinkDialog}
+                />
+                {linkPopoverOpen ? (
+                  <EditorLinkEditor controls={linkEditorControls} />
+                ) : null}
+                <IconButton
+                  size="xs"
+                  variant="plain"
+                  icon={<AtSignIcon />}
+                  aria-label={t["com.myoxus.editor.at-menu.mention-members"]()}
+                  tooltip={t["com.myoxus.editor.at-menu.mention-members"]()}
+                  onMouseDown={keepSelection}
+                  onClick={() => surfaceRef.current?.openMentionPicker()}
+                />
               </Group>
 
-              <Group gap="2xs" wrap="nowrap">
+              <Group gap="xs" wrap="nowrap">
                 {uploadCommentAttachment ? (
                   <IconButton
                     size="xs"
@@ -824,7 +884,7 @@ export const CommentEditor = forwardRef<CommentEditorRef, CommentEditorProps>(
               </Group>
             </Group>
           </Stack>
-        </Paper>
+        </Box>
       </Dropzone>
     );
   },

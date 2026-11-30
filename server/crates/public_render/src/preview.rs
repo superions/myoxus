@@ -76,6 +76,10 @@ pub struct PreparedPreviewContext {
 }
 
 impl PreparedPreviewContext {
+  pub fn theme(&self) -> &PreviewTheme {
+    &self.theme
+  }
+
   /// Rasterize one document figure with the same prepared fonts, SVG limits
   /// and disabled external-resource resolver as Page previews. This is not a
   /// preview crop: the entire figure keeps its intrinsic aspect ratio.

@@ -17,6 +17,173 @@ use uuid::Uuid;
 
 use crate::auth::{AuthError, AuthResult};
 
+/// Prefix for manually created personal MCP API keys.
+pub const MANUAL_API_KEY_PREFIX: &str = "myoxus_";
+
+/// Full scope allowlist admitted for manually created MCP API keys via GraphQL.
+///
+/// Legacy `admin` wildcard and pre-P-DB-01 Database names are intentionally
+/// excluded. `read:users`/`write:users` and `read:organization`/`write:organization`
+/// additionally require an active global administrator at creation and call time.
+pub const MANUAL_MCP_API_KEY_SCOPES: &[&str] = &[
+  "read:workspaces",
+  "write:workspaces",
+  "read:docs",
+  "write:docs",
+  "read:databases",
+  "write:databases",
+  "read:document_graph",
+  "read:templates",
+  "read:automations",
+  "write:automations",
+  "read:organization",
+  "write:organization",
+  "read:users",
+  "write:users",
+  "read:calendar",
+  "write:calendar",
+];
+
+/// Narrow MCP operation scopes admitted for instance-local MCP OAuth grants.
+/// Elevated scopes (admin/user/organization/database/automation/calendar/workspace-write)
+/// are intentionally excluded and fail closed.
+pub const OAUTH_ADMITTED_OPERATION_SCOPES: &[&str] = &["read:workspaces", "read:docs", "write:docs"];
+
+/// OAuth protocol-only scope authorizing refresh-token issuance when the client's
+/// CIMD also declares `refresh_token`. Never stored on `api_keys.scopes`.
+pub const OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS: &str = "offline_access";
+
+/// Validation error returned by the shared credential scope admission owner.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ApiKeyScopeValidationError {
+  #[error("Invalid scope: {0}")]
+  InvalidScope(String),
+  #[error("User MCP scopes require an active global administrator")]
+  AdminUserScopeRequired,
+  #[error("Organization MCP scopes require an active global administrator")]
+  AdminOrganizationScopeRequired,
+  #[error("OAuth grants require at least one admitted MCP operation scope")]
+  EmptyOAuthOperationScope,
+}
+
+/// Validated manual GraphQL API-key scope request with its admin-check flags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedManualScopes {
+  pub scopes: Vec<String>,
+  pub requires_user_admin: bool,
+  pub requires_organization_admin: bool,
+}
+
+impl ValidatedManualScopes {
+  pub fn requires_global_admin(&self) -> bool {
+    self.requires_user_admin || self.requires_organization_admin
+  }
+
+  /// Enforces the active-global-administrator requirement for user and
+  /// organization MCP scopes, preserving existing GraphQL error messages.
+  pub fn check_admin_requirement(&self, is_active_global_admin: bool) -> Result<(), ApiKeyScopeValidationError> {
+    if !self.requires_global_admin() || is_active_global_admin {
+      return Ok(());
+    }
+    if self.requires_user_admin {
+      Err(ApiKeyScopeValidationError::AdminUserScopeRequired)
+    } else {
+      Err(ApiKeyScopeValidationError::AdminOrganizationScopeRequired)
+    }
+  }
+}
+
+/// Validates a manual GraphQL MCP API-key scope list against [`MANUAL_MCP_API_KEY_SCOPES`].
+pub fn validate_manual_api_key_scopes(scopes: &[String]) -> Result<ValidatedManualScopes, ApiKeyScopeValidationError> {
+  for scope in scopes {
+    if !MANUAL_MCP_API_KEY_SCOPES.contains(&scope.as_str()) {
+      return Err(ApiKeyScopeValidationError::InvalidScope(scope.clone()));
+    }
+  }
+  let requires_organization_admin = scopes
+    .iter()
+    .any(|scope| matches!(scope.as_str(), "read:organization" | "write:organization"));
+  let requires_user_admin = scopes
+    .iter()
+    .any(|scope| matches!(scope.as_str(), "read:users" | "write:users"));
+  Ok(ValidatedManualScopes {
+    scopes: scopes.to_vec(),
+    requires_user_admin,
+    requires_organization_admin,
+  })
+}
+
+/// Validates an explicit OAuth `scope` list against the narrowed MCP OAuth
+/// allowlist (`read:workspaces`, `read:docs`, `write:docs`, `offline_access`).
+///
+/// Fails closed on unknown, elevated, or empty operation scopes (such as
+/// requesting `offline_access` alone), and returns deduplicated tokens in
+/// canonical order.
+pub fn validate_oauth_requested_scopes(scopes: &[String]) -> Result<Vec<String>, ApiKeyScopeValidationError> {
+  for scope in scopes {
+    let admitted = OAUTH_ADMITTED_OPERATION_SCOPES.contains(&scope.as_str())
+      || scope.as_str() == OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS;
+    if !admitted {
+      return Err(ApiKeyScopeValidationError::InvalidScope(scope.clone()));
+    }
+  }
+
+  const CANONICAL_ORDER: &[&str] = &[
+    "read:workspaces",
+    "read:docs",
+    "write:docs",
+    OAUTH_PROTOCOL_SCOPE_OFFLINE_ACCESS,
+  ];
+  let mut normalized = Vec::with_capacity(scopes.len());
+  for &canonical in CANONICAL_ORDER {
+    if scopes.iter().any(|token| token == canonical) {
+      normalized.push(canonical.to_string());
+    }
+  }
+
+  let has_operation_scope = normalized
+    .iter()
+    .any(|token| OAUTH_ADMITTED_OPERATION_SCOPES.contains(&token.as_str()));
+  if !has_operation_scope {
+    return Err(ApiKeyScopeValidationError::EmptyOAuthOperationScope);
+  }
+
+  Ok(normalized)
+}
+
+/// Freshly generated opaque credential material (plaintext returned once,
+/// SHA-256 hex stored at rest).
+#[derive(Clone)]
+pub struct GeneratedKeyMaterial {
+  pub plaintext: String,
+  pub key_hash: String,
+}
+
+impl std::fmt::Debug for GeneratedKeyMaterial {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("GeneratedKeyMaterial").finish_non_exhaustive()
+  }
+}
+
+/// Generate a high-entropy opaque bearer or protocol secret with the given
+/// prefix and its SHA-256 hex digest.
+pub fn generate_key_material(prefix: &str) -> GeneratedKeyMaterial {
+  use rand::Rng;
+
+  let random_bytes: [u8; 32] = rand::thread_rng().r#gen();
+  let base62 = encode_base62(&random_bytes);
+  let plaintext = format!("{prefix}{base62}");
+  let key_hash = hash_secret_token(&plaintext);
+  GeneratedKeyMaterial { plaintext, key_hash }
+}
+
+/// Compute the canonical SHA-256 hex digest for an opaque API key or OAuth token.
+pub fn hash_secret_token(raw: &str) -> String {
+  use sha2::{Digest, Sha256};
+
+  hex::encode(Sha256::digest(raw.as_bytes()))
+}
+
 /// Input DTO for creating a new API key.
 #[derive(Debug, Clone)]
 pub struct NewApiKey {
@@ -91,37 +258,36 @@ impl ApiKeyService {
     scopes: Vec<String>,
     expires_at: Option<DateTime<Utc>>,
   ) -> AuthResult<(ApiKey, String)> {
-    use rand::Rng;
-    use sha2::{Digest, Sha256};
-
-    let random_bytes: [u8; 32] = rand::thread_rng().r#gen();
-    let base62 = encode_base62(&random_bytes);
-    let plaintext = format!("myoxus_{}", base62);
-
-    let hash = hex::encode(Sha256::digest(plaintext.as_bytes()));
+    let material = generate_key_material(MANUAL_API_KEY_PREFIX);
 
     let record = self
       .store
       .create(NewApiKey {
         user_id,
         name,
-        key_hash: hash,
+        key_hash: material.key_hash,
         scopes,
         expires_at,
       })
       .await?;
 
     debug!(key_id = %record.id, user_id = %user_id, "generated new API key");
-    Ok((record, plaintext))
+    Ok((record, material.plaintext))
   }
 
-  /// Authenticate a raw `myoxus_...` key, returning the resolved [`ApiKey`]
-  /// if valid.  Updates `last_used_at` asynchronously.
+  /// Authenticate a manual `myoxus_...` key, returning the resolved [`ApiKey`]
+  /// if valid. Updates `last_used_at` asynchronously.
+  ///
+  /// Rejects OAuth-backed `myoxus_oauth_...` bearer tokens so non-MCP callers
+  /// and manual-key paths can never bypass canonical `<origin>/mcp` resource
+  /// and live `mcp.oauth.enabled` enforcement.
   #[instrument(skip_all)]
   pub async fn authenticate(&self, raw_key: &str) -> AuthResult<ApiKey> {
-    use sha2::{Digest, Sha256};
+    if raw_key.starts_with(crate::mcp_oauth::MCP_OAUTH_ACCESS_TOKEN_PREFIX) {
+      return Err(AuthError::InvalidToken);
+    }
 
-    let hash = hex::encode(Sha256::digest(raw_key.as_bytes()));
+    let hash = hash_secret_token(raw_key);
     let key = self.store.find_by_hash(&hash).await?.ok_or(AuthError::InvalidToken)?;
 
     // Check expiry
@@ -131,16 +297,18 @@ impl ApiKeyService {
       return Err(AuthError::ExpiredToken);
     }
 
-    // Touch last_used_at (fire-and-forget)
+    self.touch_last_used_async(key.id);
+    Ok(key)
+  }
+
+  /// Fire-and-forget update of `api_keys.last_used_at` for an authenticated key.
+  pub fn touch_last_used_async(&self, id: ApiKeyId) {
     let store = self.store.clone();
-    let id = key.id;
     tokio::spawn(async move {
       if let Err(e) = store.touch_last_used(id).await {
         tracing::warn!(key_id = %id, error = %e, "failed to update api key last_used_at");
       }
     });
-
-    Ok(key)
   }
 
   #[instrument(skip(self))]

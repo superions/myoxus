@@ -2734,10 +2734,21 @@ fn default_mcp_document_export_max_bytes() -> usize {
   8 * 1024 * 1024
 }
 
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct McpOAuthConfig {
+  /// Enable instance-local MCP OAuth 2.0 discovery, authorization, token and
+  /// bearer authentication flows. Defaults to `false`; effective availability
+  /// is always `mcp.enabled && mcp.oauth.enabled`.
+  #[serde(default)]
+  pub enabled: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct McpConfig {
   #[serde(default = "default_mcp_enabled")]
   pub enabled: bool,
+  #[serde(default)]
+  pub oauth: McpOAuthConfig,
   /// Maximum serialized `read_doc` projection/export envelope size.
   #[serde(
     default = "default_mcp_document_export_max_bytes",
@@ -2751,6 +2762,7 @@ impl Default for McpConfig {
   fn default() -> Self {
     Self {
       enabled: default_mcp_enabled(),
+      oauth: McpOAuthConfig::default(),
       document_export_max_bytes: default_mcp_document_export_max_bytes(),
     }
   }

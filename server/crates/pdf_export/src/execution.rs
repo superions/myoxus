@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufWriter, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{
   Arc, LazyLock,
@@ -144,11 +144,25 @@ fn io_error(_: impl std::fmt::Display) -> CompileError {
 
 fn executable() -> Result<PathBuf, CompileError> {
   let exe = std::env::current_exe().map_err(io_error)?;
+  executable_for(&exe)
+}
+
+fn executable_for(exe: &Path) -> Result<PathBuf, CompileError> {
   let mut dir = exe.parent().ok_or_else(|| io_error("missing executable directory"))?;
-  // Cargo integration-test executables live in target/{profile}/deps; Cargo
-  // builds this package's compiler binary alongside the consuming test targets.
+  // Cargo integration-test executables live either in target/{profile}/deps or
+  // in target/{profile}/build/<pkg>/<hash>/out; Cargo builds this package's
+  // compiler binary in target/{profile}/ alongside the consuming test targets.
   if dir.file_name().is_some_and(|name| name == "deps") {
     dir = dir.parent().ok_or_else(|| io_error("missing profile directory"))?;
+  } else if dir.file_name().is_some_and(|name| name == "out")
+    && let Some(profile_dir) = dir
+      .parent()
+      .and_then(Path::parent)
+      .and_then(Path::parent)
+      .filter(|build_dir| build_dir.file_name().is_some_and(|name| name == "build"))
+      .and_then(Path::parent)
+  {
+    dir = profile_dir;
   }
   Ok(dir.join("myoxus-pdf-compiler"))
 }
@@ -571,5 +585,24 @@ mod tests {
     assert_eq!(decoded.pdf_bytes, report.pdf_bytes);
     assert_eq!(decoded.page_count, report.page_count);
     assert_eq!(decoded.unmapped_font_families, report.unmapped_font_families);
+  }
+
+  #[test]
+  fn executable_for_resolves_production_deps_and_build_out_layouts() {
+    assert_eq!(
+      executable_for(Path::new("/usr/local/bin/myoxus-server")).unwrap(),
+      PathBuf::from("/usr/local/bin/myoxus-pdf-compiler")
+    );
+    assert_eq!(
+      executable_for(Path::new("/repo/server/target/debug/deps/workspace_preview_test-abc")).unwrap(),
+      PathBuf::from("/repo/server/target/debug/myoxus-pdf-compiler")
+    );
+    assert_eq!(
+      executable_for(Path::new(
+        "/repo/server/target/debug/build/myoxus-api/1234abcd/out/workspace_preview_test-abc"
+      ))
+      .unwrap(),
+      PathBuf::from("/repo/server/target/debug/myoxus-pdf-compiler")
+    );
   }
 }

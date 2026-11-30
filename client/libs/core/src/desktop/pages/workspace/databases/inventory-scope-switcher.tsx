@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useI18n } from "@myoxus/i18n";
-import { MyoxusSegmentedControl } from "@myoxus/ui-facade";
+import {
+  AllDocsIcon,
+  DatabaseIcon,
+  FavoriteIcon,
+  ProgressIcon,
+} from "@myoxus/icons/react";
+import { Group, MyoxusSegmentedControl } from "@myoxus/ui-facade";
 import { useMemo } from "react";
 
 export type DatabaseInventoryScope =
@@ -18,22 +24,42 @@ export function DatabaseInventoryScopeSwitcher({
   const data = useMemo(
     () => [
       {
-        label: t["com.myoxus.database.index.scope.all"](),
+        label: (
+          <Group gap="xs" wrap="nowrap">
+            <AllDocsIcon />
+            <span>{t["com.myoxus.database.index.scope.all"]()}</span>
+          </Group>
+        ),
         testId: "database-inventory-scope-all",
         value: "all",
       },
       {
-        label: t["com.myoxus.database.template.category.database"](),
+        label: (
+          <Group gap="xs" wrap="nowrap">
+            <DatabaseIcon />
+            <span>{t["com.myoxus.database.template.category.database"]()}</span>
+          </Group>
+        ),
         testId: "database-inventory-scope-database",
         value: "database",
       },
       {
-        label: t["com.myoxus.database.template.category.project"](),
+        label: (
+          <Group gap="xs" wrap="nowrap">
+            <ProgressIcon />
+            <span>{t["com.myoxus.database.template.category.project"]()}</span>
+          </Group>
+        ),
         testId: "database-inventory-scope-project",
         value: "project",
       },
       {
-        label: t.Favorites(),
+        label: (
+          <Group gap="xs" wrap="nowrap">
+            <FavoriteIcon />
+            <span>{t.Favorites()}</span>
+          </Group>
+        ),
         testId: "database-inventory-scope-favorites",
         value: "favorites",
       },

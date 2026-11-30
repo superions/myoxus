@@ -1114,6 +1114,7 @@
   "admin.config.mailer.fallbackSMTP.sender.desc": "Absender aller E-Mails über den Fallback-Server (z.B. Myoxus Self Hosted <noreply@example.com>)",
   "admin.config.mailer.fallbackSMTP.username.desc": "Benutzername für die Authentifizierung am Fallback-E-Mail-Server",
   "admin.config.mcp.enabled.desc": "MCP-API-Schlüsselverwaltungs-Endpunkte und -Operationen aktivieren.",
+  "admin.config.mcp.oauth.enabled.desc": "MCP-OAuth-2.0-Anmeldung für externe Clients aktivieren. Erfordert aktiviertes MCP; manuelle API-Schlüssel bleiben unberührt.",
   "admin.config.metrics.cardinalityLimitPerMetric.desc": "Harte Obergrenze für unterschiedliche Label-Kombinationen pro Metric-Name. Samples darüber werden verworfen und in myoxus_metrics_cardinality_drops_total gezählt (INV-MET-06).",
   "admin.config.metrics.cardinalityLimitPerMetric.label": "Cardinality-Grenze",
   "admin.config.metrics.categories.desc": "Pro-Kategorie-Aktivierung für auth, workspace, doc, collab, ai. Service-Hooks einer deaktivierten Kategorie brechen ab bevor sie den Recorder erreichen (INV-MET-01).",

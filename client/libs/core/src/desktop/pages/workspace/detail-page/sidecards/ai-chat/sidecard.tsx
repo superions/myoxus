@@ -39,9 +39,15 @@ export function AiChatSidecard({
       return;
     }
     const openChat = (params: AIChatParams | null) => {
-      if (params) {
-        view.showTool("chat");
+      if (!params) {
+        return;
       }
+      const targetDocId = params.host?.store.id;
+      const activeDocId = editor?.doc.id;
+      if (targetDocId && activeDocId && targetDocId !== activeDocId) {
+        return;
+      }
+      view.showTool("chat");
     };
     const subscriptions = [
       AIProvider.slots.requestOpenWithChat.subscribe(openChat),
@@ -52,7 +58,7 @@ export function AiChatSidecard({
         subscription.unsubscribe();
       }
     };
-  }, [enabled, view]);
+  }, [editor?.doc.id, enabled, view]);
 
   if (!enabled) {
     return null;

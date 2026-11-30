@@ -83,7 +83,7 @@ export function SignInButton() {
           width={28}
           height={28}
         />
-        <Stack gap={2} align="flex-start">
+        <Stack gap="2xs" align="flex-start">
           <MyoxusText typographySlot="body-small" tone="primary">
             {i18n["com.myoxus.settings.sign"]()}
           </MyoxusText>
@@ -116,7 +116,7 @@ function SettingsNavRail<T extends SettingTab>({
       <SettingsSidebarTitle>{heading}</SettingsSidebarTitle>
       {headerSlot}
       <SettingsSidebarContent>
-        <Stack gap={2}>
+        <Stack gap="2xs">
           {entries.map((entry) => (
             <NavLink
               key={entry.key}
@@ -155,9 +155,9 @@ export function UserSettingsSidebar({
             active={activeTab === "account"}
             onAccountSettingClick={() => onTabChange("account")}
           />
-        ) : (
+        ) : authState === "unauthenticated" ? (
           <SignInButton />
-        )
+        ) : null
       }
       entries={generalEntries}
       selected={activeTab}

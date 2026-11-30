@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useGuard } from "@myoxus/core/components/guard/use-guard";
 import type { DocCommentEntity } from "@myoxus/core/modules/comment/entities/doc-comment";
 import { CommentPanelService } from "@myoxus/core/modules/comment/services/comment-panel-service";
 import { DocCommentManagerService } from "@myoxus/core/modules/comment/services/doc-comment-manager";
@@ -15,13 +16,15 @@ import { EditorService } from "@myoxus/core/modules/editor";
 import { toDocSearchParams } from "@myoxus/core/modules/navigation";
 import { ServerService } from "@myoxus/core/modules/server";
 import { AuthService } from "@myoxus/core/modules/server/services/auth";
+import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
+import { copyTextToClipboard } from "@myoxus/core/utils/clipboard";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import { notify, useConfirmModal } from "@myoxus/ui-facade";
 import type { DocMode } from "@virgultum/editor/model";
 import type { DocSnapshot } from "@virgultum/editor/store";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export type ThreadFilterKey = "showResolved" | "onlyMine" | "onlyCurrentMode";
 export type ThreadFilterFlags = Record<ThreadFilterKey, boolean>;
@@ -37,7 +40,6 @@ export const THREAD_FILTER_SPECS = [
 ] as const;
 
 const EMPTY_THREADS: DocComment[] = [];
-const EMPTY_ANCHORS: string[] = [];
 
 const getDraft = (e: DocCommentEntity, k: ActiveDraftKind) =>
   k === "edit"
@@ -46,15 +48,13 @@ const getDraft = (e: DocCommentEntity, k: ActiveDraftKind) =>
       ? e.pendingReply$.value
       : e.pendingComment$.value;
 
-/** Projects document threads through sidebar filters in inline anchor order. */
+/** Projects document threads through sidebar filters in reverse-chronological order. */
 export function selectVisibleThreads(
   threads: readonly DocComment[],
   flags: ThreadFilterFlags,
   uid: string | undefined,
   mode: DocMode,
-  anchors: readonly string[],
 ): DocComment[] {
-  const rank = new Map(anchors.map((id, i) => [id, i]));
   const mine = (c: DocComment) =>
     !uid ||
     c.user.id === uid ||
@@ -69,26 +69,47 @@ export function selectVisibleThreads(
         (!flags.onlyMine || mine(c)) &&
         (!flags.onlyCurrentMode || !c.content?.mode || c.content.mode === mode),
     )
-    .sort(
-      (a, b) =>
-        (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) ||
-        a.createdAt - b.createdAt,
-    );
+    .map((c) => {
+      if (!flags.onlyMine || !uid || !c.replies?.length) return c;
+      return {
+        ...c,
+        replies: c.replies.filter(
+          (r) => r.user.id === uid || r.mentions.includes(uid),
+        ),
+      };
+    })
+    .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-/** Owns comment entity lifecycle, filters, Escape dismissal, and mutations. */
+/** Owns comment entity lifecycle, permissions, filters, Escape dismissal, and mutations. */
 export function useCommentThreads() {
   const t = useI18n();
-  const doc = useService(DocService).doc;
+  const doc = useServiceOptional(DocService)?.doc ?? null;
   const workspace = useService(WorkspaceService).workspace;
   const server = useService(ServerService).server;
   const auth = useService(AuthService);
   const manager = useService(DocCommentManagerService);
   const panel = useService(CommentPanelService);
   const editor = useServiceOptional(EditorService)?.editor;
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const { openConfirmModal } = useConfirmModal();
 
+  const docId = doc?.id ?? "";
+  const canCreateGuard = useGuard("Doc_Comments_Create", docId);
+  const canDeleteGuard = useGuard("Doc_Comments_Delete", docId);
+  const canResolveGuard = useGuard("Doc_Comments_Resolve", docId);
+  const permissions = useMemo(
+    () => ({
+      canCreate: Boolean(doc) && canCreateGuard,
+      canDelete: Boolean(doc) && canDeleteGuard,
+      canResolve: Boolean(doc) && canResolveGuard,
+    }),
+    [canCreateGuard, canDeleteGuard, canResolveGuard, doc],
+  );
+
   const [entity, setEntity] = useState<DocCommentEntity | null>(null);
+  const [isMutating, setIsMutating] = useState(false);
+  const mutatingRef = useRef(false);
   const [filters, setFilters] = useState<ThreadFilterFlags>({
     showResolved: false,
     onlyMine: false,
@@ -96,12 +117,17 @@ export function useCommentThreads() {
   });
 
   useEffect(() => {
+    if (!doc) {
+      setEntity(null);
+      return;
+    }
     const ref = manager.get(doc.virgultumDoc);
     const cur = ref.obj;
     setEntity(cur);
     cur.start();
     const stop = panel.watchForPendingComments(cur);
     return () => {
+      cur.highlightComment(null);
       stop();
       cur.stop();
       ref.release();
@@ -121,7 +147,6 @@ export function useCommentThreads() {
   );
 
   const rawThreads = useLiveData(entity?.comments$) ?? EMPTY_THREADS;
-  const anchors = useLiveData(entity?.commentsInEditor$) ?? EMPTY_ANCHORS;
   const loading = useLiveData(entity?.loading$) ?? false;
   const pendingComment = useLiveData(entity?.pendingComment$) ?? null;
   const pendingReply = useLiveData(entity?.pendingReply$) ?? null;
@@ -130,21 +155,25 @@ export function useCommentThreads() {
   const liveMode: DocMode = useLiveData(entity?.docMode$) ?? "page";
 
   useEffect(() => {
-    if (!entity || (!pendingComment && !pendingReply && !editingDraft)) return;
+    if (
+      !entity ||
+      (!pendingComment && !pendingReply && !editingDraft && !highlightedId)
+    )
+      return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.defaultPrevented || e.key !== "Escape") return;
       if (editingDraft) entity.dismissDraftEditing();
       else if (pendingReply) entity.dismissDraftReply();
       else if (pendingComment) entity.dismissDraftComment();
+      if (highlightedId) entity.highlightComment(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [editingDraft, entity, pendingComment, pendingReply]);
+  }, [editingDraft, entity, highlightedId, pendingComment, pendingReply]);
 
   const threads = useMemo(
-    () =>
-      selectVisibleThreads(rawThreads, filters, account?.id, liveMode, anchors),
-    [account?.id, anchors, filters, liveMode, rawThreads],
+    () => selectVisibleThreads(rawThreads, filters, account?.id, liveMode),
+    [account?.id, filters, liveMode, rawThreads],
   );
 
   const toggleFilter = useCallback(
@@ -152,35 +181,87 @@ export function useCommentThreads() {
     [],
   );
 
+  const runMutation = useCallback(async (work: () => Promise<void> | void) => {
+    if (mutatingRef.current) return;
+    mutatingRef.current = true;
+    setIsMutating(true);
+    try {
+      await work();
+    } finally {
+      mutatingRef.current = false;
+      setIsMutating(false);
+    }
+  }, []);
+
   const actions = useMemo(
     () => ({
       focus: (thread: DocComment) => {
         const mode = thread.content?.mode;
-        if (mode && mode !== liveMode) editor?.setMode(mode);
+        if (doc && workbench) {
+          workbench.openDoc(
+            {
+              docId: doc.id,
+              mode,
+              commentId: thread.id,
+              refreshKey: `comment-${Date.now()}`,
+            },
+            { replaceHistory: true },
+          );
+        } else if (mode && mode !== liveMode) {
+          editor?.setMode(mode);
+        }
         entity?.highlightComment(thread.id);
       },
       copyLink: async (thread: DocComment) => {
+        if (!doc) return;
+        const base = server.baseUrl.endsWith("/")
+          ? server.baseUrl
+          : `${server.baseUrl}/`;
+        const basename = workbench?.basename$.value;
+        const basePath = (
+          basename && basename !== "/" ? basename : `/workspace/${workspace.id}`
+        )
+          .replace(/^\/+/, "")
+          .replace(/\/+$/, "");
+        const url = new URL(`${basePath}/${doc.id}`, base);
         const q = toDocSearchParams({
           mode: thread.content?.mode ?? liveMode,
           commentId: thread.id,
         });
-        await navigator.clipboard.writeText(
-          `${server.baseUrl}/workspace/${workspace.id}/${doc.id}${q ? `?${q}` : ""}`,
-        );
-        notify.success({ title: t["Copied link to clipboard"]() });
+        if (q?.size) {
+          url.search = q.toString();
+        }
+        const copied = await copyTextToClipboard(url.toString());
+        if (copied) {
+          notify.success({ title: t["Copied link to clipboard"]() });
+        }
       },
-      reply: async (threadId: CommentId, replyTo?: DocCommentReply) => {
+      reply: async (thread: DocComment, replyTo?: DocCommentReply) => {
+        if (!permissions.canCreate || thread.resolved || mutatingRef.current)
+          return;
         entity?.dismissDraftEditing();
-        await entity?.addReply(threadId, replyTo);
+        await entity?.addReply(thread.id, replyTo);
       },
       edit: async (
+        thread: DocComment,
         id: CommentId,
         kind: "comment" | "reply",
         snap: DocSnapshot,
         files: CommentAttachment[],
       ) => {
+        if (!permissions.canCreate || thread.resolved || mutatingRef.current)
+          return;
         entity?.dismissDraftReply();
         await entity?.startEdit(id, kind, snap, files);
+      },
+      commitComment: (id: CommentId) =>
+        runMutation(() => entity?.commitComment(id)),
+      commitReply: (id: CommentId) =>
+        runMutation(() => entity?.commitReply(id)),
+      commitEditing: () => runMutation(() => entity?.commitEditing()),
+      resolve: (id: CommentId, resolved: boolean) => {
+        if (!permissions.canResolve) return Promise.resolve();
+        return runMutation(() => entity?.resolveComment(id, resolved));
       },
       upload: async (kind: ActiveDraftKind, id: string, file: File) => {
         const draft = entity ? getDraft(entity, kind) : null;
@@ -204,7 +285,7 @@ export function useCommentThreads() {
         else entity.updatePendingComment(draft.id, patch);
       },
       confirmDelete: (kind: "comment" | "reply", id: CommentId) => {
-        if (!entity) return;
+        if (!entity || mutatingRef.current) return;
         const isReply = kind === "reply";
         const k = isReply ? "comment.reply" : "comment";
         openConfirmModal({
@@ -214,18 +295,24 @@ export function useCommentThreads() {
           cancelText: t["Cancel"](),
           confirmButtonOptions: { variant: "error" },
           onConfirm: () =>
-            isReply ? entity.deleteReply(id) : entity.deleteComment(id),
+            runMutation(() =>
+              isReply ? entity.deleteReply(id) : entity.deleteComment(id),
+            ),
         });
       },
     }),
     [
-      doc.id,
+      doc,
       editor,
       entity,
       liveMode,
       openConfirmModal,
+      permissions.canCreate,
+      permissions.canResolve,
+      runMutation,
       server.baseUrl,
       t,
+      workbench,
       workspace.id,
     ],
   );
@@ -234,6 +321,9 @@ export function useCommentThreads() {
     entity,
     account,
     loading,
+    isMutating,
+    permissions,
+    totalCount: rawThreads.length,
     threads,
     highlightedId,
     pendingComment,

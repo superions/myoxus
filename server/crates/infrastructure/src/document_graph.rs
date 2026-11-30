@@ -113,6 +113,7 @@ impl PgDocumentGraphRepository {
           NULL
         FROM docs
         WHERE id = $2 AND workspace_id = $1
+        FOR SHARE
         ON CONFLICT (workspace_id, doc_id) DO UPDATE
         SET stale_state = EXCLUDED.stale_state,
             queued_at = CASE WHEN EXCLUDED.stale_state = 'queued' THEN now() ELSE document_graph_index_state.queued_at END,
@@ -177,12 +178,31 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
     occurrences: Vec<DocumentGraphOccurrence>,
   ) -> RepoResult<()> {
     let mut tx = self.pool.begin().await.map_err(Self::map_sqlx_error)?;
+    // Serialize against cross-workspace Move (`docs FOR UPDATE`) so a late
+    // background reindex for an old workspace never writes an orphaned
+    // `(old_workspace_id, doc_id)` row after ownership has moved.
+    let owns_doc: Option<i32> = sqlx::query_scalar("SELECT 1 FROM docs WHERE id = $1 AND workspace_id = $2 FOR SHARE")
+      .bind(doc_id)
+      .bind(workspace_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_sqlx_error)?;
     sqlx::query("DELETE FROM document_graph_occurrences WHERE workspace_id = $1 AND source_doc_id = $2")
       .bind(workspace_id)
       .bind(doc_id)
       .execute(&mut *tx)
       .await
       .map_err(Self::map_sqlx_error)?;
+    if owns_doc.is_none() {
+      sqlx::query("DELETE FROM document_graph_index_state WHERE workspace_id = $1 AND doc_id = $2")
+        .bind(workspace_id)
+        .bind(doc_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_sqlx_error)?;
+      tx.commit().await.map_err(Self::map_sqlx_error)?;
+      return Ok(());
+    }
 
     for occurrence in &occurrences {
       sqlx::query(
@@ -284,6 +304,7 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
         SELECT $1, $2, 'failed', now(), $3, $4, 1
         FROM docs
         WHERE id = $2 AND workspace_id = $1
+        FOR SHARE
         ON CONFLICT (workspace_id, doc_id) DO UPDATE
         SET stale_state = 'failed',
             failed_at = now(),
@@ -318,6 +339,7 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
         SELECT $1, $2, 'deleted', now(), 0
         FROM docs
         WHERE id = $2 AND workspace_id = $1
+        FOR SHARE
         ON CONFLICT (workspace_id, doc_id) DO UPDATE
         SET stale_state = 'deleted',
             indexed_at = now(),

@@ -74,6 +74,7 @@ import {
   buildSchemaFieldMap,
 } from "../settings/schema-utils";
 import { isSensitiveConfigField } from "../settings/sensitive";
+import type { AdminConfigFieldState } from "../settings/use-admin-config-contract";
 import { useAppConfig } from "../settings/use-app-config";
 import { useFieldErrors } from "../settings/use-field-errors";
 import { getByPath, isEqual } from "../settings/utils";
@@ -148,6 +149,7 @@ function AiConfigField({
   field,
   sourceConfig,
   schemaField,
+  fieldState,
   showGroupYamlBanner,
   error,
   onErrorChange,
@@ -158,6 +160,7 @@ function AiConfigField({
   field: FieldDef;
   sourceConfig: Record<string, unknown> | undefined;
   schemaField?: AdminConfigSchemaField | null;
+  fieldState?: AdminConfigFieldState;
   showGroupYamlBanner: boolean;
   error?: string;
   onErrorChange: (field: string, error?: string) => void;
@@ -177,7 +180,11 @@ function AiConfigField({
       desc={field.desc ?? descriptor?.desc ?? ""}
       defaultValue={getByPath(sourceConfig, field.key)}
       onChange={update}
-      databaseWritable={schemaField?.databaseWritable}
+      disabled={fieldState?.editable === false}
+      databaseWritable={
+        fieldState?.databaseWritable ?? schemaField?.databaseWritable
+      }
+      provenance={fieldState?.winningSource}
       restartRequired={Boolean(schemaField?.restart_required)}
       suppressYamlBanner={showGroupYamlBanner}
       error={error}
@@ -268,7 +275,10 @@ const SIMPLE_SECTIONS: SimpleSection[] = [
     modules: [
       {
         module: "mcp",
-        fields: [{ key: "enabled", type: "Boolean" }],
+        fields: [
+          { key: "enabled", type: "Boolean" },
+          { key: "oauth.enabled", type: "Boolean" },
+        ],
       },
     ],
   },
@@ -683,6 +693,7 @@ export function AiPage() {
     isGroupDirty,
     isGroupSaving,
     getGroupVersion,
+    configFieldStates,
     fieldErrorsByPath = {},
   } = config;
 
@@ -1314,31 +1325,42 @@ export function AiPage() {
                         </SettingsHeadingGroup>
                         <Stack key={versionKey}>
                           {showGroupYamlBanner && <YamlOnlyBanner />}
-                          {section.modules.map(({ module, fields }) => {
-                            const field = fields.find(
-                              (item) => item.key === "enabled",
+                          {section.modules.flatMap(({ module, fields }) => {
+                            const schemaFieldMap = buildSchemaFieldMap(
+                              schema,
+                              module,
                             );
-                            return field ? (
-                              <AiConfigField
-                                key={`${module}/enabled`}
-                                module={module}
-                                field={field}
-                                sourceConfig={
-                                  patchedAppConfig[module] ?? appConfig[module]
-                                }
-                                schemaField={
-                                  buildSchemaFieldMap(schema, module).enabled
-                                }
-                                showGroupYamlBanner={showGroupYamlBanner}
-                                error={
-                                  fieldErrorsByPath[`${module}/enabled`]
-                                    ?.message
-                                }
-                                onErrorChange={onFieldErrorChange}
-                                update={update}
-                                saveField={saveField}
-                              />
-                            ) : null;
+                            const primaryFields =
+                              section.module === "indexer"
+                                ? fields.filter(
+                                    (item) => item.key === "enabled",
+                                  )
+                                : fields;
+                            return primaryFields.map((field) => {
+                              const fieldPath = `${module}/${field.key}`;
+                              return (
+                                <AiConfigField
+                                  key={fieldPath}
+                                  module={module}
+                                  field={field}
+                                  sourceConfig={
+                                    patchedAppConfig[module] ??
+                                    appConfig[module]
+                                  }
+                                  schemaField={schemaFieldMap[field.key]}
+                                  fieldState={
+                                    configFieldStates?.[
+                                      `${module}.${field.key}`
+                                    ]
+                                  }
+                                  showGroupYamlBanner={showGroupYamlBanner}
+                                  error={fieldErrorsByPath[fieldPath]?.message}
+                                  onErrorChange={onFieldErrorChange}
+                                  update={update}
+                                  saveField={saveField}
+                                />
+                              );
+                            });
                           })}
                           {section.modules[0].module === "indexer" ? (
                             <Accordion

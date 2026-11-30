@@ -8,8 +8,14 @@ import {
   NotificationService,
   NotificationType,
 } from "@myoxus/core/modules/notification";
-import { WorkspaceListService } from "@myoxus/core/modules/workspace";
+import { InvitationService } from "@myoxus/core/modules/server/services/invitation";
+import {
+  WorkspaceListService,
+  WorkspacesService,
+} from "@myoxus/core/modules/workspace";
+import { UserFriendlyError } from "@myoxus/error";
 import { DashboardNotificationSection } from "@myoxus/core/desktop/pages/workspace/home/notification-views";
+import { notify } from "@myoxus/ui-facade";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
   cleanup,
@@ -27,7 +33,10 @@ afterEach(cleanup);
 const jumpToPageComment = vi.hoisted(() => vi.fn());
 const jumpToPageBlock = vi.hoisted(() => vi.fn());
 const jumpToDatabaseRow = vi.hoisted(() => vi.fn());
+const jumpToPage = vi.hoisted(() => vi.fn());
 const readNotification = vi.hoisted(() => vi.fn(async () => undefined));
+const acceptInvite = vi.hoisted(() => vi.fn(async () => true));
+const waitForRevalidation = vi.hoisted(() => vi.fn(async () => undefined));
 
 const notification = {
   id: "notification-1",
@@ -75,6 +84,14 @@ const workspaceListService = {
     },
   },
 };
+const invitationService = {
+  acceptInvite,
+};
+const workspacesService = {
+  list: {
+    waitForRevalidation,
+  },
+};
 
 vi.mock(
   "@myoxus/core/components/hooks/myoxus/use-user-preferences",
@@ -106,6 +123,8 @@ vi.mock("@myoxus/infra", async (importOriginal) => {
     useService: (service: unknown) => {
       if (service === NotificationService) return notificationService;
       if (service === WorkspaceListService) return workspaceListService;
+      if (service === InvitationService) return invitationService;
+      if (service === WorkspacesService) return workspacesService;
       throw new Error(
         `Unexpected notification test service: ${String(service)}`,
       );
@@ -116,6 +135,7 @@ vi.mock("@myoxus/infra", async (importOriginal) => {
 vi.mock("../hooks/use-navigate-helper", () => ({
   useNavigateHelper: () => ({
     jumpToDatabaseRow,
+    jumpToPage,
     jumpToPageComment,
     jumpToPageBlock,
   }),
@@ -658,5 +678,176 @@ describe("explicit Task change notifications", () => {
       body.rowId,
     );
     expect(readNotification).toHaveBeenCalledExactlyOnceWith(notification.id);
+  });
+});
+
+describe("FIX-A2 notification parity and preview panel contract", () => {
+  afterEach(() => {
+    feed.notifications$.value = [notification];
+    vi.clearAllMocks();
+  });
+
+  test("deep-links Mention blockId and elementId from body.doc and never marks unread rows selected", async () => {
+    feed.notifications$.value = [
+      {
+        ...notification,
+        type: NotificationType.Mention,
+        read: false,
+        body: {
+          workspaceId: "workspace-1",
+          createdByUser: { name: "Bob" },
+          doc: {
+            id: "doc-deep",
+            title: "Deep Doc",
+            mode: "edgeless",
+            blockId: "blk-42",
+            elementId: "el-99",
+          },
+        },
+      } as unknown as Notification,
+    ];
+
+    const onOpenInbox = vi.fn();
+    const { container } = render(
+      <MyoxusUIProvider>
+        <NotificationList onOpenInbox={onOpenInbox} />
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      container.querySelector('[data-myoxus-ui-role="notification-panel"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        '[data-myoxus-ui-role="notification-panel-viewport"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        '[data-myoxus-ui-role="notification-panel-footer"]',
+      ),
+    ).not.toBeNull();
+
+    const item = container.querySelector(
+      '[data-myoxus-ui-role="notification-item"]',
+    );
+    expect(item?.getAttribute("data-selected")).toBeNull();
+
+    fireEvent.click(screen.getByText("Deep Doc"));
+    await waitFor(() =>
+      expect(jumpToPageBlock).toHaveBeenCalledWith(
+        "workspace-1",
+        "doc-deep",
+        "edgeless",
+        ["blk-42"],
+        ["el-99"],
+      ),
+    );
+  });
+
+  test("redacted document updates do not expose stale actor avatars", () => {
+    feed.notifications$.value = [
+      {
+        ...notification,
+        type: NotificationType.DocumentChanged,
+        body: {
+          workspaceId: "workspace-1",
+          doc: null,
+          createdByUser: {
+            name: "Hidden Actor",
+            avatarUrl: "https://example.invalid/secret.png",
+          },
+        },
+      } as unknown as Notification,
+    ];
+
+    const { container } = render(
+      <MyoxusUIProvider>
+        <NotificationList />
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      screen.getByText("This document update is no longer available."),
+    ).toBeTruthy();
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.queryByText(/Hidden Actor/)).toBeNull();
+  });
+
+  test("handles ALREADY_IN_SPACE by revalidating workspaces before markRead, and reports other errors directly", async () => {
+    const errorSpy = vi.spyOn(notify, "error").mockImplementation(() => "");
+    const inviteNotification = {
+      ...notification,
+      type: NotificationType.Invitation,
+      body: {
+        inviteId: "inv-1",
+        createdByUser: { name: "Ada" },
+        workspace: { id: "ws-inv", name: "Team Space" },
+      },
+    } as unknown as Notification;
+    feed.notifications$.value = [inviteNotification];
+
+    acceptInvite.mockRejectedValueOnce(
+      new UserFriendlyError({
+        code: "ALREADY_IN_SPACE",
+        message: "Already joined",
+        name: "ALREADY_IN_SPACE",
+        status: 400,
+        type: "ALREADY_IN_SPACE",
+      }),
+    );
+
+    render(
+      <MyoxusUIProvider>
+        <NotificationList />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept & Join" }));
+    await waitFor(() => {
+      expect(waitForRevalidation).toHaveBeenCalledTimes(1);
+      expect(readNotification).toHaveBeenCalledWith("notification-1");
+    });
+    expect(screen.getByText("You joined the workspace")).toBeTruthy();
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    cleanup();
+    acceptInvite.mockRejectedValueOnce(new Error("Server busy"));
+    render(
+      <MyoxusUIProvider>
+        <NotificationList />
+      </MyoxusUIProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Accept & Join" }));
+    await waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(1));
+    expect(errorSpy.mock.calls[0]?.[0]).toBeInstanceOf(UserFriendlyError);
+    errorSpy.mockRestore();
+  });
+
+  test("marks inactive workspace entities and hides invitation controls when workspace is missing", () => {
+    feed.notifications$.value = [
+      {
+        ...notification,
+        type: NotificationType.Invitation,
+        body: {
+          inviteId: "inv-2",
+          workspaceId: "deleted-ws",
+          workspace: null,
+          createdByUser: null,
+        },
+      } as unknown as Notification,
+    ];
+
+    const { container } = render(
+      <MyoxusUIProvider>
+        <NotificationList />
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    const inactiveEntities = container.querySelectorAll(
+      '[data-myoxus-ui-role="notification-panel-entity"][data-inactive="true"]',
+    );
+    expect(inactiveEntities.length).toBeGreaterThanOrEqual(2);
   });
 });

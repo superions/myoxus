@@ -4,6 +4,7 @@
 import type { Framework } from "@myoxus/infra";
 
 import { CollectionService } from "../collection";
+import { WorkspaceDialogService } from "../dialogs";
 import { DocsService } from "../doc";
 import { DocDisplayMetaService } from "../doc-display-meta";
 import { DocsSearchService } from "../docs-search";
@@ -49,7 +50,10 @@ const WORKSPACE_SEARCH_ENTITIES: readonly EntityRegistration[] = [
   [CommandsQuickSearchSession, [GlobalContextService]],
   [TagsQuickSearchSession, [TagService]],
   [ExternalLinksQuickSearchSession, [WorkspaceService]],
-  [JournalsQuickSearchSession, [JournalService, DocDisplayMetaService]],
+  [
+    JournalsQuickSearchSession,
+    [JournalService, WorkspaceDialogService, DocDisplayMetaService],
+  ],
   [
     RecentDocsQuickSearchSession,
     [RecentWorkspaceItemsService, DocDisplayMetaService],

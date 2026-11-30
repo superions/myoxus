@@ -30,7 +30,10 @@ import {
 } from "./attachment-actions";
 import type { AttachmentViewerProps } from "./contracts";
 import { PDFViewer } from "./pdf/viewer";
-import { UnsupportedAttachmentPreview } from "./unsupported-preview";
+import {
+  AttachmentPreviewErrorBoundary,
+  UnsupportedAttachmentPreview,
+} from "./unsupported-preview";
 
 export interface AttachmentHeaderProps {
   readonly model: AttachmentBlockModel;
@@ -143,10 +146,15 @@ export function Titlebar({ model, name, ext, size }: AttachmentHeaderProps) {
 
 function AttachmentViewerBody({ model }: AttachmentViewerProps) {
   const kind = classifyAttachment(model);
-  if (kind === "pdf") {
-    return <PDFViewer model={model} />;
-  }
-  return <UnsupportedAttachmentPreview model={model} />;
+  return (
+    <AttachmentPreviewErrorBoundary>
+      {kind === "pdf" ? (
+        <PDFViewer model={model} />
+      ) : (
+        <UnsupportedAttachmentPreview model={model} />
+      )}
+    </AttachmentPreviewErrorBoundary>
+  );
 }
 
 /**

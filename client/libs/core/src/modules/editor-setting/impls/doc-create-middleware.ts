@@ -8,7 +8,7 @@ import type { EditorSettingService } from "../services/editor-setting";
 
 const getValueByDefaultTheme = (
   defaultTheme: EdgelessDefaultTheme,
-  currentAppTheme: string,
+  _currentAppTheme: string,
 ) => {
   switch (defaultTheme) {
     case "dark":
@@ -16,7 +16,6 @@ const getValueByDefaultTheme = (
     case "light":
       return "light";
     case "specified":
-      return currentAppTheme === "dark" ? "dark" : "light";
     case "auto":
       return "system";
     default:

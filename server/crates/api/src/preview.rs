@@ -9,11 +9,13 @@ use std::{
 
 use moka::future::Cache;
 use myoxus_application::doc::{
-  DocPreviewSourceIdentity, DocumentPreviewSourceService, PreviewSourceError, PreviewSourceRequest, asset_revision,
+  DocPreviewSourceIdentity, DocumentPreviewSourceService, PersistedPreviewExcerpt, PreviewSourceError,
+  PreviewSourceRequest, asset_revision,
 };
 use myoxus_public_render::{
-  PreparedPreviewContext, PreviewFont, PreviewOutput, PreviewOutputFormat, PreviewPolicy, PreviewProjectionLimits,
-  PreviewTheme, render_page_preview_pair,
+  PREVIEW_EXCERPT_VERSION, PreparedPreviewContext, PreviewExcerptDocument, PreviewFont, PreviewOutput,
+  PreviewOutputFormat, PreviewPolicy, PreviewProjectionLimits, PreviewTheme, build_preview_excerpt,
+  excerpt_requires_svg_context, render_page_preview_pair,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
@@ -75,9 +77,41 @@ pub struct CachedPreview {
   pub empty: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ExcerptCacheKey {
+  /// Only present for documents whose bounded excerpt contains dynamic
+  /// `DocumentField`s; ordinary documents share one actor-neutral entry.
+  pub field_format: Option<[String; 4]>,
+  pub workspace_id: Uuid,
+  pub doc_id: Uuid,
+  pub revision: i64,
+  pub metadata_revision: i64,
+  pub title: String,
+  pub public_mode: String,
+  pub policy_revision: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct CachedExcerpt {
+  pub excerpt: PreviewExcerptDocument,
+  pub fields: Vec<yjs::document_field::DocumentField>,
+  pub field_freshness: Option<myoxus_application::document_fields::context::FieldFreshness>,
+  pub asset_revisions: Vec<(String, Option<String>)>,
+  pub empty: bool,
+  pub weight_bytes: u64,
+}
+
+#[derive(Debug, Clone)]
+enum ExcerptCoalesceError {
+  Operation(PreviewOperationError),
+  Dynamic(Arc<CachedExcerpt>),
+}
+
 #[derive(Clone)]
 pub struct PreviewRuntime {
   pub output: Cache<PreviewCacheKey, Arc<CachedPreview>>,
+  excerpt_output: Cache<ExcerptCacheKey, Arc<CachedExcerpt>>,
+  dynamic_field_docs: Cache<(Uuid, Uuid, i64), ()>,
   failures: Cache<PreviewCacheKey, PreviewOperationError>,
   prepared_fonts: Cache<String, Arc<PreparedContextEntry>>,
   request_admission: Arc<Semaphore>,
@@ -116,6 +150,19 @@ impl PreviewRuntime {
       })
       .time_to_live(Duration::from_secs(config.output_cache_ttl_seconds))
       .build();
+    let excerpt_max_entries = (output_entries.max(1)).saturating_mul(4);
+    let minimum_excerpt_weight = config.output_cache_max_bytes.div_ceil(excerpt_max_entries);
+    let excerpt_output = Cache::builder()
+      .max_capacity(config.output_cache_max_bytes)
+      .weigher(move |_key: &ExcerptCacheKey, value: &Arc<CachedExcerpt>| {
+        u32::try_from(value.weight_bytes.max(minimum_excerpt_weight)).unwrap_or(u32::MAX)
+      })
+      .time_to_idle(Duration::from_secs(config.output_cache_ttl_seconds.max(1_800)))
+      .build();
+    let dynamic_field_docs = Cache::builder()
+      .max_capacity(excerpt_max_entries)
+      .time_to_idle(Duration::from_secs(config.output_cache_ttl_seconds.max(1_800)))
+      .build();
     let minimum_font_weight = config
       .prepared_font_cache_max_bytes
       .div_ceil(config.prepared_font_cache_max_entries.max(1));
@@ -132,6 +179,8 @@ impl PreviewRuntime {
       .build();
     Self {
       output,
+      excerpt_output,
+      dynamic_field_docs,
       failures,
       prepared_fonts,
       request_admission: Arc::new(Semaphore::new(config.max_in_flight_requests)),
@@ -428,25 +477,341 @@ impl PreviewRuntime {
     key: &PreviewCacheKey,
     result: &CachedPreview,
   ) -> Result<(), PreviewOperationError> {
-    for (source, expected_revision) in &result.asset_revisions {
-      let revision = state
-        .blob()
-        .get_blob_metadata(workspace_id, source)
-        .await
-        .map_err(|error| PreviewOperationError::Unavailable(error.to_string()))?
-        .filter(|metadata| {
-          metadata.deleted_at.is_none()
-            && metadata.status == myoxus_application::ports::blob::BlobStatus::Completed
-            && metadata.mime.starts_with("image/")
-        })
-        .map(|metadata| asset_revision(&metadata));
-      if revision != *expected_revision {
-        self.output.invalidate(key).await;
-        return Err(PreviewOperationError::Stale);
-      }
+    if !validate_asset_revisions_current(state, workspace_id, &result.asset_revisions).await? {
+      self.output.invalidate(key).await;
+      return Err(PreviewOperationError::Stale);
     }
     Ok(())
   }
+
+  /// Resolve a compact, theme-independent structured preview excerpt for one
+  /// already-authorized Page document using L1 RAM -> L2 persisted Postgres ->
+  /// single-pass Yjs projection with request coalescing.
+  #[allow(clippy::too_many_arguments)]
+  pub async fn resolve_excerpt(
+    &self,
+    actor_id: Uuid,
+    state: ApiState,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    identity: DocPreviewSourceIdentity,
+    persisted: Option<PersistedPreviewExcerpt>,
+    config: &PreviewConfig,
+    policy_revision: &str,
+  ) -> Result<(Arc<CachedExcerpt>, &'static str), PreviewOperationError> {
+    if !identity.public_mode.eq_ignore_ascii_case("page") {
+      return Err(PreviewOperationError::Unsupported);
+    }
+    let neutral_key = ExcerptCacheKey {
+      field_format: None,
+      workspace_id,
+      doc_id,
+      revision: identity.revision,
+      metadata_revision: identity.metadata_revision,
+      title: identity.title.clone(),
+      public_mode: identity.public_mode.clone(),
+      policy_revision: policy_revision.to_string(),
+    };
+
+    // Fast path for known dynamic-field documents: check actor-formatted L1 cache.
+    if self
+      .dynamic_field_docs
+      .get(&(workspace_id, doc_id, identity.revision))
+      .await
+      .is_some()
+    {
+      let actor_format = resolve_actor_field_format(&state, actor_id).await?;
+      let actor_key = ExcerptCacheKey {
+        field_format: Some(actor_format),
+        ..neutral_key.clone()
+      };
+      if let Some(cached) = self.excerpt_output.get(&actor_key).await {
+        let assets_ok = validate_asset_revisions_current(&state, workspace_id, &cached.asset_revisions).await?;
+        let fields_ok = assets_ok
+          && validate_excerpt_fields_current(&state, workspace_id, doc_id, identity.revision, &cached, actor_id)
+            .await?;
+        if fields_ok {
+          return Ok((cached, "ram"));
+        }
+        self.excerpt_output.invalidate(&actor_key).await;
+      }
+      let built = self
+        .build_excerpt_miss(
+          actor_id,
+          state.clone(),
+          workspace_id,
+          doc_id,
+          identity,
+          config,
+          policy_revision,
+        )
+        .await?;
+      if built.fields.is_empty() {
+        self.excerpt_output.insert(neutral_key, Arc::clone(&built)).await;
+      } else {
+        self.excerpt_output.insert(actor_key, Arc::clone(&built)).await;
+      }
+      return Ok((built, "miss"));
+    }
+
+    // Fast path L1 RAM hit (actor-neutral, zero DB queries for text-only docs).
+    if let Some(cached) = self.excerpt_output.get(&neutral_key).await {
+      if validate_asset_revisions_current(&state, workspace_id, &cached.asset_revisions).await? {
+        return Ok((cached, "ram"));
+      }
+      self.excerpt_output.invalidate(&neutral_key).await;
+    }
+
+    // Fast path L2 persisted PostgreSQL hit (already fetched in the batch JOIN).
+    if let Some(record) = persisted
+      && record.revision == identity.revision
+      && record.metadata_revision == identity.metadata_revision
+      && record.title == identity.title
+      && record.public_mode == identity.public_mode
+      && record.excerpt_version == PREVIEW_EXCERPT_VERSION
+      && record.policy_revision == policy_revision
+      && let Ok(excerpt) = serde_json::from_value::<PreviewExcerptDocument>(record.payload)
+    {
+      if validate_asset_revisions_current(&state, workspace_id, &record.asset_revisions).await? {
+        let weight_bytes = serde_json::to_vec(&excerpt).map_or(256, |b| b.len() as u64);
+        let cached = Arc::new(CachedExcerpt {
+          excerpt,
+          fields: Vec::new(),
+          field_freshness: None,
+          asset_revisions: record.asset_revisions,
+          empty: record.empty,
+          weight_bytes,
+        });
+        self.excerpt_output.insert(neutral_key, Arc::clone(&cached)).await;
+        return Ok((cached, "db"));
+      }
+    }
+
+    // Cold miss: coalesce concurrent requests for the same actor-neutral key.
+    let runtime = self.clone();
+    let miss_state = state.clone();
+    let miss_identity = identity.clone();
+    let miss_config = config.clone();
+    let miss_policy_rev = policy_revision.to_string();
+    let coalesced = self
+      .excerpt_output
+      .try_get_with(neutral_key.clone(), async move {
+        let built = runtime
+          .build_excerpt_miss(
+            actor_id,
+            miss_state,
+            workspace_id,
+            doc_id,
+            miss_identity,
+            &miss_config,
+            &miss_policy_rev,
+          )
+          .await
+          .map_err(ExcerptCoalesceError::Operation)?;
+        if !built.fields.is_empty() {
+          // Never store actor-formatted dynamic fields under the shared neutral key.
+          return Err(ExcerptCoalesceError::Dynamic(built));
+        }
+        Ok(built)
+      })
+      .await;
+
+    match coalesced {
+      Ok(cached) => Ok((cached, "miss")),
+      Err(error) => match error.as_ref() {
+        ExcerptCoalesceError::Dynamic(cached) => {
+          self
+            .dynamic_field_docs
+            .insert((workspace_id, doc_id, identity.revision), ())
+            .await;
+          let actor_format = resolve_actor_field_format(&state, actor_id).await?;
+          let actor_key = ExcerptCacheKey {
+            field_format: Some(actor_format),
+            ..neutral_key
+          };
+          self.excerpt_output.insert(actor_key, Arc::clone(cached)).await;
+          Ok((Arc::clone(cached), "miss"))
+        }
+        ExcerptCoalesceError::Operation(op_err) => Err(op_err.clone()),
+      },
+    }
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  async fn build_excerpt_miss(
+    &self,
+    actor_id: Uuid,
+    state: ApiState,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    identity: DocPreviewSourceIdentity,
+    config: &PreviewConfig,
+    policy_revision: &str,
+  ) -> Result<Arc<CachedExcerpt>, PreviewOperationError> {
+    let policy = preview_policy(config);
+    let service = DocumentPreviewSourceService::new(state.doc().load.clone(), state.blob_service())
+      .with_field_source(Arc::new(state.clone()), actor_id);
+    let source = service
+      .prepare(PreviewSourceRequest {
+        workspace_id,
+        doc_id,
+        identity: identity.clone(),
+        limits: policy.projection,
+        max_media_bytes: policy.max_media_bytes,
+        max_svg_input_bytes: policy.max_svg_input_bytes,
+      })
+      .await
+      .map_err(PreviewOperationError::from)?;
+
+    let asset_revisions: Vec<(String, Option<String>)> = myoxus_public_render::resolve_asset_candidates(&source.ir)
+      .into_iter()
+      .map(|candidate| {
+        let revision = source
+          .assets
+          .iter()
+          .find(|asset| asset.source == candidate.blob_key)
+          .map(|asset| asset.revision.clone());
+        (candidate.blob_key, revision)
+      })
+      .collect();
+
+    // Only load theme/fonts if the document actually contains an SVG image or Mermaid block.
+    let (light_svg_context, dark_svg_context) = if excerpt_requires_svg_context(&source.ir, &source.assets) {
+      let light = match self.document_figure_context(&state, workspace_id).await {
+        Ok((ctx, _)) => Some(ctx),
+        Err(error) => {
+          tracing::warn!(%workspace_id, %doc_id, %error, "light svg context unavailable for preview excerpt");
+          None
+        }
+      };
+      let dark = match resolve_theme_definition(&state, workspace_id, Some(PreviewColorScheme::Dark)).await {
+        Ok(theme) => self
+          .prepared_context(&state, theme, &policy)
+          .await
+          .ok()
+          .map(|(_, ctx)| ctx),
+        Err(_) => None,
+      };
+      (light, dark)
+    } else {
+      (None, None)
+    };
+
+    let empty = source.empty;
+    let fields = source.fields;
+    let field_freshness = source.field_freshness;
+    let ir = source.ir;
+    let assets = source.assets;
+    let excerpt = tokio::task::spawn_blocking(move || {
+      build_preview_excerpt(
+        &ir,
+        &assets,
+        light_svg_context.as_deref(),
+        dark_svg_context.as_deref(),
+        &policy,
+      )
+    })
+    .await
+    .map_err(|_| PreviewOperationError::Unavailable("preview excerpt worker failed".to_string()))?
+    .map_err(|error| PreviewOperationError::from_render(&error))?;
+
+    let payload =
+      serde_json::to_value(&excerpt).map_err(|error| PreviewOperationError::Unavailable(error.to_string()))?;
+    let weight_bytes = serde_json::to_vec(&payload).map_or(256, |b| b.len() as u64);
+
+    if fields.is_empty() {
+      let record = PersistedPreviewExcerpt {
+        workspace_id,
+        doc_id,
+        revision: identity.revision,
+        metadata_revision: identity.metadata_revision,
+        title: identity.title,
+        public_mode: identity.public_mode,
+        excerpt_version: PREVIEW_EXCERPT_VERSION.to_string(),
+        policy_revision: policy_revision.to_string(),
+        payload,
+        asset_revisions: asset_revisions.clone(),
+        empty,
+      };
+      if let Err(error) = state.doc().store().upsert_persisted_preview_excerpt(&record).await {
+        tracing::warn!(%workspace_id, %doc_id, %error, "failed to persist preview excerpt");
+      }
+    }
+
+    Ok(Arc::new(CachedExcerpt {
+      excerpt,
+      fields,
+      field_freshness,
+      asset_revisions,
+      empty,
+      weight_bytes,
+    }))
+  }
+}
+
+async fn resolve_actor_field_format(state: &ApiState, actor_id: Uuid) -> Result<[String; 4], PreviewOperationError> {
+  let preferences = state
+    .auth()
+    .get_user_preferences(actor_id)
+    .await
+    .map_err(|_| PreviewOperationError::Unavailable("preview formatting unavailable".into()))?
+    .values
+    .resolve(&state.user_preference_defaults().await);
+  Ok([
+    preferences.locale,
+    preferences.timezone,
+    preferences.date_format,
+    preferences.time_format,
+  ])
+}
+
+async fn validate_asset_revisions_current(
+  state: &ApiState,
+  workspace_id: Uuid,
+  asset_revisions: &[(String, Option<String>)],
+) -> Result<bool, PreviewOperationError> {
+  for (source, expected_revision) in asset_revisions {
+    let revision = state
+      .blob()
+      .get_blob_metadata(workspace_id, source)
+      .await
+      .map_err(|error| PreviewOperationError::Unavailable(error.to_string()))?
+      .filter(|metadata| {
+        metadata.deleted_at.is_none()
+          && metadata.status == myoxus_application::ports::blob::BlobStatus::Completed
+          && metadata.mime.starts_with("image/")
+      })
+      .map(|metadata| asset_revision(&metadata));
+    if revision != *expected_revision {
+      return Ok(false);
+    }
+  }
+  Ok(true)
+}
+
+async fn validate_excerpt_fields_current(
+  state: &ApiState,
+  workspace_id: Uuid,
+  doc_id: Uuid,
+  revision: i64,
+  result: &CachedExcerpt,
+  actor_id: Uuid,
+) -> Result<bool, PreviewOperationError> {
+  if result.fields.is_empty() {
+    return Ok(true);
+  }
+  use myoxus_application::document_fields::context::DocumentFieldContextSource;
+  let context = state
+    .resolve_authorized(
+      workspace_id,
+      doc_id,
+      revision.to_string(),
+      &result.fields,
+      Some(actor_id),
+    )
+    .await
+    .map_err(|_| PreviewOperationError::Unavailable("field context unavailable".into()))?;
+  Ok(result.field_freshness.as_ref() == Some(context.freshness()))
 }
 
 async fn load_font_bytes(

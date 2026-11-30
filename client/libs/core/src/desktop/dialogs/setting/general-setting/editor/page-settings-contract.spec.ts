@@ -83,4 +83,16 @@ describe("editor page settings structure", () => {
     );
     expect(renderer).not.toMatch(/>\s*\{key\}\s*<\/MenuItem>/);
   });
+
+  test("edgeless text uses myoxus:edgeless-text schema, server-projected fonts, and disallows StrokeStyle.None on connectors", () => {
+    const editorSource = readFileSync(editorSettingsPath, "utf8");
+
+    expect(editorSource).toContain('settings["myoxus:edgeless-text"]');
+    expect(editorSource).toContain('patch("myoxus:edgeless-text"');
+    expect(editorSource).not.toContain("settings.text");
+    expect(editorSource).toContain("TextUtils.getFontFamilies()");
+    expect(editorSource).toContain("<EditorReadingSizeSelect />");
+    expect(editorSource).toContain("SpellCheckSettings");
+    expect(editorSource).toContain("connectorStrokeStyleOptions");
+  });
 });

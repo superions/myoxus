@@ -31,9 +31,17 @@ import {
   MenuItem,
   MyoxusText,
   MyoxusTitle,
+  NotificationPanelEmpty,
+  NotificationPanelFooter,
+  NotificationPanelHeader,
+  NotificationPanelHeaderTitle,
+  NotificationPanelItemSkeleton,
+  NotificationPanelLoadMoreIndicator,
+  NotificationPanelRoot,
+  NotificationPanelScrollRoot,
+  NotificationPanelViewport,
   notify,
   observeIntersection,
-  Scrollable,
   Skeleton,
   Stack,
   SurfaceList,
@@ -222,7 +230,7 @@ function NotificationRow({
   );
 
   const bodyStack = (
-    <Stack flex={1} gap={4} miw={0}>
+    <Stack flex={1} gap="2xs" miw={0}>
       <MyoxusText typographySlot="body">{descriptor.message}</MyoxusText>
       {metaLine}
       {inlineError ? (
@@ -245,7 +253,6 @@ function NotificationRow({
       interactive={Boolean(descriptor.onActivate)}
       layout="row"
       muted={notification.read}
-      selected={isUnread}
     >
       {descriptor.onActivate ? (
         <SurfaceListAction
@@ -371,25 +378,19 @@ export function NotificationList({
       try {
         await ownedFeed.readNotification(id);
       } catch (err) {
-        notify.error({
-          message: UserFriendlyError.fromAny(err).message,
-          title: i18n["com.myoxus.notification.load-error"](),
-        });
+        notify.error(UserFriendlyError.fromAny(err));
       }
     },
-    [i18n, ownedFeed],
+    [ownedFeed],
   );
 
   const handleMarkAllRead = useCallback(async () => {
     try {
       await ownedFeed.readAllNotifications();
     } catch (err) {
-      notify.error({
-        message: UserFriendlyError.fromAny(err).message,
-        title: i18n["com.myoxus.notification.load-error"](),
-      });
+      notify.error(UserFriendlyError.fromAny(err));
     }
-  }, [i18n, ownedFeed]);
+  }, [ownedFeed]);
 
   const renderContext = useMemo<NotificationRenderContext>(
     () => ({
@@ -476,13 +477,20 @@ export function NotificationList({
 
   let body: ReactNode;
   if (notifications.length === 0 && isLoading) {
-    body = (
-      <SurfaceList>
-        <NotificationRowSkeleton />
-        <NotificationRowSkeleton />
-        <NotificationRowSkeleton />
-      </SurfaceList>
-    );
+    body =
+      mode === "preview" ? (
+        <Stack gap="xs" px="sm">
+          <NotificationPanelItemSkeleton />
+          <NotificationPanelItemSkeleton />
+          <NotificationPanelItemSkeleton />
+        </Stack>
+      ) : (
+        <SurfaceList>
+          <NotificationRowSkeleton />
+          <NotificationRowSkeleton />
+          <NotificationRowSkeleton />
+        </SurfaceList>
+      );
   } else if (notifications.length === 0 && error) {
     body = errorBlock;
   } else if (visibleNotifications.length === 0 && hasActiveSearch) {
@@ -506,19 +514,29 @@ export function NotificationList({
       </Stack>
     );
   } else if (visibleNotifications.length === 0) {
-    body = (
-      <EmptyState
-        description={
-          emptyDescription ??
-          i18n["com.myoxus.notification.empty.description"]()
-        }
-        media={emptyIcon ?? <NotificationIcon />}
-        title={emptyTitle ?? i18n["com.myoxus.notification.empty"]()}
-      />
-    );
+    body =
+      mode === "preview" ? (
+        <NotificationPanelEmpty
+          description={
+            emptyDescription ??
+            i18n["com.myoxus.notification.empty.description"]()
+          }
+          icon={emptyIcon ?? <NotificationIcon />}
+          title={emptyTitle ?? i18n["com.myoxus.notification.empty"]()}
+        />
+      ) : (
+        <EmptyState
+          description={
+            emptyDescription ??
+            i18n["com.myoxus.notification.empty.description"]()
+          }
+          media={emptyIcon ?? <NotificationIcon />}
+          title={emptyTitle ?? i18n["com.myoxus.notification.empty"]()}
+        />
+      );
   } else {
     body = (
-      <Stack gap="md">
+      <Stack gap="md" px={mode === "preview" ? "xs" : undefined}>
         {dayBuckets
           ? dayBuckets.map((bucket) => (
               <Stack key={bucket.key} gap="xs">
@@ -533,11 +551,17 @@ export function NotificationList({
         {mode === "route" || hasActiveSearch ? (
           loadMoreBar
         ) : autoLoadEnabled ? (
-          <Box ref={sentinelRef} py="xs" ta="center">
-            <MyoxusText tone="secondary" typographySlot="caption">
+          mode === "preview" ? (
+            <NotificationPanelLoadMoreIndicator ref={sentinelRef}>
               {i18n["com.myoxus.notification.loading-more"]()}
-            </MyoxusText>
-          </Box>
+            </NotificationPanelLoadMoreIndicator>
+          ) : (
+            <Box ref={sentinelRef} py="xs" ta="center">
+              <MyoxusText tone="secondary" typographySlot="caption">
+                {i18n["com.myoxus.notification.loading-more"]()}
+              </MyoxusText>
+            </Box>
+          )
         ) : null}
         {mode === "route" && autoLoadEnabled ? (
           <Box ref={sentinelRef} aria-hidden="true" />
@@ -546,30 +570,33 @@ export function NotificationList({
     );
   }
 
+  const headerActions =
+    visibleNotifications.length > 0 ? (
+      <Menu
+        items={
+          <MenuItem
+            onClick={() => void handleMarkAllRead()}
+            prefixIcon={<CheckIcon />}
+          >
+            {i18n["com.myoxus.notification.mark-all-read"]()}
+          </MenuItem>
+        }
+      >
+        <IconButton
+          aria-label={i18n["com.myoxus.common.open-menu"]()}
+          icon={<MoreHorizontalIcon />}
+          variant="plain"
+        />
+      </Menu>
+    ) : null;
+
   const headerNode = showHeader ? (
     <>
       <Group justify="space-between" px="sm" py="xs">
         <MyoxusTitle order={4} typographySlot="h4">
           {i18n["com.myoxus.rootAppSidebar.notifications"]()}
         </MyoxusTitle>
-        {visibleNotifications.length > 0 ? (
-          <Menu
-            items={
-              <MenuItem
-                onClick={() => void handleMarkAllRead()}
-                prefixIcon={<CheckIcon />}
-              >
-                {i18n["com.myoxus.notification.mark-all-read"]()}
-              </MenuItem>
-            }
-          >
-            <IconButton
-              aria-label={i18n["com.myoxus.common.open-menu"]()}
-              icon={<MoreHorizontalIcon />}
-              variant="plain"
-            />
-          </Menu>
-        ) : null}
+        {headerActions}
       </Group>
       <Divider size="thinner" />
     </>
@@ -607,17 +634,25 @@ export function NotificationList({
   }
 
   return (
-    <Stack data-myoxus-ui-role="notification-list-preview" gap={0} w="26rem">
-      {headerNode}
-      <Scrollable.Root data-myoxus-ui-role="notification-scroll-root">
-        <Scrollable.Viewport>
-          <Box mah="28rem" p="xs">
-            {body}
-          </Box>
-        </Scrollable.Viewport>
-        <Scrollable.Scrollbar />
-      </Scrollable.Root>
-      {footerNode}
-    </Stack>
+    <NotificationPanelRoot mode="preview">
+      {showHeader ? (
+        <NotificationPanelHeader>
+          <NotificationPanelHeaderTitle>
+            {i18n["com.myoxus.rootAppSidebar.notifications"]()}
+          </NotificationPanelHeaderTitle>
+          {headerActions}
+        </NotificationPanelHeader>
+      ) : null}
+      <NotificationPanelScrollRoot>
+        <NotificationPanelViewport>{body}</NotificationPanelViewport>
+      </NotificationPanelScrollRoot>
+      {onOpenInbox ? (
+        <NotificationPanelFooter>
+          <Button onClick={onOpenInbox} variant="plain">
+            {i18n["com.myoxus.notification.open-inbox"]()}
+          </Button>
+        </NotificationPanelFooter>
+      ) : null}
+    </NotificationPanelRoot>
   );
 }

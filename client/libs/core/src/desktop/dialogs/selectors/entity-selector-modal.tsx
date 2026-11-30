@@ -100,23 +100,34 @@ export function EntitySelectorModal<T extends { id: string }>(
       >
         {filtered.map((item) => {
           const label = p.getLabel(item);
+          const displayLabel = label || t["Untitled"]();
+          const selected = chosen.includes(item.id);
           return (
             <UI.SurfaceListItem
               key={item.id}
+              component="div"
+              alignItems="center"
+              density="compact"
+              fullWidth
+              interactive
+              layout="row"
+              selected={selected}
               data-testid={`${p.testIdPrefix}-${item.id}`}
               onClick={() => toggle(item.id)}
             >
               <UI.Checkbox
-                checked={chosen.includes(item.id)}
+                size="xs"
+                checked={selected}
+                onClick={(event) => event.stopPropagation()}
                 onChange={() => toggle(item.id)}
-                aria-label={label}
+                aria-label={displayLabel}
               />
               <UI.SurfaceListItemIcon>
                 {p.renderIcon(item)}
               </UI.SurfaceListItemIcon>
-              <UI.SurfaceListItemMain>
+              <UI.SurfaceListItemMain grow>
                 <UI.SurfaceListText kind="title">
-                  {label || t["Untitled"]()}
+                  {displayLabel}
                 </UI.SurfaceListText>
               </UI.SurfaceListItemMain>
               {p.renderTrailing && (
@@ -173,7 +184,9 @@ export function TagSelectorDialog({
       emptyTitle={t["com.myoxus.rootAppSidebar.tags.empty"]()}
       getLabel={(tag) => tag.name}
       testIdPrefix="tag-selector-item"
-      renderIcon={(tag) => <UI.ColorSwatch color={tag.color} size={14} />}
+      renderIcon={(tag) => (
+        <UI.ColorSwatch tagColorRole={tag.color} shape="circle" />
+      )}
       renderTrailing={(tag) => (
         <>
           {tag.archived ? (
@@ -209,7 +222,7 @@ export function CollectionSelectorDialog({
         "com.myoxus.selector-collection.search.placeholder"
       ]()}
       emptyTitle={t["com.myoxus.collections.empty.message"]()}
-      getLabel={(meta) => meta.title}
+      getLabel={(meta) => meta.title.trim()}
       testIdPrefix="collection-selector-item"
       renderIcon={() => <ViewLayersIcon />}
       returnFocusRef={returnFocusRef}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "myoxus",
+  "displayName": "Myoxus",
+  "version": "0.42.8",
+  "description": "Search, read, and edit documents on your self-hosted Myoxus server directly over OAuth 2.0 MCP.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "List my Myoxus workspaces and find recent documents about our release checklist.",
+    "Read the full structure of the onboarding document in my team workspace and summarize open action items.",
+    "Append a concise meeting summary section to my project status document and verify the saved readback."
+  ],
+  "author": {
+    "name": "Myoxus",
+    "url": "https://github.com/superions/myoxus"
+  },
+  "homepage": "https://github.com/superions/myoxus/blob/main/docs/ops/integrations/mcp/README.md",
+  "repository": "https://github.com/superions/myoxus",
+  "license": "AGPL-3.0-or-later",
+  "keywords": [
+    "myoxus",
+    "documents",
+    "knowledge-base",
+    "mcp",
+    "self-hosted",
+    "collaboration"
+  ]
+}

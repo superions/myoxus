@@ -255,12 +255,6 @@ function TasksPage() {
     Object.values(DatabaseTaskSort).find(
       (value) => value === params.get("sort"),
     ) ?? DatabaseTaskSort.Due;
-  const priorityFirst =
-    sort === DatabaseTaskSort.Priority ||
-    sort === DatabaseTaskSort.PriorityProject;
-  const projectFirst =
-    sort === DatabaseTaskSort.Project ||
-    sort === DatabaseTaskSort.PriorityProject;
   const statusGroup = Object.values(DatabaseStatusGroup).find(
     (value) => value === statusValue,
   );
@@ -367,7 +361,7 @@ function TasksPage() {
     if (
       openedAssistance === assistanceScope &&
       availability.status === "available" &&
-      assistanceDestination
+      assistanceDestination?.databaseId
     ) {
       view.showTool("database-settings");
     }
@@ -856,6 +850,12 @@ function TasksPage() {
       next.delete(key);
     setParams(next);
   };
+  const hasActiveFilterParam = Boolean(
+    params.get("search") ||
+    params.has("scope") ||
+    params.has("lifecycle") ||
+    Object.keys(additionalFilters).some((key) => params.has(key)),
+  );
   const toggleDisplay = (value: "assignees" | "priority", checked: boolean) => {
     const next = new URLSearchParams(view.location$.value.search);
     const values = next.getAll("display").filter((item) => item !== value);
@@ -863,29 +863,6 @@ function TasksPage() {
     for (const item of checked ? [...values, value] : values)
       next.append("display", item);
     setParams(next);
-  };
-  const toggleSort = (choice: "priority" | "project") => {
-    const current = new URLSearchParams(view.location$.value.search).get(
-      "sort",
-    );
-    let priority =
-      current === DatabaseTaskSort.Priority ||
-      current === DatabaseTaskSort.PriorityProject;
-    let project =
-      current === DatabaseTaskSort.Project ||
-      current === DatabaseTaskSort.PriorityProject;
-    if (choice === "priority") priority = !priority;
-    else project = !project;
-    update(
-      "sort",
-      priority
-        ? project
-          ? DatabaseTaskSort.PriorityProject
-          : DatabaseTaskSort.Priority
-        : project
-          ? DatabaseTaskSort.Project
-          : undefined,
-    );
   };
   const renderInventory = (columns: readonly AssistantTaskSummaryValue[]) =>
     presentation.isLoading ? (
@@ -926,7 +903,16 @@ function TasksPage() {
         {kanban ? (
           <>
             {!page.rows.length ? (
-              <EmptyState title={t["com.myoxus.database.tasks.no-matches"]()} />
+              <EmptyState
+                title={t["com.myoxus.database.tasks.no-matches"]()}
+                cta={
+                  hasActiveFilterParam ? (
+                    <Button variant="secondary" onClick={resetFilters}>
+                      {t["com.myoxus.database.view.clear-filters"]()}
+                    </Button>
+                  ) : undefined
+                }
+              />
             ) : null}
             <TaskKanban
               key={boardRead.queryIdentity}
@@ -980,8 +966,7 @@ function TasksPage() {
           <EmptyState
             title={t["com.myoxus.database.tasks.no-matches"]()}
             cta={
-              params.get("search") ||
-                Object.keys(additionalFilters).some((key) => params.has(key)) ? (
+              hasActiveFilterParam ? (
                 <Button variant="secondary" onClick={resetFilters}>
                   {t["com.myoxus.database.view.clear-filters"]()}
                 </Button>
@@ -1424,31 +1409,6 @@ function TasksPage() {
                       data-testid="tasks-assistance-menu"
                       items={
                         <MenuPanel>
-                          <MenuItem
-                            checked={priorityFirst}
-                            closeMenuOnClick={false}
-                            onSelect={() => toggleSort("priority")}
-                          >
-                            {t["com.myoxus.database.tasks.sort-priority"]()}
-                          </MenuItem>
-                          <MenuItem
-                            checked={projectFirst}
-                            closeMenuOnClick={false}
-                            onSelect={() => toggleSort("project")}
-                          >
-                            {t["com.myoxus.database.tasks.sort-project"]()}
-                          </MenuItem>
-                          {(!priorityFirst && !projectFirst) ||
-                          (priorityFirst && projectFirst) ? (
-                            <MenuSectionLabel>
-                              {priorityFirst
-                                ? t[
-                                    "com.myoxus.database.tasks.sort-priority-project"
-                                  ]()
-                                : t["com.myoxus.database.property.due"]()}
-                            </MenuSectionLabel>
-                          ) : null}
-                          <MenuSeparator />
                           <MenuSectionLabel>
                             {t["com.myoxus.explorer.display-menu.button"]()}
                           </MenuSectionLabel>
@@ -1661,6 +1621,34 @@ function TasksPage() {
                                       )
                                   : [],
                               );
+                              const activeFilterChips = [
+                                ...(activeFilters.has(
+                                  AssistantTaskFilter.Scope,
+                                ) && scope
+                                  ? [
+                                      renderFilterChip(
+                                        AssistantTaskFilter.Scope,
+                                        scopeChoices.find(
+                                          (choice) => choice.value === scope,
+                                        )?.label ?? scope,
+                                      ),
+                                    ]
+                                  : []),
+                                ...(activeFilters.has(
+                                  AssistantTaskFilter.Lifecycle,
+                                ) && lifecycle
+                                  ? [
+                                      renderFilterChip(
+                                        AssistantTaskFilter.Lifecycle,
+                                        lifecycleChoices.find(
+                                          (choice) =>
+                                            choice.value === lifecycle,
+                                        )?.label ?? lifecycle,
+                                      ),
+                                    ]
+                                  : []),
+                                ...extraFilterChips,
+                              ];
                               return (
                                 <ListViewToolbar
                                   data-testid="tasks-filter-bar"
@@ -1684,83 +1672,57 @@ function TasksPage() {
                                     ) : undefined
                                   }
                                   filters={
-                                    <>
-                                      {activeFilters.has(
-                                        AssistantTaskFilter.Scope,
-                                      ) && scope
-                                        ? renderFilterChip(
-                                            AssistantTaskFilter.Scope,
-                                            scopeChoices.find(
-                                              (choice) =>
-                                                choice.value === scope,
-                                            )?.label ?? scope,
-                                          )
-                                        : null}
-                                      {activeFilters.has(
-                                        AssistantTaskFilter.Lifecycle,
-                                      ) && lifecycle
-                                        ? renderFilterChip(
-                                            AssistantTaskFilter.Lifecycle,
-                                            lifecycleChoices.find(
-                                              (choice) =>
-                                                choice.value === lifecycle,
-                                            )?.label ?? lifecycle,
-                                          )
-                                        : null}
-                                      <Menu
-                                        title={t["com.myoxus.filter"]()}
-                                        items={
-                                          <MenuPanel>
-                                            {filters
-                                              .filter(
-                                                (filter) =>
-                                                  filter !==
-                                                  AssistantTaskFilter.Search,
-                                              )
-                                              .map((filter) =>
-                                                filter ===
-                                                AssistantTaskFilter.BlockedOnly ? (
-                                                  <MenuItem
-                                                    key={filter}
-                                                    checked={input.blockedOnly}
-                                                    onSelect={() =>
-                                                      update(
-                                                        "blockedOnly",
-                                                        input.blockedOnly
-                                                          ? undefined
-                                                          : "true",
-                                                      )
-                                                    }
-                                                  >
-                                                    {filterNames[filter]}
-                                                  </MenuItem>
-                                                ) : (
-                                                  <MenuSub
-                                                    key={filter}
-                                                    items={filterOptions(
-                                                      filter,
-                                                    )}
-                                                  >
-                                                    {filterNames[filter]}
-                                                  </MenuSub>
-                                                ),
-                                              )}
-                                            <MenuSeparator />
-                                            <MenuItem onSelect={resetFilters}>
-                                              {t[
-                                                "com.myoxus.database.view.clear-filters"
-                                              ]()}
-                                            </MenuItem>
-                                          </MenuPanel>
-                                        }
+                                    <Menu
+                                      title={t["com.myoxus.filter"]()}
+                                      items={
+                                        <MenuPanel>
+                                          {filters
+                                            .filter(
+                                              (filter) =>
+                                                filter !==
+                                                AssistantTaskFilter.Search,
+                                            )
+                                            .map((filter) =>
+                                              filter ===
+                                              AssistantTaskFilter.BlockedOnly ? (
+                                                <MenuItem
+                                                  key={filter}
+                                                  checked={input.blockedOnly}
+                                                  onSelect={() =>
+                                                    update(
+                                                      "blockedOnly",
+                                                      input.blockedOnly
+                                                        ? undefined
+                                                        : "true",
+                                                    )
+                                                  }
+                                                >
+                                                  {filterNames[filter]}
+                                                </MenuItem>
+                                              ) : (
+                                                <MenuSub
+                                                  key={filter}
+                                                  items={filterOptions(filter)}
+                                                >
+                                                  {filterNames[filter]}
+                                                </MenuSub>
+                                              ),
+                                            )}
+                                          <MenuSeparator />
+                                          <MenuItem onSelect={resetFilters}>
+                                            {t[
+                                              "com.myoxus.database.view.clear-filters"
+                                            ]()}
+                                          </MenuItem>
+                                        </MenuPanel>
+                                      }
+                                    >
+                                      <FilterChipTrigger
+                                        prefix={<FilterIcon />}
                                       >
-                                        <FilterChipTrigger
-                                          prefix={<FilterIcon />}
-                                        >
-                                          {t["com.myoxus.filter"]()}
-                                        </FilterChipTrigger>
-                                      </Menu>
-                                    </>
+                                        {t["com.myoxus.filter"]()}
+                                      </FilterChipTrigger>
+                                    </Menu>
                                   }
                                   sort={
                                     <Select
@@ -1822,8 +1784,8 @@ function TasksPage() {
                                     />
                                   }
                                   activeFilters={
-                                    extraFilterChips.length
-                                      ? extraFilterChips
+                                    activeFilterChips.length
+                                      ? activeFilterChips
                                       : undefined
                                   }
                                 />

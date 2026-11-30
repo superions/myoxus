@@ -810,184 +810,6 @@ path = [
   "libs/error/src/__tests__/index.spec.ts",
   "libs/error/src/index.ts",
   "libs/error/tsconfig.json",
-  "libs/graphql/codegen.yml",
-  "libs/graphql/export-gql-plugin.cjs",
-  "libs/graphql/src/__tests__/fetcher.spec.ts",
-  "libs/graphql/src/fetcher.ts",
-  "libs/graphql/src/graphql/access-token/create.gql",
-  "libs/graphql/src/graphql/access-token/list.gql",
-  "libs/graphql/src/graphql/access-token/revoke.gql",
-  "libs/graphql/src/graphql/admin/admin-all-shared-links.gql",
-  "libs/graphql/src/graphql/admin/admin-dashboard.gql",
-  "libs/graphql/src/graphql/admin/admin-server-config.gql",
-  "libs/graphql/src/graphql/admin/admin-update-workspace.gql",
-  "libs/graphql/src/graphql/admin/admin-workspace.gql",
-  "libs/graphql/src/graphql/admin/admin-workspaces.gql",
-  "libs/graphql/src/graphql/admin/change-password-url.gql",
-  "libs/graphql/src/graphql/admin/create-user.gql",
-  "libs/graphql/src/graphql/admin/delete-user.gql",
-  "libs/graphql/src/graphql/admin/disable-user.gql",
-  "libs/graphql/src/graphql/admin/enable-user.gql",
-  "libs/graphql/src/graphql/admin/get-user-by-email.gql",
-  "libs/graphql/src/graphql/admin/import-users.gql",
-  "libs/graphql/src/graphql/admin/list-users.gql",
-  "libs/graphql/src/graphql/admin/send-test-email.gql",
-  "libs/graphql/src/graphql/admin/update-account-features.gql",
-  "libs/graphql/src/graphql/admin/update-account.gql",
-  "libs/graphql/src/graphql/blob-delete.gql",
-  "libs/graphql/src/graphql/blob-list.gql",
-  "libs/graphql/src/graphql/blob-release-deleted.gql",
-  "libs/graphql/src/graphql/blob-set.gql",
-  "libs/graphql/src/graphql/blob-upload-abort.gql",
-  "libs/graphql/src/graphql/blob-upload-complete.gql",
-  "libs/graphql/src/graphql/blob-upload-create.gql",
-  "libs/graphql/src/graphql/blob-upload-part-url.gql",
-  "libs/graphql/src/graphql/calendar/calendar-accounts.gql",
-  "libs/graphql/src/graphql/calendar/calendar-events.gql",
-  "libs/graphql/src/graphql/calendar/calendar-providers.gql",
-  "libs/graphql/src/graphql/calendar/link-caldav-account.gql",
-  "libs/graphql/src/graphql/calendar/link-calendar-account.gql",
-  "libs/graphql/src/graphql/calendar/unlink-calendar-account.gql",
-  "libs/graphql/src/graphql/calendar/update-calendar-account.gql",
-  "libs/graphql/src/graphql/calendar/update-workspace-calendars.gql",
-  "libs/graphql/src/graphql/calendar/workspace-calendars.gql",
-  "libs/graphql/src/graphql/change-email.gql",
-  "libs/graphql/src/graphql/change-password.gql",
-  "libs/graphql/src/graphql/comment-change-list.gql",
-  "libs/graphql/src/graphql/comment-create.gql",
-  "libs/graphql/src/graphql/comment-delete.gql",
-  "libs/graphql/src/graphql/comment-list.gql",
-  "libs/graphql/src/graphql/comment-reply-create.gql",
-  "libs/graphql/src/graphql/comment-reply-delete.gql",
-  "libs/graphql/src/graphql/comment-reply-update.gql",
-  "libs/graphql/src/graphql/comment-resolve.gql",
-  "libs/graphql/src/graphql/comment-update.gql",
-  "libs/graphql/src/graphql/comment-upload-attachment.gql",
-  "libs/graphql/src/graphql/copilot-apply-doc-updates.gql",
-  "libs/graphql/src/graphql/copilot-context-blob-add.gql",
-  "libs/graphql/src/graphql/copilot-context-blob-remove.gql",
-  "libs/graphql/src/graphql/copilot-context-category-add.gql",
-  "libs/graphql/src/graphql/copilot-context-category-remove.gql",
-  "libs/graphql/src/graphql/copilot-context-create.gql",
-  "libs/graphql/src/graphql/copilot-context-doc-add.gql",
-  "libs/graphql/src/graphql/copilot-context-doc-remove.gql",
-  "libs/graphql/src/graphql/copilot-context-file-add.gql",
-  "libs/graphql/src/graphql/copilot-context-file-remove.gql",
-  "libs/graphql/src/graphql/copilot-context-list-object.gql",
-  "libs/graphql/src/graphql/copilot-context-list.gql",
-  "libs/graphql/src/graphql/copilot-context-match-all.gql",
-  "libs/graphql/src/graphql/copilot-context-match-docs.gql",
-  "libs/graphql/src/graphql/copilot-context-match-files.gql",
-  "libs/graphql/src/graphql/copilot-context-workspace-query.gql",
-  "libs/graphql/src/graphql/copilot-context-workspace-queue.gql",
-  "libs/graphql/src/graphql/copilot-history-get-ids.gql",
-  "libs/graphql/src/graphql/copilot-history-list-doc-sessions.gql",
-  "libs/graphql/src/graphql/copilot-history-list-pinned-session.gql",
-  "libs/graphql/src/graphql/copilot-history-list-workspace-sessions.gql",
-  "libs/graphql/src/graphql/copilot-history-list.gql",
-  "libs/graphql/src/graphql/copilot-jobs-transcription-add.gql",
-  "libs/graphql/src/graphql/copilot-jobs-transcription-claim.gql",
-  "libs/graphql/src/graphql/copilot-jobs-transcription-list.gql",
-  "libs/graphql/src/graphql/copilot-jobs-transcription-retry.gql",
-  "libs/graphql/src/graphql/copilot-message-create.gql",
-  "libs/graphql/src/graphql/copilot-models-get.gql",
-  "libs/graphql/src/graphql/copilot-quota.gql",
-  "libs/graphql/src/graphql/copilot-session-cleanup.gql",
-  "libs/graphql/src/graphql/copilot-session-create-with-history.gql",
-  "libs/graphql/src/graphql/copilot-session-create.gql",
-  "libs/graphql/src/graphql/copilot-session-fork.gql",
-  "libs/graphql/src/graphql/copilot-session-get-latest-doc.gql",
-  "libs/graphql/src/graphql/copilot-session-get.gql",
-  "libs/graphql/src/graphql/copilot-session-list-recent.gql",
-  "libs/graphql/src/graphql/copilot-session-update.gql",
-  "libs/graphql/src/graphql/copilot-sessions-get.gql",
-  "libs/graphql/src/graphql/copilot-workspace-file-add.gql",
-  "libs/graphql/src/graphql/copilot-workspace-file-get.gql",
-  "libs/graphql/src/graphql/copilot-workspace-file-remove.gql",
-  "libs/graphql/src/graphql/copilot-workspace-ignored-docs-add.gql",
-  "libs/graphql/src/graphql/copilot-workspace-ignored-docs-get-all.gql",
-  "libs/graphql/src/graphql/copilot-workspace-ignored-docs-get.gql",
-  "libs/graphql/src/graphql/copilot-workspace-ignored-docs-remove.gql",
-  "libs/graphql/src/graphql/create-customer-portal.gql",
-  "libs/graphql/src/graphql/create-self-host-customer-portal.gql",
-  "libs/graphql/src/graphql/create-workspace.gql",
-  "libs/graphql/src/graphql/delete-account.gql",
-  "libs/graphql/src/graphql/delete-workspace.gql",
-  "libs/graphql/src/graphql/doc-role-permissions.gql",
-  "libs/graphql/src/graphql/fragments/copilot-chat-history.gql",
-  "libs/graphql/src/graphql/fragments/credentials-requirement.gql",
-  "libs/graphql/src/graphql/fragments/current-user-profile.gql",
-  "libs/graphql/src/graphql/fragments/paginated-copilot-chats.gql",
-  "libs/graphql/src/graphql/fragments/password-limits.gql",
-  "libs/graphql/src/graphql/get-current-user-features.gql",
-  "libs/graphql/src/graphql/get-current-user-profile.gql",
-  "libs/graphql/src/graphql/get-current-user.gql",
-  "libs/graphql/src/graphql/get-doc-created-by-updated-by-list.gql",
-  "libs/graphql/src/graphql/get-doc-default-role.gql",
-  "libs/graphql/src/graphql/get-doc-last-accessed-members.gql",
-  "libs/graphql/src/graphql/get-doc-page-analytics.gql",
-  "libs/graphql/src/graphql/get-doc-summary.gql",
-  "libs/graphql/src/graphql/get-invite-info.gql",
-  "libs/graphql/src/graphql/get-member-count-by-workspace-id.gql",
-  "libs/graphql/src/graphql/get-members-by-workspace-id.gql",
-  "libs/graphql/src/graphql/get-oauth-providers.gql",
-  "libs/graphql/src/graphql/get-page-granted-users-list.gql",
-  "libs/graphql/src/graphql/get-public-user-by-id.gql",
-  "libs/graphql/src/graphql/get-recently-update-docs.gql",
-  "libs/graphql/src/graphql/get-user-features.gql",
-  "libs/graphql/src/graphql/get-user.gql",
-  "libs/graphql/src/graphql/get-workspace-info.gql",
-  "libs/graphql/src/graphql/get-workspace-page-by-id.gql",
-  "libs/graphql/src/graphql/get-workspace-page-meta.gql",
-  "libs/graphql/src/graphql/get-workspace-public-by-id.gql",
-  "libs/graphql/src/graphql/get-workspace-public-pages.gql",
-  "libs/graphql/src/graphql/get-workspace.gql",
-  "libs/graphql/src/graphql/get-workspaces.gql",
-  "libs/graphql/src/graphql/grant-doc-user-roles.gql",
-  "libs/graphql/src/graphql/histories.gql",
-  "libs/graphql/src/graphql/index.ts",
-  "libs/graphql/src/graphql/indexer-aggregate.gql",
-  "libs/graphql/src/graphql/indexer-search-docs.gql",
-  "libs/graphql/src/graphql/indexer-search.gql",
-  "libs/graphql/src/graphql/leave-workspace.gql",
-  "libs/graphql/src/graphql/list-notifications.gql",
-  "libs/graphql/src/graphql/mention-user.gql",
-  "libs/graphql/src/graphql/notification-count.gql",
-  "libs/graphql/src/graphql/prices.gql",
-  "libs/graphql/src/graphql/public-page.gql",
-  "libs/graphql/src/graphql/quota.gql",
-  "libs/graphql/src/graphql/read-all-notifications.gql",
-  "libs/graphql/src/graphql/read-notification.gql",
-  "libs/graphql/src/graphql/recover-doc.gql",
-  "libs/graphql/src/graphql/remove-avatar.gql",
-  "libs/graphql/src/graphql/revoke-doc-user-roles.gql",
-  "libs/graphql/src/graphql/revoke-member-permission.gql",
-  "libs/graphql/src/graphql/revoke-public-page.gql",
-  "libs/graphql/src/graphql/send-change-email.gql",
-  "libs/graphql/src/graphql/send-change-password-email.gql",
-  "libs/graphql/src/graphql/send-set-password-email.gql",
-  "libs/graphql/src/graphql/send-verify-change-email.gql",
-  "libs/graphql/src/graphql/send-verify-email.gql",
-  "libs/graphql/src/graphql/server-config.gql",
-  "libs/graphql/src/graphql/set-workspace-public-by-id.gql",
-  "libs/graphql/src/graphql/update-doc-default-role.gql",
-  "libs/graphql/src/graphql/update-doc-user-role.gql",
-  "libs/graphql/src/graphql/update-user-profile.gql",
-  "libs/graphql/src/graphql/upload-avatar.gql",
-  "libs/graphql/src/graphql/verify-email.gql",
-  "libs/graphql/src/graphql/workspace-blob-quota.gql",
-  "libs/graphql/src/graphql/workspace-config.gql",
-  "libs/graphql/src/graphql/workspace-enable-ai.gql",
-  "libs/graphql/src/graphql/workspace-enable-doc-embedding.gql",
-  "libs/graphql/src/graphql/workspace-enable-sharing.gql",
-  "libs/graphql/src/graphql/workspace-enable-url-preview.gql",
-  "libs/graphql/src/graphql/workspace-intive-by-emails.gql",
-  "libs/graphql/src/graphql/workspace-invite-accept-by-invite-id.gql",
-  "libs/graphql/src/graphql/workspace-invite-link.gql",
-  "libs/graphql/src/graphql/workspace-invite-revoke-link.gql",
-  "libs/graphql/src/graphql/workspace-quota.gql",
-  "libs/graphql/src/graphql/workspace-role-permissions.gql",
-  "libs/graphql/src/schema.ts",
   "libs/graphql/tsconfig.json",
   "libs/i18n/.gitignore",
   "libs/i18n/build.ts",
@@ -1354,9 +1176,6 @@ path = [
   "libs/routes/package.json",
   "libs/storage/package.json",
   "libs/track/package.json",
-  "libs/graphql/src/graphql/workspace-content-operation-capabilities.gql",
-  "libs/graphql/src/graphql/workspace-member-approve.gql",
-  "libs/graphql/src/graphql/workspace-member-grant.gql",
   "web/workspaces/web/package.json",
 ]
 precedence = "override"
@@ -1526,7 +1345,6 @@ path = [
   "libs/core/src/modules/template-doc/view/use-template-application.ts",
   "libs/desktop-api-contract/src/server-routing.ts",
   "libs/graphql/codegen.mjs",
-  "libs/graphql/export-gql-plugin.d.cts",
   "libs/graphql/src/graphql/document-versioning.gql",
   "libs/graphql/src/graphql/workspace-template-context.gql",
   "libs/theme/src/browser-runtime.ts",
@@ -5913,4 +5731,96 @@ path = [
   "libs/core/src/modules/app-sidebar/views/desktop-promotions.tsx",
   "libs/core/src/modules/app-sidebar/views/index.tsx",
   "libs/core/src/modules/app-sidebar/views/navigation-chrome.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/pages/workspace/share/public-share-view.spec.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/ui-facade/src/notification-panel.spec.tsx",
+  "libs/ui-facade/src/notification-panel.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/comment/sidebar/comment-sidebar.spec.tsx",
+  "libs/core/src/components/structure-tree/tree-dnd.spec.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/dialogs/setting/schema-ui/workspace-members.spec.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/ai/_common/code-actions.ts",
+  "libs/core/src/editor/ai/actions/mindmap-source.ts",
+  "libs/core/src/editor/ai/engine/ai-parity.spec.tsx",
+  "libs/core/src/editor/ai/entries/code-toolbar/code-toolbar-actions.ts",
+  "libs/core/src/editor/ai/entries/toolbar-actions.ts",
+  "libs/core/src/editor/ai/mini-mindmap/index.ts",
+  "libs/core/src/editor/ai/mini-mindmap/markdown.ts",
+  "libs/core/src/editor/ai/mini-mindmap/preview.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/dialogs/collection-editor/collection-form-dialog.spec.tsx",
+  "libs/core/src/desktop/dialogs/import/document-import-modal.spec.tsx",
+  "libs/core/src/desktop/dialogs/selectors/selectors.spec.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/ui-facade/src/document-excerpt-preview.css",
+  "libs/ui-facade/src/document-excerpt-preview.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/graphql/operations-emitter.d.mts",
+  "libs/graphql/operations-emitter.mjs",
+  "libs/graphql/src/__tests__/transport.spec.ts",
+  "libs/graphql/src/graphql/index.ts",
+  "libs/graphql/src/graphql/operations/admin.gql",
+  "libs/graphql/src/graphql/operations/auth-and-account.gql",
+  "libs/graphql/src/graphql/operations/blobs.gql",
+  "libs/graphql/src/graphql/operations/calendar.gql",
+  "libs/graphql/src/graphql/operations/comments.gql",
+  "libs/graphql/src/graphql/operations/copilot.gql",
+  "libs/graphql/src/graphql/operations/documents.gql",
+  "libs/graphql/src/graphql/operations/members-and-invitations.gql",
+  "libs/graphql/src/graphql/operations/mobile-ios.gql",
+  "libs/graphql/src/graphql/operations/notifications.gql",
+  "libs/graphql/src/graphql/operations/workspaces-and-server.gql",
+  "libs/graphql/src/schema.ts",
+  "libs/graphql/src/transport.ts",
 ]

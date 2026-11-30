@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useGuard } from "@myoxus/core/components/guard";
+import { useWorkspaceTagCommands } from "@myoxus/core/components/tags";
 import { usePageHelper } from "@myoxus/core/editor/virgultum/page-list/utils";
 import { TagService } from "@myoxus/core/modules/tag";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
+import { inferOpenMode } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
-import { PlusIcon } from "@myoxus/icons/react";
-import { useService } from "@myoxus/infra";
+import { AllDocsIcon } from "@myoxus/icons/react";
+import { useLiveData, useService } from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import { Button } from "@myoxus/ui-facade";
-import { useCallback } from "react";
+import { type MouseEvent, useCallback } from "react";
 
 import {
   WorkspaceEmptySurface,
@@ -67,15 +69,32 @@ export function EmptyDocs({
   const i18n = useI18n();
   const workspace = useService(WorkspaceService).workspace;
   const tagService = useService(TagService);
+  const tagCommands = useWorkspaceTagCommands();
   const pageHelper = usePageHelper(workspace.docCollection);
   const canCreateDoc = useGuard("Workspace_CreateDoc");
 
-  const handleCreateDoc = useCallback(() => {
-    const created = pageHelper.createPage();
-    if (tagId) {
-      void tagService.tagList.setPageTags(created.id, [tagId]);
-    }
-  }, [pageHelper, tagId, tagService]);
+  const tag = useLiveData(tagService.tagList.tagByTagId$(tagId));
+  const tagArchived = useLiveData(tag?.archived$);
+  const catalogState = useLiveData(tagService.tagList.catalogState$);
+  const canAssignTag =
+    !tagId || (catalogState.status === "ready" && Boolean(tag) && !tagArchived);
+
+  const handleCreateDoc = useCallback(
+    async (event: MouseEvent) => {
+      if (!canAssignTag) return;
+      const created = pageHelper.createPage(undefined, {
+        at: inferOpenMode(event),
+      });
+      if (tag) {
+        try {
+          await tag.tag(created.id);
+        } catch (error) {
+          tagCommands.reportError(error);
+        }
+      }
+    },
+    [canAssignTag, pageHelper, tag, tagCommands],
+  );
 
   const spec = EMPTY_DOC_COPY[type] ?? EMPTY_DOC_COPY.all;
   const showCreateButton = allowCreate && type !== "trash" && canCreateDoc;
@@ -85,8 +104,11 @@ export function EmptyDocs({
       action={
         showCreateButton ? (
           <Button
-            onClick={handleCreateDoc}
-            prefix={<PlusIcon />}
+            disabled={!canAssignTag}
+            onClick={(event) => {
+              void handleCreateDoc(event);
+            }}
+            prefix={<AllDocsIcon />}
             size="large"
             variant="primary"
           >

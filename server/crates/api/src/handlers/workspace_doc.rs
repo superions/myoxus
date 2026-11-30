@@ -7,7 +7,7 @@
 //! - `POST /api/workspaces/{id}/docs/{doc_id}/history/{ts}` — restore a snapshot
 //! - `GET /rpc/workspaces/{id}/docs/{doc_id}/render` — server-side Markdown render
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::{
   Json,
@@ -15,6 +15,7 @@ use axum::{
   http::{HeaderMap, HeaderValue, StatusCode, header},
   response::{IntoResponse, Response},
 };
+use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, error, instrument, warn};
 use uuid::Uuid;
@@ -23,6 +24,446 @@ use myoxus_application::doc::DocSpaceKind;
 use myoxus_domain::{document_key::DocumentKey, permission::DocAction};
 
 use crate::state::ApiState;
+
+const MAX_PREVIEW_EXCERPT_BATCH_SIZE: usize = 64;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PreviewExcerptsBatchRequest {
+  doc_ids: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewExcerptsBatchResponse {
+  items: HashMap<String, PreviewExcerptItemResponse>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewExcerptItemResponse {
+  status: &'static str,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  revision: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  excerpt: Option<myoxus_public_render::PreviewExcerptDocument>,
+}
+
+/// Authorized batched structured Page preview excerpts.
+///
+/// Resolves workspace access, document ACLs and persisted excerpts in a small
+/// constant number of batched queries regardless of card count, eliminating
+/// per-card SVG outlining, theme SQL fan-out and client concurrency stalls.
+#[instrument(skip_all)]
+pub(crate) async fn workspace_doc_preview_excerpts_handler(
+  State(state): State<ApiState>,
+  Path(workspace_id): Path<String>,
+  headers: HeaderMap,
+  Json(body): Json<PreviewExcerptsBatchRequest>,
+) -> Response {
+  match workspace_doc_preview_excerpts(state, workspace_id, headers, body).await {
+    Ok(response) => response,
+    Err((status, error_body, retry_after_seconds)) => {
+      let mut response = (status, Json(error_body)).into_response();
+      response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+      response
+        .headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+      if let Some(seconds) = retry_after_seconds
+        && let Ok(value) = HeaderValue::from_str(&seconds.to_string())
+      {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
+      }
+      response
+    }
+  }
+}
+
+async fn workspace_doc_preview_excerpts(
+  state: ApiState,
+  workspace_id: String,
+  headers: HeaderMap,
+  body: PreviewExcerptsBatchRequest,
+) -> Result<Response, PreviewHttpError> {
+  let request_started = std::time::Instant::now();
+  let workspace_id =
+    Uuid::parse_str(&workspace_id).map_err(|_| preview_http_error(StatusCode::BAD_REQUEST, "invalid_request", None))?;
+  if body.doc_ids.len() > MAX_PREVIEW_EXCERPT_BATCH_SIZE {
+    return Err(preview_http_error(StatusCode::BAD_REQUEST, "invalid_request", None));
+  }
+  let actor_id = crate::require_workspace_read_user(&state, &headers, workspace_id)
+    .await
+    .map_err(|status| preview_http_error(status, "access_denied", None))?;
+
+  let mut items: HashMap<String, PreviewExcerptItemResponse> = HashMap::with_capacity(body.doc_ids.len());
+  let mut unique_valid_keys = Vec::with_capacity(body.doc_ids.len());
+  let mut seen_keys = HashSet::with_capacity(body.doc_ids.len());
+  for raw_key in body.doc_ids {
+    if !seen_keys.insert(raw_key.clone()) {
+      continue;
+    }
+    if DocumentKey::parse(&raw_key).is_ok() {
+      unique_valid_keys.push(raw_key);
+    } else {
+      items.insert(
+        raw_key,
+        PreviewExcerptItemResponse {
+          status: "unavailable",
+          revision: None,
+          excerpt: None,
+        },
+      );
+    }
+  }
+
+  if unique_valid_keys.is_empty() {
+    let mut response = (StatusCode::OK, Json(PreviewExcerptsBatchResponse { items })).into_response();
+    response
+      .headers_mut()
+      .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    response
+      .headers_mut()
+      .insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    return Ok(response);
+  }
+
+  let metadata_by_key = state
+    .doc()
+    .store()
+    .metadata_by_external_keys(workspace_id, &unique_valid_keys)
+    .await
+    .map_err(|error| {
+      error!(%workspace_id, %error, "preview excerpts external key lookup failed");
+      preview_http_error(StatusCode::SERVICE_UNAVAILABLE, "preview_unavailable", Some(1))
+    })?;
+
+  let access = state
+    .permission_service()
+    .resolve_workspace_access(actor_id, workspace_id)
+    .await
+    .map_err(|_| preview_http_error(StatusCode::FORBIDDEN, "access_denied", None))?;
+
+  let mut candidate_pairs: Vec<(String, Uuid)> = Vec::with_capacity(metadata_by_key.len());
+  for key in &unique_valid_keys {
+    match metadata_by_key.get(key) {
+      Some(doc) if doc.workspace_id == Some(workspace_id) && !doc.blocked && doc.deleted_at.is_none() => {
+        candidate_pairs.push((key.clone(), doc.id));
+      }
+      _ => {
+        items.insert(
+          key.clone(),
+          PreviewExcerptItemResponse {
+            status: "unavailable",
+            revision: None,
+            excerpt: None,
+          },
+        );
+      }
+    }
+  }
+
+  let candidate_ids: Vec<Uuid> = candidate_pairs.iter().map(|(_, doc_id)| *doc_id).collect();
+  let effective_roles = if candidate_ids.is_empty() {
+    HashMap::new()
+  } else {
+    state
+      .permission_service()
+      .effective_doc_roles(actor_id, workspace_id, &candidate_ids)
+      .await
+      .map_err(|_| preview_http_error(StatusCode::FORBIDDEN, "access_denied", None))?
+  };
+
+  let mut authorized_pairs: Vec<(String, Uuid)> = Vec::with_capacity(candidate_pairs.len());
+  for (key, doc_id) in candidate_pairs {
+    let role_allows = effective_roles
+      .get(&doc_id)
+      .is_some_and(|role| role.can(DocAction::Read));
+    let template_allows = if role_allows {
+      false
+    } else if let Some(templates) = state.document_template_service() {
+      templates
+        .authorize_source_read_if_template(access.effective_role, workspace_id, doc_id)
+        .await
+        .unwrap_or(false)
+    } else {
+      false
+    };
+    if role_allows || template_allows {
+      authorized_pairs.push((key, doc_id));
+    } else {
+      items.insert(
+        key,
+        PreviewExcerptItemResponse {
+          status: "unavailable",
+          revision: None,
+          excerpt: None,
+        },
+      );
+    }
+  }
+
+  let authorized_doc_ids: Vec<Uuid> = authorized_pairs.iter().map(|(_, doc_id)| *doc_id).collect();
+  let sources = if authorized_doc_ids.is_empty() {
+    HashMap::new()
+  } else {
+    state
+      .doc()
+      .store()
+      .preview_source_identities_with_excerpts(workspace_id, &authorized_doc_ids)
+      .await
+      .map_err(|error| {
+        error!(%workspace_id, %error, "preview excerpts identity/cache query failed");
+        preview_http_error(StatusCode::SERVICE_UNAVAILABLE, "preview_unavailable", Some(1))
+      })?
+  };
+
+  let config = {
+    let overrides = state.config_overrides.read().await;
+    crate::config_reload::resolve_preview_config(&state.config, &overrides)
+  };
+  let policy_revision = crate::preview::preview_policy_revision(&config);
+  let concurrency = config.max_active_global_renders.clamp(4, 16);
+
+  let mut work = Vec::with_capacity(authorized_pairs.len());
+  for (key, doc_id) in authorized_pairs {
+    match sources.get(&doc_id) {
+      Some(source) if !source.identity.deleted => {
+        if !source.identity.public_mode.eq_ignore_ascii_case("page") {
+          items.insert(
+            key,
+            PreviewExcerptItemResponse {
+              status: "unsupported",
+              revision: None,
+              excerpt: None,
+            },
+          );
+        } else {
+          work.push((key, doc_id, source.identity.clone(), source.persisted.clone()));
+        }
+      }
+      _ => {
+        items.insert(
+          key,
+          PreviewExcerptItemResponse {
+            status: "unavailable",
+            revision: None,
+            excerpt: None,
+          },
+        );
+      }
+    }
+  }
+
+  let requested_count = work.len();
+  let mut ram_hits = 0usize;
+  let mut db_hits = 0usize;
+  let mut misses = 0usize;
+
+  let resolved = stream::iter(work.into_iter().map(|(key, doc_id, identity, persisted)| {
+    let state = state.clone();
+    let config = config.clone();
+    let policy_revision = policy_revision.clone();
+    async move {
+      let mut attempts = 0u32;
+      let mut current_identity = identity;
+      let mut current_persisted = persisted;
+      loop {
+        match state
+          .preview_runtime
+          .resolve_excerpt(
+            actor_id,
+            state.clone(),
+            workspace_id,
+            doc_id,
+            current_identity.clone(),
+            current_persisted.take(),
+            &config,
+            &policy_revision,
+          )
+          .await
+        {
+          Ok((cached, tier)) => {
+            let item = if cached.empty {
+              PreviewExcerptItemResponse {
+                status: "empty",
+                revision: Some(current_identity.revision.to_string()),
+                excerpt: None,
+              }
+            } else {
+              PreviewExcerptItemResponse {
+                status: "ready",
+                revision: Some(current_identity.revision.to_string()),
+                excerpt: Some(cached.excerpt.clone()),
+              }
+            };
+            return (key, doc_id, item, Some(tier));
+          }
+          Err(crate::preview::PreviewOperationError::Stale) if attempts < config.retry_count => {
+            attempts += 1;
+            match state.doc().store().preview_source_identity(workspace_id, doc_id).await {
+              Ok(Some(fresh)) if !fresh.deleted => {
+                if !fresh.public_mode.eq_ignore_ascii_case("page") {
+                  return (
+                    key,
+                    doc_id,
+                    PreviewExcerptItemResponse {
+                      status: "unsupported",
+                      revision: None,
+                      excerpt: None,
+                    },
+                    None,
+                  );
+                }
+                current_identity = fresh;
+              }
+              Ok(_) => {
+                return (
+                  key,
+                  doc_id,
+                  PreviewExcerptItemResponse {
+                    status: "unavailable",
+                    revision: None,
+                    excerpt: None,
+                  },
+                  None,
+                );
+              }
+              Err(_) => {
+                return (
+                  key,
+                  doc_id,
+                  PreviewExcerptItemResponse {
+                    status: "failed",
+                    revision: None,
+                    excerpt: None,
+                  },
+                  None,
+                );
+              }
+            }
+          }
+          Err(crate::preview::PreviewOperationError::Unsupported) => {
+            return (
+              key,
+              doc_id,
+              PreviewExcerptItemResponse {
+                status: "unsupported",
+                revision: None,
+                excerpt: None,
+              },
+              None,
+            );
+          }
+          Err(crate::preview::PreviewOperationError::Invalid) => {
+            return (
+              key,
+              doc_id,
+              PreviewExcerptItemResponse {
+                status: "unavailable",
+                revision: None,
+                excerpt: None,
+              },
+              None,
+            );
+          }
+          Err(error) => {
+            warn!(%workspace_id, %doc_id, %error, "preview excerpt resolution failed");
+            return (
+              key,
+              doc_id,
+              PreviewExcerptItemResponse {
+                status: "failed",
+                revision: None,
+                excerpt: None,
+              },
+              None,
+            );
+          }
+        }
+      }
+    }
+  }))
+  .buffer_unordered(concurrency)
+  .collect::<Vec<_>>()
+  .await;
+
+  let mut missed_keys: Vec<(String, Uuid)> = Vec::new();
+  for (key, doc_id, item, tier) in resolved {
+    match tier {
+      Some("ram") => ram_hits += 1,
+      Some("db") => db_hits += 1,
+      Some("miss") => {
+        misses += 1;
+        missed_keys.push((key.clone(), doc_id));
+      }
+      _ => {}
+    }
+    items.insert(key, item);
+  }
+
+  // Re-verify authorization for any document that ran CPU work on a cold miss
+  // so a permission revocation racing projection can never leak an excerpt.
+  if !missed_keys.is_empty() {
+    let missed_ids: Vec<Uuid> = missed_keys.iter().map(|(_, doc_id)| *doc_id).collect();
+    let rechecked_access = state
+      .permission_service()
+      .resolve_workspace_access(actor_id, workspace_id)
+      .await
+      .map_err(|_| preview_http_error(StatusCode::FORBIDDEN, "access_denied", None))?;
+    let rechecked_roles = state
+      .permission_service()
+      .effective_doc_roles(actor_id, workspace_id, &missed_ids)
+      .await
+      .map_err(|_| preview_http_error(StatusCode::FORBIDDEN, "access_denied", None))?;
+    for (key, doc_id) in missed_keys {
+      let role_allows = rechecked_roles
+        .get(&doc_id)
+        .is_some_and(|role| role.can(DocAction::Read));
+      let template_allows = if role_allows {
+        false
+      } else if let Some(templates) = state.document_template_service() {
+        templates
+          .authorize_source_read_if_template(rechecked_access.effective_role, workspace_id, doc_id)
+          .await
+          .unwrap_or(false)
+      } else {
+        false
+      };
+      if !(role_allows || template_allows) {
+        items.insert(
+          key,
+          PreviewExcerptItemResponse {
+            status: "unavailable",
+            revision: None,
+            excerpt: None,
+          },
+        );
+      }
+    }
+  }
+
+  debug!(
+    target: "myoxus_preview_perf",
+    %workspace_id,
+    requested_count,
+    ram_hits,
+    db_hits,
+    misses,
+    elapsed_ms = request_started.elapsed().as_millis() as u64,
+    "delivered batched structured document preview excerpts"
+  );
+
+  let mut response = (StatusCode::OK, Json(PreviewExcerptsBatchResponse { items })).into_response();
+  response
+    .headers_mut()
+    .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+  response
+    .headers_mut()
+    .insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+  Ok(response)
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

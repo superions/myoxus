@@ -131,7 +131,7 @@ test.describe("Custom template lifecycle", () => {
       };
     }>(
       request,
-      `{admin{templateCatalog(take:100){id slug} templateDefaultPolicies{templateId applyToNewWorkspaces selectionMode provisioningMode}}}`,
+      `{admin{templateCatalog(status:Active,take:200){id slug} templateDefaultPolicies{templateId applyToNewWorkspaces selectionMode provisioningMode}}}`,
     );
     const ids = defaults.admin.templateCatalog
       .filter((entry) => guideSlugs.includes(entry.slug))
@@ -244,7 +244,7 @@ test.describe("Custom template lifecycle", () => {
     const inventory = () =>
       gqlRequest<Inventory>(
         request,
-        `query($workspaceId:String!){admin{templateCatalog(take:100){id slug} workspaceTemplateInstances(workspaceId:$workspaceId){templateId workspaceDocId state}}}`,
+        `query($workspaceId:String!){admin{templateCatalog(status:Active,take:200){id slug} workspaceTemplateInstances(workspaceId:$workspaceId){templateId workspaceDocId state}}}`,
         { workspaceId },
       );
     await expect
@@ -302,10 +302,17 @@ test.describe("Custom template lifecycle", () => {
     const sourceId = new URL(page.url()).pathname.split("/").at(-1)!;
     expect(sourceId).toBe(dailyDocId);
     const sourceEditor = page.getByTestId(`editor-${sourceId}`);
+    const sourceContent = sourceEditor.locator("[data-page-body]");
     await expect(
-      sourceEditor.locator("[data-page-table]").first(),
+      sourceContent.locator("[data-page-table]").first(),
     ).toBeVisible();
-    const sourceBody = await sourceEditor.innerText();
+    await expect(
+      sourceContent.locator("[data-document-field-id]").first(),
+    ).toBeVisible();
+    await expect(
+      sourceContent.locator('[data-document-field-state="pending"]'),
+    ).toHaveCount(0);
+    const sourceBody = await sourceContent.innerText();
     await page.goto(`${frontend}/workspace/${workspaceId}/templates`);
     await daily.getByRole("button", { name: "Use", exact: true }).click();
     await page.waitForURL((url) => !url.pathname.endsWith("/templates"));
@@ -325,8 +332,16 @@ test.describe("Custom template lifecycle", () => {
     await page.reload();
     await expect(working).toContainText("Native standalone decision");
     await page.goto(`${frontend}/workspace/${workspaceId}/${sourceId}`);
-    await expect(sourceEditor).toBeVisible();
-    expect(await sourceEditor.innerText()).toBe(sourceBody);
+    await expect(
+      sourceContent.locator("[data-page-table]").first(),
+    ).toBeVisible();
+    await expect(
+      sourceContent.locator("[data-document-field-id]").first(),
+    ).toBeVisible();
+    await expect(
+      sourceContent.locator('[data-document-field-state="pending"]'),
+    ).toHaveCount(0);
+    expect(await sourceContent.innerText()).toBe(sourceBody);
     expect(errors).toEqual([]);
   });
 

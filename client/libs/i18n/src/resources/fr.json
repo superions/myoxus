@@ -1108,6 +1108,7 @@
   "admin.config.mailer.fallbackSMTP.sender.desc": "Expéditeur de tous les emails via le serveur de secours (ex. Myoxus Self Hosted <noreply@example.com>)",
   "admin.config.mailer.fallbackSMTP.username.desc": "Nom d'utilisateur pour l'authentification au serveur de messagerie de secours",
   "admin.config.mcp.enabled.desc": "Activer les endpoints et opérations de gestion des clés API MCP.",
+  "admin.config.mcp.oauth.enabled.desc": "Activer la connexion OAuth 2.0 MCP pour les clients externes. Nécessite l'activation de MCP ; les clés API manuelles restent inchangées.",
   "admin.config.metrics.cardinalityLimitPerMetric.desc": "Borne supérieure stricte sur le nombre de combinaisons distinctes de labels par nom de métrique. Les échantillons au-delà sont rejetés et comptés dans myoxus_metrics_cardinality_drops_total (INV-MET-06).",
   "admin.config.metrics.cardinalityLimitPerMetric.label": "Limite de cardinalité",
   "admin.config.metrics.categories.desc": "Activation par catégorie pour auth, workspace, doc, collab, ai. Les hooks des services d'une catégorie désactivée court-circuitent avant d'atteindre le recorder (INV-MET-01).",

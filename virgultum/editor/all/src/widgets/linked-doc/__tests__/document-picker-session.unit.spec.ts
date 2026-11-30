@@ -129,3 +129,47 @@ it("aborts pending providers and never republishes after dismissal", async () =>
   expect(session.getSnapshot()).toMatchObject({ open: false, groups: [] });
   expect(close).toHaveBeenCalledOnce();
 });
+
+it("resets MyoxusLinkedDocWidget _open$ lock when DocumentPickerSession aborts synchronously during show()", async () => {
+  const { MyoxusLinkedDocWidget } = await import("../extension");
+  const widget = Object.create(MyoxusLinkedDocWidget.prototype) as {
+    _open$: ReturnType<typeof signal<boolean>>;
+    _teardown: (() => void) | null;
+    show: InstanceType<typeof MyoxusLinkedDocWidget>["show"];
+  };
+  widget._open$ = signal(false);
+  widget._teardown = null;
+  const input = document.createElement("div");
+  // Not connected -> DocumentPickerSession.refresh() calls cancel() synchronously!
+  const fakeEditor = {
+    eventSource: input,
+    rootElement: input,
+    yText: { toString: () => "@" },
+    yTextString: "@",
+    getInlineRange: () => ({ index: 1, length: 0 }),
+    getTextPoint: () => null,
+    slots: { renderComplete: { subscribe: () => ({ unsubscribe() {} }) } },
+    inlineRange$: { subscribe: () => () => {} },
+  };
+  const mountDocumentPicker = vi.fn(() => () => {});
+  Object.defineProperty(widget, "ownerDocument", { value: document });
+  const fakeHost = Object.assign(document.createElement("div"), {
+    range: { value: null },
+  });
+  Object.defineProperty(widget, "std", {
+    value: {
+      host: fakeHost,
+      store: {
+        readonly: false,
+        get: () => ({ getFlag: () => false }),
+      },
+      getOptional: () => undefined,
+      get: () => ({ mountDocumentPicker }),
+    },
+  });
+
+  widget.show({ inlineEditor: fakeEditor as never, primaryTriggerKey: "@" });
+  expect(widget._open$.peek()).toBe(false);
+  expect(widget._teardown).toBeNull();
+  expect(mountDocumentPicker).not.toHaveBeenCalled();
+});

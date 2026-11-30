@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import {
   RouteLogic,
@@ -66,6 +66,7 @@ export function Component({
   const listIsLoading = useLiveData(workspacesService.list.isRevalidating$);
 
   const { openPage, jumpToPage, jumpToSignIn } = useNavigateHelper();
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -110,6 +111,10 @@ export function Component({
     const redirectedPath =
       consumedRedirectRef.current ?? consumeWorkspaceRedirectCookie();
     consumedRedirectRef.current = redirectedPath;
+    const redirectedTarget =
+      redirectedPath && location.hash && !redirectedPath.includes("#")
+        ? `${redirectedPath}${location.hash}`
+        : redirectedPath;
 
     if (listIsLoading) {
       return;
@@ -117,12 +122,12 @@ export function Component({
 
     if (!enableLocalWorkspace && !loggedIn) {
       localStorage.removeItem("last_workspace_id");
-      jumpToSignIn(redirectedPath ?? undefined, RouteLogic.REPLACE);
+      jumpToSignIn(redirectedTarget ?? undefined, RouteLogic.REPLACE);
       return;
     }
 
-    if (redirectedPath) {
-      navigate(redirectedPath, { replace: true });
+    if (redirectedTarget) {
+      navigate(redirectedTarget, { replace: true });
       return;
     }
 
@@ -159,6 +164,7 @@ export function Component({
     jumpToSignIn,
     list,
     listIsLoading,
+    location.hash,
     loggedIn,
     navigate,
     navigating,

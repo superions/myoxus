@@ -3,7 +3,86 @@
 
 import type { DocCustomPropertyInfo } from "@myoxus/core/modules/db";
 import { useI18n } from "@myoxus/i18n";
-import * as IconPack from "@myoxus/icons/react";
+import {
+  AccountIcon,
+  AiIcon,
+  AppearanceIcon,
+  AttachmentIcon,
+  BookmarkIcon,
+  BulletedListIcon,
+  CameraIcon,
+  CheckBoxCheckLinearIcon,
+  CloudWorkspaceIcon,
+  CodeBlockIcon,
+  CodeIcon,
+  CollaborationIcon,
+  ColorPickerIcon,
+  ContactWithUsIcon,
+  DarkModeIcon,
+  DatabaseKanbanViewIcon,
+  DatabaseListViewIcon,
+  DatabaseTableViewIcon,
+  DateTimeIcon,
+  DeleteIcon,
+  EdgelessIcon,
+  EmailIcon,
+  EmbedWebIcon,
+  EraserIcon,
+  ExportToHtmlIcon,
+  ExportToMarkdownIcon,
+  ExportToPdfIcon,
+  ExportToPngIcon,
+  ExportToSvgIcon,
+  FavoriteIcon,
+  FileIcon,
+  FolderIcon,
+  FrameIcon,
+  GridIcon,
+  GroupingIcon,
+  HeartbreakIcon,
+  ImageIcon,
+  InboxIcon,
+  InfoIcon,
+  IssueIcon,
+  JournalIcon,
+  KeyboardIcon,
+  LayerIcon,
+  LayoutIcon,
+  LightModeIcon,
+  LinkedEdgelessIcon,
+  LinkedPageIcon,
+  LinkIcon,
+  LocalDataIcon,
+  LocalWorkspaceIcon,
+  LockIcon,
+  MemberIcon,
+  MultiSelectIcon,
+  NewIcon,
+  NumberedListIcon,
+  NumberIcon,
+  OtherIcon,
+  PageIcon,
+  PasteIcon,
+  PaymentIcon,
+  PenIcon,
+  PinIcon,
+  PresentationIcon,
+  ProgressIcon,
+  PublishIcon,
+  QuoteIcon,
+  SaveIcon,
+  ShapeIcon,
+  StyleIcon,
+  TagIcon,
+  TagsIcon,
+  TextIcon,
+  TodayIcon,
+  UpgradeIcon,
+  UserGuideIcon,
+  ViewIcon,
+  ViewLayersIcon,
+  NowIcon,
+} from "@myoxus/icons/react";
 import {
   IconButton,
   Menu,
@@ -105,23 +184,94 @@ export const WorkspacePropertyIconNames = [
 export type WorkspacePropertyIconName =
   (typeof WorkspacePropertyIconNames)[number];
 
-const ALLOWED_ICON_SET = new Set<string>(WorkspacePropertyIconNames);
-
-const ICON_COMPONENTS = new Map<WorkspacePropertyIconName, SvgIconComponent>(
-  WorkspacePropertyIconNames.flatMap((key) => {
-    const symbolName = `${key[0]?.toUpperCase() ?? ""}${key.slice(1)}Icon`;
-    const candidate = (IconPack as Record<string, unknown>)[symbolName];
-    return typeof candidate === "function" || typeof candidate === "object"
-      ? ([[key, candidate as SvgIconComponent]] as const)
-      : [];
-  }),
-);
+// Explicit finite allowlist (cd486beee): keeps the icon bundle tree-shakeable
+// and prevents namespace-importing the entire icon catalogue at runtime.
+const PROPERTY_ICON_ALLOWLIST = {
+  account: AccountIcon,
+  ai: AiIcon,
+  appearance: AppearanceIcon,
+  attachment: AttachmentIcon,
+  bookmark: BookmarkIcon,
+  bulletedList: BulletedListIcon,
+  camera: CameraIcon,
+  checkBoxCheckLinear: CheckBoxCheckLinearIcon,
+  cloudWorkspace: CloudWorkspaceIcon,
+  code: CodeIcon,
+  codeBlock: CodeBlockIcon,
+  collaboration: CollaborationIcon,
+  colorPicker: ColorPickerIcon,
+  contactWithUs: ContactWithUsIcon,
+  darkMode: DarkModeIcon,
+  databaseKanbanView: DatabaseKanbanViewIcon,
+  databaseListView: DatabaseListViewIcon,
+  databaseTableView: DatabaseTableViewIcon,
+  dateTime: DateTimeIcon,
+  delete: DeleteIcon,
+  edgeless: EdgelessIcon,
+  email: EmailIcon,
+  embedWeb: EmbedWebIcon,
+  eraser: EraserIcon,
+  exportToHtml: ExportToHtmlIcon,
+  exportToMarkdown: ExportToMarkdownIcon,
+  exportToPdf: ExportToPdfIcon,
+  exportToPng: ExportToPngIcon,
+  exportToSvg: ExportToSvgIcon,
+  favorite: FavoriteIcon,
+  file: FileIcon,
+  folder: FolderIcon,
+  frame: FrameIcon,
+  grid: GridIcon,
+  grouping: GroupingIcon,
+  heartbreak: HeartbreakIcon,
+  image: ImageIcon,
+  inbox: InboxIcon,
+  info: InfoIcon,
+  issue: IssueIcon,
+  journal: JournalIcon,
+  keyboard: KeyboardIcon,
+  layer: LayerIcon,
+  layout: LayoutIcon,
+  lightMode: LightModeIcon,
+  link: LinkIcon,
+  linkedEdgeless: LinkedEdgelessIcon,
+  linkedPage: LinkedPageIcon,
+  localData: LocalDataIcon,
+  localWorkspace: LocalWorkspaceIcon,
+  lock: LockIcon,
+  member: MemberIcon,
+  multiSelect: MultiSelectIcon,
+  new: NewIcon,
+  now: NowIcon,
+  number: NumberIcon,
+  numberedList: NumberedListIcon,
+  other: OtherIcon,
+  page: PageIcon,
+  paste: PasteIcon,
+  payment: PaymentIcon,
+  pen: PenIcon,
+  pin: PinIcon,
+  presentation: PresentationIcon,
+  progress: ProgressIcon,
+  publish: PublishIcon,
+  quote: QuoteIcon,
+  save: SaveIcon,
+  shape: ShapeIcon,
+  style: StyleIcon,
+  tag: TagIcon,
+  tags: TagsIcon,
+  text: TextIcon,
+  today: TodayIcon,
+  upgrade: UpgradeIcon,
+  userGuide: UserGuideIcon,
+  view: ViewIcon,
+  viewLayers: ViewLayersIcon,
+} satisfies Record<WorkspacePropertyIconName, SvgIconComponent>;
 
 export function iconNameToComponent(
   name: WorkspacePropertyIconName,
 ): SvgIconComponent {
-  const component = ALLOWED_ICON_SET.has(name)
-    ? ICON_COMPONENTS.get(name)
+  const component = Object.hasOwn(PROPERTY_ICON_ALLOWLIST, name)
+    ? PROPERTY_ICON_ALLOWLIST[name]
     : undefined;
   if (!component) {
     throw new Error(`Unsupported workspace property icon: ${name}`);
@@ -132,7 +282,7 @@ export function iconNameToComponent(
 function resolvePropertyGlyph(
   property: DocCustomPropertyInfo,
 ): SvgIconComponent {
-  if (property.icon && ALLOWED_ICON_SET.has(property.icon)) {
+  if (property.icon && Object.hasOwn(PROPERTY_ICON_ALLOWLIST, property.icon)) {
     return iconNameToComponent(property.icon as WorkspacePropertyIconName);
   }
   if (isSupportedWorkspacePropertyType(property.type)) {

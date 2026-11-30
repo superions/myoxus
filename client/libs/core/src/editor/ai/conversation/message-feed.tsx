@@ -6,24 +6,15 @@ import type { PeekViewService } from "@myoxus/core/modules/peek-view";
 import { downloadBlob } from "@myoxus/core/utils/resource";
 import { useI18n } from "@myoxus/i18n";
 import {
-  CloseIcon,
   CodeBlockIcon,
   DeleteIcon,
   PageIcon,
   ToolIcon,
 } from "@myoxus/icons/react";
-import {
-  Box,
-  Button,
-  Card,
-  Group,
-  IconButton,
-  MyoxusText,
-  Scrollable,
-  Stack,
-} from "@myoxus/ui-facade";
+import { Box, Button, Group, Scrollable, Stack } from "@myoxus/ui-facade";
 import type { NotificationService } from "@virgultum/editor/shared/services";
 import type { EditorHost } from "@virgultum/editor/std";
+import { Text } from "@virgultum/editor/store";
 import {
   Fragment,
   type ReactNode,
@@ -47,7 +38,9 @@ import {
 import { StoredToolView } from "../components/ai-message-content/stored-tool-view";
 import {
   ArtifactCardView,
+  ArtifactPreviewView,
   CodeArtifactControls,
+  DocComposeControls,
 } from "../components/ai-tools/artifact-view";
 import {
   type ArtifactPreviewPayload,
@@ -64,10 +57,12 @@ import {
   ChatUserMessage,
 } from "../components/message-chrome";
 import {
+  AIChatErrorRenderer,
   AIProvider,
   copyText,
   mergeStreamObjects,
   type MyoxusAIPanelState,
+  SAVE_AS_DOC,
 } from "../engine";
 import type { ConversationSessionStore } from "./conversation-store";
 import type {
@@ -136,47 +131,60 @@ export function StreamParts(props: StreamPartsProps) {
 
 function LiveCodeArtifactCard({
   part,
+  host,
+  independentMode,
   notifications,
 }: {
   part: ToolPart;
+  host?: EditorHost | null;
+  independentMode?: boolean;
   notifications?: NotificationService;
 }) {
   const t = useI18n();
   const preview = useChatPreview();
   const ownerId = useId();
   const [mode, setMode] = useState<"preview" | "code">("preview");
+  const storeReadonly = useSignalValue(host?.store.readonly$) ?? false;
 
-  if (part.type === "tool-call") {
-    return (
-      <ArtifactCardView
-        icon={<CodeBlockIcon />}
-        title={String(part.args?.title ?? "Artifact")}
-        loading
-      />
+  const isLoading = part.type === "tool-call";
+  const out =
+    part.type === "tool-result"
+      ? (part.result as
+          { title?: string; html?: string; size?: number } | ToolError | null)
+      : null;
+  const isError =
+    !isLoading && (!out || isToolErr(out) || typeof out.html !== "string");
+  const title =
+    (!isLoading && out && !isToolErr(out) && out.title) ||
+    String(part.args?.title ?? "HTML Artifact");
+  const html = !isLoading && out && !isToolErr(out) ? (out.html ?? "") : "";
+
+  const canInsert =
+    !independentMode && Boolean(host) && !storeReadonly && Boolean(html);
+
+  const insertArtifact = useCallback(() => {
+    if (!host || host.store.readonly || !html) return;
+    const note = host.store.getBlocksByFlavour("myoxus:note")[0]?.model;
+    if (!note) return;
+    host.store.captureSync();
+    host.store.addBlock(
+      "myoxus:code",
+      { text: new Text(html), language: "html", preview: true },
+      note.id,
     );
-  }
+    host.store.captureSync();
+    notifications?.toast(t["com.myoxus.ai.chat-panel.inserted"]());
+  }, [host, html, notifications, t]);
 
-  const out = part.result as
-    { title?: string; html?: string; size?: number } | ToolError | null;
-  if (!out || isToolErr(out) || typeof out.html !== "string") {
-    return toolFailedCard({
-      icon: <ToolIcon />,
-      name: isToolErr(out) ? out.message : "Code artifact failed",
-    });
-  }
-
-  const title = out.title || String(part.args?.title ?? "HTML Artifact");
-  const html = out.html;
-
-  const openPanel = () => {
-    if (!preview) return;
-    preview.openPreview(ownerId, {
+  const buildPayload = useCallback((): ArtifactPreviewPayload => {
+    return {
       title,
       icon: <CodeBlockIcon />,
       controls: (
         <CodeArtifactControls
           mode={mode}
           setMode={setMode}
+          insert={canInsert ? insertArtifact : undefined}
           copy={() =>
             copyText(html).then((ok) => {
               if (ok) notifications?.toast(t["Copied to clipboard"]());
@@ -197,15 +205,51 @@ function LiveCodeArtifactCard({
         ) : (
           <HighlightedCode source={html} language="html" />
         ),
+    };
+  }, [canInsert, html, insertArtifact, mode, notifications, t, title]);
+
+  const isOpen = preview?.isOwnerOpen(ownerId) ?? false;
+
+  // Keep the open preview synchronized with mode toggles and streaming updates.
+  useEffect(() => {
+    if (!preview || !isOpen || isLoading || isError) return;
+    preview.openPreview(ownerId, buildPayload());
+  }, [buildPayload, isError, isLoading, isOpen, ownerId, preview]);
+
+  // Close owned preview cleanly on unmount.
+  useEffect(() => {
+    return () => {
+      preview?.closePreview(ownerId);
+    };
+  }, [ownerId, preview]);
+
+  if (isLoading) {
+    return (
+      <ArtifactCardView
+        icon={<CodeBlockIcon />}
+        title={String(part.args?.title ?? "Artifact")}
+        loading
+      />
+    );
+  }
+
+  if (isError) {
+    return toolFailedCard({
+      icon: <ToolIcon />,
+      name: isToolErr(out)
+        ? out.message
+        : t["com.myoxus.ai.chat-panel.code-artifact-failed"](),
     });
-  };
+  }
 
   return (
     <ArtifactCardView
       icon={<CodeBlockIcon />}
       title={title}
       loading={false}
-      open={preview ? openPanel : undefined}
+      open={
+        preview ? () => preview.openPreview(ownerId, buildPayload()) : undefined
+      }
     />
   );
 }
@@ -214,29 +258,92 @@ function LiveDocComposeCard({
   part,
   host,
   pageBridge,
+  notifications,
 }: {
   part: ToolPart;
   host?: EditorHost | null;
   pageBridge?: PageAiBridge | null;
+  notifications?: NotificationService;
 }) {
+  const t = useI18n();
   const preview = useChatPreview();
   const ownerId = useId();
 
-  if (part.type === "tool-call") {
+  const isLoading = part.type === "tool-call";
+  const out =
+    part.type === "tool-result"
+      ? (part.result as
+          { title?: string; markdown?: string } | ToolError | null)
+      : null;
+  const isError =
+    !isLoading && (!out || isToolErr(out) || typeof out.markdown !== "string");
+  const title =
+    (!isLoading && out && !isToolErr(out) && out.title) ||
+    String(part.args?.title ?? "Document draft");
+  const markdown =
+    !isLoading && out && !isToolErr(out) ? (out.markdown ?? "") : "";
+
+  const handleSave = useCallback(() => {
+    if (!markdown) return;
+    if (pageBridge) {
+      void pageBridge.saveAsDoc(markdown).then((ok) => {
+        if (ok) {
+          notifications?.toast(t["com.myoxus.ai.chat-panel.doc-created"]());
+        }
+      });
+      return;
+    }
+    if (host) {
+      void Promise.resolve(SAVE_AS_DOC.handler(host, markdown)).then((ok) => {
+        if (ok) {
+          notifications?.toast(t["com.myoxus.ai.chat-panel.doc-created"]());
+        }
+      });
+    }
+  }, [host, markdown, notifications, pageBridge, t]);
+
+  const buildPayload = useCallback((): ArtifactPreviewPayload => {
+    return {
+      title,
+      icon: <PageIcon />,
+      controls: (
+        <DocComposeControls
+          copyText={markdown}
+          onCopied={() => notifications?.toast(t["Copied to clipboard"]())}
+          save={host || pageBridge ? handleSave : undefined}
+        />
+      ),
+      content: (
+        <StoredAnswerText host={host} pageBridge={pageBridge} text={markdown} />
+      ),
+    };
+  }, [handleSave, host, markdown, notifications, pageBridge, t, title]);
+
+  const isOpen = preview?.isOwnerOpen(ownerId) ?? false;
+
+  useEffect(() => {
+    if (!preview || !isOpen || isLoading || isError) return;
+    preview.openPreview(ownerId, buildPayload());
+  }, [buildPayload, isError, isLoading, isOpen, ownerId, preview]);
+
+  useEffect(() => {
+    return () => {
+      preview?.closePreview(ownerId);
+    };
+  }, [ownerId, preview]);
+
+  if (isLoading) {
     return <ArtifactSkeleton icon={<PageIcon />} />;
   }
 
-  const out = part.result as
-    { title?: string; markdown?: string } | ToolError | null;
-  if (!out || isToolErr(out) || typeof out.markdown !== "string") {
+  if (isError) {
     return toolFailedCard({
       icon: <PageIcon />,
-      name: isToolErr(out) ? out.message : "Document composition failed",
+      name: isToolErr(out)
+        ? out.message
+        : t["com.myoxus.ai.chat-panel.doc-compose-failed"](),
     });
   }
-
-  const title = out.title || String(part.args?.title ?? "Document draft");
-  const markdown = out.markdown;
 
   return (
     <ArtifactCardView
@@ -244,20 +351,7 @@ function LiveDocComposeCard({
       title={title}
       loading={false}
       open={
-        preview
-          ? () =>
-              preview.openPreview(ownerId, {
-                title,
-                icon: <PageIcon />,
-                content: (
-                  <StoredAnswerText
-                    host={host}
-                    pageBridge={pageBridge}
-                    text={markdown}
-                  />
-                ),
-              })
-          : undefined
+        preview ? () => preview.openPreview(ownerId, buildPayload()) : undefined
       }
     />
   );
@@ -305,6 +399,8 @@ export function StreamObjectsView(props: StreamObjectsViewProps) {
           return (
             <LiveCodeArtifactCard
               part={part}
+              host={props.host}
+              independentMode={props.independentMode}
               notifications={props.notificationService}
             />
           );
@@ -315,6 +411,7 @@ export function StreamObjectsView(props: StreamObjectsViewProps) {
               part={part}
               host={props.host}
               pageBridge={props.pageBridge}
+              notifications={props.notificationService}
             />
           );
         }
@@ -374,6 +471,7 @@ export function ConversationFeed({
   const messages = useSignalValue(store.messages$);
   const status = useSignalValue(store.status$);
   const error = useSignalValue(store.error$);
+  const preAckError = useSignalValue(store.preAckError$);
   const session = useSignalValue(store.session$);
   const loadingSession = useSignalValue(store.loadingSession$);
 
@@ -383,6 +481,16 @@ export function ConversationFeed({
     ownerId: string;
     data: ArtifactPreviewPayload;
   } | null>(null);
+
+  useEffect(() => {
+    AIProvider.slots.previewPanelOpenChange.next(Boolean(activePreview));
+  }, [activePreview]);
+
+  useEffect(() => {
+    return () => {
+      AIProvider.slots.previewPanelOpenChange.next(false);
+    };
+  }, []);
 
   const previewController = useMemo<ChatPreviewController>(
     () => ({
@@ -410,36 +518,23 @@ export function ConversationFeed({
   }, []);
 
   const previewNode = activePreview ? (
-    <Box h="100%">
-      <Card withBorder padding="sm">
-        <Stack h="100%" mih={0} gap="xs">
-          <Group justify="space-between" wrap="nowrap">
-            <Group gap="xs" align="center" wrap="nowrap">
-              {activePreview.data.icon}
-              <MyoxusText typographySlot="body-small">
-                {activePreview.data.title}
-              </MyoxusText>
-            </Group>
-            <Group gap="xs" align="center" wrap="nowrap">
-              {activePreview.data.controls}
-              <IconButton
-                size="small"
-                aria-label={t[
-                  "com.myoxus.workspace-content-operation.action.close"
-                ]()}
-                onClick={() => setActivePreview(null)}
-              >
-                <CloseIcon />
-              </IconButton>
-            </Group>
-          </Group>
-          <Scrollable.Viewport fill scrollbars="y">
-            {activePreview.data.content}
-          </Scrollable.Viewport>
-        </Stack>
-      </Card>
+    <Box h="100%" p="xs">
+      <ArtifactPreviewView
+        title={activePreview.data.title}
+        icon={activePreview.data.icon}
+        controls={activePreview.data.controls}
+        close={() => setActivePreview(null)}
+      >
+        {activePreview.data.content}
+      </ArtifactPreviewView>
     </Box>
   ) : null;
+
+  const isStandaloneEmpty = independentMode && messages.length === 0;
+  const preAckFailureBanner =
+    status === "error" && error && preAckError
+      ? AIChatErrorRenderer(error, host)
+      : null;
 
   return (
     <ChatPreviewContext.Provider value={previewController}>
@@ -448,79 +543,102 @@ export function ConversationFeed({
         open={Boolean(activePreview)}
         preview={previewNode}
       >
-        <Scrollable.Viewport
-          fill
-          scrollbars="y"
-          ref={viewportRef}
-          onScroll={handleScroll}
-        >
-          <Box p="sm">
-            <ChatConversation
-              loading={loadingSession}
-              empty={messages.length === 0}
+        {isStandaloneEmpty ? (
+          <Stack
+            flex={1}
+            justify="center"
+            align="stretch"
+            gap="lg"
+            p="md"
+            w="100%"
+          >
+            <ChatConversation loading={loadingSession} empty />
+            <Stack gap="xs" w="100%">
+              {preAckFailureBanner}
+              {composer}
+              <ChatDisclaimer>
+                {t["com.myoxus.ai.chat-panel.disclaimer"]()}
+              </ChatDisclaimer>
+            </Stack>
+          </Stack>
+        ) : (
+          <>
+            <Scrollable.Viewport
+              fill
+              scrollbars="y"
+              ref={viewportRef}
+              onScroll={handleScroll}
             >
-              {messages.map((msg, idx) => {
-                const isLast = idx === messages.length - 1;
-                if (msg.role === "user") {
-                  return (
-                    <ChatUserMessage
-                      key={msg.id}
-                      avatarUrl={msg.avatarUrl}
-                      name={msg.userName}
-                      text={msg.content}
-                      images={msg.attachments}
-                    />
-                  );
-                }
-                return (
-                  <AssistantReply
-                    key={msg.id}
-                    item={msg}
-                    status={isLast ? status : "success"}
-                    error={isLast ? error : null}
-                    sessionId={session?.sessionId}
-                    host={host}
-                    pageBridge={pageBridge}
-                    independentMode={independentMode}
-                    docDisplayConfig={docDisplayConfig}
-                    peekViewService={peekViewService}
-                    notificationService={notificationService}
-                    onOpenDoc={onOpenDoc}
-                    retry={
-                      isLast
-                        ? () => void store.retryLastTurn(msg.id)
-                        : undefined
+              <Box p="sm">
+                <ChatConversation
+                  loading={loadingSession}
+                  empty={messages.length === 0}
+                >
+                  {messages.map((msg, idx) => {
+                    const isLast = idx === messages.length - 1;
+                    if (msg.role === "user") {
+                      return (
+                        <ChatUserMessage
+                          key={msg.id}
+                          avatarUrl={msg.avatarUrl}
+                          name={msg.userName}
+                          text={msg.content}
+                          images={msg.attachments}
+                        />
+                      );
                     }
-                  />
-                );
-              })}
-              {showClearAction &&
-              messages.length > 0 &&
-              status !== "loading" &&
-              status !== "transmitting" ? (
-                <Group justify="flex-end" align="center">
-                  <Button
-                    variant="plain"
-                    prefix={<DeleteIcon />}
-                    data-testid="chat-panel-clear"
-                    onClick={() => void store.clearActiveHistory()}
-                  >
-                    {t["Delete"]()}
-                  </Button>
-                </Group>
-              ) : null}
-            </ChatConversation>
-          </Box>
-        </Scrollable.Viewport>
-        {showScrollDown ? (
-          <ChatScrollToLatest onClick={scrollToBottom} />
-        ) : null}
-        <Stack gap="xs" p="sm">
-          {composer}
-          <ChatDisclaimer>
-            {t["com.myoxus.ai.chat-panel.disclaimer"]()}
-          </ChatDisclaimer>
-        </Stack>
+                    return (
+                      <AssistantReply
+                        key={msg.id}
+                        item={msg}
+                        status={isLast && !preAckError ? status : "success"}
+                        error={isLast && !preAckError ? error : null}
+                        sessionId={session?.sessionId}
+                        host={host}
+                        pageBridge={pageBridge}
+                        independentMode={independentMode}
+                        docDisplayConfig={docDisplayConfig}
+                        peekViewService={peekViewService}
+                        notificationService={notificationService}
+                        onOpenDoc={onOpenDoc}
+                        retry={
+                          isLast
+                            ? () => void store.retryLastTurn(msg.id)
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
+                  {preAckFailureBanner}
+                  {showClearAction &&
+                  messages.length > 0 &&
+                  status !== "loading" &&
+                  status !== "transmitting" ? (
+                    <Group justify="flex-end" align="center">
+                      <Button
+                        variant="plain"
+                        prefix={<DeleteIcon />}
+                        data-testid="chat-panel-clear"
+                        onClick={() => void store.clearActiveHistory(t)}
+                      >
+                        {t["Delete"]()}
+                      </Button>
+                    </Group>
+                  ) : null}
+                </ChatConversation>
+              </Box>
+            </Scrollable.Viewport>
+            {showScrollDown ? (
+              <ChatScrollToLatest onClick={scrollToBottom} />
+            ) : null}
+            <Stack gap="xs" p="sm">
+              {composer}
+              <ChatDisclaimer>
+                {t["com.myoxus.ai.chat-panel.disclaimer"]()}
+              </ChatDisclaimer>
+            </Stack>
+          </>
+        )}
       </ChatConversationLayout>
     </ChatPreviewContext.Provider>
   );

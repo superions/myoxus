@@ -92,6 +92,10 @@ async fn graph_state_writes_are_idempotent_across_soft_and_hard_delete() {
     .await
     .expect("late extracting state is an idempotent no-op");
   repo
+    .replace_doc_occurrences(workspace_id, live_doc_id, None, vec![])
+    .await
+    .expect("late occurrence replacement is an idempotent no-op");
+  repo
     .mark_doc_graph_failed(workspace_id, live_doc_id, "MIX_GRAPH_QUERY_INVALID", "late failure")
     .await
     .expect("late failure state is an idempotent no-op");

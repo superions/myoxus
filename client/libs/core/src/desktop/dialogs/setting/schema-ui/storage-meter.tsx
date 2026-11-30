@@ -6,6 +6,7 @@ import { UserQuotaService } from "@myoxus/core/modules/server";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
+  ErrorMessage,
   Group,
   MyoxusText,
   Progress,
@@ -19,6 +20,7 @@ export interface StorageMeterProps {
   readonly maxLabel: string | null;
   readonly percent: number | null;
   readonly loading?: boolean;
+  readonly error?: boolean;
   readonly testId?: string;
 }
 
@@ -32,6 +34,7 @@ export function StorageMeter({
   maxLabel,
   percent,
   loading,
+  error,
   testId,
 }: StorageMeterProps) {
   const t = useI18n();
@@ -45,27 +48,38 @@ export function StorageMeter({
     );
   }
 
+  if (usedLabel === null && error) {
+    return (
+      <ErrorMessage data-testid={testId}>
+        {t["com.myoxus.settings.common.load-error"]()}
+      </ErrorMessage>
+    );
+  }
+
+  const resolvedUsed =
+    usedLabel ?? t["com.myoxus.sidebar.common.not-available"]();
+  const resolvedMax = maxLabel ?? t["com.myoxus.storage.unlimited"]();
   const boundedPercent =
-    percent === null ? 0 : Math.max(0, Math.min(100, Math.round(percent)));
-  const summary =
-    usedLabel !== null && maxLabel !== null
-      ? `${usedLabel} / ${maxLabel}`
-      : (usedLabel ?? maxLabel ?? "—");
+    percent === null ? null : Math.max(0, Math.min(100, Math.round(percent)));
 
   return (
     <Stack gap="xs" data-testid={testId}>
       <Group justify="space-between" align="center">
         <MyoxusText typographySlot="body-small" tone="secondary">
-          {t["Storage"]()}
+          {t["com.myoxus.storage.used.hint"]()}
         </MyoxusText>
         <MyoxusText typographySlot="body-small" tone="primary">
-          {summary}
+          {`${resolvedUsed} / ${resolvedMax}`}
         </MyoxusText>
       </Group>
-      <Progress
-        value={boundedPercent}
-        color={boundedPercent > 80 ? "myoxusError" : undefined}
-      />
+      {boundedPercent !== null ? (
+        <Progress
+          value={boundedPercent}
+          showValueLabel={false}
+          tone={boundedPercent > 80 ? "error" : "default"}
+          ariaLabel={t["com.myoxus.storage.used.hint"]()}
+        />
+      ) : null}
     </Stack>
   );
 }
@@ -77,6 +91,7 @@ export function AccountStorageMeter() {
   const maxLabel = useLiveData(quota.maxFormatted$);
   const percent = useLiveData(quota.percent$);
   const loading = useLiveData(quota.isRevalidating$);
+  const error = Boolean(useLiveData(quota.error$));
 
   useEffect(() => {
     quota.revalidate();
@@ -88,6 +103,7 @@ export function AccountStorageMeter() {
       maxLabel={maxLabel}
       percent={percent}
       loading={loading}
+      error={error}
       testId="account-storage-meter"
     />
   );
@@ -100,6 +116,7 @@ export function WorkspaceStorageMeter() {
   const maxLabel = useLiveData(quota.maxFormatted$);
   const percent = useLiveData(quota.percent$);
   const loading = useLiveData(quota.isRevalidating$);
+  const error = Boolean(useLiveData(quota.error$));
 
   useEffect(() => {
     quota.revalidate();
@@ -111,6 +128,7 @@ export function WorkspaceStorageMeter() {
       maxLabel={maxLabel}
       percent={percent}
       loading={loading}
+      error={error}
       testId="workspace-storage-meter"
     />
   );

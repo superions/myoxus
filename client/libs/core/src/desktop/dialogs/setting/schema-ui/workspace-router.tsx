@@ -106,9 +106,14 @@ const WORKSPACE_PANELS: Partial<Record<WorkspaceSettingTab, PanelRenderer>> = {
     <WorkspaceSettingDetail onCloseSetting={onCloseSetting} />
   ),
   "workspace:documents": () => <WorkspaceDocumentsSettings />,
-  "workspace:members": () => <MembersPanel />,
+  "workspace:properties": () => <WorkspaceDocumentsSettings />,
+  "workspace:members": ({ onCloseSetting }) => (
+    <MembersPanel onCloseSetting={onCloseSetting} />
+  ),
   "workspace:integrations": () => <IntegrationSetting />,
-  "workspace:storage": () => <WorkspaceSettingStorage />,
+  "workspace:storage": ({ onCloseSetting }) => (
+    <WorkspaceSettingStorage onCloseSetting={onCloseSetting} />
+  ),
   "workspace:pdf-export": () => <WorkspacePdfExportSettings />,
   "workspace:embedding": () => <EmbeddingSettings />,
   "workspace:organization": () => <WorkspaceOrganizationSettings />,

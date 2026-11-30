@@ -244,6 +244,7 @@ export interface CopilotActionSpec {
   readonly actionKey: keyof VirgultumPresets.AIActions;
   readonly promptKey: PromptKey;
   readonly outputMode: CopilotOutputMode;
+  readonly regenerate?: boolean;
   readonly beta?: boolean;
   readonly subChoices?: readonly {
     readonly key: string;
@@ -389,6 +390,8 @@ declare global {
         docs?: AIDocContextOption[];
         files?: AIFileContextOption[];
         selectedMarkdown?: string;
+        selectedSnapshot?: unknown;
+        html?: string;
         selectedDocIds?: string[];
       };
       params?: Record<string, unknown>;

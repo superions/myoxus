@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
-  catchErrorInto,
   effect,
   exhaustMapWithTrailing,
   fromPromise,
@@ -12,7 +11,7 @@ import {
   smartRetry,
 } from "@myoxus/infra";
 import { onNotificationChanged } from "@myoxus/storage/cloud";
-import { EMPTY, mergeMap, switchMap, timer } from "rxjs";
+import { catchError, EMPTY, finalize, mergeMap, switchMap, timer } from "rxjs";
 
 import { ApplicationFocused } from "../lifecycle/service/lifecycle";
 import type { AuthService } from "../server";
@@ -63,6 +62,7 @@ export class NotificationCountService extends Service {
   }
 
   setCount(nextValue: number): void {
+    if (this.fence.isClosed) return;
     this.mutationRevision += 1;
     this.repository.setNotificationCountCache(nextValue);
   }
@@ -105,13 +105,17 @@ export class NotificationCountService extends Service {
               return EMPTY;
             }),
             smartRetry(),
-            catchErrorInto(this.error$, (failure) => {
-              if (!this.fence.isActive(stamp)) {
-                this.error$.setValue(null);
-                return;
+            catchError((failure) => {
+              if (this.fence.isActive(stamp)) {
+                this.error$.setValue(failure);
+                this.isLoading$.setValue(false);
               }
-              this.error$.setValue(failure);
-              this.isLoading$.setValue(false);
+              return EMPTY;
+            }),
+            finalize(() => {
+              if (this.fence.isActive(stamp)) {
+                this.isLoading$.setValue(false);
+              }
             }),
           );
         }),
@@ -128,6 +132,7 @@ export class NotificationCountService extends Service {
   }
 
   handleAccountChanged(): void {
+    if (this.fence.isClosed) return;
     this.fence.rotate();
     this.isLoading$.setValue(false);
     this.error$.setValue(null);
@@ -136,6 +141,7 @@ export class NotificationCountService extends Service {
   }
 
   override dispose(): void {
+    if (this.fence.isClosed) return;
     this.fence.close();
     this.detachPushSubscription();
     this.revalidate.unsubscribe();

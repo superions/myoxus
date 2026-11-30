@@ -983,9 +983,10 @@ Recalculate and deploy the proxy budget before increasing the heartbeat. See
 
 Model Context Protocol server configuration.
 
-| Field         | Default | Type and description                                                                                                                                                                                                                                                            |
-| ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mcp.enabled` | `true`  | **bool**. Enable the MCP server at `/mcp`. When enabled, AI tools (Claude Desktop, Cursor, etc.) can connect to Myoxus as a context provider. Disable if you do not use MCP integrations. See [mcp/README.md](../integrations/mcp/README.md) for client configuration examples. |
+| Field               | Default | Type and description                                                                                                                                                                                                                                                                                            |
+| ------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcp.enabled`       | `true`  | **bool**. Enable the MCP server at `/mcp`. When enabled, AI tools (Claude Desktop, Cursor, etc.) can connect to Myoxus as a context provider. Disable if you do not use MCP integrations. See [mcp/README.md](../integrations/mcp/README.md) for client configuration examples.                                 |
+| `mcp.oauth.enabled` | `false` | **bool** (live-updatable). Enable instance-local MCP OAuth 2.0 sign-in for external clients (`MYOXUS__MCP__OAUTH__ENABLED`). Effective authority is `mcp.enabled && mcp.oauth.enabled`; disabling either immediately disables MCP OAuth without restart while manual API keys remain governed by `mcp.enabled`. |
 
 ---
 

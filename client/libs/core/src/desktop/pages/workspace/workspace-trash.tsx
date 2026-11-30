@@ -32,7 +32,7 @@ import {
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { DeleteIcon, DeletePermanentlyIcon } from "@myoxus/icons/react";
-import { useLiveData, useServices } from "@myoxus/infra";
+import { LiveData, useLiveData, useServices } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
 import { useEffect, useMemo, useState } from "react";
 
@@ -188,7 +188,19 @@ export function TrashPage() {
   const isOwner = useLiveData(perm.isOwner$);
   const canManage = Boolean(isAdmin || isOwner);
   const trashRecords = useLiveData(svc.docsService.list.trashDocs$);
-  const docsMap = useLiveData(svc.docsService.list.docsMap$);
+  const docTitles = useLiveData(
+    useMemo(
+      () =>
+        LiveData.computed((get) => {
+          const map = new Map<string, string>();
+          for (const [id, doc] of get(svc.docsService.list.docsMap$)) {
+            map.set(id, get(doc.title$)?.trim() ?? "");
+          }
+          return map;
+        }),
+      [svc.docsService],
+    ),
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [rawGroups, setRawGroups] = useState<
     Array<{ items: string[]; key: string }>
@@ -223,13 +235,13 @@ export function TrashPage() {
       .map((group) => ({
         ...group,
         items: group.items.filter((docId) =>
-          (docsMap.get(docId)?.title$.value?.trim() || untitled)
+          (docTitles.get(docId) || untitled)
             .toLocaleLowerCase()
             .includes(needle),
         ),
       }))
       .filter((group) => group.items.length > 0);
-  }, [docsMap, needle, rawGroups, untitled]);
+  }, [docTitles, needle, rawGroups, untitled]);
 
   const filteredDocCount = useMemo(
     () => filteredDocGroups.reduce((sum, group) => sum + group.items.length, 0),
@@ -375,9 +387,12 @@ export function TrashPage() {
                         tone="secondary"
                         typographySlot="body-small"
                       >
-                        {new Intl.NumberFormat(t.language).format(
-                          filteredDocCount + filteredTrashedDbs.records.length,
-                        )}
+                        {t["com.myoxus.trashOperation.itemCount"]({
+                          count: new Intl.NumberFormat(t.language).format(
+                            filteredDocCount +
+                              filteredTrashedDbs.records.length,
+                          ),
+                        })}
                       </UI.MyoxusText>
                     ) : undefined
                   }

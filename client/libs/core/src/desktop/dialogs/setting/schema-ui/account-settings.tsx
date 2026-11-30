@@ -2,25 +2,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
+import { useSignOut } from "@myoxus/core/components/hooks/myoxus/use-sign-out";
 import { Upload } from "@myoxus/core/components/pure/file-upload";
 import { GlobalDialogService } from "@myoxus/core/modules/dialogs";
-import { AuthService, DefaultServerService } from "@myoxus/core/modules/server";
+import {
+  AuthService,
+  ServerService,
+  UserPreferencesService,
+} from "@myoxus/core/modules/server";
+import { AssistancePreference } from "@myoxus/core/modules/server/views/assistance-preference";
 import { UserFriendlyError } from "@myoxus/error";
-import { useI18n } from "@myoxus/i18n";
-import { CameraIcon, RemoveIcon } from "@myoxus/icons/react";
+import { Trans, useI18n } from "@myoxus/i18n";
+import { ArrowRightSmallIcon, CameraIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
+import { track } from "@myoxus/track";
 import {
   Avatar,
   Button,
   ConfirmModal,
   Group,
   Input,
-  Menu,
-  MenuItem,
+  MyoxusText,
   notify,
+  SettingsDangerZone,
   SettingsPage,
   SettingsRow,
   SettingsSection,
+  Stack,
   useForm,
 } from "@myoxus/ui-facade";
 import { useEffect, useState } from "react";
@@ -67,44 +75,27 @@ export function UserAvatar() {
 
   if (!profile) return null;
 
-  const picker = (
+  return (
     <Upload
       accept="image/gif,image/jpeg,image/jpg,image/png,image/svg"
       fileChange={onFilePicked}
       data-testid="upload-user-avatar"
     >
       <Avatar
-        size="lg"
+        size="xl"
         url={profile.avatar}
         name={profile.label}
         hoverIcon={<CameraIcon />}
+        onRemove={profile.avatar ? onClearAvatar : undefined}
+        avatarTooltipOptions={{ content: i18n["Click to replace photo"]() }}
+        removeTooltipOptions={{ content: i18n["Remove photo"]() }}
         data-testid="user-setting-avatar"
+        removeButtonProps={{
+          "data-testid": "user-setting-remove-avatar-button",
+        }}
         colorfulFallback
       />
     </Upload>
-  );
-
-  if (!profile.avatar) return picker;
-
-  return (
-    <Group gap="xs" align="center">
-      {picker}
-      <Menu
-        items={
-          <MenuItem
-            type="danger"
-            prefixIcon={<RemoveIcon />}
-            onSelect={onClearAvatar}
-          >
-            {i18n["Remove photo"]()}
-          </MenuItem>
-        }
-      >
-        <Button variant="plain" size="compact">
-          {i18n["Click to replace photo"]()}
-        </Button>
-      </Menu>
-    </Group>
   );
 }
 
@@ -175,12 +166,12 @@ export function AvatarAndName() {
   );
 }
 
-/** Destructive account removal row with typed identity confirmation. */
+/** Destructive account removal row scoped to the active `ServerService`. */
 export function DeleteAccount() {
   const i18n = useI18n();
   const authSvc = useService(AuthService);
-  const defaultServer = useService(DefaultServerService).server;
-  const serverCfg = useLiveData(defaultServer.config$);
+  const server = useService(ServerService).server;
+  const serverCfg = useLiveData(server.config$);
   const profile = useLiveData(authSvc.session.account$);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -194,6 +185,7 @@ export function DeleteAccount() {
     if (!confirmed || removing) return;
     setRemoving(true);
     try {
+      track.$.$.auth.deleteAccount();
       await authSvc.deleteAccount();
       setModalOpen(false);
     } catch (err) {
@@ -205,13 +197,17 @@ export function DeleteAccount() {
 
   if (!profile) return null;
 
-  const serverLabel = serverCfg?.serverName || defaultServer.baseUrl;
+  const serverName = serverCfg?.serverName || server.baseUrl;
+  const serverDisplay =
+    server.id !== "myoxus-cloud" && serverCfg?.serverName
+      ? `${serverCfg.serverName} (${server.baseUrl})`
+      : serverName;
 
   return (
-    <>
+    <SettingsDangerZone>
       <SettingsRow
         name={i18n["com.myoxus.setting.account.delete-from-server"]({
-          server: serverLabel,
+          server: serverName,
         })}
         desc={i18n["com.myoxus.setting.account.delete.message"]()}
       >
@@ -229,7 +225,6 @@ export function DeleteAccount() {
       <ConfirmModal
         open={modalOpen}
         title={i18n["com.myoxus.setting.account.delete.confirm-title"]()}
-        description={i18n["com.myoxus.setting.account.delete.message"]()}
         confirmText={i18n["com.myoxus.setting.account.delete.confirm-button"]()}
         cancelText={i18n["com.myoxus.confirmModal.button.cancel"]()}
         confirmButtonOptions={{
@@ -240,15 +235,31 @@ export function DeleteAccount() {
         onConfirm={executeRemoval}
         onCancel={() => setModalOpen(false)}
       >
-        <Input
-          value={typedValue}
-          placeholder={i18n[
-            "com.myoxus.setting.account.delete.input-placeholder"
-          ]()}
-          onChange={setTypedValue}
-        />
+        <Stack gap="sm">
+          <MyoxusText tone="secondary">
+            <Trans
+              i18nKey="com.myoxus.setting.account.delete.confirm-delete-description-1"
+              values={{ server: serverDisplay }}
+              components={{ 1: <strong /> }}
+            />
+          </MyoxusText>
+          <MyoxusText tone="secondary">
+            <Trans
+              i18nKey="com.myoxus.setting.account.delete.confirm-delete-description-2"
+              values={{ email: expected }}
+              components={{ 1: <strong /> }}
+            />
+          </MyoxusText>
+          <Input
+            value={typedValue}
+            placeholder={i18n[
+              "com.myoxus.setting.account.delete.input-placeholder"
+            ]()}
+            onChange={setTypedValue}
+          />
+        </Stack>
       </ConfirmModal>
-    </>
+    </SettingsDangerZone>
   );
 }
 
@@ -256,79 +267,87 @@ export function DeleteAccount() {
 export function AccountSetting() {
   const i18n = useI18n();
   const authSvc = useService(AuthService);
+  const serverService = useService(ServerService);
+  const preferences = useService(UserPreferencesService);
   const dialogHub = useService(GlobalDialogService);
+  const openSignOutModal = useSignOut();
   const profile = useLiveData(authSvc.session.account$);
 
-  const performSignOut = useAsyncCallback(async () => {
-    try {
-      await authSvc.signOut();
-    } catch (err) {
-      notify.error({ title: UserFriendlyError.fromAny(err).message });
-    }
-  }, [authSvc]);
+  useEffect(() => {
+    authSvc.session.revalidate();
+  }, [authSvc.session]);
 
   if (!profile) return null;
 
   const hasPassword = Boolean(profile.info?.hasPassword);
   const emailVerified = Boolean(profile.info?.emailVerified);
+  const serverUrl = serverService.server.baseUrl;
 
-  const sections: readonly SettingSectionSpec[] = [
-    {
-      id: "account-profile",
-      title: i18n["com.myoxus.settings.profile.name"](),
-      fields: [
-        { kind: "custom", id: "avatar-name", render: () => <AvatarAndName /> },
-        {
-          kind: "action",
-          id: "email",
-          label: i18n["com.myoxus.settings.email"](),
-          description: profile.email,
-          control: (
-            <Button
-              onClick={() =>
-                dialogHub.open("verify-email", { changeEmail: emailVerified })
-              }
-            >
-              {emailVerified
-                ? i18n["com.myoxus.settings.email.action.change"]()
-                : i18n["com.myoxus.settings.email.action.verify"]()}
-            </Button>
-          ),
-        },
-        {
-          kind: "action",
-          id: "password",
-          label: i18n["com.myoxus.settings.password"](),
-          description: i18n["com.myoxus.settings.password.message"](),
-          control: (
-            <Button onClick={() => dialogHub.open("change-password", {})}>
-              {hasPassword
-                ? i18n["com.myoxus.settings.password.action.change"]()
-                : i18n["com.myoxus.settings.password.action.set"]()}
-            </Button>
-          ),
-        },
-      ],
-    },
-    {
-      id: "account-session",
-      title: i18n["Sign out"](),
-      fields: [
-        {
-          kind: "action",
-          id: "sign-out",
-          label: i18n["Sign out"](),
-          description: i18n["com.myoxus.setting.sign.out.message"](),
-          control: (
-            <Button data-testid="sign-out-button" onClick={performSignOut}>
-              {i18n["Sign out"]()}
-            </Button>
-          ),
-        },
-        { kind: "custom", id: "delete", render: () => <DeleteAccount /> },
-      ],
-    },
-  ];
+  const profileSection: SettingSectionSpec = {
+    id: "account-profile",
+    title: i18n["com.myoxus.settings.profile.name"](),
+    fields: [
+      { kind: "custom", id: "avatar-name", render: () => <AvatarAndName /> },
+    ],
+  };
+
+  const credentialsSection: SettingSectionSpec = {
+    id: "account-credentials",
+    title: undefined,
+    fields: [
+      {
+        kind: "action",
+        id: "email",
+        label: i18n["com.myoxus.settings.email"](),
+        description: profile.email,
+        control: (
+          <Button
+            onClick={() =>
+              dialogHub.open("verify-email", {
+                server: serverUrl,
+                changeEmail: emailVerified,
+              })
+            }
+          >
+            {emailVerified
+              ? i18n["com.myoxus.settings.email.action.change"]()
+              : i18n["com.myoxus.settings.email.action.verify"]()}
+          </Button>
+        ),
+      },
+      {
+        kind: "action",
+        id: "password",
+        label: i18n["com.myoxus.settings.password"](),
+        description: i18n["com.myoxus.settings.password.message"](),
+        control: (
+          <Button
+            onClick={() =>
+              dialogHub.open("change-password", { server: serverUrl })
+            }
+          >
+            {hasPassword
+              ? i18n["com.myoxus.settings.password.action.change"]()
+              : i18n["com.myoxus.settings.password.action.set"]()}
+          </Button>
+        ),
+      },
+      {
+        kind: "custom",
+        id: "sign-out",
+        render: () => (
+          <SettingsRow
+            name={i18n["Sign out"]()}
+            desc={i18n["com.myoxus.setting.sign.out.message"]()}
+            data-testid="sign-out-button"
+            onClick={openSignOutModal}
+          >
+            <ArrowRightSmallIcon />
+          </SettingsRow>
+        ),
+      },
+    ],
+  };
 
   return (
     <SettingsPage
@@ -336,11 +355,19 @@ export function AccountSetting() {
       subtitle={i18n["com.myoxus.setting.account.message"]()}
       testId="account-title"
     >
-      <SchemaSettingsSection section={sections[0]} />
+      <SchemaSettingsSection section={profileSection} />
+
+      <SettingsSection>
+        <AssistancePreference service={preferences} />
+      </SettingsSection>
+
+      <SchemaSettingsSection section={credentialsSection} />
+
       <SettingsSection title={i18n["Storage"]()}>
         <AccountStorageMeter />
       </SettingsSection>
-      <SchemaSettingsSection section={sections[1]} />
+
+      <DeleteAccount />
     </SettingsPage>
   );
 }

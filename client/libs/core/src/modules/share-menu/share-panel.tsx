@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useEnableServer } from "@myoxus/core/components/hooks/myoxus/use-enable-server";
 import { ShareInfoService } from "@myoxus/core/modules/share-doc";
 import {
   canUseLocalWorkspaces,
@@ -8,20 +9,32 @@ import {
   type WorkspaceMetadata,
 } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
-import { CloudWorkspaceIcon, ShareIcon } from "@myoxus/icons/react";
-import { useService } from "@myoxus/infra";
+import { CloudWorkspaceIcon, LockIcon, PublishIcon } from "@myoxus/icons/react";
+import { useLiveData, useService } from "@myoxus/infra";
+import track from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
 import type { Store } from "@virgultum/editor/store";
-import { Suspense, useCallback, useState } from "react";
+import {
+  forwardRef,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 import { ErrorBoundary } from "react-error-boundary";
 
 import { AccessAndInviteTab, PrivateLinkCopyFooter } from "./access-and-invite";
-import { PublicAndExportTab } from "./public-and-export";
+import { ShareExportTab } from "./public-and-export";
 
 export interface ShareMenuProps {
   workspaceMetadata: WorkspaceMetadata;
   currentPage: Store;
   onEnableServer: () => void;
+  disabled?: boolean;
+  disabledReason?: string;
+  onOpenShareModal?: (open: boolean) => void;
+  children?: ReactNode;
 }
 
 export interface SharePageModalProps {
@@ -30,7 +43,7 @@ export interface SharePageModalProps {
   onEnableServer?: () => void;
 }
 
-type ShareSectionKey = "access" | "public";
+type ShareSectionKey = "share" | "export";
 
 function LocalWorkspaceShareNotice({
   currentPage,
@@ -124,45 +137,103 @@ function CloudAccessErrorBoundary(props: ShareMenuProps) {
   );
 }
 
-/** Calm two-tab share panel separating collaborator access from public sharing and export. */
+const ShareStatusTriggerButton = forwardRef<
+  HTMLButtonElement,
+  {
+    disabled?: boolean;
+    disabledReason?: string;
+    isLocalSpace: boolean;
+    onClick?: () => void;
+  }
+>(function ShareStatusTriggerButton(
+  { disabled, disabledReason, isLocalSpace, onClick, ...rest },
+  ref,
+) {
+  const copy = useI18n();
+  const shareInfoService = useService(ShareInfoService);
+  const shared = Boolean(useLiveData(shareInfoService.shareInfo.isShared$));
+
+  useEffect(() => {
+    if (disabled || isLocalSpace) return;
+    shareInfoService.shareInfo.revalidate();
+  }, [disabled, isLocalSpace, shareInfoService]);
+
+  const isPublic = !isLocalSpace && shared;
+  const tooltip =
+    disabled && disabledReason
+      ? disabledReason
+      : isPublic
+        ? copy["com.myoxus.share-menu.option.link.readonly.description"]()
+        : copy["com.myoxus.share-menu.option.link.no-access.description"]();
+
+  return (
+    <UI.Tooltip content={tooltip}>
+      <UI.Button
+        {...rest}
+        ref={ref}
+        data-myoxus-ui-role="share-menu-trigger-button"
+        data-testid={
+          isLocalSpace ? "local-share-menu-button" : "cloud-share-menu-button"
+        }
+        disabled={disabled}
+        onClick={onClick}
+        prefix={isPublic ? <PublishIcon /> : <LockIcon />}
+        variant="primary"
+      >
+        {copy["com.myoxus.share-menu.shareButton"]()}
+      </UI.Button>
+    </UI.Tooltip>
+  );
+});
+
+/** Calm two-tab share panel: Tab 1 owns collaborator + public sharing, Tab 2 owns export & print. */
 export function ShareMenuContent(props: ShareMenuProps) {
   const copy = useI18n();
-  const [section, setSection] = useState<ShareSectionKey>("access");
+  const [section, setSection] = useState<ShareSectionKey>("share");
   const cloudBacked = props.workspaceMetadata.flavour !== "local";
+  const showExportTab = !BUILD_CONFIG.isMobileEdition;
+
+  const shareBody = cloudBacked ? (
+    <CloudAccessErrorBoundary {...props} />
+  ) : (
+    <LocalWorkspaceShareNotice {...props} />
+  );
+
+  if (!showExportTab) {
+    return (
+      <UI.Stack data-myoxus-ui-role="share-menu" gap="md">
+        {shareBody}
+      </UI.Stack>
+    );
+  }
 
   return (
     <UI.Stack data-myoxus-ui-role="share-menu" gap="md">
       <UI.Tabs
         layout="embedded"
         onValueChange={(candidate) => {
-          if (candidate === "access" || candidate === "public") {
+          if (candidate === "share" || candidate === "export") {
             setSection(candidate);
           }
         }}
         value={section}
+        variant="default"
       >
-        <UI.TabsList variant="panel">
-          <UI.TabsTrigger grow value="access" variant="panel">
+        <UI.TabsList>
+          <UI.TabsTrigger grow value="share">
             {copy["com.myoxus.share-menu.shareButton"]()}
           </UI.TabsTrigger>
-          <UI.TabsTrigger grow value="public" variant="panel">
+          <UI.TabsTrigger grow value="export">
             {copy["Export"]()}
           </UI.TabsTrigger>
         </UI.TabsList>
 
-        <UI.TabsContent flush layout="stack" value="access">
-          {cloudBacked ? (
-            <CloudAccessErrorBoundary {...props} />
-          ) : (
-            <LocalWorkspaceShareNotice {...props} />
-          )}
+        <UI.TabsContent flush layout="stack" value="share">
+          {shareBody}
         </UI.TabsContent>
 
-        <UI.TabsContent flush layout="stack" value="public">
-          <PublicAndExportTab
-            currentPage={props.currentPage}
-            isCloudWorkspace={cloudBacked}
-          />
+        <UI.TabsContent flush layout="stack" value="export">
+          <ShareExportTab />
         </UI.TabsContent>
       </UI.Tabs>
     </UI.Stack>
@@ -171,28 +242,43 @@ export function ShareMenuContent(props: ShareMenuProps) {
 
 /** Popover trigger wrapper retained for menu-based callers. */
 export function ShareMenu(props: ShareMenuProps) {
-  const copy = useI18n();
   const isLocalSpace = props.workspaceMetadata.flavour === "local";
   if (isLocalSpace && !canUseLocalWorkspaces()) {
     return null;
   }
 
+  const trigger = props.children ?? (
+    <ShareStatusTriggerButton
+      disabled={props.disabled}
+      disabledReason={props.disabledReason}
+      isLocalSpace={isLocalSpace}
+    />
+  );
+
+  if (props.disabled) {
+    return trigger;
+  }
+
   return (
     <UI.Menu
       contentOptions={{
+        align: "end",
         "data-testid": isLocalSpace ? "local-share-menu" : "cloud-share-menu",
+        panelPadding: "comfortable",
+        panelWidth: "large",
       }}
       items={<ShareMenuContent {...props} />}
+      rootOptions={{
+        modal: false,
+        onOpenChange: (open) => {
+          if (open) {
+            track.$.sharePanel.$.open();
+          }
+          props.onOpenShareModal?.(open);
+        },
+      }}
     >
-      <UI.Button
-        data-testid={
-          isLocalSpace ? "local-share-menu-button" : "cloud-share-menu-button"
-        }
-        prefix={<ShareIcon />}
-        variant="plain"
-      >
-        {copy["com.myoxus.share-menu.shareButton"]()}
-      </UI.Button>
+      {trigger}
     </UI.Menu>
   );
 }
@@ -204,29 +290,39 @@ export function SharePageButton({
   workspace,
 }: SharePageModalProps) {
   const copy = useI18n();
+  const migrateWorkspaceToServer = useEnableServer();
   const [dialogVisible, setDialogVisible] = useState(false);
+  const isLocalSpace = workspace.meta.flavour === "local";
+
   const triggerServerMigration = useCallback(() => {
     setDialogVisible(false);
-    onEnableServer?.();
-  }, [onEnableServer]);
+    if (onEnableServer) {
+      onEnableServer();
+      return;
+    }
+    migrateWorkspaceToServer(workspace, { openPageId: page.id });
+  }, [migrateWorkspaceToServer, onEnableServer, page.id, workspace]);
 
-  if (workspace.meta.flavour === "local" && !canUseLocalWorkspaces()) {
+  const handleOpenChange = useCallback((open: boolean) => {
+    if (open) {
+      track.$.sharePanel.$.open();
+    }
+    setDialogVisible(open);
+  }, []);
+
+  if (isLocalSpace && !canUseLocalWorkspaces()) {
     return null;
   }
 
   return (
     <>
-      <UI.Button
-        data-testid="cloud-share-menu-button"
-        onClick={() => setDialogVisible(true)}
-        prefix={<ShareIcon />}
-        variant="plain"
-      >
-        {copy["com.myoxus.share-menu.shareButton"]()}
-      </UI.Button>
+      <ShareStatusTriggerButton
+        isLocalSpace={isLocalSpace}
+        onClick={() => handleOpenChange(true)}
+      />
       <UI.Modal
         contentOptions={{ "data-testid": "document-share-dialog" }}
-        onOpenChange={setDialogVisible}
+        onOpenChange={handleOpenChange}
         open={dialogVisible}
         title={copy["com.myoxus.share-menu.shareButton"]()}
         width="lg"

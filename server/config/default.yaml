@@ -521,6 +521,8 @@ calendar:
 
 mcp:
   enabled: true
+  oauth:
+    enabled: false
 
 indexer:
   enabled: false

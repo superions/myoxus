@@ -192,11 +192,6 @@ export function TaskKanban({
       order="external"
       keyboardMovement="adjacent-column"
       columns={columns}
-      renderLabel={(label) => (
-        <MyoxusText component="span" lineClamp={2}>
-          {label}
-        </MyoxusText>
-      )}
       selection={selected ? { cardId: selected } : undefined}
       focusRequest={focusRequest}
       onSelectionTargetChange={onSelectionTargetChange}

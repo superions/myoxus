@@ -1,16 +1,21 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useGuard } from "@myoxus/core/components/guard";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
+import { Upload } from "@myoxus/core/components/pure/file-upload";
 import {
   type Member,
   WorkspaceMembersService,
-  WorkspacePermissionService,
 } from "@myoxus/core/modules/permissions";
+import { WorkspaceQuotaService } from "@myoxus/core/modules/quota";
 import { AuthService } from "@myoxus/core/modules/server";
 import { WorkspaceShareSettingService } from "@myoxus/core/modules/share-setting";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { canUseLocalWorkspaces } from "@myoxus/core/modules/workspace/local-workspace-capability";
+import { copyTextToClipboard } from "@myoxus/core/utils/clipboard";
+import { emailRegex } from "@myoxus/core/utils/email-regex";
+import { UNTITLED_WORKSPACE_NAME } from "@myoxus/env/constant";
 import { UserFriendlyError } from "@myoxus/error";
 import {
   Permission,
@@ -18,19 +23,21 @@ import {
   WorkspaceMemberStatus,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { MoreHorizontalIcon } from "@myoxus/icons/react";
+import { ImportIcon, MoreVerticalIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
   Avatar,
   Badge,
   Button,
   ConfirmModal,
+  FieldError,
   FormSelect,
   Group,
   IconButton,
   Input,
   Menu,
   MenuItem,
+  MenuSeparator,
   Modal,
   MyoxusText,
   notify,
@@ -63,14 +70,14 @@ export interface InviteWorkspaceMemberModalProps {
   onClose: () => void;
 }
 
-const ASSIGNABLE_ROLES: readonly {
+const STANDARD_ROLES: readonly {
   readonly permission: Permission;
-  readonly labelKey: "Admin" | "Collaborator" | "Commenter" | "Reader";
+  readonly labelKey: "Reader" | "Commenter" | "Collaborator" | "Manager";
 }[] = [
-  { permission: Permission.Admin, labelKey: "Admin" },
-  { permission: Permission.Collaborator, labelKey: "Collaborator" },
-  { permission: Permission.Commenter, labelKey: "Commenter" },
   { permission: Permission.Reader, labelKey: "Reader" },
+  { permission: Permission.Commenter, labelKey: "Commenter" },
+  { permission: Permission.Collaborator, labelKey: "Collaborator" },
+  { permission: Permission.Manager, labelKey: "Manager" },
 ];
 
 const LINK_EXPIRATIONS: readonly {
@@ -83,6 +90,89 @@ const LINK_EXPIRATIONS: readonly {
   { value: WorkspaceInviteLinkExpireTime.OneMonth, days: "30" },
 ];
 
+function roleLabelKey(permission: Permission) {
+  return permission === Permission.External
+    ? "com.myoxus.workspace-content-operation.role.external"
+    : permission;
+}
+
+function getMemberStatusKey(member: Member): string {
+  switch (member.status) {
+    case WorkspaceMemberStatus.NeedMoreSeat:
+      return "insufficient-team-seat";
+    case WorkspaceMemberStatus.Pending:
+      return "Pending";
+    case WorkspaceMemberStatus.UnderReview:
+      return "Under-Review";
+    case WorkspaceMemberStatus.AllocatingSeat:
+      return "Allocating Seat";
+    case WorkspaceMemberStatus.Accepted:
+      return member.permission === Permission.External
+        ? "com.myoxus.workspace-content-operation.role.external"
+        : member.permission || "Member";
+    default:
+      return "Member";
+  }
+}
+
+function getMemberStatusTone(member: Member): "error" | "warning" | "neutral" {
+  if (member.status === WorkspaceMemberStatus.NeedMoreSeat) return "error";
+  if (member.status !== WorkspaceMemberStatus.Accepted) return "warning";
+  return "neutral";
+}
+
+function getShouldShowActions(params: {
+  member: Member;
+  currentAccountId?: string;
+  canManageUsers: boolean;
+  canManageAdmins: boolean;
+  canTransferOwner: boolean;
+}): boolean {
+  const {
+    member,
+    currentAccountId,
+    canManageUsers,
+    canManageAdmins,
+    canTransferOwner,
+  } = params;
+  if (
+    !member.directRole ||
+    member.id === currentAccountId ||
+    member.permission === Permission.Owner
+  ) {
+    return false;
+  }
+  return member.directRole === Permission.Admin
+    ? canManageAdmins || canTransferOwner
+    : canManageUsers || canTransferOwner;
+}
+
+function parseCsvEmails(content: string): string[] {
+  const found: string[] = [];
+  for (const rawLine of content.split(/\r?\n/)) {
+    for (const token of rawLine.split(/[,;\s]+/)) {
+      const cleaned = token.trim().replace(/^["']|["']$/g, "");
+      if (cleaned && emailRegex.test(cleaned)) {
+        found.push(cleaned);
+      }
+    }
+  }
+  return found;
+}
+
+function dedupeEmails(emails: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const raw of emails) {
+    const trimmed = raw.trim();
+    const key = trimmed.toLocaleLowerCase();
+    if (!trimmed || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(trimmed);
+  }
+  return unique;
+}
+
 /** Loading skeleton fallback for the workspace members list. */
 export const MemberListFallback = () => (
   <Stack gap="xs">
@@ -94,39 +184,125 @@ export const MemberListFallback = () => (
 
 export const MembersPanelFallback = () => <MemberListFallback />;
 
-/** Per-member role & lifecycle actions menu (approve, change role, remove). */
+function ConfirmAssignModal({
+  open,
+  member,
+  workspaceName,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  member: Member;
+  workspaceName: string;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const t = useI18n();
+  const [inputValue, setInputValue] = useState("");
+  useEffect(() => {
+    if (open) setInputValue("");
+  }, [open]);
+
+  const isEquals = workspaceName === inputValue;
+
+  return (
+    <ConfirmModal
+      open={open}
+      title={t["com.myoxus.member.assign.confirm.title"]()}
+      confirmText={t["com.myoxus.member.assign.confirm.button"]()}
+      cancelText={t["com.myoxus.confirmModal.button.cancel"]()}
+      confirmButtonOptions={{
+        variant: "error",
+        loading: busy,
+        disabled: !isEquals || busy,
+      }}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <Stack gap="sm">
+        <MyoxusText>
+          {t["com.myoxus.member.assign.confirm.description"]({
+            name: member.name || member.email,
+          })}
+        </MyoxusText>
+        <SettingsNotice tone="warning">
+          <Stack gap="xs">
+            <MyoxusText>
+              {t["com.myoxus.member.assign.confirm.description-1"]()}
+            </MyoxusText>
+            <MyoxusText>
+              {t["com.myoxus.member.assign.confirm.description-2"]()}
+            </MyoxusText>
+            <MyoxusText>
+              {t["com.myoxus.member.assign.confirm.description-3"]()}
+            </MyoxusText>
+          </Stack>
+        </SettingsNotice>
+        <MyoxusText tone="secondary" typographySlot="body-small">
+          {t["com.myoxus.member.assign.confirm.description-4"]()}
+        </MyoxusText>
+        <Input
+          value={inputValue}
+          placeholder={workspaceName}
+          onChange={setInputValue}
+        />
+      </Stack>
+    </ConfirmModal>
+  );
+}
+
+/** Per-member role & lifecycle actions menu guarded by fine-grained workspace RBAC capabilities. */
 export function MemberOptions({
   member,
-  isOwner,
-  isAdmin,
   currentUserId,
+  canManageUsers,
+  canManageAdmins,
+  canTransferOwner,
+  workspaceName,
 }: {
   member: Member;
-  isOwner: boolean;
-  isAdmin: boolean;
   currentUserId?: string;
+  canManageUsers: boolean;
+  canManageAdmins: boolean;
+  canTransferOwner: boolean;
+  workspaceName: string;
 }) {
   const t = useI18n();
   const membersService = useService(WorkspaceMembersService);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmAssign, setConfirmAssign] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const canManage =
-    (isOwner || isAdmin) &&
-    member.id !== currentUserId &&
-    member.permission !== Permission.Owner;
+  const show = getShouldShowActions({
+    member,
+    currentAccountId: currentUserId,
+    canManageUsers,
+    canManageAdmins,
+    canTransferOwner,
+  });
+
+  const canManageTarget =
+    member.directRole === Permission.Admin ? canManageAdmins : canManageUsers;
+  const isAccepted = member.status === WorkspaceMemberStatus.Accepted;
+  const isUnderReview = member.status === WorkspaceMemberStatus.UnderReview;
+  const isPendingOrSeat =
+    member.status === WorkspaceMemberStatus.Pending ||
+    member.status === WorkspaceMemberStatus.NeedMoreSeat;
 
   const runAction = async (
     action: () => Promise<unknown>,
     successTitle: string,
-    closeAfter = false,
+    successMessage?: string,
+    onDone?: () => void,
   ) => {
     setBusy(true);
     try {
       await action();
-      notify.success({ title: successTitle });
+      notify.success({ title: successTitle, message: successMessage });
       membersService.members.revalidate();
-      if (closeAfter) setConfirmRemove(false);
+      onDone?.();
     } catch (err) {
       notify.error({
         title: t["com.myoxus.common.operation-failed"](),
@@ -137,16 +313,12 @@ export function MemberOptions({
     }
   };
 
-  if (!canManage) return null;
-
-  const pending = member.status === WorkspaceMemberStatus.UnderReview;
-
   return (
     <>
       <Menu
         items={
           <>
-            {pending ? (
+            {isUnderReview && canManageTarget ? (
               <>
                 <MenuItem
                   disabled={busy}
@@ -172,38 +344,98 @@ export function MemberOptions({
                   {t["com.myoxus.member.decline"]()}
                 </MenuItem>
               </>
-            ) : (
-              ASSIGNABLE_ROLES.map((entry) => (
+            ) : null}
+
+            {isAccepted &&
+            canManageTarget &&
+            member.directRole !== Permission.Owner
+              ? STANDARD_ROLES.filter(
+                  (entry) => member.directRole !== entry.permission,
+                ).map((entry) => (
+                  <MenuItem
+                    key={entry.permission}
+                    disabled={busy}
+                    onSelect={() =>
+                      void runAction(
+                        () =>
+                          membersService.adjustMemberPermission(
+                            member.id,
+                            entry.permission,
+                          ),
+                        t["com.myoxus.member.change.notify.title"](),
+                      )
+                    }
+                  >
+                    {t[entry.labelKey]()}
+                  </MenuItem>
+                ))
+              : null}
+
+            {isAccepted &&
+            canManageAdmins &&
+            member.directRole !== Permission.Owner &&
+            member.directRole !== Permission.Admin ? (
+              <MenuItem
+                disabled={busy}
+                onSelect={() =>
+                  void runAction(
+                    () =>
+                      membersService.adjustMemberPermission(
+                        member.id,
+                        Permission.Admin,
+                      ),
+                    t["com.myoxus.member.change.notify.title"](),
+                  )
+                }
+              >
+                {t["Admin"]()}
+              </MenuItem>
+            ) : null}
+
+            {isAccepted && canTransferOwner ? (
+              <>
+                <MenuSeparator />
                 <MenuItem
-                  key={entry.permission}
-                  selected={member.permission === entry.permission}
                   disabled={busy}
-                  onSelect={() =>
-                    void runAction(
-                      () =>
-                        membersService.adjustMemberPermission(
-                          member.id,
-                          entry.permission,
-                        ),
-                      t["com.myoxus.member.change.notify.title"](),
-                    )
-                  }
+                  onSelect={() => setConfirmAssign(true)}
                 >
-                  {t[entry.labelKey]()}
+                  {t["com.myoxus.member.assign"]()}
                 </MenuItem>
-              ))
-            )}
-            <MenuItem
-              type="danger"
-              disabled={busy}
-              onSelect={() => setConfirmRemove(true)}
-            >
-              {t["com.myoxus.member.remove"]()}
-            </MenuItem>
+              </>
+            ) : null}
+
+            {isPendingOrSeat && canManageTarget ? (
+              <MenuItem
+                type="danger"
+                disabled={busy}
+                onSelect={() =>
+                  void runAction(
+                    () => membersService.revokeMember(member.id),
+                    t["com.myoxus.member.revoke.notify.title"](),
+                  )
+                }
+              >
+                {t["com.myoxus.member.revoke"]()}
+              </MenuItem>
+            ) : null}
+
+            {isAccepted && canManageTarget ? (
+              <MenuItem
+                type="danger"
+                disabled={busy}
+                onSelect={() => setConfirmRemove(true)}
+              >
+                {t["com.myoxus.member.remove"]()}
+              </MenuItem>
+            ) : null}
           </>
         }
       >
-        <IconButton icon={<MoreHorizontalIcon />} aria-label={t["Members"]()} />
+        <IconButton
+          icon={<MoreVerticalIcon />}
+          aria-label={t["Members"]()}
+          disabled={!show}
+        />
       </Menu>
 
       <ConfirmModal
@@ -217,29 +449,55 @@ export function MemberOptions({
           void runAction(
             () => membersService.revokeMember(member.id),
             t["com.myoxus.member.remove.notify.title"](),
-            true,
+            undefined,
+            () => setConfirmRemove(false),
           )
         }
         onCancel={() => setConfirmRemove(false)}
+      />
+
+      <ConfirmAssignModal
+        open={confirmAssign}
+        member={member}
+        workspaceName={workspaceName}
+        busy={busy}
+        onConfirm={() =>
+          void runAction(
+            () =>
+              membersService.adjustMemberPermission(
+                member.id,
+                Permission.Owner,
+              ),
+            t["com.myoxus.member.assign.notify.title"](),
+            t["com.myoxus.member.assign.notify.message"]({
+              name: member.name || member.email,
+            }),
+            () => setConfirmAssign(false),
+          )
+        }
+        onCancel={() => setConfirmAssign(false)}
       />
     </>
   );
 }
 
-/** Paginated workspace member directory with role badges and management menus. */
+/** Paginated workspace member directory with OU role provenance, localized status badges, and RBAC menus. */
 export function MemberList() {
   const t = useI18n();
+  const workspace = useService(WorkspaceService).workspace;
   const membersService = useService(WorkspaceMembersService);
-  const permission = useService(WorkspacePermissionService).permission;
   const account = useLiveData(useService(AuthService).session.account$);
+  const workspaceName = useLiveData(workspace.name$) || UNTITLED_WORKSPACE_NAME;
+
+  const canManageUsers = useGuard("Workspace_Users_Manage");
+  const canManageAdmins = useGuard("Workspace_Administrators_Manage");
+  const canTransferOwner = useGuard("Workspace_TransferOwner");
 
   const members = useLiveData(membersService.members.pageMembers$);
   const count = useLiveData(membersService.members.memberCount$) ?? 0;
   const pageNum = useLiveData(membersService.members.pageNum$);
   const loading = useLiveData(membersService.members.isLoading$);
   const error = useLiveData(membersService.members.error$);
-  const isOwner = Boolean(useLiveData(permission.isOwner$));
-  const isAdmin = Boolean(useLiveData(permission.isAdmin$));
 
   useEffect(() => {
     membersService.members.revalidate();
@@ -267,40 +525,69 @@ export function MemberList() {
   return (
     <Stack gap="sm">
       <SettingsControlList>
-        {members.map((member) => (
-          <SurfaceListItem
-            key={member.id}
-            component="div"
-            appearance="row"
-            density="compact"
-            layout="row"
-            alignItems="center"
-            justifyContent="space-between"
-            data-testid="member-item"
-          >
-            <Avatar
-              size="sm"
-              url={member.avatarUrl}
-              name={member.name}
-              colorfulFallback
-            />
-            <SurfaceListItemMain compact grow>
-              <SettingsListItemTitle truncate>
-                {member.name}
-              </SettingsListItemTitle>
-              <SettingsListItemMeta>{member.email}</SettingsListItemMeta>
-            </SurfaceListItemMain>
-            <SurfaceListMeta layout="row-cluster">
-              <Badge>{member.permission}</Badge>
-              <MemberOptions
-                member={member}
-                isOwner={isOwner}
-                isAdmin={isAdmin}
-                currentUserId={account?.id}
+        {members.map((member) => {
+          const statusKey = getMemberStatusKey(member);
+          const statusTone = getMemberStatusTone(member);
+          return (
+            <SurfaceListItem
+              key={member.id}
+              component="div"
+              appearance="row"
+              density="compact"
+              layout="row"
+              alignItems="center"
+              justifyContent="space-between"
+              data-testid="member-item"
+            >
+              <Avatar
+                size="sm"
+                url={member.avatarUrl}
+                name={member.name || member.email}
+                colorfulFallback
               />
-            </SurfaceListMeta>
-          </SurfaceListItem>
-        ))}
+              <SurfaceListItemMain compact grow>
+                <SettingsListItemTitle truncate>
+                  {member.name || member.email}
+                </SettingsListItemTitle>
+                {member.name ? (
+                  <SettingsListItemMeta truncate>
+                    {member.email}
+                  </SettingsListItemMeta>
+                ) : null}
+                {member.directRole || member.ouRole ? (
+                  <SettingsListItemMeta>
+                    {[
+                      member.directRole
+                        ? t["com.myoxus.member.role.direct"]({
+                            role: t.t(roleLabelKey(member.directRole)),
+                          })
+                        : null,
+                      member.ouRole
+                        ? t["com.myoxus.member.role.inherited"]({
+                            role: t.t(roleLabelKey(member.ouRole)),
+                            units: member.ouNames.join(", "),
+                          })
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </SettingsListItemMeta>
+                ) : null}
+              </SurfaceListItemMain>
+              <SurfaceListMeta layout="row-cluster">
+                <Badge tone={statusTone}>{t.t(statusKey)}</Badge>
+                <MemberOptions
+                  member={member}
+                  currentUserId={account?.id}
+                  canManageUsers={canManageUsers}
+                  canManageAdmins={canManageAdmins}
+                  canTransferOwner={canTransferOwner}
+                  workspaceName={workspaceName}
+                />
+              </SurfaceListMeta>
+            </SurfaceListItem>
+          );
+        })}
       </SettingsControlList>
 
       {showPager ? (
@@ -308,11 +595,32 @@ export function MemberList() {
           totalCount={count}
           countPerPage={membersService.members.PAGE_SIZE}
           pageNum={pageNum}
-          onPageChange={(_skip, nextPage) =>
-            membersService.members.setPageNum(nextPage)
-          }
+          onPageChange={(_skip, nextPage) => {
+            membersService.members.setPageNum(nextPage);
+            membersService.members.revalidate();
+          }}
         />
       ) : null}
+    </Stack>
+  );
+}
+
+function NotifyInviteResult({
+  unSuccessInvites,
+}: {
+  unSuccessInvites: readonly string[];
+}) {
+  const t = useI18n();
+  if (unSuccessInvites.length === 0) {
+    return <MyoxusText>{t["Invitation sent hint"]()}</MyoxusText>;
+  }
+  return (
+    <Stack gap="2xs">
+      {unSuccessInvites.map((email) => (
+        <MyoxusText key={email} typographySlot="body-small">
+          {email}
+        </MyoxusText>
+      ))}
     </Stack>
   );
 }
@@ -324,6 +632,7 @@ function InviteMemberDialog({
   const t = useI18n();
   const workspace = useService(WorkspaceService).workspace;
   const membersService = useService(WorkspaceMembersService);
+  const workspaceQuotaService = useService(WorkspaceQuotaService);
   const shareSetting = useService(WorkspaceShareSettingService).sharePreview;
   const inviteLink = useLiveData(shareSetting.inviteLink$);
 
@@ -332,35 +641,69 @@ function InviteMemberDialog({
     WorkspaceInviteLinkExpireTime.OneWeek,
   );
   const [submitting, setSubmitting] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
 
   const form = useForm({ initialValues: { emails: "" } });
+
+  const submitBatchInvites = useAsyncCallback(
+    async (rawEmails: readonly string[]) => {
+      const uniqueEmails = dedupeEmails(rawEmails);
+      if (uniqueEmails.length === 0 || submitting) return;
+      const invalid = uniqueEmails.filter((email) => !emailRegex.test(email));
+      if (invalid.length > 0) {
+        setEmailError(t["com.myoxus.auth.sign.email.error"]());
+        return;
+      }
+      setEmailError(null);
+      setSubmitting(true);
+      try {
+        const results = await membersService.inviteMembers(uniqueEmails);
+        const unSuccessInvites = results
+          .filter((item) => !item.sentSuccess)
+          .map((item) => item.email);
+        const successCount = uniqueEmails.length - unSuccessInvites.length;
+        notify.success({
+          title: t["com.myoxus.member.invite.notify.title"]({
+            successCount: String(successCount),
+            failedCount: String(unSuccessInvites.length),
+          }),
+          message: <NotifyInviteResult unSuccessInvites={unSuccessInvites} />,
+        });
+        form.reset();
+        membersService.members.revalidate();
+        workspaceQuotaService.quota.revalidate();
+      } catch (err) {
+        notify.error({
+          title: t["com.myoxus.common.operation-failed"](),
+          message: UserFriendlyError.fromAny(err).message,
+        });
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [form, membersService, submitting, t, workspaceQuotaService],
+  );
 
   const handleEmailInvite = useAsyncCallback(async () => {
     const parsed = form.values.emails
       .split(/[\s,;]+/)
       .map((item) => item.trim())
       .filter(Boolean);
-    if (parsed.length === 0 || submitting) return;
-    setSubmitting(true);
-    try {
-      await membersService.inviteMembers(parsed);
-      notify.success({
-        title: t["com.myoxus.member.invite.notify.title"]({
-          successCount: String(parsed.length),
-          failedCount: "0",
-        }),
-      });
-      form.reset();
-      membersService.members.revalidate();
-    } catch (err) {
-      notify.error({
-        title: t["com.myoxus.common.operation-failed"](),
-        message: UserFriendlyError.fromAny(err).message,
-      });
-    } finally {
-      setSubmitting(false);
-    }
-  }, [form, membersService, submitting, t]);
+    await submitBatchInvites(parsed);
+  }, [form.values.emails, submitBatchInvites]);
+
+  const handleCsvUpload = useAsyncCallback(
+    async (file: File) => {
+      const content = await file.text();
+      const emails = parseCsvEmails(content);
+      if (emails.length === 0) {
+        setEmailError(t["com.myoxus.auth.sign.email.error"]());
+        return;
+      }
+      await submitBatchInvites(emails);
+    },
+    [submitBatchInvites, t],
+  );
 
   const handleGenerateLink = useAsyncCallback(async () => {
     setSubmitting(true);
@@ -417,21 +760,36 @@ function InviteMemberDialog({
             <Input
               value={form.values.emails}
               placeholder={t["com.myoxus.member.invite.email-placeholder"]()}
-              onChange={(val) => form.setFieldValue("emails", val)}
+              onChange={(val) => {
+                form.setFieldValue("emails", val);
+                if (emailError) setEmailError(null);
+              }}
               onEnter={handleEmailInvite}
             />
-            <Group justify="flex-end">
-              <Button onClick={onClose}>
-                {t["com.myoxus.inviteModal.button.cancel"]()}
-              </Button>
-              <Button
-                variant="primary"
-                loading={submitting}
-                disabled={!form.values.emails.trim()}
-                onClick={handleEmailInvite}
-              >
-                {t["com.myoxus.member.invite.send-invites"]()}
-              </Button>
+            {emailError ? <FieldError>{emailError}</FieldError> : null}
+            <Group justify="space-between" align="center" wrap="wrap">
+              <Upload accept="text/csv" fileChange={handleCsvUpload}>
+                <Button
+                  variant="secondary"
+                  prefix={<ImportIcon />}
+                  disabled={submitting}
+                >
+                  {t["com.myoxus.member.invite.import-csv"]()}
+                </Button>
+              </Upload>
+              <Group gap="xs">
+                <Button onClick={onClose}>
+                  {t["com.myoxus.inviteModal.button.cancel"]()}
+                </Button>
+                <Button
+                  variant="primary"
+                  loading={submitting}
+                  disabled={!form.values.emails.trim()}
+                  onClick={handleEmailInvite}
+                >
+                  {t["com.myoxus.member.invite.send-invites"]()}
+                </Button>
+              </Group>
             </Group>
           </Stack>
         </TabsContent>
@@ -456,8 +814,13 @@ function InviteMemberDialog({
                 <Input value={inviteLink.link} readOnly />
                 <Button
                   onClick={() => {
-                    void navigator.clipboard?.writeText(inviteLink.link);
-                    notify.success({ title: t["Copied link to clipboard"]() });
+                    void copyTextToClipboard(inviteLink.link).then((copied) => {
+                      if (copied) {
+                        notify.success({
+                          title: t["Copied link to clipboard"](),
+                        });
+                      }
+                    });
                   }}
                 >
                   {t["com.myoxus.member.invite.copy"]()}
@@ -486,11 +849,12 @@ function InviteMemberDialog({
   );
 }
 
-/** Server-backed workspace members page with invite dialog and role management. */
+/** Server-backed workspace members page with invite dialog and fine-grained RBAC role management. */
 export function CloudWorkspaceMembersPanel() {
   const t = useI18n();
-  const permission = useService(WorkspacePermissionService).permission;
-  const isOwnerOrAdmin = useLiveData(permission.isOwnerOrAdmin$);
+  const canManageUsers = useGuard("Workspace_Users_Manage");
+  const membersService = useService(WorkspaceMembersService);
+  const memberCount = useLiveData(membersService.members.memberCount$) ?? 0;
   const [inviteOpen, setInviteOpen] = useState(false);
 
   return (
@@ -499,9 +863,9 @@ export function CloudWorkspaceMembersPanel() {
       subtitle={t["com.myoxus.member.description"]()}
     >
       <SettingsSection
-        title={t["Members"]()}
+        title={`${t["Members"]()} (${memberCount})`}
         actions={
-          isOwnerOrAdmin ? (
+          canManageUsers ? (
             <Button variant="primary" onClick={() => setInviteOpen(true)}>
               {t["Invite Members"]()}
             </Button>
@@ -520,8 +884,10 @@ export function CloudWorkspaceMembersPanel() {
 }
 
 function LocalMembersPlaceholder({
+  onCloseSetting,
   showEnableCloud,
 }: {
+  onCloseSetting?: () => void;
   showEnableCloud: boolean;
 }) {
   const t = useI18n();
@@ -529,7 +895,7 @@ function LocalMembersPlaceholder({
     <SettingsPage title={t["Members"]()} subtitle={t["Members hint"]()}>
       {showEnableCloud ? (
         <SettingsSection title={t["Enable cloud hint"]()}>
-          <EnableCloudPanel />
+          <EnableCloudPanel onCloseSetting={onCloseSetting} />
         </SettingsSection>
       ) : (
         <SettingsControlEmpty>{t["Members hint"]()}</SettingsControlEmpty>
@@ -539,11 +905,18 @@ function LocalMembersPlaceholder({
 }
 
 /** Top-level Workspace Members settings tab switching between server and local modes. */
-export function MembersPanel() {
+export function MembersPanel({
+  onCloseSetting,
+}: {
+  onCloseSetting?: () => void;
+}) {
   const workspace = useService(WorkspaceService).workspace;
   if (workspace.flavour === "local") {
     return (
-      <LocalMembersPlaceholder showEnableCloud={canUseLocalWorkspaces()} />
+      <LocalMembersPlaceholder
+        onCloseSetting={onCloseSetting}
+        showEnableCloud={canUseLocalWorkspaces()}
+      />
     );
   }
   return <CloudWorkspaceMembersPanel />;

@@ -49,6 +49,25 @@ use crate::tools::{McpToolState, tool_router};
 pub trait McpAvailability: Send + Sync {
   /// Returns the current effective value of `mcp.enabled`.
   async fn enabled(&self) -> bool;
+
+  /// Returns the authoritative effective MCP OAuth policy
+  /// (`mcp.enabled && mcp.oauth.enabled`).
+  async fn oauth_enabled(&self) -> bool {
+    false
+  }
+
+  /// Returns the canonical RFC 9728 protected-resource metadata URL
+  /// (`<origin>/.well-known/oauth-protected-resource/mcp`) when MCP OAuth is
+  /// effectively enabled and `server.origin` is valid.
+  async fn resource_metadata_url(&self) -> Option<String> {
+    None
+  }
+
+  /// Returns the canonical RFC 8707 MCP resource identifier (`<origin>/mcp`)
+  /// when MCP OAuth is effectively enabled and `server.origin` is valid.
+  async fn oauth_resource(&self) -> Option<String> {
+    None
+  }
 }
 
 /// Fixed availability policy for tests and non-reloading embedders.
@@ -67,8 +86,11 @@ impl McpAvailability for StaticMcpAvailability {
 /// State shared across all MCP route handlers.
 #[derive(Clone)]
 pub struct McpState {
-  /// Authenticates hashed MCP API keys.
+  /// Authenticates hashed manual MCP API keys.
   pub key_service: ApiKeyService,
+  /// Optional authoritative OAuth grant store validating `myoxus_oauth_...`
+  /// bearer tokens against canonical `<origin>/mcp` resource and active users.
+  pub oauth_store: Option<Arc<dyn myoxus_application::mcp_oauth::McpOAuthStore>>,
   /// Server services exposed to authorized MCP tools.
   pub tool_state: McpToolState,
   /// Resource-subscription fanout owner.
@@ -562,6 +584,7 @@ mod tests {
     let doc_store = Arc::new(PanicDocStore);
     McpState {
       key_service: ApiKeyService::new(key_store),
+      oauth_store: None,
       tool_state: McpToolState {
         html_catalog: None,
         workspace_service: WorkspaceService::new(ws_store.clone()),
@@ -1069,5 +1092,250 @@ mod tests {
       !prometheus.contains("auth_denied"),
       "disabled feature gate must not report auth denials before token validation: {prometheus}"
     );
+  }
+
+  #[tokio::test]
+  async fn inv_mcp_oauth_bearer_enforces_live_policy_resource_and_www_authenticate() {
+    use async_trait::async_trait;
+    use chrono::{DateTime, Duration, Utc};
+    use myoxus_application::api_key::hash_secret_token;
+    use myoxus_application::mcp_oauth::{
+      ActiveOAuthAccessKey, AuthorizationRequestRecord, BindAuthorizationCodeInput, DirectAuthorizationCodeInput,
+      IssuedGrantTokens, McpOAuthError, McpOAuthGrantRecord, McpOAuthStore, NewAuthorizationRequest,
+      RecoveredRefreshGrant, RefreshedGrantTokens,
+    };
+    use myoxus_domain::entities::ApiKey;
+    use myoxus_domain::ids::UserId;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use uuid::Uuid;
+
+    struct ToggleAvailability {
+      oauth_enabled: AtomicBool,
+      origin: String,
+    }
+    #[async_trait]
+    impl McpAvailability for ToggleAvailability {
+      async fn enabled(&self) -> bool {
+        true
+      }
+      async fn oauth_enabled(&self) -> bool {
+        self.oauth_enabled.load(Ordering::SeqCst)
+      }
+      async fn resource_metadata_url(&self) -> Option<String> {
+        self
+          .oauth_enabled
+          .load(Ordering::SeqCst)
+          .then(|| format!("{}/.well-known/oauth-protected-resource/mcp", self.origin))
+      }
+      async fn oauth_resource(&self) -> Option<String> {
+        self
+          .oauth_enabled
+          .load(Ordering::SeqCst)
+          .then(|| format!("{}/mcp", self.origin))
+      }
+    }
+
+    struct StubOAuthStore {
+      expected_hash: String,
+      record: ActiveOAuthAccessKey,
+    }
+    #[async_trait]
+    impl McpOAuthStore for StubOAuthStore {
+      async fn create_authorization_request(
+        &self,
+        _: NewAuthorizationRequest,
+      ) -> Result<AuthorizationRequestRecord, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn find_authorization_request(&self, _: Uuid) -> Result<Option<AuthorizationRequestRecord>, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn bind_authorization_request_session(
+        &self,
+        _: Uuid,
+        _: UserId,
+        _: Uuid,
+      ) -> Result<AuthorizationRequestRecord, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn issue_authorization_code_for_request(
+        &self,
+        _: BindAuthorizationCodeInput,
+      ) -> Result<AuthorizationRequestRecord, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn issue_direct_authorization_code(
+        &self,
+        _: DirectAuthorizationCodeInput,
+      ) -> Result<AuthorizationRequestRecord, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn find_unconsumed_authorization_code(
+        &self,
+        _: &str,
+      ) -> Result<Option<AuthorizationRequestRecord>, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn burn_authorization_code(&self, _: &str) -> Result<bool, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn cancel_authorization_request(&self, _: Uuid) -> Result<bool, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn exchange_code_for_grant(
+        &self,
+        _: Uuid,
+        _: &str,
+        _: String,
+        _: Vec<String>,
+        _: Vec<String>,
+        _: DateTime<Utc>,
+      ) -> Result<IssuedGrantTokens, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn recover_refresh_token(
+        &self,
+        _: &str,
+        _: DateTime<Utc>,
+      ) -> Result<Option<RecoveredRefreshGrant>, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn rotate_refresh_token(
+        &self,
+        _: &str,
+        _: Option<Vec<String>>,
+        _: Option<Vec<String>>,
+        _: DateTime<Utc>,
+      ) -> Result<RefreshedGrantTokens, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn find_active_grant_by_access_key_hash(
+        &self,
+        key_hash: &str,
+        expected_resource: &str,
+        _: DateTime<Utc>,
+      ) -> Result<Option<ActiveOAuthAccessKey>, McpOAuthError> {
+        if key_hash == self.expected_hash && expected_resource == self.record.grant.resource {
+          Ok(Some(self.record.clone()))
+        } else {
+          Ok(None)
+        }
+      }
+      async fn list_active_grants_for_user(
+        &self,
+        _: UserId,
+        _: DateTime<Utc>,
+      ) -> Result<Vec<McpOAuthGrantRecord>, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn revoke_grant_for_user(&self, _: Uuid, _: UserId) -> Result<bool, McpOAuthError> {
+        unimplemented!()
+      }
+      async fn revoke_by_token_hash(&self, _: &str, _: Option<&str>) -> Result<bool, McpOAuthError> {
+        unimplemented!()
+      }
+    }
+
+    let mut state = test_mcp_state(true);
+    let user_id = Uuid::new_v4();
+    let (_, manual_token) = state
+      .key_service
+      .generate(
+        user_id,
+        "manual-key".into(),
+        vec!["read:workspaces".into(), "read:docs".into()],
+        None,
+      )
+      .await
+      .expect("manual key");
+
+    let oauth_token = "myoxus_oauth_unit_test_secret_token_value";
+    let oauth_hash = hash_secret_token(oauth_token);
+    let now = Utc::now();
+    let key_id = Uuid::new_v4();
+    let grant_id = Uuid::new_v4();
+    let active_record = ActiveOAuthAccessKey {
+      api_key: ApiKey {
+        id: key_id,
+        user_id,
+        name: "Google Antigravity".into(),
+        key_hash: oauth_hash.clone(),
+        scopes: vec!["read:workspaces".into(), "read:docs".into()],
+        created_at: now,
+        last_used_at: None,
+        expires_at: Some(now + Duration::hours(1)),
+      },
+      grant: McpOAuthGrantRecord {
+        id: grant_id,
+        api_key_id: key_id,
+        user_id,
+        client_id: "https://antigravity.google/oauth/client-metadata.json".into(),
+        client_name: "Google Antigravity".into(),
+        client_origin: "https://antigravity.google".into(),
+        redirect_uri: "https://antigravity.google/oauth-callback".into(),
+        resource: "https://myoxus.test/mcp".into(),
+        requested_scopes: vec!["read:workspaces".into(), "read:docs".into()],
+        granted_scopes: vec!["read:workspaces".into(), "read:docs".into()],
+        refresh_allowed: true,
+        access_expires_at: Some(now + Duration::hours(1)),
+        family_expires_at: now + Duration::days(30),
+        last_refreshed_at: None,
+        created_at: now,
+      },
+    };
+    let availability = Arc::new(ToggleAvailability {
+      oauth_enabled: AtomicBool::new(true),
+      origin: "https://myoxus.test".into(),
+    });
+    state.availability = availability.clone();
+    state.oauth_store = Some(Arc::new(StubOAuthStore {
+      expected_hash: oauth_hash,
+      record: active_record,
+    }));
+
+    // ApiKeyService::authenticate itself MUST reject `myoxus_oauth_` tokens
+    assert!(state.key_service.authenticate(oauth_token).await.is_err());
+
+    let app = mcp_router::<()>(state);
+    let ping_req = |auth: Option<&str>| {
+      let mut builder = axum::http::Request::builder()
+        .method("POST")
+        .uri("/")
+        .header("host", "myoxus.test")
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream");
+      if let Some(token) = auth {
+        builder = builder.header("authorization", format!("Bearer {token}"));
+      }
+      builder
+        .body(axum::body::Body::from(json_rpc_body(json_rpc_request("ping"))))
+        .expect("request")
+    };
+
+    // 1. Missing token with OAuth enabled -> 401 with RFC 9728 WWW-Authenticate
+    let missing = app.clone().oneshot(ping_req(None)).await.unwrap();
+    assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+      missing.headers().get(axum::http::header::WWW_AUTHENTICATE).unwrap(),
+      "Bearer resource_metadata=\"https://myoxus.test/.well-known/oauth-protected-resource/mcp\""
+    );
+
+    // 2. Valid OAuth bearer token succeeds on canonical /mcp
+    let oauth_ok = app.clone().oneshot(ping_req(Some(oauth_token))).await.unwrap();
+    assert_eq!(oauth_ok.status(), StatusCode::OK);
+
+    // 3. Valid manual API key keeps working alongside OAuth
+    let manual_ok = app.clone().oneshot(ping_req(Some(&manual_token))).await.unwrap();
+    assert_eq!(manual_ok.status(), StatusCode::OK);
+
+    // 4. Disabling OAuth live rejects OAuth bearer token (and omits resource_metadata)
+    // while manual API keys continue working unchanged
+    availability.oauth_enabled.store(false, Ordering::SeqCst);
+    let oauth_off = app.clone().oneshot(ping_req(Some(oauth_token))).await.unwrap();
+    assert_eq!(oauth_off.status(), StatusCode::UNAUTHORIZED);
+    assert!(oauth_off.headers().get(axum::http::header::WWW_AUTHENTICATE).is_none());
+
+    let manual_still_ok = app.oneshot(ping_req(Some(&manual_token))).await.unwrap();
+    assert_eq!(manual_still_ok.status(), StatusCode::OK);
   }
 }

@@ -110,13 +110,25 @@ function InputField({ numeric, value, onChange, readonly }: any) {
       : String(value ?? "")
     : String(value ?? "");
   const [draft, setDraft] = useState(norm);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setDraft(norm), [norm]);
   const ro = !numeric && readonly;
+
+  useEffect(() => {
+    if (numeric || ro) return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const handleBlur = (event: FocusEvent) => {
+      onChange((event.currentTarget as HTMLTextAreaElement).value.trim());
+    };
+    textarea.addEventListener("blur", handleBlur);
+    return () => textarea.removeEventListener("blur", handleBlur);
+  }, [numeric, onChange, ro]);
+
   const base = {
     "aria-label": ph,
     placeholder: ph,
     value: draft,
-    onBlur: (e: any) => onChange(e.target.value.trim()),
   };
   return (
     <UI.PropertyValue
@@ -131,7 +143,10 @@ function InputField({ numeric, value, onChange, readonly }: any) {
       ) : numeric ? (
         <UI.Input
           {...base}
+          data-empty={!draft}
+          inputMode="decimal"
           type="number"
+          onBlur={(e) => onChange(e.target.value.trim())}
           onChange={(v) => setDraft(v.trim())}
           disabled={readonly}
           block
@@ -140,6 +155,7 @@ function InputField({ numeric, value, onChange, readonly }: any) {
       ) : (
         <UI.Textarea
           {...base}
+          ref={textareaRef}
           onChange={setDraft}
           onClick={stop}
           autosize
@@ -160,27 +176,72 @@ function JournalField({ readonly }: any) {
   const active = useLiveData(wb.workbench.activeView$);
   const view = useServiceOptional(ViewService)?.view ?? active;
   const jDate = useLiveData(j.journalDate$(id));
-  const day = jDate ?? dayjs().format("YYYY-MM-DD");
-  const same = useLiveData(useMemo(() => j.journalsByDate$(day), [j, day]));
-  const pick = (d: string) =>
-    j.setJournalDate(id, dayjs(d).format("YYYY-MM-DD"));
-  const picker = <UI.DatePicker value={day} onChange={pick} />;
+  const [selectedDate, setSelectedDate] = useState(
+    jDate ?? dayjs().format("YYYY-MM-DD"),
+  );
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const propertyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (jDate) {
+      setSelectedDate(jDate);
+    }
+  }, [jDate]);
+
+  const same = useLiveData(
+    useMemo(() => j.journalsByDate$(selectedDate), [j, selectedDate]),
+  );
+  const pick = (d: string) => {
+    const formatted = dayjs(d).format("YYYY-MM-DD");
+    setSelectedDate(formatted);
+    j.setJournalDate(id, formatted);
+  };
+  const toggle = (event: React.MouseEvent) => {
+    if (readonly) return;
+    if (!propertyRef.current?.contains(event.target as Node)) return;
+    if (jDate) {
+      j.removeJournalDate(id);
+      setShowDatePicker(false);
+    } else {
+      pick(selectedDate);
+    }
+  };
+  const picker = (
+    <UI.DatePicker
+      monthNames={t["com.myoxus.common.calendar.month-names"]()}
+      todayLabel={t["com.myoxus.common.calendar.today"]()}
+      value={selectedDate}
+      weekDays={t["com.myoxus.common.calendar.week-days"]()}
+      onChange={pick}
+    />
+  );
   return (
-    <UI.PropertyValue
-      readonly={readonly}
-      onClick={() => !readonly && (jDate ? j.removeJournalDate(id) : pick(day))}
-    >
+    <UI.PropertyValue ref={propertyRef} readonly={readonly} onClick={toggle}>
       <UI.BadgeList>
-        <UI.Checkbox checked={Boolean(jDate)} disabled={readonly} />
+        <UI.BadgeListItem>
+          <UI.Checkbox
+            checked={Boolean(jDate)}
+            disabled={readonly}
+            onChange={() => {}}
+          />
+        </UI.BadgeListItem>
         {jDate && (
-          <UI.Menu contentOptions={{ onClick: stop }} items={picker}>
+          <UI.Menu
+            contentOptions={{ onClick: stop }}
+            items={picker}
+            rootOptions={{
+              modal: true,
+              open: !readonly && showDatePicker,
+              onOpenChange: setShowDatePicker,
+            }}
+          >
             <UI.Button
               data-testid="date-selector"
               variant="plain"
               onClick={stop}
               disabled={readonly}
             >
-              {dFmt(day)}
+              {dFmt(selectedDate)}
             </UI.Button>
           </UI.Menu>
         )}
@@ -274,7 +335,7 @@ export function PropertyValueField(p: { type: PT; hideEmpty?: boolean } & PV) {
           if (!readonly) onChange(on ? "false" : "true");
         }}
       >
-        <UI.Checkbox checked={on} disabled={readonly} />
+        <UI.Checkbox checked={on} disabled={readonly} onChange={() => {}} />
       </UI.PropertyValue>
     );
   }
@@ -570,6 +631,7 @@ export function PropertyFilterControl(
   const t = useI18n();
   const ref = useRef<UI.MenuRef>(null);
   const [draft, setDraft] = useState(filter.value || "");
+  const [menuOpen, setMenuOpen] = useState(false);
   const spec = D.PROPERTY_SPECS[type];
   const fk = spec.filterKind;
   const isIn = fk === "text" || fk === "number";
@@ -584,9 +646,10 @@ export function PropertyFilterControl(
   useEffect(() => setDraft(filter.value || ""), [filter.value]);
   useEffect(() => {
     if (isDraft && skip) done?.();
+    else if (isDraft && isIn) setMenuOpen(true);
     else if (isDraft && (fk === "tags" || fk === "member"))
       ref.current?.changeOpen(true);
-  }, [done, fk, isDraft, skip]);
+  }, [done, fk, isDraft, isIn, skip]);
   if (fk === "date") {
     if (single)
       return (
@@ -635,16 +698,29 @@ export function PropertyFilterControl(
     opts.find((o) => o[0] === filter.value) ?? opts[fk === "boolean" ? 1 : 0];
   const onEnter = () => {
     save();
+    setMenuOpen(false);
     done?.();
+  };
+  const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setDraft(filter.value || "");
+      setMenuOpen(false);
+      done?.();
+    }
   };
   const iType = fk === "number" ? "number" : undefined;
   const items = isIn ? (
     <UI.Input
       autoFocus
+      autoSelect
+      inputMode={fk === "number" ? "decimal" : undefined}
       type={iType}
       value={draft}
       onChange={setDraft}
       onEnter={onEnter}
+      onKeyDown={onInputKeyDown}
     />
   ) : (
     opts.map(([v, l]) => (
@@ -658,6 +734,11 @@ export function PropertyFilterControl(
       isDraft={isDraft}
       onDraftCompleted={done}
       contentOptions={isIn ? { onPointerDownOutside: save } : undefined}
+      rootOptions={
+        isIn
+          ? { open: menuOpen, onOpenChange: setMenuOpen, onClose: done }
+          : undefined
+      }
       items={items}
     >
       {isIn ? <FVal v={filter.value} /> : <span>{cur?.[1] ?? ""}</span>}

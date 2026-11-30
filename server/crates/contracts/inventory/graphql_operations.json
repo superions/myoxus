@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-08-04T01:56:51.766500+00:00",
+  "generated_at": "2026-11-30T14:22:31.431222+00:00",
   "source_root": "client/libs/graphql/src/graphql",
-  "total_operations": 518,
+  "total_operations": 630,
   "operations": [
     {
       "operation_type": "mutation",
@@ -42,10 +42,6 @@
     {
       "operation_type": "mutation",
       "operation_name": "FlushTelemetry"
-    },
-    {
-      "operation_type": "mutation",
-      "operation_name": "ImportUsers"
     },
     {
       "operation_type": "mutation",
@@ -97,6 +93,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "adminApplyCaBundle"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "adminApprovePdfFont"
     },
     {
@@ -114,6 +114,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "adminCancelPdfExportJob"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "adminCheckTranscriptionConnection"
     },
     {
       "operation_type": "mutation",
@@ -189,6 +193,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "adminRemoveCaBundle"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "adminRemoveWorkspaceFeature"
     },
     {
@@ -206,6 +214,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "adminResetWorkspaceThemeProfile"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "adminRestoreCaBundle"
     },
     {
       "operation_type": "mutation",
@@ -238,10 +250,6 @@
     {
       "operation_type": "mutation",
       "operation_name": "adminSetUserAdmin"
-    },
-    {
-      "operation_type": "mutation",
-      "operation_name": "adminSetUserManagerFeature"
     },
     {
       "operation_type": "mutation",
@@ -373,6 +381,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "applyContextDocuments"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "applyDocUpdates"
     },
     {
@@ -382,6 +394,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "applyLogPreset"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "applyTemplateManualUpdate"
     },
     {
       "operation_type": "mutation",
@@ -437,10 +453,6 @@
     },
     {
       "operation_type": "mutation",
-      "operation_name": "bumpBuilderVersion"
-    },
-    {
-      "operation_type": "mutation",
       "operation_name": "cancelOrganizationProjectRequest"
     },
     {
@@ -454,6 +466,10 @@
     {
       "operation_type": "mutation",
       "operation_name": "cancelWorkspaceImport"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "captureDocumentHistory"
     },
     {
       "operation_type": "mutation",
@@ -485,6 +501,34 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "configureDocumentReviewPlanning"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "configureGitTokenRotation"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "configureTaskMaintenance"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "configureTaskPreparation"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "configureTaskRecurrence"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "confirmTaskCorrections"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "controlWorkspaceEventRecurrence"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "createBlobUpload"
     },
     {
@@ -510,10 +554,6 @@
     {
       "operation_type": "mutation",
       "operation_name": "createCopilotSessionWithHistory"
-    },
-    {
-      "operation_type": "mutation",
-      "operation_name": "createCustomerPortal"
     },
     {
       "operation_type": "mutation",
@@ -545,7 +585,15 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "createDatabaseTaskFromSource"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "createDatabaseView"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "createDocumentVersion"
     },
     {
       "operation_type": "mutation",
@@ -577,14 +625,6 @@
     },
     {
       "operation_type": "mutation",
-      "operation_name": "createSelfhostCustomerPortal"
-    },
-    {
-      "operation_type": "mutation",
-      "operation_name": "createUser"
-    },
-    {
-      "operation_type": "mutation",
       "operation_name": "createWorkspace"
     },
     {
@@ -609,7 +649,15 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "decideDocumentReview"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "deleteAccount"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "deleteAssistantSetup"
     },
     {
       "operation_type": "mutation",
@@ -685,6 +733,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "deleteWorkspaceTagPermanently"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "detachDatabaseRowContentDocument"
     },
     {
@@ -717,7 +769,19 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "endTaskRecurrence"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "enrichAudioTranscription"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "executeWorkspaceContentOperation"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "exportCopilotMessage"
     },
     {
       "operation_type": "mutation",
@@ -761,6 +825,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "importWorkspaceTags"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "inviteByEmails"
     },
     {
@@ -778,6 +846,22 @@
     {
       "operation_type": "mutation",
       "operation_name": "mentionUser"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "moveDatabaseTasks"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "nameDocumentHistoryState"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "pauseTaskRecurrence"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "pinDocumentVersion"
     },
     {
       "operation_type": "mutation",
@@ -881,14 +965,6 @@
     },
     {
       "operation_type": "mutation",
-      "operation_name": "reportTemplateBuilderApplied"
-    },
-    {
-      "operation_type": "mutation",
-      "operation_name": "reportTemplateBuilderTrashed"
-    },
-    {
-      "operation_type": "mutation",
       "operation_name": "resetDatabaseViewUserState"
     },
     {
@@ -917,7 +993,15 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "restoreDocumentVersion"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "restoreWorkspaceTag"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "resumeTaskRecurrence"
     },
     {
       "operation_type": "mutation",
@@ -925,7 +1009,35 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "retryContextDocuments"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "retryContextFile"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "retryDocumentReview"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "retryTaskHandover"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "retryTaskMaintenance"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "retryTaskPreparationRun"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "retryWorkspaceContentOperation"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "retryWorkspaceCreation"
     },
     {
       "operation_type": "mutation",
@@ -950,6 +1062,14 @@
     {
       "operation_type": "mutation",
       "operation_name": "revokeUserAccessToken"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "runGitTokenRotationNow"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "saveAssistantSetup"
     },
     {
       "operation_type": "mutation",
@@ -1029,6 +1149,50 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "skipTaskRecurrence"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "startDocumentReview"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "startTaskHandover"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "startTaskMaintenance"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "stopContextDocuments"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "stopDocumentReview"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "stopProjectSetup"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "stopTaskHandover"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "stopTaskMaintenance"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "stopTaskPreparationRun"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "stopWorkspaceCreation"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "submitAudioTranscription"
     },
     {
@@ -1061,19 +1225,15 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "unpinDocumentVersion"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "updateAccount"
     },
     {
       "operation_type": "mutation",
-      "operation_name": "updateAccountFeatures"
-    },
-    {
-      "operation_type": "mutation",
       "operation_name": "updateBuiltinTemplateMetadata"
-    },
-    {
-      "operation_type": "mutation",
-      "operation_name": "updateCalendarAccount"
     },
     {
       "operation_type": "mutation",
@@ -1129,6 +1289,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "updateDocumentVersion"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "updateDocumentVersioningWorkspaceSettings"
     },
     {
@@ -1153,6 +1317,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "updateTaskRecurrence"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "updateUserPreferences"
     },
     {
@@ -1169,6 +1337,10 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "updateWorkspaceDescription"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "updateWorkspaceDocumentSettings"
     },
     {
@@ -1177,7 +1349,19 @@
     },
     {
       "operation_type": "mutation",
+      "operation_name": "updateWorkspaceHistorySettings"
+    },
+    {
+      "operation_type": "mutation",
       "operation_name": "updateWorkspaceName"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "updateWorkspaceOverview"
+    },
+    {
+      "operation_type": "mutation",
+      "operation_name": "updateWorkspaceTagDescription"
     },
     {
       "operation_type": "mutation",
@@ -1229,15 +1413,15 @@
     },
     {
       "operation_type": "query",
-      "operation_name": "adminAllSharedLinks"
-    },
-    {
-      "operation_type": "query",
       "operation_name": "adminAppServerBranding"
     },
     {
       "operation_type": "query",
       "operation_name": "adminAuditLog"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "adminCaBundleStatus"
     },
     {
       "operation_type": "query",
@@ -1306,6 +1490,14 @@
     {
       "operation_type": "query",
       "operation_name": "adminEffectiveThemeProfile"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "adminGitTokenRotation"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "adminOidcGroupDirectory"
     },
     {
       "operation_type": "query",
@@ -1413,6 +1605,10 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "adminTranscriptionStatus"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "adminWorkspace"
     },
     {
@@ -1434,6 +1630,22 @@
     {
       "operation_type": "query",
       "operation_name": "adminWorkspacesList"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "assistantDocumentSource"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "assistantPackages"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "assistantPresentation"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "audioTranscriptionCapability"
     },
     {
       "operation_type": "query",
@@ -1473,6 +1685,10 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "contextDocuments"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "copilotQuota"
     },
     {
@@ -1501,6 +1717,10 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "databasePageIdentities"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "databaseProgress"
     },
     {
@@ -1518,6 +1738,14 @@
     {
       "operation_type": "query",
       "operation_name": "databaseRowReminders"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "databaseRowSource"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "databaseRowTemplateBodyInputs"
     },
     {
       "operation_type": "query",
@@ -1545,6 +1773,38 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "databaseTaskBlockedBy"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "databaseTaskBlocks"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "databaseTaskCaptureReceipt"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "databaseTaskChildren"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "databaseTaskDestinations"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "databaseTaskParent"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "databaseTaskReferences"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "databaseTasks"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "databaseView"
     },
     {
@@ -1557,11 +1817,27 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "documentFieldCatalog"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentFieldOutput"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentFieldPresentations"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "documentGraph"
     },
     {
       "operation_type": "query",
       "operation_name": "documentGraphIndexStatus"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentHistoryRevision"
     },
     {
       "operation_type": "query",
@@ -1589,6 +1865,26 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "documentReview"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentReviewForTask"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentReviewPlanning"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentReviewRequest"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentSnippets"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "documentStatusSchemas"
     },
     {
@@ -1601,11 +1897,23 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "documentVersionDiff"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "documentVersionPolicies"
     },
     {
       "operation_type": "query",
       "operation_name": "documentVersioningAdminSettings"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentVersioningOverview"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "documentWorkspaceTagAssignments"
     },
     {
       "operation_type": "query",
@@ -1617,11 +1925,19 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "exportWorkspaceTags"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "getAllWorkspaceEmbeddingIgnoredDocs"
     },
     {
       "operation_type": "query",
       "operation_name": "getAudioTranscription"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "getAudioTranscriptionEnrichment"
     },
     {
       "operation_type": "query",
@@ -1674,10 +1990,6 @@
     {
       "operation_type": "query",
       "operation_name": "getCurrentUserProfile"
-    },
-    {
-      "operation_type": "query",
-      "operation_name": "getDocCreatedByUpdatedByList"
     },
     {
       "operation_type": "query",
@@ -1741,10 +2053,6 @@
     },
     {
       "operation_type": "query",
-      "operation_name": "getMemberCountByWorkspaceId"
-    },
-    {
-      "operation_type": "query",
       "operation_name": "getMembersByWorkspaceId"
     },
     {
@@ -1765,23 +2073,11 @@
     },
     {
       "operation_type": "query",
-      "operation_name": "getUser"
-    },
-    {
-      "operation_type": "query",
-      "operation_name": "getUserByEmail"
-    },
-    {
-      "operation_type": "query",
-      "operation_name": "getUserFeatures"
+      "operation_name": "getUserAssistance"
     },
     {
       "operation_type": "query",
       "operation_name": "getUserPreferences"
-    },
-    {
-      "operation_type": "query",
-      "operation_name": "getWorkspace"
     },
     {
       "operation_type": "query",
@@ -1813,15 +2109,11 @@
     },
     {
       "operation_type": "query",
-      "operation_name": "getWorkspacePublicById"
-    },
-    {
-      "operation_type": "query",
       "operation_name": "getWorkspacePublicPages"
     },
     {
       "operation_type": "query",
-      "operation_name": "getWorkspaceRolePermissions"
+      "operation_name": "getWorkspaceShareInviteLink"
     },
     {
       "operation_type": "query",
@@ -1834,6 +2126,14 @@
     {
       "operation_type": "query",
       "operation_name": "gitSyncTimezones"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "historyDiff"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "historyMetadata"
     },
     {
       "operation_type": "query",
@@ -1941,6 +2241,10 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "outgoingNavigation"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "pdfExportDialogBootstrap"
     },
     {
@@ -1957,11 +2261,47 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "prepareContextDocuments"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "prepareDatabaseTaskMove"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "prepareDocumentReview"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "prepareProjectAssistant"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "prepareTaskHandover"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "prepareTaskMaintenance"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "prepareTaskMaintenanceRule"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "prepareTaskPreparation"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "prepareWorkspaceAssistant"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "previewLegacyDatabaseMigration"
     },
     {
       "operation_type": "query",
-      "operation_name": "prices"
+      "operation_name": "projectSetup"
     },
     {
       "operation_type": "query",
@@ -1969,7 +2309,19 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "recurrencePreview"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "resolveSavedAssistantSetup"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "resolveWorkspaceTags"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "savedAssistantSetups"
     },
     {
       "operation_type": "query",
@@ -1986,6 +2338,42 @@
     {
       "operation_type": "query",
       "operation_name": "serverSetupStatus"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "taskHandover"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "taskHandoverRequest"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "taskMaintenance"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "taskMaintenanceRequest"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "taskMaintenanceRule"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "taskPreparation"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "taskPreparationRun"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "taskRecurrence"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "taskRecurrences"
     },
     {
       "operation_type": "query",
@@ -2013,7 +2401,15 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "trashedDatabasePageIdentities"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "trashedDatabases"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "unusedBlobs"
     },
     {
       "operation_type": "query",
@@ -2025,7 +2421,15 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "workspaceAssistantPackages"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "workspaceBlobQuota"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceCalendarSeries"
     },
     {
       "operation_type": "query",
@@ -2049,7 +2453,15 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "workspaceCreation"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "workspaceDocumentSettings"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceHistorySettings"
     },
     {
       "operation_type": "query",
@@ -2057,7 +2469,23 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "workspaceLinkedFolder"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceOverview"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceOverviewSettings"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "workspaceQuota"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceSetupAssistance"
     },
     {
       "operation_type": "query",
@@ -2065,7 +2493,15 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "workspaceTagCatalog"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "workspaceTagDatabaseRowUsages"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceTagDocumentUsages"
     },
     {
       "operation_type": "query",
@@ -2073,7 +2509,19 @@
     },
     {
       "operation_type": "query",
+      "operation_name": "workspaceTemplateContext"
+    },
+    {
+      "operation_type": "query",
       "operation_name": "workspaceTemplateInstances"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceTemplateSources"
+    },
+    {
+      "operation_type": "query",
+      "operation_name": "workspaceTemplateValues"
     }
   ]
 }

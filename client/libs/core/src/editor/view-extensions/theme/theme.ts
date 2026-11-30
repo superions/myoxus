@@ -1,4 +1,5 @@
 import { DocService, DocsService } from "@myoxus/core/modules/doc";
+import { EditorSettingService } from "@myoxus/core/modules/editor-setting";
 import { AppThemeService } from "@myoxus/core/modules/theme";
 import { type FrameworkProvider } from "@myoxus/infra";
 import type { Container } from "@virgultum/editor/global/di";
@@ -12,7 +13,16 @@ import {
   type Signal,
 } from "@virgultum/editor/shared/utils";
 import { LifeCycleWatcher, StdIdentifier } from "@virgultum/editor/std";
-import { combineLatest, map, type Observable } from "rxjs";
+import { combineLatest, map, of, skip, startWith, type Observable } from "rxjs";
+
+function readInitialColorScheme(): ColorScheme {
+  if (typeof document !== "undefined") {
+    return document.documentElement.dataset.theme === ColorScheme.Dark
+      ? ColorScheme.Dark
+      : ColorScheme.Light;
+  }
+  return ColorScheme.Light;
+}
 
 export function getThemeExtension(
   framework: FrameworkProvider,
@@ -47,7 +57,10 @@ export function getThemeExtension(
             : ColorScheme.Light;
         });
       const { signal: themeSignal, cleanup } =
-        createSignalFromObservable<ColorScheme>(theme$, ColorScheme.Light);
+        createSignalFromObservable<ColorScheme>(
+          theme$,
+          readInitialColorScheme(),
+        );
       this.disposables.push(cleanup);
       this.themes.set(keyName, themeSignal);
       return themeSignal;
@@ -62,22 +75,48 @@ export function getThemeExtension(
       if (cache) return cache;
 
       const appTheme$ = framework.get(AppThemeService).appTheme.theme$;
-      const docTheme$ = doc.edgelessColorTheme$.map(
-        (theme) => theme || "system",
-      );
+      const editorSettings = framework.getOptional(EditorSettingService);
+      const defaultTheme$: Observable<string> = editorSettings
+        ? editorSettings.editorSetting.settings$.map(
+            (settings) => settings.edgelessDefaultTheme,
+          )
+        : of("specified");
+      // Explicit in-session per-document overrides via the Edgeless theme
+      // property take effect immediately, while initial load follows the
+      // active workspace/editor setting so legacy light-stamped docs still
+      // honor Dark Mode.
+      const sessionDocOverride$: Observable<string | null> =
+        doc.edgelessColorTheme$.pipe(
+          skip(1),
+          map((theme) => theme ?? "system"),
+          startWith(null),
+        );
       const theme$: Observable<ColorScheme> = combineLatest([
         appTheme$,
-        docTheme$,
+        defaultTheme$,
+        sessionDocOverride$,
       ]).pipe(
-        map(([appTheme, docTheme]) => {
-          const theme = docTheme === "system" ? appTheme : docTheme;
-          return theme === ColorScheme.Dark
+        map(([appTheme, defaultTheme, docOverride]) => {
+          const resolved =
+            docOverride === ColorScheme.Light ||
+            docOverride === ColorScheme.Dark
+              ? docOverride
+              : docOverride === "system"
+                ? (appTheme ?? readInitialColorScheme())
+                : defaultTheme === ColorScheme.Light ||
+                    defaultTheme === ColorScheme.Dark
+                  ? defaultTheme
+                  : (appTheme ?? readInitialColorScheme());
+          return resolved === ColorScheme.Dark
             ? ColorScheme.Dark
             : ColorScheme.Light;
         }),
       );
       const { signal: themeSignal, cleanup } =
-        createSignalFromObservable<ColorScheme>(theme$, ColorScheme.Light);
+        createSignalFromObservable<ColorScheme>(
+          theme$,
+          readInitialColorScheme(),
+        );
       this.disposables.push(cleanup);
       this.themes.set(doc.id, themeSignal);
       return themeSignal;

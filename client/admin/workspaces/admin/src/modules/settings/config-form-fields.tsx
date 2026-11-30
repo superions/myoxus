@@ -465,6 +465,14 @@ export function ConfigBooleanField({
         onChange={handleChange}
       />
       {isYamlOnly && !props.suppressYamlBanner ? <YamlOnlyBanner /> : null}
+      {!isYamlOnly && resolvedDisabled && props.provenance ? (
+        <SettingsStatusText>
+          <InfoIcon aria-hidden />
+          {i18n.t("admin.config.provenance.read-only", {
+            source: props.provenance,
+          })}
+        </SettingsStatusText>
+      ) : null}
       {mergedError ? <ErrorMessage>{mergedError}</ErrorMessage> : null}
     </div>
   );

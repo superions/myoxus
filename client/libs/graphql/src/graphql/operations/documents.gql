@@ -1,0 +1,290 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+query getDocRolePermissions($workspaceId: String!, $docId: String!) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      permissions {
+        Doc_Copy
+        Doc_Delete
+        Doc_Duplicate
+        Doc_Properties_Read
+        Doc_Properties_Update
+        Doc_Publish
+        Doc_Read
+        Doc_Restore
+        Doc_TransferOwner
+        Doc_Trash
+        Doc_Update
+        Doc_Users_Manage
+        Doc_Users_Read
+        Doc_Comments_Create
+        Doc_Comments_Delete
+        Doc_Comments_Read
+        Doc_Comments_Resolve
+      }
+    }
+  }
+}
+
+fragment CopilotChatHistory on CopilotHistories {
+  sessionId
+  workspaceId
+  docId
+  parentSessionId
+  promptName
+  model
+  optionalModels
+  action
+  pinned
+  title
+  tokens
+  messages {
+    id
+    role
+    content
+    params
+    attachments
+    generatedFiles {
+      id
+      fileName
+      mimeType
+      sizeBytes
+      format
+      downloadUrl
+    }
+    streamObjects {
+      type
+      textDelta
+      toolCallId
+      toolName
+      args
+      result
+    }
+    createdAt
+  }
+  createdAt
+  updatedAt
+}
+
+query getDocDefaultRole($workspaceId: String!, $docId: String!) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      defaultRole
+    }
+  }
+}
+
+query getDocPageAnalytics($workspaceId: String!, $docId: String!, $input: DocPageAnalyticsInput) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      analytics(input: $input) {
+        window {
+          from
+          to
+          timezone
+          bucket
+          requestedSize
+          effectiveSize
+        }
+        series {
+          date
+          totalViews
+          uniqueViews
+          guestViews
+        }
+        summary {
+          totalViews
+          uniqueViews
+          guestViews
+          lastAccessedAt
+        }
+        generatedAt
+      }
+    }
+  }
+}
+
+query getDocSummary($workspaceId: String!, $docId: String!) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      summary
+    }
+  }
+}
+
+query getWorkspacePageById($workspaceId: String!, $pageId: String!) {
+  workspace(id: $workspaceId) {
+    doc(docId: $pageId) {
+      id
+      mode
+      defaultRole
+      public
+      title
+      summary
+    }
+  }
+}
+
+query getWorkspacePageMetaById($id: String!, $pageId: String!) {
+  workspace(id: $id) {
+    pageMeta(pageId: $pageId) {
+      createdAt
+      updatedAt
+      createdBy {
+        name
+        avatarUrl
+      }
+      updatedBy {
+        name
+        avatarUrl
+      }
+    }
+  }
+}
+
+query getWorkspacePublicPages($workspaceId: String!) {
+  workspace(id: $workspaceId) {
+    publicDocs {
+      id
+      mode
+    }
+  }
+}
+
+query listHistory($workspaceId: String!, $pageDocId: String!, $take: Int, $before: DateTime, $cursor: String, $namedOnly: Boolean) {
+  workspace(id: $workspaceId) {
+    histories(
+      guid: $pageDocId
+      take: $take
+      before: $before
+      cursor: $cursor
+      namedOnly: $namedOnly
+    ) {
+      id
+      snapshotId
+      cursor
+      timestamp
+      origin
+      editor {
+        name
+        avatarUrl
+      }
+    }
+  }
+}
+
+query historyMetadata($workspaceId: String!, $pageDocId: String!, $snapshotId: ID!) {
+  workspace(id: $workspaceId) {
+    history(guid: $pageDocId, snapshotId: $snapshotId) {
+      id
+      snapshotId
+      cursor
+      timestamp
+      origin
+      editor {
+        name
+        avatarUrl
+      }
+    }
+  }
+}
+
+query historyDiff($workspaceId: String!, $pageDocId: String!, $snapshotId: ID!) {
+  workspace(id: $workspaceId) {
+    id
+    historyDiff(guid: $pageDocId, snapshotId: $snapshotId) {
+      snapshotId
+      currentRevision
+      readAt
+      extractionPartial
+      comparisonBlocks {
+        blockId
+        kind
+        flavour
+        placementKnown
+        runs {
+          kind
+          text
+        }
+      }
+      notices {
+        kind
+        blockId
+      }
+    }
+  }
+}
+
+query indexerAggregate($id: String!, $input: AggregateInput!) {
+  workspace(id: $id) {
+    aggregate(input: $input) {
+      buckets {
+        key
+        count
+        hits {
+          nodes {
+            fields
+            highlights
+          }
+        }
+      }
+      pagination {
+        count
+        hasMore
+        nextCursor
+      }
+    }
+  }
+}
+
+query indexerSearch($id: String!, $input: SearchInput!) {
+  workspace(id: $id) {
+    search(input: $input) {
+      nodes {
+        fields
+        highlights
+      }
+      pagination {
+        count
+        hasMore
+        nextCursor
+      }
+    }
+  }
+}
+
+mutation publishPage($workspaceId: String!, $pageId: String!, $mode: PublicDocMode = Page) {
+  publishDoc(workspaceId: $workspaceId, docId: $pageId, mode: $mode) {
+    id
+    mode
+  }
+}
+
+mutation recoverDoc($workspaceId: String!, $docId: String!, $timestamp: DateTime, $snapshotId: ID, $expectedRevision: String) {
+  recoverDoc(
+    workspaceId: $workspaceId
+    guid: $docId
+    timestamp: $timestamp
+    snapshotId: $snapshotId
+    expectedRevision: $expectedRevision
+  )
+}
+
+mutation revokePublicPage($workspaceId: String!, $pageId: String!) {
+  revokePublicDoc(workspaceId: $workspaceId, docId: $pageId) {
+    id
+    mode
+    public
+  }
+}
+
+mutation updateDocDefaultRole($input: UpdateDocDefaultRoleInput!) {
+  updateDocDefaultRole(input: $input)
+}
+
+mutation setEnableDocEmbedding($id: String!, $enableDocEmbedding: Boolean!) {
+  updateWorkspace(input: {id: $id, enableDocEmbedding: $enableDocEmbedding}) {
+    id
+  }
+}

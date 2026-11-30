@@ -90,7 +90,7 @@ export function AddFilterMenu({
 }: AddFilterMenuProps) {
   const i18n = useI18n();
   const workspaceProps = useLiveData(
-    useService(WorkspacePropertyService).properties$,
+    useService(WorkspacePropertyService).sortedProperties$,
   );
 
   const dynamicOptions = useMemo<ResolvedFilterOption[]>(() => {

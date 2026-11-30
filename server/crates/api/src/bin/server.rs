@@ -1822,6 +1822,7 @@ async fn run(
     },
   );
 
+  let has_database_worker = state.database_services().is_some();
   if let Some(database_services) = state.database_services() {
     redis_worker_runtime.register(
       myoxus_api::database_worker::DatabaseQueueHandler::new(
@@ -2037,6 +2038,8 @@ async fn run(
 
   // Google Calendar sync queue: pulls events from Google Calendar API and upserts locally.
   // Only registered when Google OAuth credentials are configured.
+  let has_google_calendar_worker = config.oauth.built_in_provider_credentials("google").is_some();
+  let mut has_google_channel_renewal = false;
   if let Some((google_client_id, google_client_secret)) = config.oauth.built_in_provider_credentials("google") {
     let google_client_id = google_client_id.to_string();
     let google_client_secret = google_client_secret.to_string();
@@ -2074,6 +2077,7 @@ async fn run(
           .with_webhook_secret(config.calendar.google_webhook.token.clone()),
         )
       });
+    has_google_channel_renewal = gcal_renewal_svc.is_some();
     redis_worker_runtime.register(
       GoogleCalendarSyncQueueHandler {
         svc: gcal_sync_svc,
@@ -2263,96 +2267,21 @@ async fn run(
   );
 
   // A registered queue must be visible and manageable through AdminRoot.
-  for queue_name in redis_worker_runtime.queue_names() {
+  let registered_queues: Vec<&str> = redis_worker_runtime.queue_names().collect();
+  for &queue_name in &registered_queues {
     if !myoxus_api::admin_queue::ADMIN_QUEUE_NAMES.contains(&queue_name) {
       return Err(format!("registered worker queue {queue_name} is missing from Admin queue inventory").into());
     }
   }
-  use myoxus_domain::scheduling::registered::{RegisteredJob as R, RegisteredWorker as W};
-  // Preserve the staggered native jobs and current startup payloads. Runtime
-  // feature checks remain in their handlers, not in a parallel timing registry.
-  let mut registered_workers = vec![
-    W::cron(R::CleanUserSessions, "0 0 0 * * *", serde_json::json!({})),
-    W::cron(R::CleanHistories, "0 15 0 * * *", serde_json::json!({})),
-    W::cron(R::CleanNotifications, "0 30 0 * * *", serde_json::json!({})),
-    W::cron(R::CleanPendingBlobs, "0 45 0 * * *", serde_json::json!({})),
-    W::cron(R::CleanOutbox, "0 0 1 * * *", serde_json::json!({})),
-    W::cron(R::CleanMergedUpdates, "0 0 2 * * *", serde_json::json!({})),
-    W::cron(R::CleanGitRepos, "0 0 3 * * *", serde_json::json!({})),
-    W::cron(R::CleanSessionLinks, "0 0 3 * * *", serde_json::json!({})),
-    W::cron(R::CleanOrphanedBlobs, "0 15 3 * * *", serde_json::json!({})),
-    W::cron(R::CleanMultipartUploads, "0 30 3 * * *", serde_json::json!({})),
-    W::cron(R::CleanCopilotBlobs, "0 45 3 * * *", serde_json::json!({})),
-    W::cron(R::ReconcileStorage, "0 0 4 * * *", serde_json::json!({})),
-    W::cron(R::CleanPdfExports, "0 15 4 * * *", serde_json::json!({})),
-    W::cron(R::DocumentVersionDaily, "0 30 4 * * *", serde_json::json!({})),
-    W::cron(R::DocumentVersionGc, "0 45 4 * * *", serde_json::json!({})),
-    W::cron(R::CleanWorkspaceImports, "0 0 5 * * *", serde_json::json!({})),
-    W::cron(R::CleanCopilotSessions, "0 30 1 * * *", serde_json::json!({})),
-    W::cron(R::GenerateCopilotTitles, "0 45 1 * * *", serde_json::json!({})),
-    W::interval(
-      R::CountPendingUpdates,
-      config.worker.polling.doc_maintenance_interval_ms,
-      serde_json::json!({}),
-    ),
-    W::interval(
-      R::FindEmptySummaries,
-      config.worker.polling.doc_maintenance_interval_ms,
-      serde_json::json!({}),
-    ),
-    W::interval(R::CaptureDocumentHistory, 30_000, serde_json::json!({})),
-    W::interval(
-      R::ReindexDocumentGraph,
-      config.worker.polling.document_graph_reindex_interval_ms,
-      serde_json::json!({
-        "workspace_id":null,"limit":config.document_graph.max_reindex_batch,"workspace_limit":config.document_graph.max_catch_up_workspaces,"reason":"catch_up"
-      }),
-    ),
-    W::interval(
-      R::RecomputeDatabase,
-      config.worker.polling.database_projection_interval_ms,
-      serde_json::json!({
-        "workspace_id":null,"limit":100,"database_limit":25,"reason":"catch_up"
-      }),
-    ),
-    W::interval(
-      R::CaldavSync,
-      config.worker.polling.caldav_sync_interval_ms,
-      serde_json::json!({}),
-    ),
-    W::interval(
-      R::GoogleCalendarSync,
-      config.worker.polling.google_calendar_sync_interval_ms,
-      serde_json::json!({}),
-    ),
-    W::cron(R::GoogleChannelRenewal, "0 0 2 * * *", serde_json::json!({})),
-    W::interval(
-      R::IndexWorkspaces,
-      config.worker.polling.indexer_auto_index_interval_ms,
-      serde_json::json!({}),
-    ),
-    W::interval(
-      R::ReconcileTemplates,
-      config
-        .template_registry
-        .drift_scan_interval_seconds
-        .saturating_mul(1000),
-      serde_json::json!({}),
-    ),
-    W::cron(R::ScanTemplateDrift, "0 0 2 * * *", serde_json::json!({})),
-  ];
-  registered_workers.extend(myoxus_api::telemetry_worker::telemetry_schedules(
-    config.telemetry.flush_interval_seconds,
-  ));
-  registered_workers.extend(
-    myoxus_api::metrics_worker::metrics_schedules(config.metrics.flush_interval_seconds)
-      .into_iter()
-      .map(|worker| {
-        let enabled = config.metrics.persistence_enabled
-          || worker.job == myoxus_domain::scheduling::registered::RegisteredJob::MetricsRetention;
-        worker.with_enabled(enabled)
-      }),
+  let registered_workers = myoxus_api::registered_workers::build_registered_workers(
+    &config,
+    myoxus_api::registered_workers::RegisteredWorkerAvailability {
+      database: has_database_worker,
+      google_calendar_sync: has_google_calendar_worker,
+      google_channel_renewal: has_google_channel_renewal,
+    },
   );
+  myoxus_api::registered_workers::ensure_registered_worker_queues(&registered_workers, registered_queues)?;
   let count = registered_startup
     .register(registered_workers, chrono::Utc::now())
     .await?;
@@ -3062,12 +2991,21 @@ impl myoxus_worker::JobHandler for NightlyQueueHandler {
     tracing::info!(job_id = %job.id, job_name, queue = "nightly", "processing nightly cleanup job");
     match job_name {
       "nightly.cleanExpiredUserSessions" => {
-        let total = self
+        let sessions = self
           .retention
           .clean_expired_sessions()
           .await
           .map_err(|error| JobError::Retryable(format!("cleanExpiredUserSessions: {error}")))?;
-        Ok(Some(serde_json::json!({ "rows_affected": total })))
+        let mcp_oauth = self
+          .retention
+          .clean_expired_mcp_oauth()
+          .await
+          .map_err(|error| JobError::Retryable(format!("cleanExpiredMcpOAuth: {error}")))?;
+        Ok(Some(serde_json::json!({
+          "rows_affected": sessions + mcp_oauth,
+          "sessions": sessions,
+          "mcpOAuth": mcp_oauth,
+        })))
       }
       "nightly.cleanExpiredHistories" => {
         // FIXED: targets doc_histories (point-in-time backups), NOT doc_snapshots (primary content).

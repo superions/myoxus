@@ -27,6 +27,8 @@ vi.mock("@myoxus/i18n", () => ({
     "All content": () => "All content",
     "com.myoxus.markdown.math-diagnostics": ({ count }: { count: string }) =>
       `${count} source-preserved formulas`,
+    "com.myoxus.markdown.callout-diagnostics": ({ count }: { count: string }) =>
+      `${count} callouts simplified`,
     "com.myoxus.import.status.success.title": () => "Import completed",
     "com.myoxus.import.status.success.message": () => "Import succeeded",
     "com.myoxus.import.markdown.reference-diagnostics.message": (options: {
@@ -228,5 +230,26 @@ describe("Markdown import result diagnostics", () => {
       </MyoxusUIProvider>,
     );
     expect(screen.queryByText("2 unresolved, 1 unsupported")).toBeNull();
+  });
+
+  test("surfaces unsupported callouts diagnostics alongside other markdown warnings", () => {
+    render(
+      <MyoxusUIProvider>
+        <SuccessStatus
+          onComplete={() => {}}
+          result={{
+            docIds: ["callouts"],
+            markdownDiagnostics: {
+              unresolvedReferences: 0,
+              unsupportedReferences: 0,
+              unsupportedCallouts: 3,
+            },
+          }}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByText("3 callouts simplified").textContent).toBe(
+      "3 callouts simplified",
+    );
   });
 });

@@ -25,10 +25,12 @@ import {
 } from "../engine";
 import { resolveRetryTarget } from "../utils/chat-turn";
 import {
+  type AttachmentChip,
   type ChatChip,
   type ChatMessage,
   type ChatStatus,
   type DocDisplayConfig,
+  type FileChip,
   getChipIdentity,
   type HistoryMessage,
   isAttachmentChip,
@@ -36,6 +38,7 @@ import {
   isCollectionChip,
   isDocChip,
   isFileChip,
+  isSelectedContextChip,
   isTagChip,
   MAX_CHAT_IMAGE_COUNT,
   MAX_DOC_CONTEXT_TOKENS,
@@ -55,6 +58,7 @@ export interface ConversationStoreHostOptions {
   notificationService?: NotificationService;
   getHost?: () => EditorHost | null | undefined;
   isReasoningEnabled?: () => boolean;
+  beforeSend?: () => Promise<void>;
 }
 
 /**
@@ -95,6 +99,15 @@ function appendStreamChunk(
   return next;
 }
 
+function isEmptyAssistantShell(msg: HistoryMessage | undefined): boolean {
+  if (!msg || msg.role !== "assistant") return false;
+  return (
+    !msg.content.trim() &&
+    (!msg.streamObjects || msg.streamObjects.length === 0) &&
+    (!msg.attachments || msg.attachments.length === 0)
+  );
+}
+
 /**
  * Unified `@preact/signals-core` conversation state engine shared across
  * document sidebar chat, standalone `/chat`, and AI chat block peek.
@@ -104,10 +117,12 @@ export class ConversationSessionStore {
   readonly messages$ = signal<HistoryMessage[]>([]);
   readonly status$ = signal<ChatStatus>("idle");
   readonly error$ = signal<AIError | null>(null);
+  readonly preAckError$ = signal<boolean>(false);
   readonly chips$ = signal<ChatChip[]>([]);
   readonly images$ = signal<File[]>([]);
   readonly quote$ = signal<string>("");
   readonly markdown$ = signal<string>("");
+  readonly pendingDraft$ = signal<string | null>(null);
   readonly retrievalAvailable$ = signal<boolean>(true);
   readonly loadingSession$ = signal<boolean>(false);
   readonly sessionError$ = signal<boolean>(false);
@@ -119,6 +134,7 @@ export class ConversationSessionStore {
   private contextId: string | null = null;
   private requestSeq = 0;
   private disposed = false;
+  private pendingPreviewUrls: string[] = [];
 
   constructor(private readonly opts: ConversationStoreHostOptions) {}
 
@@ -139,6 +155,20 @@ export class ConversationSessionStore {
     return !this.disposed && seq === this.requestSeq;
   }
 
+  private revokePendingPreviewUrls(): void {
+    for (const url of this.pendingPreviewUrls) {
+      URL.revokeObjectURL(url);
+    }
+    this.pendingPreviewUrls = [];
+  }
+
+  private stripEmptyTrailingAssistant(): void {
+    const current = this.messages$.value;
+    if (isEmptyAssistantShell(current.at(-1))) {
+      this.messages$.value = current.slice(0, -1);
+    }
+  }
+
   private async fetchSessionById(
     sessionId: string,
   ): Promise<CopilotChatHistoryFragment | null> {
@@ -151,28 +181,37 @@ export class ConversationSessionStore {
     );
   }
 
-  private async fetchLatestOrPinned(
-    pinnedOnly: boolean,
-  ): Promise<CopilotChatHistoryFragment | null> {
+  private async fetchSessions(
+    docId: string | undefined,
+    options: {
+      pinned?: boolean;
+      action?: boolean;
+      fork?: boolean;
+      limit?: number;
+    },
+  ): Promise<CopilotChatHistoryFragment[] | null> {
     if (this.opts.client) {
-      const list = await this.opts.client.getSessions(
-        this.workspaceId,
-        {},
-        this.opts.independentMode ? undefined : this.docId,
-        pinnedOnly ? { pinned: true, limit: 1 } : { limit: 1 },
-      );
-      return list[0] ?? null;
+      return this.opts.client.getSessions(this.workspaceId, {}, docId, options);
     }
-    const list = await AIProvider.session?.getSessions(
-      this.workspaceId,
-      this.opts.independentMode ? undefined : this.docId,
-      pinnedOnly ? { pinned: true, limit: 1 } : { limit: 1 },
+    return (
+      (await AIProvider.session?.getSessions(
+        this.workspaceId,
+        docId,
+        options,
+      )) ?? null
     );
-    return list?.[0] ?? null;
   }
 
-  /** Hydrates an explicit session ID, pinned session, or starts a fresh blank thread. */
-  async hydrate(requestedSessionId?: string | null): Promise<void> {
+  /**
+   * Hydrates the initial session using the canonical priority waterfall:
+   * 1. Workspace pinned session
+   * 2. Explicit `requestedSessionId` from URL handoff
+   * 3. Latest document chat session (`{ action: false, fork: false, limit: 1 }`)
+   * 4. Fresh blank thread (`null`)
+   *
+   * Returns `true` if a `requestedSessionId` handoff was resolved cleanly.
+   */
+  async hydrate(requestedSessionId?: string | null): Promise<boolean> {
     const seq = this.nextSeq();
     batch(() => {
       this.loadingSession$.value = true;
@@ -180,22 +219,51 @@ export class ConversationSessionStore {
     });
 
     try {
-      let resolved: CopilotChatHistoryFragment | null = null;
-      if (requestedSessionId) {
-        resolved = await this.fetchSessionById(requestedSessionId);
-      } else {
-        resolved = await this.fetchLatestOrPinned(
-          Boolean(this.opts.independentMode),
-        );
+      const pinnedSessions = await this.fetchSessions(undefined, {
+        pinned: true,
+        limit: 1,
+      });
+      if (!this.isLive(seq)) return false;
+      if (!Array.isArray(pinnedSessions)) {
+        throw new Error("Session lookup unavailable");
       }
-      if (!this.isLive(seq)) return;
+
+      let resolved: CopilotChatHistoryFragment | null =
+        pinnedSessions[0] ?? null;
+      let consumedRequested = false;
+
+      if (!resolved && requestedSessionId) {
+        const fetched = await this.fetchSessionById(requestedSessionId);
+        if (!this.isLive(seq)) return false;
+        if (!fetched) throw new Error("Requested conversation unavailable");
+        resolved = fetched;
+        consumedRequested = true;
+      } else if (resolved && requestedSessionId) {
+        consumedRequested = true;
+      }
+
+      if (!resolved && !this.opts.independentMode && this.docId) {
+        const docSessions = await this.fetchSessions(this.docId, {
+          action: false,
+          fork: false,
+          limit: 1,
+        });
+        if (!this.isLive(seq)) return false;
+        if (!Array.isArray(docSessions)) {
+          throw new Error("Session lookup unavailable");
+        }
+        resolved = docSessions[0] ?? null;
+      }
+
       this.applySession(resolved);
+      return consumedRequested;
     } catch {
-      if (!this.isLive(seq)) return;
+      if (!this.isLive(seq)) return false;
       batch(() => {
         this.sessionError$.value = true;
         this.loadingSession$.value = false;
       });
+      return false;
     }
   }
 
@@ -203,6 +271,7 @@ export class ConversationSessionStore {
   applySession(next: CopilotChatHistoryFragment | null): void {
     this.stopStream();
     this.stopPolling();
+    this.revokePendingPreviewUrls();
     this.contextId = null;
     const rawMessages = (next?.messages ?? []) as HistoryMessage[];
     batch(() => {
@@ -212,6 +281,7 @@ export class ConversationSessionStore {
       this.error$.value = null;
       this.loadingSession$.value = false;
       this.sessionError$.value = false;
+      this.embeddingProgress$.value = [0, 0];
     });
     if (next?.sessionId) {
       void this.syncContextChipsFromServer(next.sessionId);
@@ -225,13 +295,17 @@ export class ConversationSessionStore {
     return [{ docId: this.docId, state: "candidate" }];
   }
 
-  /** Creates a server Copilot session lazily when the first prompt or chip needs one. */
-  async ensureSession(): Promise<CopilotChatHistoryFragment | null> {
+  /** Creates a server Copilot session lazily when the first prompt, pin, or chip needs one. */
+  async ensureSession(
+    extra: { pinned?: boolean } = {},
+  ): Promise<CopilotChatHistoryFragment | null> {
     if (this.session$.value) return this.session$.value;
     const payload = {
       workspaceId: this.workspaceId,
       docId: this.opts.independentMode ? undefined : this.docId,
       promptName: CHAT_PROMPT_KEY,
+      reuseLatestChat: false,
+      ...(extra.pinned !== undefined ? { pinned: extra.pinned } : {}),
     };
     const created = this.opts.client
       ? await this.opts.client.createSessionWithHistory(payload)
@@ -253,12 +327,34 @@ export class ConversationSessionStore {
   }
 
   async openSession(sessionId: string): Promise<void> {
-    await this.hydrate(sessionId);
+    const seq = this.nextSeq();
+    batch(() => {
+      this.loadingSession$.value = true;
+      this.sessionError$.value = false;
+    });
+    try {
+      const fetched = await this.fetchSessionById(sessionId);
+      if (!this.isLive(seq)) return;
+      if (!fetched) throw new Error("Requested conversation unavailable");
+      this.applySession(fetched);
+    } catch {
+      if (!this.isLive(seq)) return;
+      batch(() => {
+        this.sessionError$.value = true;
+        this.loadingSession$.value = false;
+      });
+    }
   }
 
   async togglePin(): Promise<void> {
     const active = this.session$.value;
-    if (!active) return;
+    if (!active) {
+      const created = await this.ensureSession({ pinned: true });
+      if (created && !this.disposed) {
+        this.session$.value = { ...created, pinned: true };
+      }
+      return;
+    }
     const nextPinned = !active.pinned;
     const patch: UpdateChatSessionInput = {
       sessionId: active.sessionId,
@@ -288,42 +384,69 @@ export class ConversationSessionStore {
       });
       if (!ok) return false;
     }
-    if (this.opts.client) {
-      await this.opts.client.cleanupSessions({
-        workspaceId: target.workspaceId,
-        docId: target.docId || undefined,
-        sessionIds: [target.sessionId],
-      });
-    } else {
-      await AIProvider.histories?.cleanup(
-        target.workspaceId,
-        target.docId || undefined,
-        [target.sessionId],
+    try {
+      if (this.opts.client) {
+        await this.opts.client.cleanupSessions({
+          workspaceId: target.workspaceId,
+          docId: target.docId || undefined,
+          sessionIds: [target.sessionId],
+        });
+      } else {
+        await AIProvider.histories?.cleanup(
+          target.workspaceId,
+          target.docId || undefined,
+          [target.sessionId],
+        );
+      }
+      if (this.session$.value?.sessionId === target.sessionId) {
+        this.startNewThread();
+      }
+      notif?.toast(
+        t["com.myoxus.ai.chat-panel.session.delete.toast.success"](),
       );
+      return true;
+    } catch {
+      notif?.toast(t["com.myoxus.ai.chat-panel.session.delete.toast.failed"]());
+      return false;
     }
-    if (this.session$.value?.sessionId === target.sessionId) {
-      this.startNewThread();
-    }
-    return true;
   }
 
-  async clearActiveHistory(): Promise<void> {
+  async clearActiveHistory(t: I18nInstance): Promise<boolean> {
     const active = this.session$.value;
-    if (!active) return;
-    if (this.opts.client) {
-      await this.opts.client.cleanupSessions({
-        workspaceId: active.workspaceId,
-        docId: active.docId || undefined,
-        sessionIds: [active.sessionId],
+    if (!active) return false;
+    const notif = this.opts.notificationService;
+    if (notif) {
+      const confirmed = await notif.confirm({
+        title: t["com.myoxus.ai.chat-panel.session.delete.confirm.title"](),
+        message: t["com.myoxus.ai.chat-panel.session.delete.confirm.message"](),
+        confirmText: t["Delete"](),
+        cancelText: t["Cancel"](),
       });
-    } else {
-      await AIProvider.histories?.cleanup(
-        active.workspaceId,
-        active.docId || undefined,
-        [active.sessionId],
-      );
+      if (!confirmed) return false;
     }
-    this.startNewThread();
+    try {
+      if (this.opts.client) {
+        await this.opts.client.cleanupSessions({
+          workspaceId: active.workspaceId,
+          docId: active.docId || undefined,
+          sessionIds: [active.sessionId],
+        });
+      } else {
+        await AIProvider.histories?.cleanup(
+          active.workspaceId,
+          active.docId || undefined,
+          [active.sessionId],
+        );
+      }
+      this.startNewThread();
+      notif?.toast(
+        t["com.myoxus.ai.chat-panel.session.delete.toast.success"](),
+      );
+      return true;
+    } catch {
+      notif?.toast(t["com.myoxus.ai.chat-panel.session.delete.toast.failed"]());
+      return false;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -384,6 +507,12 @@ export class ConversationSessionStore {
         tooltip: f.error,
         createdAt: f.createdAt,
       })),
+      ...(snap.blobs ?? []).map((b): ChatChip => ({
+        sourceId: b.id,
+        name: b.id,
+        state: b.status ?? "finished",
+        createdAt: b.createdAt,
+      })),
       ...(snap.tags ?? []).map((tag): ChatChip => ({
         tagId: tag.id,
         state: "finished",
@@ -427,7 +556,9 @@ export class ConversationSessionStore {
     const activating: ChatChip = {
       ...chip,
       state:
-        isFileChip(chip) || isAttachmentChip(chip) ? "processing" : "finished",
+        isFileChip(chip) || isAttachmentChip(chip) || isDocChip(chip)
+          ? "processing"
+          : "finished",
       createdAt: Date.now(),
     };
 
@@ -437,7 +568,29 @@ export class ConversationSessionStore {
       this.chips$.value = [...this.chips$.value, activating];
     }
 
-    if (isFileChip(chip)) {
+    if (isDocChip(chip)) {
+      try {
+        const ctxId = await this.ensureContextId();
+        if (!ctxId || !AIProvider.context) {
+          this.updateChip(activating, { state: "finished" });
+          return;
+        }
+        const added = await AIProvider.context.addContextDoc({
+          contextId: ctxId,
+          docId: chip.docId,
+        });
+        const nextState = added?.status ?? "finished";
+        this.updateChip(activating, { state: nextState });
+        if (nextState === "processing") {
+          this.startContextPolling();
+        }
+      } catch (err) {
+        this.updateChip(activating, {
+          state: "failed",
+          tooltip: err instanceof Error ? err.message : undefined,
+        });
+      }
+    } else if (isFileChip(chip)) {
       try {
         const ctxId = await this.ensureContextId();
         if (!ctxId || !AIProvider.context)
@@ -451,6 +604,26 @@ export class ConversationSessionStore {
           state: uploaded.status,
         });
         this.startContextPolling();
+      } catch (err) {
+        this.updateChip(activating, {
+          state: "failed",
+          tooltip: err instanceof Error ? err.message : undefined,
+        });
+      }
+    } else if (isAttachmentChip(chip)) {
+      try {
+        const ctxId = await this.ensureContextId();
+        if (!ctxId || !AIProvider.context)
+          throw new Error("Context unavailable");
+        const added = await AIProvider.context.addContextBlob({
+          contextId: ctxId,
+          blobId: chip.sourceId,
+        });
+        const nextState = added?.status ?? "finished";
+        this.updateChip(activating, { state: nextState });
+        if (nextState === "processing") {
+          this.startContextPolling();
+        }
       } catch (err) {
         this.updateChip(activating, {
           state: "failed",
@@ -480,6 +653,62 @@ export class ConversationSessionStore {
     }
   }
 
+  async retryFileChip(chip: FileChip): Promise<void> {
+    this.updateChip(chip, { state: "processing", tooltip: null });
+    try {
+      const ctxId = await this.ensureContextId();
+      if (!ctxId || !AIProvider.context) throw new Error("Context unavailable");
+      if (chip.fileId) {
+        const retried = await AIProvider.context.retryContextFile({
+          contextId: ctxId,
+          fileId: chip.fileId,
+        });
+        this.updateChip(chip, {
+          state: retried.status,
+          tooltip: retried.error ?? null,
+        });
+      } else {
+        const uploaded = await AIProvider.context.addContextFile(chip.file, {
+          contextId: ctxId,
+        });
+        this.updateChip(chip, {
+          fileId: uploaded.id,
+          blobId: uploaded.blobId,
+          state: uploaded.status,
+          tooltip: uploaded.error ?? null,
+        });
+      }
+      this.startContextPolling();
+    } catch (err) {
+      this.updateChip(chip, {
+        state: "failed",
+        tooltip: err instanceof Error ? err.message : undefined,
+      });
+    }
+  }
+
+  async retryAttachmentChip(chip: AttachmentChip): Promise<void> {
+    this.updateChip(chip, { state: "processing", tooltip: null });
+    try {
+      const ctxId = await this.ensureContextId();
+      if (!ctxId || !AIProvider.context) throw new Error("Context unavailable");
+      const added = await AIProvider.context.addContextBlob({
+        contextId: ctxId,
+        blobId: chip.sourceId,
+      });
+      const nextState = added?.status ?? "finished";
+      this.updateChip(chip, { state: nextState });
+      if (nextState === "processing") {
+        this.startContextPolling();
+      }
+    } catch (err) {
+      this.updateChip(chip, {
+        state: "failed",
+        tooltip: err instanceof Error ? err.message : undefined,
+      });
+    }
+  }
+
   async removeChip(chip: ChatChip): Promise<void> {
     const key = getChipIdentity(chip);
     this.chips$.value = this.chips$.value.filter(
@@ -496,6 +725,11 @@ export class ConversationSessionStore {
       await AIProvider.context.removeContextFile({
         contextId: ctxId,
         fileId: chip.fileId,
+      });
+    } else if (isAttachmentChip(chip)) {
+      await AIProvider.context.removeContextBlob({
+        contextId: ctxId,
+        blobId: chip.sourceId,
       });
     } else if (isTagChip(chip)) {
       await AIProvider.context.removeContextTag({
@@ -527,6 +761,16 @@ export class ConversationSessionStore {
       this.quote$.value = quote;
       this.markdown$.value = markdown ?? quote;
     });
+  }
+
+  setPendingDraft(text: string): void {
+    this.pendingDraft$.value = text;
+  }
+
+  consumePendingDraft(): string | null {
+    const value = this.pendingDraft$.value;
+    if (value !== null) this.pendingDraft$.value = null;
+    return value;
   }
 
   private startContextPolling(): void {
@@ -589,8 +833,8 @@ export class ConversationSessionStore {
       ?.pollEmbeddingStatus(
         this.workspaceId,
         (s: ContextWorkspaceEmbeddingStatus) => {
-          if (!ac.signal.aborted && !this.disposed && !s.available) {
-            this.retrievalAvailable$.value = false;
+          if (!ac.signal.aborted && !this.disposed) {
+            this.retrievalAvailable$.value = Boolean(s.available);
           }
         },
         ac.signal,
@@ -605,6 +849,9 @@ export class ConversationSessionStore {
   private collectActiveContexts() {
     const docs: VirgultumPresets.AIDocContextOption[] = [];
     const files: VirgultumPresets.AIFileContextOption[] = [];
+    const selectedSnapshots: string[] = [];
+    const selectedHtmls: string[] = [];
+    const selectedMarkdowns: string[] = [];
     const cfg = this.opts.docDisplayConfig;
     for (const chip of this.chips$.value) {
       if (chip.state === "candidate") continue;
@@ -636,37 +883,65 @@ export class ConversationSessionStore {
           fileType: "",
           fileContent: "",
         });
+      } else if (isSelectedContextChip(chip)) {
+        if (chip.snapshot) selectedSnapshots.push(chip.snapshot);
+        if (chip.html) selectedHtmls.push(chip.html);
+        if (chip.combinedElementsMarkdown) {
+          selectedMarkdowns.push(chip.combinedElementsMarkdown);
+        }
       }
     }
-    const selectedMarkdown = this.markdown$.value.trim() || undefined;
+    const inlineMarkdown = this.markdown$.value.trim();
+    if (inlineMarkdown) selectedMarkdowns.push(inlineMarkdown);
+    const selectedMarkdown = selectedMarkdowns.join("\n\n") || undefined;
+    const selectedSnapshot =
+      selectedSnapshots.length > 0 ? selectedSnapshots.join("\n") : undefined;
+    const html =
+      selectedHtmls.length > 0 ? selectedHtmls.join("\n") : undefined;
     const selectedDocIds = docs.map((d) => d.docId);
     return {
       ...(docs.length ? { docs } : {}),
       ...(files.length ? { files } : {}),
       ...(selectedMarkdown ? { selectedMarkdown } : {}),
+      ...(selectedSnapshot ? { selectedSnapshot } : {}),
+      ...(html ? { html } : {}),
       ...(selectedDocIds.length ? { selectedDocIds } : {}),
     };
   }
 
-  async sendPrompt(rawText: string): Promise<void> {
+  async sendPrompt(
+    rawText: string,
+    options?: { onAck?: () => void },
+  ): Promise<boolean> {
     const text = rawText.trim();
     const pendingImages = this.images$.value;
-    if (!text && pendingImages.length === 0) return;
+    if (!text && pendingImages.length === 0) return false;
     if (
       this.status$.value === "loading" ||
       this.status$.value === "transmitting"
     ) {
-      return;
+      return false;
+    }
+
+    if (this.opts.beforeSend) {
+      await this.opts.beforeSend();
+      if (this.disposed) return false;
     }
 
     const session = await this.ensureSession();
-    if (!session) return;
+    if (!session) return false;
 
+    const previewUrls = pendingImages.map((file) => URL.createObjectURL(file));
+    this.pendingPreviewUrls.push(...previewUrls);
+
+    const requestId = nanoid();
+    const tempUserId = nanoid();
     const userMsg: ChatMessage = {
-      id: nanoid(),
+      id: tempUserId,
       role: "user",
       content: text,
       createdAt: new Date().toISOString(),
+      ...(previewUrls.length > 0 ? { attachments: previewUrls } : {}),
     };
     const placeholder: ChatMessage = {
       id: nanoid(),
@@ -676,22 +951,46 @@ export class ConversationSessionStore {
       streamObjects: [],
     };
     const contexts = this.collectActiveContexts();
+    const previousMessages = this.messages$.value;
 
     batch(() => {
-      this.messages$.value = [...this.messages$.value, userMsg, placeholder];
-      this.images$.value = [];
-      this.quote$.value = "";
-      this.markdown$.value = "";
+      this.messages$.value = [...previousMessages, userMsg, placeholder];
       this.error$.value = null;
+      this.preAckError$.value = false;
       this.status$.value = "loading";
     });
 
-    await this.streamResponse({
+    let acknowledged = false;
+    const ok = await this.streamResponse({
       sessionId: session.sessionId,
       input: text,
       attachments: pendingImages,
+      requestId,
       contexts,
+      onMessageCreated: (createdId) => {
+        acknowledged = true;
+        if (this.disposed) return;
+        batch(() => {
+          this.messages$.value = this.messages$.value.map((msg) =>
+            msg.id === tempUserId ? { ...msg, id: createdId } : msg,
+          );
+          this.images$.value = [];
+          this.quote$.value = "";
+          this.markdown$.value = "";
+          if (this.status$.value === "loading") {
+            this.status$.value = "transmitting";
+          }
+        });
+        options?.onAck?.();
+      },
+      onPreAckFailure: () => {
+        if (!acknowledged && !this.disposed) {
+          this.messages$.value = previousMessages;
+          this.preAckError$.value = true;
+        }
+      },
     });
+    return ok && acknowledged;
   }
 
   async retryLastTurn(_messageId?: string): Promise<void> {
@@ -707,7 +1006,10 @@ export class ConversationSessionStore {
         ChatMessage[] | undefined) ?? this.messages$.value;
 
     const target = resolveRetryTarget(this.messages$.value, stored);
-    const trimmed = this.messages$.value.slice(0, -1);
+    const trimmed =
+      this.messages$.value.at(-1)?.role === "assistant"
+        ? this.messages$.value.slice(0, -1)
+        : this.messages$.value;
     const placeholder: ChatMessage = {
       id: nanoid(),
       role: "assistant",
@@ -718,6 +1020,7 @@ export class ConversationSessionStore {
     batch(() => {
       this.messages$.value = [...trimmed, placeholder];
       this.error$.value = null;
+      this.preAckError$.value = false;
       this.status$.value = "loading";
     });
 
@@ -725,6 +1028,7 @@ export class ConversationSessionStore {
       sessionId: session.sessionId,
       input: target.user.content,
       retry: true,
+      requestId: nanoid(),
       messageId: target.user.id,
       responseId: target.response?.id,
       expectedStreamId: target.expectedStreamId,
@@ -737,11 +1041,14 @@ export class ConversationSessionStore {
     input: string;
     attachments?: File[];
     retry?: boolean;
+    requestId?: string;
     messageId?: string;
     responseId?: string;
     expectedStreamId?: string;
     contexts: ReturnType<ConversationSessionStore["collectActiveContexts"]>;
-  }): Promise<void> {
+    onMessageCreated?: (messageId: string) => void;
+    onPreAckFailure?: () => void;
+  }): Promise<boolean> {
     this.stopStream();
     const ac = new AbortController();
     this.streamAbort = ac;
@@ -757,6 +1064,7 @@ export class ConversationSessionStore {
         attachments: args.attachments,
         stream: true,
         retry: args.retry,
+        requestId: args.requestId,
         messageId: args.messageId,
         responseId: args.responseId,
         expectedStreamId: args.expectedStreamId,
@@ -767,30 +1075,45 @@ export class ConversationSessionStore {
         modelId: this.opts.aiModelService.effectiveModelId,
         host: this.opts.getHost?.() ?? undefined,
         contexts: args.contexts,
+        onMessageCreated: args.onMessageCreated,
         onRetrievalStatus: (available) => {
           if (!this.disposed) this.retrievalAvailable$.value = available;
         },
       });
 
-      this.status$.value = "transmitting";
       for await (const chunk of stream) {
         if (ac.signal.aborted || this.disposed) break;
+        if (this.status$.value !== "transmitting") {
+          this.status$.value = "transmitting";
+        }
         this.messages$.value = appendStreamChunk(this.messages$.value, chunk);
       }
 
       if (!this.disposed) {
+        if (ac.signal.aborted) {
+          this.stripEmptyTrailingAssistant();
+          this.status$.value = "idle";
+          return false;
+        }
         this.status$.value = "success";
         await this.reconcileServerMessages(args.sessionId);
       }
+      return true;
     } catch (err) {
       if (ac.signal.aborted || this.disposed) {
-        if (!this.disposed) this.status$.value = "idle";
-        return;
+        args.onPreAckFailure?.();
+        if (!this.disposed) {
+          this.stripEmptyTrailingAssistant();
+          this.status$.value = "idle";
+        }
+        return false;
       }
+      args.onPreAckFailure?.();
       batch(() => {
         this.error$.value = mapCopilotError(err);
         this.status$.value = "error";
       });
+      return false;
     } finally {
       if (this.streamAbort === ac) this.streamAbort = null;
     }
@@ -812,6 +1135,7 @@ export class ConversationSessionStore {
         this.session$.value = matched;
         if (matched.messages?.length) {
           this.messages$.value = matched.messages as HistoryMessage[];
+          this.revokePendingPreviewUrls();
         }
       }
     } catch {
@@ -827,6 +1151,7 @@ export class ConversationSessionStore {
       (this.status$.value === "loading" ||
         this.status$.value === "transmitting")
     ) {
+      this.stripEmptyTrailingAssistant();
       this.status$.value = "idle";
     }
   }
@@ -836,10 +1161,16 @@ export class ConversationSessionStore {
     this.pollAbort = null;
   }
 
+  /** Marks a memoized store active on effect mount (supports React StrictMode remounts). */
+  activate(): void {
+    this.disposed = false;
+  }
+
   dispose(): void {
     this.disposed = true;
     this.stopStream();
     this.stopPolling();
+    this.revokePendingPreviewUrls();
     this.embeddingAbort?.abort();
     this.embeddingAbort = null;
   }

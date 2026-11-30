@@ -501,6 +501,15 @@ pub struct DocContentState {
   pub has_real_content: bool,
 }
 
+/// Projected value paired with the committed sequence and real-content flag
+/// from a single consistent snapshot/tail stream.
+#[derive(Debug, Clone)]
+pub struct DocProjectedState<T> {
+  pub projected: T,
+  pub revision: i64,
+  pub has_real_content: bool,
+}
+
 /// Cheap cache-validation identity for one current document source.
 ///
 /// The committed sequence includes update-only edits while `metadata_revision`
@@ -512,6 +521,30 @@ pub struct DocPreviewSourceIdentity {
   pub title: String,
   pub public_mode: String,
   pub deleted: bool,
+}
+
+/// Durable, actor-independent, theme-independent structured Page preview excerpt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersistedPreviewExcerpt {
+  pub workspace_id: Uuid,
+  pub doc_id: Uuid,
+  pub revision: i64,
+  pub metadata_revision: i64,
+  pub title: String,
+  pub public_mode: String,
+  pub excerpt_version: String,
+  pub policy_revision: String,
+  pub payload: serde_json::Value,
+  pub asset_revisions: Vec<(String, Option<String>)>,
+  pub empty: bool,
+}
+
+/// Batched source identity paired with any persisted excerpt candidate from the
+/// same read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocPreviewSourceWithExcerpt {
+  pub identity: DocPreviewSourceIdentity,
+  pub persisted: Option<PersistedPreviewExcerpt>,
 }
 
 /// Super-trait combining all DocStore sub-traits for backward compatibility.

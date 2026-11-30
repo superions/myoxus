@@ -2169,6 +2169,18 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     secret_source: None,
   },
   ConfigDescriptor {
+    path: "mcp.oauth.enabled",
+    value_type: ConfigValueType::Boolean,
+    write_policy: ConfigWritePolicy::DatabaseWritable,
+    sensitive: false,
+    restart_required: false,
+    immediate_apply: true,
+    enum_values: &[],
+    min_value: None,
+    max_value: None,
+    secret_source: None,
+  },
+  ConfigDescriptor {
     path: "metrics.cardinality_limit_per_metric",
     value_type: ConfigValueType::Number,
     write_policy: ConfigWritePolicy::DatabaseWritable,

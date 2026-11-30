@@ -27,7 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 
-import * as exportGqlPlugin from "../../export-gql-plugin.cjs";
+import * as exportGqlPlugin from "../../operations-emitter.mjs";
 
 const loadRuntimeSchema = createRequire(import.meta.url)(
   "../../schema-loader.cjs",
@@ -125,9 +125,6 @@ describe("codegen reproducibility (P95-FE-28)", () => {
     }
   });
   it("retains exported operation and fragment names for ASCII GraphQL identifiers", () => {
-    // Use the same CJS GraphQL instance as the codegen plugin; Vitest's ESM
-    // instance constructs schema objects from a different module realm.
-    const { buildSchema, parse } = createRequire(import.meta.url)("graphql");
     const root = mkdtempSync(join(tmpdir(), "myoxus-gql-names-"));
     const output = join(root, "operations.ts");
     const schema = buildSchema(

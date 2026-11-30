@@ -11,12 +11,12 @@ import {
   Loading,
   Menu,
   MenuItem,
-  MyoxusText,
   ShellPanelScroll,
   Stack,
   SurfaceList,
   SurfaceListItem,
 } from "@myoxus/ui-facade";
+import { type MouseEvent, useCallback, useState } from "react";
 
 import { ReplyComposer, ThreadCard } from "./thread-card";
 import { THREAD_FILTER_SPECS, useCommentThreads } from "./use-comment-threads";
@@ -25,43 +25,89 @@ import { THREAD_FILTER_SPECS, useCommentThreads } from "./use-comment-threads";
 export function CommentSidebar() {
   const t = useI18n();
   const controller = useCommentThreads();
-  const { pendingComment, account, loading, threads, entity } = controller;
-  const empty = threads.length === 0 && !pendingComment;
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const {
+    pendingComment,
+    account,
+    loading,
+    threads,
+    entity,
+    permissions,
+    totalCount,
+    hasActiveFilter,
+    actions,
+  } = controller;
+
+  const handleContainerClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      if (!entity) return;
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest("[data-comment-id]")) {
+        entity.highlightComment(null);
+        entity.dismissDraftEditing();
+      }
+      if (
+        entity.pendingComment$.value &&
+        !target?.closest("[data-pending-comment]")
+      ) {
+        entity.dismissDraftComment();
+      }
+    },
+    [entity],
+  );
+
+  if (!entity) return null;
+
+  const showPending = Boolean(
+    pendingComment && account && permissions.canCreate,
+  );
+  const empty = threads.length === 0 && !showPending;
+  const showFilter = totalCount > 0 || hasActiveFilter;
+  const filterLabel = t["com.myoxus.filter"]();
 
   return (
-    <Stack gap="xs" h="100%" data-myoxus-ui-role="comment-sidebar-root">
-      <Group justify="space-between" align="center" wrap="nowrap">
-        <MyoxusText
-          tone="secondary"
-          typographySlot="dense-label"
-          data-myoxus-ui-role="comment-sidebar-title"
-        >
-          {t["com.myoxus.comment.comments"]()}
-        </MyoxusText>
-        <Menu
-          items={THREAD_FILTER_SPECS.map((spec) => (
-            <MenuItem
-              key={spec.key}
-              checked={controller.filters[spec.key]}
-              onSelect={() => controller.toggleFilter(spec.key)}
-            >
-              {t[spec.labelKey]()}
-            </MenuItem>
-          ))}
-        >
-          <IconButton
-            size="xs"
-            variant={controller.hasActiveFilter ? "primary" : "plain"}
-            aria-label={t["com.myoxus.comment.comments"]()}
-            data-testid="comment-filter-trigger"
-            icon={<FilterIcon />}
-          />
-        </Menu>
-      </Group>
+    <Stack
+      gap="xs"
+      h="100%"
+      data-myoxus-ui-role="comment-sidebar-root"
+      onClick={handleContainerClick}
+    >
+      {showFilter ? (
+        <Group justify="flex-end" align="center" wrap="nowrap">
+          <Menu
+            noPortal
+            rootOptions={{
+              modal: false,
+              open: filterMenuOpen,
+              onOpenChange: setFilterMenuOpen,
+            }}
+            items={THREAD_FILTER_SPECS.map((spec) => (
+              <MenuItem
+                key={spec.key}
+                checked={controller.filters[spec.key]}
+                onSelect={() => controller.toggleFilter(spec.key)}
+              >
+                {t[spec.labelKey]()}
+              </MenuItem>
+            ))}
+          >
+            <IconButton
+              size="xs"
+              variant={hasActiveFilter ? "primary" : "plain"}
+              aria-label={filterLabel}
+              tooltip={filterLabel}
+              tooltipOptions={{ opened: filterMenuOpen ? false : undefined }}
+              data-testid="comment-filter-trigger"
+              icon={<FilterIcon />}
+              onClick={(e) => e.stopPropagation()}
+            />
+          </Menu>
+        </Group>
+      ) : null}
 
       <ShellPanelScroll>
         <Stack gap="sm" pb="md">
-          {pendingComment && account && (
+          {showPending && pendingComment && account && (
             <SurfaceListItem
               appearance="card"
               component="article"
@@ -69,6 +115,7 @@ export function CommentSidebar() {
               fullWidth
               layout="column"
               selected
+              data-pending-comment="true"
               data-myoxus-ui-role="comment-pending-card"
             >
               <ReplyComposer
@@ -76,8 +123,8 @@ export function CommentSidebar() {
                 draft={pendingComment}
                 author={account}
                 controller={controller}
-                onCommit={() => entity?.commitComment(pendingComment.id)}
-                onCancel={() => entity?.dismissDraftComment()}
+                onCommit={() => actions.commitComment(pendingComment.id)}
+                onCancel={() => entity.dismissDraftComment()}
               />
             </SurfaceListItem>
           )}

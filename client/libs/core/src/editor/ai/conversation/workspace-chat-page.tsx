@@ -36,7 +36,14 @@ import {
 } from "@myoxus/ui-facade";
 import { BlockStdScope } from "@virgultum/editor/std";
 import type { Workspace } from "@virgultum/editor/store";
-import { type ReactNode, useCallback, useMemo, useRef } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { CopilotClient } from "../engine";
 import {
@@ -67,19 +74,34 @@ export function WorkspaceChatPage() {
   const sse = useService(EventSourceService);
   const nav = useNavigateHelper();
 
-  const returnDocRef = useRef(
-    new URLSearchParams(workbench.location$.value.search).get("fromDocId"),
+  const initialNavRef = useRef(
+    new URLSearchParams(workbench.location$.value.search),
   );
+  const returnDocId = initialNavRef.current.get("fromDocId");
+  const returnMode = initialNavRef.current.get("fromMode");
 
   const client = useMemo(
     () => new CopilotClient(graphql.gql, sse.eventSource, fetcher.fetch),
     [fetcher.fetch, graphql.gql, sse.eventSource],
   );
-  const editorScope = useMemo(
-    () => createEditorStdScope(workspace.docCollection),
-    [workspace],
-  );
-  const getHost = useCallback(() => editorScope?.host, [editorScope]);
+  const [editorScope, setEditorScope] = useState<BlockStdScope | null>(null);
+  const editorScopeRef = useRef<BlockStdScope | null>(null);
+  useEffect(() => {
+    const scope = createEditorStdScope(workspace.docCollection);
+    editorScopeRef.current = scope;
+    setEditorScope(scope);
+    return () => {
+      if (editorScopeRef.current === scope) {
+        editorScopeRef.current = null;
+      }
+      setEditorScope((prev) => (prev === scope ? null : prev));
+      if (scope) {
+        scope.host?.remove();
+        scope.unmount();
+      }
+    };
+  }, [workspace]);
+  const getHost = useCallback(() => editorScopeRef.current?.host, []);
 
   const bundle = useConversationHostBundle({
     workspaceId: workspace.id,
@@ -91,7 +113,9 @@ export function WorkspaceChatPage() {
   const navigateDoc = useCallback(
     (docId: string, sid?: string) => {
       if (sid) {
-        workbench.open(`/${docId}?sessionId=${encodeURIComponent(sid)}`);
+        workbench.open(`/${docId}?sessionId=${encodeURIComponent(sid)}`, {
+          at: "active",
+        });
         return;
       }
       nav.jumpToPageBlock(workspace.id, docId);
@@ -99,19 +123,37 @@ export function WorkspaceChatPage() {
     [nav, workbench, workspace.id],
   );
 
+  const returnToDocument = useCallback(() => {
+    if (!returnDocId) return;
+    const query = new URLSearchParams();
+    const sid = bundle.store?.session$.value?.sessionId;
+    if (sid) query.set("sessionId", sid);
+    if (returnMode === "edgeless") query.set("mode", "edgeless");
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    workbench.open(`/${encodeURIComponent(returnDocId)}${suffix}`, {
+      at: "active",
+    });
+    workbench.openContextPanel();
+  }, [bundle.store, returnDocId, returnMode, workbench]);
+
   return (
     <>
       <ViewTitle title={i18n["com.myoxus.sidebar.tab.chat"]()} />
       <ViewIcon icon="ai" />
       <ViewHeader>
         <WorkbenchHeaderFrame
+          data-myoxus-ui-role="workspace-chat-page-header"
           left={
-            returnDocRef.current ? (
+            returnDocId ? (
               <IconButton
                 size="small"
-                aria-label={i18n["com.myoxus.backButton"]()}
-                tooltip={i18n["com.myoxus.backButton"]()}
-                onClick={() => workbench.open(`/${returnDocRef.current}`)}
+                data-testid="chat-return-document"
+                aria-label={i18n["com.myoxus.history.back-to-page"]()}
+                tooltip={
+                  bundle.docDisplayConfig.getTitle(returnDocId) ||
+                  i18n["com.myoxus.history.back-to-page"]()
+                }
+                onClick={returnToDocument}
               >
                 <ArrowLeftIcon />
               </IconButton>
@@ -133,8 +175,15 @@ export function WorkspaceChatPage() {
           }
         />
       </ViewHeader>
-      <ViewBody>
-        <Stack h="100%" mih={0} gap={0} data-testid="workspace-chat-page">
+      <ViewBody viewportBounded>
+        <Stack
+          w="100%"
+          h="100%"
+          mih={0}
+          flex={1}
+          gap={0}
+          data-testid="workspace-chat-page"
+        >
           <ConversationHostSurface
             bundle={bundle}
             host={editorScope?.host}

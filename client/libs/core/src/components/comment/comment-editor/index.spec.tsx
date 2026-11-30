@@ -48,12 +48,23 @@ vi.mock("@myoxus/core/modules/comment/services/snapshot-helper", () => ({
 vi.mock("@myoxus/core/modules/peek-view", () => ({
   PeekViewService: class {},
 }));
+const snapshotHelperMock = {
+  isDocEmpty: vi.fn(() => true),
+  getSnapshot: vi.fn(),
+  createStore: vi.fn(),
+};
+const peekViewOpenMock = vi.fn();
+const mockServiceBundle = {
+  ...snapshotHelperMock,
+  peekView: { open: peekViewOpenMock },
+};
+
 vi.mock("@myoxus/infra", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@myoxus/infra")>();
   return {
     ...actual,
     useFramework: () => ({}),
-    useService: () => ({ isDocEmpty: () => true, peekView: { open: vi.fn() } }),
+    useService: () => mockServiceBundle,
     useServiceOptional: () => undefined,
   };
 });
@@ -228,5 +239,85 @@ describe("comment attachment preview lifecycle", () => {
       ).toBe("https://server.test/pasted.png"),
     );
     expect(revoke).toHaveBeenCalledWith("blob:pasted");
+  });
+
+  test("scopes bare Enter submit to [data-page-body] so toolbar buttons never submit the comment", () => {
+    snapshotHelperMock.isDocEmpty.mockReturnValue(false);
+    const onCommit = vi.fn();
+    const doc = new Store({} as never);
+
+    render(
+      <MyoxusUIProvider>
+        <CommentEditor doc={doc} onCommit={onCommit} />
+      </MyoxusUIProvider>,
+    );
+
+    const boldButton = screen.getByRole("button", { name: "Bold" });
+    fireEvent.keyDown(boldButton, { key: "Enter" });
+    expect(onCommit).not.toHaveBeenCalled();
+
+    const body = document.querySelector("[data-page-body]")!;
+    fireEvent.keyDown(body, { key: "Enter" });
+    expect(onCommit).toHaveBeenCalledOnce();
+    snapshotHelperMock.isDocEmpty.mockReturnValue(true);
+  });
+
+  test("closing the inline Link popover with Escape does not discard the outer comment draft", async () => {
+    const onCancel = vi.fn();
+    const doc = new Store({} as never);
+
+    render(
+      <MyoxusUIProvider>
+        <CommentEditor doc={doc} onCancel={onCancel} />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    const dialog = await screen.findByRole("dialog");
+    const urlInput = dialog.querySelector("input") ?? dialog;
+
+    fireEvent.keyDown(urlInput, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  test("sets store.readonly when hydrating a readonly defaultSnapshot and isolates attachment clicks", async () => {
+    const hydratedStore = Object.assign(new Store({} as never), {
+      readonly: false,
+    });
+    const snapshot = { type: "page", meta: {}, blocks: {} } as never;
+    snapshotHelperMock.createStore.mockResolvedValue(hydratedStore);
+    const parentClick = vi.fn();
+
+    render(
+      <MyoxusUIProvider>
+        <div onClick={parentClick}>
+          <CommentEditor
+            readonly
+            defaultSnapshot={snapshot}
+            attachments={[
+              {
+                id: "att-1",
+                filename: "photo.png",
+                mimeType: "image/png",
+                url: "https://server.test/photo.png",
+              },
+            ]}
+          />
+        </div>
+      </MyoxusUIProvider>,
+    );
+
+    await waitFor(() => {
+      expect(hydratedStore.readonly).toBe(true);
+    });
+
+    const tile = screen.getByRole("button", { name: "photo.png" });
+    fireEvent.click(tile);
+    expect(parentClick).not.toHaveBeenCalled();
+    expect(peekViewOpenMock).toHaveBeenCalledOnce();
   });
 });

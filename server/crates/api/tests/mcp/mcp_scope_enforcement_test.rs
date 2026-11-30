@@ -423,6 +423,7 @@ async fn inv_mcp_resource_discovery_distinguishes_empty_scope_and_backend_failur
       .unwrap();
     let normal = McpState {
       key_service: keys,
+      oauth_store: None,
       tool_state: build_tool_state(&pool),
       subscriptions: SubscriptionHub::new(),
       availability: Arc::new(StaticMcpAvailability(true)),

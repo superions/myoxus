@@ -520,6 +520,7 @@ test.describe.serial("OU-managed shared workspace integrity", () => {
         "databasePageIdentities",
         "databases",
         "documentSnippets",
+        "documentWorkspaceTagAssignments",
         "getDocRolePermissions",
         "getMembersByWorkspaceId",
         "getWorkspaceInfo",
@@ -527,14 +528,17 @@ test.describe.serial("OU-managed shared workspace integrity", () => {
         "myOrganizationUnits",
         "myOrganizationUnitWorkspaces",
       ]);
+      const url = new URL(request.url());
       if (
         failure === "net::ERR_ABORTED" &&
         ((operation && routeCancelledReadOperations.has(operation)) ||
           // Workspace teardown terminates its storage worker even while its
           // script is loading. Other worker failures still fail this journey.
-          /^\/js\/storage-[^/]+\.worker\.js$/.test(
-            new URL(request.url()).pathname,
-          ))
+          /^\/js\/storage-[^/]+\.worker\.js$/.test(url.pathname) ||
+          // Full-page reloads/navigations abort in-flight Engine.IO long-poll
+          // requests on self-hosted transports (["polling", "websocket"]).
+          (url.pathname === "/socket.io/" &&
+            url.searchParams.get("transport") === "polling"))
       ) {
         return;
       }

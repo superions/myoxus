@@ -424,6 +424,7 @@ export const Masonry = forwardRef<MasonryRef, MasonryProps>(function Masonry(
                         key={mixId}
                         id={mixId}
                         {...item}
+                        layoutMode={layoutMode}
                         locateMode={locateMode}
                         xywh={layoutMap.get(mixId)}
                         groupId={groupId}
@@ -472,6 +473,7 @@ export const Masonry = forwardRef<MasonryRef, MasonryProps>(function Masonry(
 
 type MasonryItemProps = MasonryItemType &
   Omit<HTMLAttributes<HTMLDivElement>, "id" | "height"> & {
+    layoutMode?: "masonry" | "grid";
     locateMode?: "transform" | "leftTop" | "transform3d";
     xywh?: MasonryItemXYWH;
   };
@@ -554,6 +556,7 @@ const MasonryGroupItem = memo(function MasonryGroupItem({
 const MasonryPositionedItem = memo(function MasonryPositionedItem({
   id,
   xywh,
+  layoutMode,
   locateMode = "leftTop",
   children,
   className,
@@ -567,14 +570,46 @@ const MasonryPositionedItem = memo(function MasonryPositionedItem({
 }) {
   const itemRef = useRef<HTMLDivElement>(null);
   const width = xywh?.w;
+  const allocatedHeight = xywh?.h;
+  const [hasMeasuredGrid, setHasMeasuredGrid] = useState(false);
+  const stretchGrid = Boolean(
+    measured && layoutMode === "grid" && hasMeasuredGrid,
+  );
+  useEffect(() => {
+    setHasMeasuredGrid(false);
+  }, [layoutMode, width]);
   useEffect(() => {
     const element = itemRef.current;
     if (!element || width === undefined || !onMeasure) return;
-    const measure = () =>
-      onMeasure(id, width, element.getBoundingClientRect().height);
+    const measure = () => {
+      const nextHeight = element.getBoundingClientRect().height;
+      if (measured && layoutMode === "grid") {
+        if (!hasMeasuredGrid) {
+          setHasMeasuredGrid(true);
+          onMeasure(id, width, nextHeight);
+          return;
+        }
+        // Once stretched to a taller sibling's row height, only report when
+        // this item's own content exceeds the row allocation.
+        if (
+          allocatedHeight !== undefined &&
+          nextHeight <= allocatedHeight + 0.5
+        )
+          return;
+      }
+      onMeasure(id, width, nextHeight);
+    };
     measure();
     return observeResize(element, measure);
-  }, [id, onMeasure, width]);
+  }, [
+    allocatedHeight,
+    hasMeasuredGrid,
+    id,
+    layoutMode,
+    measured,
+    onMeasure,
+    width,
+  ]);
   const style = useMemo<CSSProperties>(() => {
     if (!xywh) return { display: "none" };
     const { x, y, w, h } = xywh;
@@ -591,8 +626,15 @@ const MasonryPositionedItem = memo(function MasonryPositionedItem({
       ...posStyle,
       width: `${w}px`,
       height: measured ? undefined : `${h}px`,
+      ...(stretchGrid
+        ? {
+            display: "grid",
+            gridTemplateRows: "minmax(0, 1fr)",
+            minHeight: `${h}px`,
+          }
+        : null),
     };
-  }, [locateMode, measured, styleProp, xywh]);
+  }, [locateMode, measured, stretchGrid, styleProp, xywh]);
 
   if (!xywh) return null;
 

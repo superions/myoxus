@@ -3,10 +3,12 @@
 
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
+  Badge,
   Box,
   EmptyState,
   Group,
   MyoxusText,
+  Paper,
   ReferenceCard,
   RowInput,
   Stack,
@@ -49,12 +51,14 @@ function FrameNavigatorCard({
   item,
   readonly,
   dragging,
+  shouldSuppressClick,
   onStartDrag,
 }: {
   controller: FrameNavigatorController;
   item: FrameNavigatorItem;
   readonly: boolean;
   dragging: boolean;
+  shouldSuppressClick: () => boolean;
   onStartDrag: (
     event: ReactMouseEvent<HTMLDivElement>,
     frameId: string,
@@ -63,6 +67,7 @@ function FrameNavigatorCard({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.title);
   const inputRef = useRef<HTMLInputElement>(null);
+  const isComposingRef = useRef(false);
 
   useEffect(() => {
     if (!editing) setDraft(item.title);
@@ -108,10 +113,22 @@ function FrameNavigatorCard({
                 ref={inputRef}
                 value={draft}
                 onChange={(value) => setDraft(value)}
+                onCompositionStart={() => {
+                  isComposingRef.current = true;
+                }}
+                onCompositionEnd={() => {
+                  isComposingRef.current = false;
+                }}
                 onBlur={commitRename}
                 onKeyDown={(event) => {
                   event.stopPropagation();
-                  if (event.nativeEvent.isComposing) return;
+                  if (
+                    event.nativeEvent.isComposing ||
+                    isComposingRef.current ||
+                    event.key === "Process"
+                  ) {
+                    return;
+                  }
                   if (event.key === "Enter") {
                     event.preventDefault();
                     commitRename();
@@ -146,8 +163,10 @@ function FrameNavigatorCard({
       >
         <Box
           pos="relative"
+          data-testid="frame-preview-trigger"
           onClick={(event) => {
             event.stopPropagation();
+            if (shouldSuppressClick()) return;
             controller.select(item.id, event.shiftKey);
           }}
           onDoubleClick={(event) => {
@@ -179,8 +198,21 @@ export function EditorFrameNavigator({
     controller.getSnapshot,
   );
   const listRef = useRef<HTMLDivElement>(null);
+  const justDraggedRef = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [indicatorY, setIndicatorY] = useState<number | undefined>(undefined);
+  const [dragGhost, setDragGhost] = useState<{
+    readonly x: number;
+    readonly y: number;
+    readonly title: string;
+    readonly count: number;
+  } | null>(null);
+
+  const shouldSuppressClick = useCallback(() => {
+    if (!justDraggedRef.current) return false;
+    justDraggedRef.current = false;
+    return true;
+  }, []);
 
   const handleStartDrag = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>, frameId: string) => {
@@ -192,6 +224,8 @@ export function EditorFrameNavigator({
       const startY = event.clientY;
       let active = false;
       let dropIndex: number | undefined;
+      let ghostTitle = "";
+      let ghostCount = 1;
 
       const onMouseMove = (moveEvent: MouseEvent) => {
         if (!active) {
@@ -206,7 +240,18 @@ export function EditorFrameNavigator({
           if (!controller.getSnapshot().selectedIds.includes(frameId)) {
             controller.select(frameId, false);
           }
+          const snap = controller.getSnapshot();
+          const draggedItem = snap.frames.find((f) => f.id === frameId);
+          ghostTitle = draggedItem?.title ?? "";
+          ghostCount = Math.max(snap.selectedIds.length, 1);
         }
+
+        setDragGhost({
+          x: moveEvent.clientX + 12,
+          y: moveEvent.clientY + 12,
+          title: ghostTitle,
+          count: ghostCount,
+        });
 
         const listEl = listRef.current;
         if (!listEl) return;
@@ -245,9 +290,16 @@ export function EditorFrameNavigator({
         ownerDoc.removeEventListener("mousemove", onMouseMove);
         ownerDoc.removeEventListener("mouseup", onMouseUp);
         if (active) {
+          justDraggedRef.current = true;
+          queueMicrotask(() => {
+            requestAnimationFrame(() => {
+              justDraggedRef.current = false;
+            });
+          });
           const selected = controller.getSnapshot().selectedIds;
           setDragging(false);
           setIndicatorY(undefined);
+          setDragGhost(null);
           if (dropIndex !== undefined) {
             controller.reorderFrames(selected, dropIndex);
           }
@@ -283,6 +335,7 @@ export function EditorFrameNavigator({
       pos="relative"
       data-testid="frame-navigator-list"
       onClick={(event) => {
+        if (shouldSuppressClick()) return;
         if (
           !(event.target as HTMLElement).closest(
             '[data-testid="frame-navigator-card"]',
@@ -299,6 +352,7 @@ export function EditorFrameNavigator({
           item={item}
           readonly={state.readonly}
           dragging={dragging}
+          shouldSuppressClick={shouldSuppressClick}
           onStartDrag={handleStartDrag}
         />
       ))}
@@ -312,6 +366,32 @@ export function EditorFrameNavigator({
           style={{ transform: `translateY(${indicatorY}px)` }}
           data-testid="frame-insert-indicator"
         />
+      ) : null}
+      {dragGhost ? (
+        <Paper
+          withBorder
+          shadow="md"
+          p="xs"
+          radius="md"
+          data-testid="frame-drag-ghost"
+          style={{
+            position: "fixed",
+            left: dragGhost.x,
+            top: dragGhost.y,
+            pointerEvents: "none",
+            zIndex: "var(--myoxus-z-index-popover, 10000)",
+            maxWidth: "15rem",
+          }}
+        >
+          <Group gap="xs" wrap="nowrap">
+            <MyoxusText truncate typographySlot="body-small">
+              {dragGhost.title}
+            </MyoxusText>
+            {dragGhost.count > 1 ? (
+              <Badge data-testid="frame-drag-count">{dragGhost.count}</Badge>
+            ) : null}
+          </Group>
+        </Paper>
       ) : null}
     </Stack>
   );

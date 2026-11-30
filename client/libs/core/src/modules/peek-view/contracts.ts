@@ -1,17 +1,26 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { MyoxusReference } from "@virgultum/editor/inlines/reference";
 import type { DocMode } from "@virgultum/editor/model";
 import type { BlockComponent } from "@virgultum/editor/std";
 import type { Block, BlockModel } from "@virgultum/editor/store";
 import type { ReactNode } from "react";
 
-export type PeekViewElement = HTMLElement | BlockComponent | BlockModel | Block;
+export type PeekViewElement =
+  | HTMLElement
+  | HTMLAnchorElement
+  | MyoxusReference
+  | BlockComponent
+  | BlockModel
+  | Block;
 
 export type PeekViewModalMode = "fit" | "full" | "max";
 
 export type PeekViewAnimationState =
   "idle" | "entering" | "entered" | "exiting" | "exited";
+
+export type PeekViewViewportBound = `[${number},${number},${number},${number}]`;
 
 export interface DocPeekRef {
   readonly docId: string;
@@ -19,6 +28,11 @@ export interface DocPeekRef {
   readonly mode?: DocMode;
   readonly blockIds?: string[];
   readonly elementIds?: string[];
+  readonly databaseId?: string;
+  readonly databaseDocId?: string;
+  readonly databaseRowId?: string;
+  /** Viewport bounds in edgeless mode. */
+  readonly xywh?: PeekViewViewportBound;
 }
 
 export interface ImagePreviewSlide {
@@ -41,6 +55,7 @@ export interface PeekViewElementTarget {
   readonly mode?: DocMode;
   readonly blockIds?: string[];
   readonly elementIds?: string[];
+  readonly xywh?: PeekViewViewportBound;
   readonly purpose?: "default" | "reading";
   readonly target?: HTMLElement;
 }
@@ -52,6 +67,7 @@ export interface PeekViewDocTarget {
   readonly mode?: DocMode;
   readonly blockIds?: string[];
   readonly elementIds?: string[];
+  readonly xywh?: PeekViewViewportBound;
   readonly purpose?: "default" | "reading";
   readonly target?: HTMLElement;
 }
@@ -84,5 +100,6 @@ export interface ActivePeekView {
 
 export interface PeekViewVisibility {
   readonly value: boolean;
+  readonly animation?: boolean;
   readonly reason?: string;
 }

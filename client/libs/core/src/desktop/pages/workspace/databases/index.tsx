@@ -55,7 +55,6 @@ import {
   Loading,
   MenuItem,
   MenuPanel,
-  MenuSeparator,
   PageContentRail,
   SplitMenuButton,
   WorkbenchHeaderFrame,
@@ -91,22 +90,16 @@ const WORKSPACE_DATABASE_ROUTE_QUERY_CONFIG = {
 } as const;
 
 export function DatabasesHeaderMenuButton({
-  createDatabaseIsMutating,
   csvBusy,
   jsonBusy,
   notionBusy,
-  onCreateDatabase,
-  onCreateProject,
   onImportCsv,
   onImportJson,
   onImportNotion,
 }: {
-  createDatabaseIsMutating: boolean;
   csvBusy: boolean;
   jsonBusy: boolean;
   notionBusy: boolean;
-  onCreateDatabase: () => void;
-  onCreateProject: () => void;
   onImportCsv: () => void;
   onImportJson: () => void;
   onImportNotion: () => void;
@@ -118,23 +111,6 @@ export function DatabasesHeaderMenuButton({
       data-testid="database-menu-trigger"
       items={
         <MenuPanel>
-          <MenuItem
-            prefixIcon={<DatabaseTableViewIcon />}
-            disabled={createDatabaseIsMutating}
-            onSelect={onCreateDatabase}
-            data-testid="database-create-database"
-          >
-            {t["com.myoxus.database.create.database"]()}
-          </MenuItem>
-          <MenuItem
-            prefixIcon={<DatabaseIcon />}
-            disabled={createDatabaseIsMutating}
-            onSelect={onCreateProject}
-            data-testid="database-create-project"
-          >
-            {t["com.myoxus.database.create.project"]()}
-          </MenuItem>
-          <MenuSeparator />
           <DatabaseImportMenuSub
             csvBusy={csvBusy}
             jsonBusy={jsonBusy}
@@ -472,6 +448,7 @@ export const DatabasesPage = () => {
                         prefixIcon={<DatabaseTableViewIcon />}
                         disabled={createDatabaseFromTemplate.isMutating}
                         onSelect={() => openTemplateCreation("database")}
+                        data-testid="database-create-database"
                       >
                         {t["com.myoxus.database.create.database"]()}
                       </MenuItem>
@@ -479,6 +456,7 @@ export const DatabasesPage = () => {
                         prefixIcon={<DatabaseIcon />}
                         disabled={createDatabaseFromTemplate.isMutating}
                         onSelect={openProjectCreation}
+                        data-testid="database-create-project"
                       >
                         {t["com.myoxus.database.create.project"]()}
                       </MenuItem>
@@ -486,14 +464,9 @@ export const DatabasesPage = () => {
                   }
                 />
                 <DatabasesHeaderMenuButton
-                  createDatabaseIsMutating={
-                    createDatabaseFromTemplate.isMutating
-                  }
                   csvBusy={databaseImport.csvBusy}
                   jsonBusy={databaseImport.jsonBusy}
                   notionBusy={databaseImport.notionBusy}
-                  onCreateDatabase={() => openTemplateCreation("database")}
-                  onCreateProject={openProjectCreation}
                   onImportCsv={databaseImport.openCsvPicker}
                   onImportJson={databaseImport.openJsonPicker}
                   onImportNotion={databaseImport.openNotionPicker}

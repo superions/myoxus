@@ -12,10 +12,12 @@ import {
 } from "@myoxus/ui-facade";
 import {
   type ComponentType,
+  createContext,
   forwardRef,
   type ReactNode,
   type PropsWithChildren,
   useCallback,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -67,6 +69,8 @@ export const ExplorerListGroupFrame = forwardRef<
     </SurfaceListItem>
   );
 });
+
+const InventoryPreviewLayoutContext = createContext<"grid" | "masonry">("grid");
 
 export type ExplorerListScrollOwner = "explorer" | "parent";
 
@@ -190,14 +194,10 @@ export function ExplorerItemsView({
   const InventoryItemComponent = useMemo(
     () =>
       function InventoryItem(props: ExplorerItemComponentProps) {
-        return (
-          <ItemComponent
-            {...props}
-            inventoryPreview={view === "grid" ? "grid" : "masonry"}
-          />
-        );
+        const inventoryPreview = useContext(InventoryPreviewLayoutContext);
+        return <ItemComponent {...props} inventoryPreview={inventoryPreview} />;
       },
-    [ItemComponent, view],
+    [ItemComponent],
   );
   const expandedGroupIds = useMemo(
     () =>
@@ -365,23 +365,27 @@ export function ExplorerItemsView({
   );
 
   return (
-    <Masonry
-      className={className}
-      items={masonryItems}
-      layoutMode={measuredCards && view === "grid" ? "grid" : "masonry"}
-      scrollOwner={measuredCards ? "parent" : "self"}
-      measuredCardSize={measuredCards ? previewSize : undefined}
-      gapY={BUILD_CONFIG.isMobileEdition ? 12 : 24}
-      gapX={BUILD_CONFIG.isMobileEdition ? 12 : 24}
-      groupsGap={12}
-      groupHeaderGapWithItems={12}
-      itemWidthMin={masonryItemWidthMin ?? 220}
-      preloadHeight={100}
-      itemWidth="stretch"
-      virtualScroll
-      collapsedGroups={[...collapsedGroups]}
-      paddingY={BUILD_CONFIG.isMobileEdition ? 12 : 0}
-      paddingX={BUILD_CONFIG.isMobileEdition ? 16 : responsivePaddingX}
-    />
+    <InventoryPreviewLayoutContext.Provider
+      value={view === "grid" ? "grid" : "masonry"}
+    >
+      <Masonry
+        className={className}
+        items={masonryItems}
+        layoutMode={measuredCards && view === "grid" ? "grid" : "masonry"}
+        scrollOwner={measuredCards ? "parent" : "self"}
+        measuredCardSize={measuredCards ? previewSize : undefined}
+        gapY={BUILD_CONFIG.isMobileEdition ? 12 : 24}
+        gapX={BUILD_CONFIG.isMobileEdition ? 12 : 24}
+        groupsGap={12}
+        groupHeaderGapWithItems={12}
+        itemWidthMin={masonryItemWidthMin ?? 220}
+        preloadHeight={100}
+        itemWidth="stretch"
+        virtualScroll
+        collapsedGroups={[...collapsedGroups]}
+        paddingY={BUILD_CONFIG.isMobileEdition ? 12 : 0}
+        paddingX={BUILD_CONFIG.isMobileEdition ? 16 : responsivePaddingX}
+      />
+    </InventoryPreviewLayoutContext.Provider>
   );
 }

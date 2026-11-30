@@ -206,5 +206,47 @@ describe("MCP optional write scopes", () => {
       "write:docs",
       "write:workspaces",
     ]);
+
+    const configBlock = await screen.findByText(/streamable-http/);
+    expect(configBlock.textContent).toContain(
+      '"url": "https://myoxus.test/mcp"',
+    );
+    expect(configBlock.textContent).toContain('"myoxus_workspace_workspace-1"');
+    expect(configBlock.textContent).not.toContain("/api/workspaces/");
+  });
+
+  test("lists real server MCP tool names and filters/rotates keys by workspace label", async () => {
+    accessTokenService.mcpApiKeys$ = [
+      { id: "other-key", name: "mcp:workspace-other", scopes: ["read:docs"] },
+      { id: "prev-key", name: "mcp:workspace-1", scopes: ["read:docs"] },
+    ] as never;
+
+    render(<McpServerSettingPanel />);
+
+    expect(screen.getByText("read_doc")).toBeDefined();
+    expect(screen.getByText("search_docs")).toBeDefined();
+    expect(screen.getByText("calendar_conflicts_check")).toBeDefined();
+    expect(screen.queryByText("doc_read")).toBeNull();
+    expect(screen.queryByText("doc_keyword_search")).toBeNull();
+    expect(screen.queryByText("calendar_events_overlaps")).toBeNull();
+
+    expect(screen.getByText("mcp:workspace-1")).toBeDefined();
+    expect(screen.queryByText("mcp:workspace-other")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "com.myoxus.integration.mcp-server.token.create",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(accessTokenService.revokeMcpApiKey).toHaveBeenCalledWith(
+        "prev-key",
+      ),
+    );
+    expect(createMcpApiKey).toHaveBeenCalledOnce();
+
+    accessTokenService.mcpApiKeys$ = [];
+    accessTokenService.revokeMcpApiKey.mockClear();
   });
 });

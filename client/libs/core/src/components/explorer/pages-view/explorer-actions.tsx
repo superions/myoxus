@@ -167,6 +167,7 @@ const QuickSelect = memo(({ doc, ...btn }: QuickActionProps) => {
           aria-label={label}
           checked={checked}
           data-myoxus-ui-role="quick-action-passive-checkbox"
+          onChange={() => {}}
         />
       }
       perform={() => {

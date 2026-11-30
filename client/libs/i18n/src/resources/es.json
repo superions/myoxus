@@ -1108,6 +1108,7 @@
   "admin.config.mailer.fallbackSMTP.sender.desc": "Remitente de todos los correos electrónicos a través del servidor de respaldo (p.ej. Myoxus Self Hosted <noreply@example.com>)",
   "admin.config.mailer.fallbackSMTP.username.desc": "Nombre de usuario para la autenticación en el servidor de correo electrónico de respaldo",
   "admin.config.mcp.enabled.desc": "Activar los endpoints y operaciones de gestión de claves API MCP.",
+  "admin.config.mcp.oauth.enabled.desc": "Activar el inicio de sesión OAuth 2.0 de MCP para clientes externos. Requiere que MCP esté activado; las claves API manuales no se ven afectadas.",
   "admin.config.metrics.cardinalityLimitPerMetric.desc": "Cota superior estricta sobre el número de combinaciones distintas de etiquetas por nombre de métrica. Las muestras que superan el límite se descartan y se cuentan en myoxus_metrics_cardinality_drops_total (INV-MET-06).",
   "admin.config.metrics.cardinalityLimitPerMetric.label": "Límite de cardinalidad",
   "admin.config.metrics.categories.desc": "Activación por categoría para auth, workspace, doc, collab, ai. Los hooks de servicio de una categoría desactivada cortocircuitan antes de llegar al recorder (INV-MET-01).",

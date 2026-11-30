@@ -1,0 +1,159 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+mutation createCopilotContext($workspaceId: String!, $sessionId: String!) {
+  createCopilotContext(workspaceId: $workspaceId, sessionId: $sessionId)
+}
+
+mutation addContextDoc($options: AddContextDocInput!) {
+  addContextDoc(options: $options) {
+    id
+    createdAt
+    status
+  }
+}
+
+query matchContext($contextId: String, $workspaceId: String, $content: String!, $limit: Int, $scopedThreshold: Float, $threshold: Float) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      contexts(contextId: $contextId) {
+        matchFiles(
+          content: $content
+          limit: $limit
+          scopedThreshold: $scopedThreshold
+          threshold: $threshold
+        ) {
+          fileId
+          blobId
+          name
+          mimeType
+          chunk
+          content
+          distance
+        }
+        matchWorkspaceDocs(
+          content: $content
+          limit: $limit
+          scopedThreshold: $scopedThreshold
+          threshold: $threshold
+        ) {
+          docId
+          chunk
+          content
+          distance
+        }
+      }
+    }
+  }
+}
+
+mutation createCopilotMessage($options: CreateChatMessageInput!) {
+  createCopilotMessage(options: $options)
+}
+
+mutation cleanupCopilotSession($input: DeleteSessionInput!) {
+  cleanupCopilotSession(options: $input)
+}
+
+mutation createCopilotSession($options: CreateChatSessionInput!) {
+  createCopilotSession(options: $options)
+}
+
+query getCurrentUser {
+  currentUser {
+    id
+    name
+    email
+    emailVerified
+    avatarUrl
+    token {
+      sessionToken
+    }
+  }
+}
+
+query getRecentlyUpdatedDocs($workspaceId: String!, $pagination: PaginationInput!) {
+  workspace(id: $workspaceId) {
+    recentlyUpdatedDocs(pagination: $pagination) {
+      totalCount
+      pageInfo {
+        endCursor
+        hasNextPage
+      }
+      edges {
+        node {
+          id
+          title
+          createdAt
+          updatedAt
+          creatorId
+          lastUpdaterId
+        }
+      }
+    }
+  }
+}
+
+query getWorkspaces {
+  workspaces {
+    id
+    name
+    initialized
+    initialContentPolicy
+    role: effectiveRole
+    workspaceType
+    owner {
+      id
+    }
+  }
+}
+
+query indexerSearchDocs($id: String!, $input: SearchDocsInput!) {
+  workspace(id: $id) {
+    searchDocs(input: $input) {
+      docId
+      externalId
+      title
+      blockId
+      highlight
+      createdAt
+      updatedAt
+      databaseContexts {
+        ...DatabaseDocumentReferenceFields
+      }
+      createdByUser {
+        id
+        name
+        avatarUrl
+      }
+      updatedByUser {
+        id
+        name
+        avatarUrl
+      }
+    }
+  }
+}
+
+query quota {
+  currentUser {
+    id
+    quota {
+      name
+      blobLimit
+      storageQuota
+      historyPeriod
+      memberLimit
+      humanReadable {
+        name
+        blobLimit
+        storageQuota
+        historyPeriod
+        memberLimit
+      }
+    }
+    quotaUsage {
+      storageQuota
+    }
+  }
+}

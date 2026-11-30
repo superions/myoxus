@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { UserFriendlyError } from "@myoxus/error";
 import { type I18nString, i18nTime, isI18nString, useI18n } from "@myoxus/i18n";
 import { SearchIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
+import { cssVar } from "@myoxus/theme";
 import {
   Alert,
   Box,
@@ -12,6 +14,7 @@ import {
   createSpotlight,
   Divider,
   Group,
+  Input,
   Kbd,
   MyoxusLoader,
   MyoxusText,
@@ -22,19 +25,24 @@ import {
   SpotlightEmpty,
   SpotlightFooter,
   SpotlightRoot,
-  SpotlightSearch,
   Stack,
+  ThemeIcon,
   useCommandCombobox,
 } from "@myoxus/ui-facade";
 import {
   isValidElement,
   type KeyboardEvent,
+  type MutableRefObject,
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useMemo,
+  useReducer,
+  useRef,
   useState,
 } from "react";
+import { useLocation } from "react-router";
 
 import type {
   QuickSearchGroup,
@@ -44,6 +52,19 @@ import type {
 } from "./contracts";
 import { QuickSearchService } from "./engine";
 import { HighlightText } from "./highlight";
+
+const EMPTY_GROUPS: readonly QuickSearchGroupSection[] = [];
+
+const DANGER_COMMAND_IDS = new Set([
+  "editor:page-move-to-trash",
+  "editor:edgeless-move-to-trash",
+  "command:editor:page-move-to-trash",
+  "command:editor:edgeless-move-to-trash",
+]);
+
+function isDangerItem(item: QuickSearchItem): boolean {
+  return DANGER_COMMAND_IDS.has(item.id);
+}
 
 const resolveI18nText = (t: ReturnType<typeof useI18n>, value?: I18nString) =>
   value ? t.t(value) : "";
@@ -70,6 +91,10 @@ function formatShortcutKeys(binding: string): string[] {
       if (token === "$mod") return isMac ? "⌘" : "Ctrl";
       if (token === "Shift") return isMac ? "⇧" : "Shift";
       if (token === "Alt") return isMac ? "⌥" : "Alt";
+      if (token === "ArrowUp") return "↑";
+      if (token === "ArrowDown") return "↓";
+      if (token === "ArrowLeft") return "←";
+      if (token === "ArrowRight") return "→";
       if (
         (token.startsWith("Key") && token.length === 4) ||
         (token.startsWith("Digit") && token.length === 6)
@@ -82,11 +107,11 @@ function formatShortcutKeys(binding: string): string[] {
 
 function PaletteItemContent({
   item,
-  selected,
+  query,
   wrapLabels,
 }: {
   readonly item: QuickSearchItem;
-  readonly selected?: boolean;
+  readonly query?: string;
   readonly wrapLabels?: boolean;
 }) {
   const t = useI18n();
@@ -102,6 +127,10 @@ function PaletteItemContent({
       ? i18nTime(item.timestamp, { absolute: { accuracy: "minute" } })
       : undefined;
   const keys = item.keyBinding ? formatShortcutKeys(item.keyBinding) : [];
+  const danger = isDangerItem(item);
+  const iconNode = renderIcon(item.icon);
+  const highlightQuery =
+    item.source === "creation" ? undefined : query?.trim() || undefined;
 
   return (
     <Group
@@ -112,76 +141,46 @@ function PaletteItemContent({
       align="center"
     >
       <Group gap="sm" wrap="nowrap" flex={1} miw={0} align="center">
-        {renderIcon(item.icon)}
-        <Stack gap={0} flex={1} miw={0}>
-          {selected ? (
-            <Box
-              component="span"
-              c="inherit"
-              fz="sm"
-              fw={500}
-              style={
-                wrapLabels
-                  ? undefined
-                  : {
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }
-              }
-            >
-              <HighlightText text={title} />
-            </Box>
-          ) : (
+        {iconNode ? (
+          <ThemeIcon
+            variant="transparent"
+            size="md"
+            color={danger ? "myoxusError" : undefined}
+            aria-hidden="true"
+          >
+            {iconNode}
+          </ThemeIcon>
+        ) : null}
+        <Stack
+          gap={0}
+          flex={1}
+          miw={0}
+          data-testid="cmdk-label"
+          data-value={item.id}
+        >
+          <MyoxusText
+            typographySlot="body"
+            tone={danger ? "danger" : "primary"}
+            truncate={wrapLabels ? undefined : "end"}
+          >
+            <HighlightText text={title} highlight={highlightQuery} />
+          </MyoxusText>
+          {subTitle ? (
             <MyoxusText
-              typographySlot="body"
+              typographySlot="body-small"
+              tone="secondary"
               truncate={wrapLabels ? undefined : "end"}
             >
-              <HighlightText text={title} />
+              <HighlightText text={subTitle} highlight={highlightQuery} />
             </MyoxusText>
-          )}
-          {subTitle ? (
-            selected ? (
-              <Box
-                component="span"
-                c="inherit"
-                fz="xs"
-                style={{
-                  opacity: 0.85,
-                  ...(wrapLabels
-                    ? {}
-                    : {
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }),
-                }}
-              >
-                <HighlightText text={subTitle} />
-              </Box>
-            ) : (
-              <MyoxusText
-                typographySlot="body-small"
-                tone="secondary"
-                truncate={wrapLabels ? undefined : "end"}
-              >
-                <HighlightText text={subTitle} />
-              </MyoxusText>
-            )
           ) : null}
         </Stack>
       </Group>
       {formattedTime ? (
-        <Box style={{ flexShrink: 0, opacity: selected ? 0.85 : 1 }}>
-          {selected ? (
-            <Box component="span" c="inherit" fz="xs">
-              {formattedTime}
-            </Box>
-          ) : (
-            <MyoxusText typographySlot="caption" tone="secondary">
-              {formattedTime}
-            </MyoxusText>
-          )}
+        <Box style={{ flexShrink: 0 }}>
+          <MyoxusText typographySlot="caption" tone="secondary">
+            {formattedTime}
+          </MyoxusText>
         </Box>
       ) : null}
       {keys.length > 0 ? (
@@ -251,7 +250,7 @@ function OpenSearchResultsButton({
   );
 }
 
-function buildGroupSections(
+export function buildGroupSections(
   items: readonly QuickSearchItem[],
   sourceStates: readonly QuickSearchSourceState[],
 ): QuickSearchGroupSection[] {
@@ -275,114 +274,207 @@ function buildGroupSections(
     bucket.state = state;
     buckets.set(key, bucket);
   }
-  return Array.from(buckets.values()).sort(
-    (a, b) => (b.group?.score ?? 0) - (a.group?.score ?? 0),
+  const sections = Array.from(buckets.values());
+  for (const section of sections) {
+    section.items.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  }
+  return sections.sort((a, b) => {
+    const groupDelta = (b.group?.score ?? 0) - (a.group?.score ?? 0);
+    if (groupDelta !== 0) return groupDelta;
+    return (b.items[0]?.score ?? 0) - (a.items[0]?.score ?? 0);
+  });
+}
+
+function getEnabledItems(
+  sections: readonly QuickSearchGroupSection[],
+): QuickSearchItem[] {
+  return sections.flatMap((section) =>
+    section.items.filter((item) => !item.disabled),
   );
+}
+
+/**
+ * Creating from query text requires an explicit pointer or keyboard selection
+ * so Enter never silently creates a document on zero hits or while async search
+ * sources are still settling.
+ */
+function firstSearchResult(
+  sections: readonly QuickSearchGroupSection[],
+): QuickSearchItem | undefined {
+  return getEnabledItems(sections).find(
+    (item) => item.source !== "creation" && item.group?.id !== "creation",
+  );
+}
+
+type SelectionState = {
+  readonly groups: readonly QuickSearchGroupSection[];
+  readonly selectedId: string | null;
+};
+
+type SelectionAction =
+  | { readonly type: "select"; readonly payload: string | null }
+  | { readonly type: "reset-select" }
+  | {
+      readonly type: "update-groups";
+      readonly payload: readonly QuickSearchGroupSection[];
+    };
+
+function selectionReducer(
+  state: SelectionState,
+  action: SelectionAction,
+): SelectionState {
+  if (action.type === "select") {
+    return state.selectedId === action.payload
+      ? state
+      : { ...state, selectedId: action.payload };
+  }
+  if (action.type === "reset-select") {
+    const nextId = firstSearchResult(state.groups)?.id ?? null;
+    return state.selectedId === nextId
+      ? state
+      : {
+          ...state,
+          selectedId: nextId,
+        };
+  }
+  if (action.payload === state.groups) {
+    return state;
+  }
+  const prevFirstId = firstSearchResult(state.groups)?.id ?? null;
+  const nextFirstId = firstSearchResult(action.payload)?.id ?? null;
+  if (state.selectedId === prevFirstId) {
+    return { groups: action.payload, selectedId: nextFirstId };
+  }
+  const stillExists =
+    state.selectedId !== null &&
+    getEnabledItems(action.payload).some(
+      (item) => item.id === state.selectedId,
+    );
+  if (stillExists) {
+    return { groups: action.payload, selectedId: state.selectedId };
+  }
+  return { groups: action.payload, selectedId: nextFirstId };
 }
 
 function usePaletteSelection({
   groups,
-  query,
-  loading,
   onSubmit,
 }: {
   readonly groups: readonly QuickSearchGroupSection[];
-  readonly query: string;
-  readonly loading?: boolean;
   readonly onSubmit?: (item: QuickSearchItem) => void;
 }) {
-  const enabledItems = useMemo(
-    () =>
-      groups.flatMap((section) =>
-        section.items.filter((item) => !item.disabled),
-      ),
-    [groups],
-  );
-  const waitingForSearch =
-    (Boolean(loading) || groups.some((s) => Boolean(s.state?.loading))) &&
-    enabledItems.every(
-      (item) => item.source === "creation" || item.group?.id === "creation",
-    );
-
-  const defaultActiveId = waitingForSearch
-    ? null
-    : (enabledItems[0]?.id ?? null);
-  const [selectedId, setSelectedId] = useState<string | null>(defaultActiveId);
+  const [state, dispatch] = useReducer(selectionReducer, groups, (initial) => ({
+    groups: initial,
+    selectedId: firstSearchResult(initial)?.id ?? null,
+  }));
+  const selectedItemRef = useRef<HTMLElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setSelectedId(defaultActiveId);
-  }, [query, defaultActiveId]);
+    dispatch({ type: "update-groups", payload: groups });
+  }, [groups]);
 
+  const currentEnabled = useMemo(() => getEnabledItems(groups), [groups]);
   const activeId =
-    selectedId !== null && enabledItems.some((item) => item.id === selectedId)
-      ? selectedId
-      : defaultActiveId;
+    state.selectedId !== null &&
+    currentEnabled.some((item) => item.id === state.selectedId)
+      ? state.selectedId
+      : (firstSearchResult(groups)?.id ?? null);
 
-  const resetSelection = useCallback(
-    () => setSelectedId(defaultActiveId),
-    [defaultActiveId],
-  );
+  useEffect(() => {
+    selectedItemRef.current?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
+
+  const resetSelection = useCallback(() => {
+    dispatch({ type: "reset-select" });
+    requestAnimationFrame(() => {
+      if (!listRef.current) return;
+      const viewport =
+        listRef.current.querySelector<HTMLElement>(
+          ".mantine-ScrollArea-viewport",
+        ) ?? listRef.current;
+      viewport.scrollTop = 0;
+    });
+  }, []);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
       const target = event.target as HTMLElement | null;
-      const inExternalButton =
-        target?.tagName === "BUTTON" && !target.closest('[role="listbox"]');
+      if (target?.closest("button:not([role='option'])")) {
+        return;
+      }
       if (
         (event.key === "ArrowDown" || event.key === "ArrowUp") &&
-        enabledItems.length > 0
+        currentEnabled.length > 0
       ) {
         event.preventDefault();
         const idx = activeId
-          ? enabledItems.findIndex((i) => i.id === activeId)
+          ? currentEnabled.findIndex((i) => i.id === activeId)
           : -1;
         const delta = event.key === "ArrowDown" ? 1 : -1;
         const next =
           idx === -1
             ? delta > 0
               ? 0
-              : enabledItems.length - 1
-            : (idx + delta + enabledItems.length) % enabledItems.length;
-        setSelectedId(enabledItems[next].id);
+              : currentEnabled.length - 1
+            : (idx + delta + currentEnabled.length) % currentEnabled.length;
+        dispatch({ type: "select", payload: currentEnabled[next].id });
       } else if (
         (event.key === "Home" || event.key === "End") &&
-        enabledItems.length > 0
+        currentEnabled.length > 0
       ) {
         event.preventDefault();
-        setSelectedId(
-          enabledItems[event.key === "Home" ? 0 : enabledItems.length - 1].id,
-        );
-      } else if (event.key === "Enter" && !inExternalButton) {
-        const active = enabledItems.find((item) => item.id === activeId);
+        dispatch({
+          type: "select",
+          payload:
+            currentEnabled[event.key === "Home" ? 0 : currentEnabled.length - 1]
+              .id,
+        });
+      } else if (event.key === "Enter") {
+        // Never submit an item that is absent from the current search results.
+        const active =
+          currentEnabled.find((item) => item.id === activeId) ??
+          firstSearchResult(groups);
         if (!active) return;
         event.preventDefault();
         onSubmit?.(active);
       }
     },
-    [activeId, enabledItems, onSubmit],
+    [activeId, currentEnabled, groups, onSubmit],
   );
 
   const handleHover = useCallback((item: QuickSearchItem) => {
-    if (!item.disabled) setSelectedId(item.id);
+    if (!item.disabled) dispatch({ type: "select", payload: item.id });
   }, []);
 
-  return { activeId, handleKeyDown, handleHover, resetSelection };
+  return {
+    activeId,
+    handleKeyDown,
+    handleHover,
+    resetSelection,
+    selectedItemRef,
+    listRef,
+  };
 }
 
 function PaletteSections({
   sections,
   activeId,
+  query,
   loading,
   wrapLabels,
   mode,
+  selectedItemRef,
   onHover,
   onSelect,
 }: {
   readonly sections: readonly QuickSearchGroupSection[];
   readonly activeId: string | null;
+  readonly query?: string;
   readonly loading?: boolean;
   readonly wrapLabels?: boolean;
   readonly mode: "inline" | "spotlight";
+  readonly selectedItemRef: MutableRefObject<HTMLElement | null>;
   readonly onHover: (item: QuickSearchItem) => void;
   readonly onSelect?: (item: QuickSearchItem) => void;
 }) {
@@ -421,34 +513,74 @@ function PaletteSections({
             />
             {section.items.map((item) => {
               const isSelected = !item.disabled && activeId === item.id;
+              const danger = isDangerItem(item);
+              const setSelectedRef = (node: HTMLElement | null) => {
+                if (isSelected) selectedItemRef.current = node;
+              };
               return mode === "spotlight" ? (
                 <SpotlightAction
                   key={item.id}
+                  id={item.id}
+                  ref={setSelectedRef}
                   role="option"
+                  tabIndex={-1}
+                  data-action={undefined}
                   aria-selected={isSelected}
                   aria-disabled={item.disabled || undefined}
-                  data-selected={isSelected || undefined}
+                  data-selected={isSelected ? "true" : undefined}
                   disabled={item.disabled}
+                  style={
+                    isSelected
+                      ? {
+                          backgroundColor: danger
+                            ? cssVar("backgroundErrorColor")
+                            : "var(--mantine-primary-color-light)",
+                          color: danger
+                            ? cssVar("errorColor")
+                            : cssVar("textPrimaryColor"),
+                        }
+                      : undefined
+                  }
                   onMouseEnter={() => onHover(item)}
                   onClick={() => !item.disabled && onSelect?.(item)}
                 >
                   <PaletteItemContent
                     item={item}
-                    selected={isSelected}
+                    query={query}
                     wrapLabels={wrapLabels}
                   />
                 </SpotlightAction>
               ) : (
                 <CommandCombobox.Option
                   key={item.id}
+                  id={item.id}
+                  ref={setSelectedRef}
                   value={item.id}
+                  tabIndex={-1}
                   active={isSelected}
                   disabled={item.disabled}
                   aria-selected={isSelected}
+                  data-selected={isSelected ? "true" : undefined}
+                  style={
+                    isSelected
+                      ? {
+                          backgroundColor: danger
+                            ? cssVar("backgroundErrorColor")
+                            : "var(--mantine-primary-color-light)",
+                          color: danger
+                            ? cssVar("errorColor")
+                            : cssVar("textPrimaryColor"),
+                        }
+                      : undefined
+                  }
                   onMouseEnter={() => onHover(item)}
                   onClick={() => !item.disabled && onSelect?.(item)}
                 >
-                  <PaletteItemContent item={item} wrapLabels={wrapLabels} />
+                  <PaletteItemContent
+                    item={item}
+                    query={query}
+                    wrapLabels={wrapLabels}
+                  />
                 </CommandCombobox.Option>
               );
             })}
@@ -504,7 +636,7 @@ export function CMDK({
   onQueryChange,
   placeholder,
   label,
-  groups = [],
+  groups = EMPTY_GROUPS,
   loading = false,
   error,
   wrapLabels = false,
@@ -513,20 +645,32 @@ export function CMDK({
   children,
 }: CMDKProps) {
   const t = useI18n();
+  const listId = useId();
   const combobox = useCommandCombobox();
-  const { activeId, handleKeyDown, handleHover, resetSelection } =
-    usePaletteSelection({
-      groups,
-      query,
-      loading,
-      onSubmit,
-    });
+  const {
+    activeId,
+    handleKeyDown,
+    handleHover,
+    resetSelection,
+    selectedItemRef,
+    listRef,
+  } = usePaletteSelection({
+    groups,
+    onSubmit,
+  });
   const placeholderText = resolveI18nText(t, placeholder);
   const labelText = resolveI18nText(t, label);
   const errorText = resolveI18nText(t, error);
 
   return (
-    <Box data-testid="cmdk-quick-search" onKeyDown={handleKeyDown}>
+    <Box
+      data-testid="cmdk-quick-search"
+      role="combobox"
+      aria-controls={listId}
+      aria-expanded="true"
+      aria-haspopup="listbox"
+      onKeyDown={handleKeyDown}
+    >
       <CommandCombobox store={combobox}>
         <Stack gap="xs">
           {labelText ? (
@@ -535,9 +679,14 @@ export function CMDK({
             </MyoxusText>
           ) : null}
           <SearchInput
+            type="text"
+            data-autofocus
             autoFocus
             value={query}
             placeholder={placeholderText}
+            aria-autocomplete="list"
+            aria-controls={listId}
+            aria-activedescendant={activeId ?? undefined}
             rightSection={loading ? <MyoxusLoader size="xs" /> : undefined}
             onChange={(nextValue) => {
               resetSelection();
@@ -549,15 +698,21 @@ export function CMDK({
               <MyoxusText typographySlot="body-small">{errorText}</MyoxusText>
             </Alert>
           ) : null}
-          <Box mah="50vh" style={{ overflowY: "auto" }}>
-            <Box role="listbox" aria-label={labelText || placeholderText}>
+          <Box ref={listRef} mah="50vh" style={{ overflowY: "auto" }}>
+            <Box
+              id={listId}
+              role="listbox"
+              aria-label={labelText || placeholderText}
+            >
               <Stack gap="xs">
                 <PaletteSections
                   mode="inline"
                   sections={groups}
                   activeId={activeId}
+                  query={query}
                   loading={loading}
                   wrapLabels={wrapLabels}
+                  selectedItemRef={selectedItemRef}
                   onHover={handleHover}
                   onSelect={onSubmit}
                 />
@@ -590,6 +745,8 @@ export function QuickSearchModal({
   children,
 }: QuickSearchModalProps) {
   const t = useI18n();
+  const openRef = useRef(open);
+  openRef.current = open;
   const [[store, actions]] = useState(() => {
     const tuple = createSpotlight();
     if (open) tuple[1].open();
@@ -604,7 +761,7 @@ export function QuickSearchModal({
   useEffect(() => {
     if (!open) return;
     const onDocumentKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") onOpenChange(false);
+      if (event.key === "Escape" && openRef.current) onOpenChange(false);
     };
     document.addEventListener("keydown", onDocumentKeyDown);
     return () => document.removeEventListener("keydown", onDocumentKeyDown);
@@ -619,14 +776,23 @@ export function QuickSearchModal({
     <SpotlightRoot
       store={store}
       shortcut={null}
+      clearQueryOnClose={false}
+      closeOnActionTrigger={false}
       scrollable
       maxHeight={520}
-      onSpotlightClose={() => onOpenChange(false)}
+      trapFocus
+      returnFocus
+      keepMounted={false}
+      onSpotlightClose={() => {
+        if (openRef.current) onOpenChange(false);
+      }}
       aria-label={quickSearchLabel}
       overlayProps={
         {
           "data-myoxus-ui-role": "command-palette-overlay",
-          onClick: () => onOpenChange(false),
+          onClick: () => {
+            if (openRef.current) onOpenChange(false);
+          },
         } as Record<string, unknown>
       }
     >
@@ -638,6 +804,8 @@ export function QuickSearchModal({
 /** Global Cmd/Ctrl+K command palette composed natively from Mantine 9 Spotlight primitives. */
 export function QuickSearchContainer() {
   const t = useI18n();
+  const location = useLocation();
+  const listId = useId();
   const quickSearch = useService(QuickSearchService).quickSearch;
   const open = useLiveData(quickSearch.show$);
   const query = useLiveData(quickSearch.query$);
@@ -645,23 +813,40 @@ export function QuickSearchContainer() {
   const items = useLiveData(quickSearch.items$);
   const loading = useLiveData(quickSearch.isLoading$);
   const sourceStates = useLiveData(quickSearch.sourceStates$);
+  const error = useLiveData(quickSearch.error$);
+
+  const routeKey = `${location.pathname}${location.search}`;
+  const prevRouteRef = useRef(routeKey);
+  useEffect(() => {
+    // Quick Search is global chrome; dismiss it on route transitions so an opened
+    // result cannot unmount underneath a lingering overlay.
+    if (prevRouteRef.current !== routeKey) {
+      prevRouteRef.current = routeKey;
+      quickSearch.hide();
+    }
+  }, [routeKey, quickSearch]);
 
   const sections = useMemo(
     () => buildGroupSections(items, sourceStates),
     [items, sourceStates],
   );
-  const { activeId, handleKeyDown, handleHover, resetSelection } =
-    usePaletteSelection({
-      groups: sections,
-      query,
-      loading,
-      onSubmit: (item) => quickSearch.submit(item),
-    });
+  const {
+    activeId,
+    handleKeyDown,
+    handleHover,
+    resetSelection,
+    selectedItemRef,
+    listRef,
+  } = usePaletteSelection({
+    groups: sections,
+    onSubmit: (item) => quickSearch.submit(item),
+  });
   const placeholderText = resolveI18nText(
     t,
     options.placeholder ?? { i18nKey: "com.myoxus.cmdk.placeholder" },
   );
   const labelText = resolveI18nText(t, options.label);
+  const errorMessage = error ? UserFriendlyError.fromAny(error).message : null;
 
   return (
     <QuickSearchModal
@@ -670,6 +855,10 @@ export function QuickSearchContainer() {
     >
       <Box
         data-testid="cmdk-quick-search"
+        role="combobox"
+        aria-controls={listId}
+        aria-expanded="true"
+        aria-haspopup="listbox"
         onKeyDown={handleKeyDown}
         style={{
           display: "flex",
@@ -678,16 +867,31 @@ export function QuickSearchContainer() {
           overflow: "hidden",
         }}
       >
-        <SpotlightSearch
-          value={query}
-          placeholder={placeholderText}
-          leftSection={<SearchIcon />}
-          rightSection={loading ? <MyoxusLoader size="xs" /> : undefined}
-          onChange={(event) => {
-            resetSelection();
-            quickSearch.setQuery(event.currentTarget.value);
-          }}
-        />
+        <Box
+          px="sm"
+          py="xs"
+          style={{ borderBottom: `1px solid ${cssVar("borderColor")}` }}
+        >
+          <Input
+            data-autofocus
+            variant="unstyled"
+            noBorder
+            block
+            size="large"
+            value={query}
+            placeholder={placeholderText}
+            aria-label={placeholderText}
+            aria-autocomplete="list"
+            aria-controls={listId}
+            aria-activedescendant={activeId ?? undefined}
+            preFix={<SearchIcon aria-hidden="true" />}
+            endFix={loading ? <MyoxusLoader size="xs" /> : undefined}
+            onChange={(nextValue) => {
+              resetSelection();
+              quickSearch.setQuery(nextValue);
+            }}
+          />
+        </Box>
         {labelText ? (
           <Box px="md" pt="xs">
             <MyoxusText typographySlot="label-compact" tone="secondary">
@@ -695,7 +899,18 @@ export function QuickSearchContainer() {
             </MyoxusText>
           </Box>
         ) : null}
+        {errorMessage ? (
+          <Box px="md" pt="xs">
+            <Alert color="myoxusError" role="alert" variant="light">
+              <MyoxusText typographySlot="body-small">
+                {errorMessage}
+              </MyoxusText>
+            </Alert>
+          </Box>
+        ) : null}
         <SpotlightActionsList
+          ref={listRef}
+          id={listId}
           role="listbox"
           aria-label={labelText || placeholderText}
           style={{ flex: 1, minHeight: 0 }}
@@ -704,7 +919,9 @@ export function QuickSearchContainer() {
             mode="spotlight"
             sections={sections}
             activeId={activeId}
+            query={query}
             loading={loading}
+            selectedItemRef={selectedItemRef}
             onHover={handleHover}
             onSelect={(item) => quickSearch.submit(item)}
           />

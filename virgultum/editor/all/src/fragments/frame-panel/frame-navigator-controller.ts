@@ -290,9 +290,33 @@ export class FrameNavigatorController {
       this._bump();
     };
 
+    let updateRaf: number | null = null;
+    const cancelUpdateRaf = () => {
+      if (updateRaf !== null) {
+        cancelAnimationFrame(updateRaf);
+        updateRaf = null;
+      }
+    };
+    const scheduleUpdateBump = () => {
+      if (updateRaf !== null) return;
+      updateRaf = requestAnimationFrame(() => {
+        updateRaf = null;
+        if (this._host !== host || this._subscribers === 0) return;
+        this._bump();
+      });
+    };
+    group.add(cancelUpdateRaf);
+
     group.add(
       host.store.slots.blockUpdated.subscribe(({ type, flavour }) => {
         if (flavour !== "myoxus:frame") return;
+        if (type === "update") {
+          // Canvas drag emits `update` on every pointermove; coalesce revision
+          // bumps to once per frame without rebuilding Y.Text title observers.
+          scheduleUpdateBump();
+          return;
+        }
+        cancelUpdateRaf();
         syncFrames();
         // Store emits `delete` before removing the entry from its flavour index;
         // re-sync on the microtask once the deletion has settled.

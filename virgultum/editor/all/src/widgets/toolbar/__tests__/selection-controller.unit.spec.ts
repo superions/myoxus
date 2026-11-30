@@ -7,8 +7,17 @@ import { describe, expect, it, vi } from "vitest";
 import { Bound } from "@virgultum/core/primitives/gfx";
 import type { NativeEditorWidget } from "@virgultum/core/runtime";
 import { type GfxController, type GfxModel } from "@virgultum/core/runtime/gfx";
-import { Flags, ToolbarContext, ToolbarFlag } from "@virgultum/core/services";
+import {
+  combine,
+  Flags,
+  ToolbarContext,
+  ToolbarFlag,
+  type ToolbarGenericAction,
+} from "@virgultum/core/services";
 import { signal } from "@preact/signals-core";
+
+import { mountDragPreviewBadge } from "../../drag-handle/drop-commit";
+import { isEventInsideDragHandle } from "../../drag-handle/overlay-host";
 
 import {
   MERMAID_NOTICE_SELECTOR,
@@ -173,5 +182,88 @@ describe("widgets/toolbar anchor geometry & Mermaid clearance", () => {
     const rect = ref!.getBoundingClientRect();
     expect(rect.top).toBe(64);
     expect(rect.bottom).toBe(300);
+  });
+
+  it("replaces non-array object slots and preserves primitive arrays in mergeEntryObjects", () => {
+    const base = {
+      id: "shared-action",
+      label: "Base",
+      extraObj: { staleKey: "should-not-leak", kept: 1 },
+      tags: ["a", "b"],
+    } as unknown as ToolbarGenericAction;
+    const override = {
+      id: "shared-action",
+      label: "Override",
+      extraObj: { freshKey: 2 },
+      tags: ["x", "y", "z"],
+    } as unknown as ToolbarGenericAction;
+
+    const merged = combine([base, override], {} as ToolbarContext);
+    expect(merged).toHaveLength(1);
+    const entry = merged[0] as unknown as {
+      extraObj: Record<string, unknown>;
+      tags: string[];
+    };
+    expect(entry.extraObj).toEqual({ freshKey: 2 });
+    expect("staleKey" in entry.extraObj).toBe(false);
+    expect(entry.tags).toEqual(["x", "y", "z"]);
+  });
+
+  it("detects Shadow-DOM drag-handle events via composedPath and renders real block drag preview", () => {
+    const widget = document.createElement("div");
+    const container = document.createElement("div");
+    container.className = "myoxus-drag-handle-container";
+    const inner = document.createElement("div");
+    container.append(inner);
+
+    const syntheticEvent = new Event("pointermove") as Event & {
+      composedPath: () => EventTarget[];
+    };
+    syntheticEvent.composedPath = () => [inner, container, widget, document];
+    expect(isEventInsideDragHandle(syntheticEvent, widget, container)).toBe(
+      true,
+    );
+
+    const outsideEvent = new Event("pointermove") as Event & {
+      composedPath: () => EventTarget[];
+    };
+    outsideEvent.composedPath = () => [document.body, document];
+    expect(isEventInsideDragHandle(outsideEvent, widget, container)).toBe(
+      false,
+    );
+
+    const previewBox = document.createElement("div");
+    const std = { getOptional: () => undefined } as never;
+    mountDragPreviewBadge(
+      std,
+      {
+        type: "slice",
+        pageId: "doc-1",
+        pageVersion: 1,
+        workspaceVersion: 1,
+        workspaceId: "ws-1",
+        content: [
+          {
+            type: "block",
+            id: "b1",
+            flavour: "myoxus:paragraph",
+            props: { text: { delta: [{ insert: "Dragged paragraph text" }] } },
+            children: [],
+          },
+          {
+            type: "block",
+            id: "b2",
+            flavour: "myoxus:paragraph",
+            props: {},
+            children: [],
+          },
+        ],
+      } as never,
+      previewBox,
+      "block",
+    );
+    expect(previewBox.textContent).toContain("Dragged paragraph text");
+    expect(previewBox.textContent).toContain("2");
+    expect(previewBox.textContent).not.toContain("Edgeless shape");
   });
 });

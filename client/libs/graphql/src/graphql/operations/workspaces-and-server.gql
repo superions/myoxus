@@ -1,0 +1,188 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+mutation createWorkspace($input: CreateWorkspaceInput) {
+  createWorkspace(input: $input) {
+    id
+    name
+    initialized
+    role: effectiveRole
+    workspaceType
+    owner {
+      id
+    }
+    public
+    createdAt
+    initialContentPolicy
+    creation {
+      ...WorkspaceCreationResultFragment
+    }
+  }
+}
+
+mutation deleteWorkspace($id: String!) {
+  deleteWorkspace(id: $id)
+}
+
+fragment CredentialsRequirements on CredentialsRequirementType {
+  password {
+    ...PasswordLimits
+  }
+}
+
+fragment PaginatedCopilotChats on PaginatedCopilotHistoriesType {
+  pageInfo {
+    hasNextPage
+    hasPreviousPage
+    startCursor
+    endCursor
+  }
+  edges {
+    cursor
+    node {
+      ...CopilotChatHistory
+    }
+  }
+}
+
+query getWorkspaceInfo($workspaceId: String!) {
+  workspace(id: $workspaceId) {
+    name
+    initialContentPolicy
+    permissions {
+      Workspace_Administrators_Manage
+      Workspace_Blobs_List
+      Workspace_Blobs_Read
+      Workspace_Blobs_Write
+      Workspace_Copilot
+      Workspace_CreateDoc
+      Workspace_Delete
+      Workspace_Organize_Read
+      Workspace_Properties_Create
+      Workspace_Properties_Delete
+      Workspace_Properties_Read
+      Workspace_Properties_Update
+      Workspace_Read
+      Workspace_Settings_Read
+      Workspace_Settings_Update
+      Workspace_Sync
+      Workspace_TransferOwner
+      Workspace_Users_Manage
+      Workspace_Users_Read
+    }
+    role: effectiveRole
+    workspaceType
+  }
+}
+
+query serverConfig {
+  serverConfig {
+    version
+    baseUrl
+    name
+    features
+    type
+    deploymentType
+    initialized
+    calendarProviders
+    credentialsRequirement {
+      ...CredentialsRequirements
+    }
+    client {
+      downloadUrl
+      clipboardHttpFallback
+    }
+    transcription {
+      enabled
+      configured
+      status
+      maxInputBytes
+      maxDurationSeconds
+    }
+    preview {
+      maxConcurrentRequests
+      requestTimeoutMs
+      retryCount
+    }
+    i18n {
+      availableLocales
+      defaultLocale
+    }
+  }
+}
+
+mutation setWorkspacePublicById($id: String!, $public: Boolean!) {
+  updateWorkspace(input: {id: $id, public: $public}) {
+    id
+  }
+}
+
+query getWorkspaceConfig($id: String!) {
+  workspace(id: $id) {
+    name
+    description
+    public
+    publicDeliveryEnabled
+    publiclyAccessible
+    publicDocumentSelectionCount
+    enableAi
+    enableSharing
+    enableUrlPreview
+    enableDocEmbedding
+  }
+}
+
+query workspaceContentOperationCapabilities($workspaceId: String!) {
+  workspace(id: $workspaceId) {
+    gitSyncProfile {
+      id
+    }
+    permissions {
+      Workspace_Read
+      Workspace_Organize_Update
+      Workspace_Content_Transfer
+    }
+  }
+}
+
+mutation setEnableAi($id: String!, $enableAi: Boolean!) {
+  updateWorkspace(input: {id: $id, enableAi: $enableAi}) {
+    id
+  }
+}
+
+mutation setEnableSharing($id: String!, $enableSharing: Boolean!) {
+  updateWorkspace(input: {id: $id, enableSharing: $enableSharing}) {
+    id
+  }
+}
+
+mutation setEnableUrlPreview($id: String!, $enableUrlPreview: Boolean!) {
+  updateWorkspace(input: {id: $id, enableUrlPreview: $enableUrlPreview}) {
+    id
+  }
+}
+
+query workspaceQuota($id: String!) {
+  workspace(id: $id) {
+    quota {
+      name
+      blobLimit
+      storageQuota
+      usedStorageQuota
+      historyPeriod
+      memberLimit
+      memberCount
+      overcapacityMemberCount
+      humanReadable {
+        name
+        blobLimit
+        storageQuota
+        historyPeriod
+        memberLimit
+        memberCount
+        overcapacityMemberCount
+      }
+    }
+  }
+}

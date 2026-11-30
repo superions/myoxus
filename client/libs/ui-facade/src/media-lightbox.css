@@ -1,5 +1,14 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
+/* Frameless peek modals (e.g., Image Lightbox) keep Mantine's dark overlay backdrop visible. */
+[data-myoxus-ui-role="settings-modal"]:has(
+  [data-peek-view-wrapper]:not([data-dialog-frame="true"])
+) {
+  background: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+
 [data-myoxus-ui-role="media-lightbox"] {
   position: relative;
   display: flex;
@@ -55,7 +64,11 @@
 
 [data-myoxus-ui-role="media-lightbox-caption"] {
   margin-block-start: var(--mantine-spacing-md);
-  color: var(--myoxus-icon-color);
+  padding: var(--mantine-spacing-2xs) var(--mantine-spacing-sm);
+  border: 1px solid var(--myoxus-border-color);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--myoxus-background-overlay-panel-color);
+  box-shadow: var(--myoxus-shadow2);
   text-align: center;
 }
 
@@ -64,17 +77,21 @@
   inset-block-end: calc(var(--mantine-spacing-md) + var(--mantine-spacing-2xs));
   inset-inline: calc(var(--mantine-spacing-md) + var(--mantine-spacing-2xs));
   z-index: 2;
+  pointer-events: none;
+}
+
+[data-myoxus-ui-role="media-lightbox-bottom"] > * {
+  pointer-events: auto;
 }
 
 [data-myoxus-ui-role="media-lightbox-floating-caption"] {
   max-width: min(calc(var(--mantine-spacing-xl) * 14), 100%);
-  margin-block-end: calc(
-    var(--mantine-spacing-sm) + var(--mantine-spacing-2xs)
-  );
-  padding: calc(var(--mantine-spacing-2xs) + var(--mantine-spacing-xs));
+  padding: var(--mantine-spacing-2xs) var(--mantine-spacing-sm);
+  border: 1px solid var(--myoxus-border-color);
   border-radius: var(--mantine-radius-sm);
-  background: var(--myoxus-background-modal-color);
-  color: var(--myoxus-icon-color);
+  background: var(--myoxus-background-overlay-panel-color);
+  box-shadow: var(--myoxus-shadow2);
+  text-align: center;
 }
 
 [data-myoxus-ui-role="peek-view-modal-overlay"] {
@@ -96,6 +113,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events: none;
 }
 
 [data-myoxus-ui-role="peek-view-modal-container"] {
@@ -104,6 +122,7 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--mantine-radius-lg);
+  pointer-events: auto;
 }
 
 [data-myoxus-ui-role="peek-view-modal-wrapper"][data-mode="max"]

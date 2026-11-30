@@ -41,10 +41,63 @@ declare module "@virgultum/core/runtime" {
 const CARD_RE = /^myoxus:(attachment|embed-)/;
 const SURF_RE = /^myoxus:(attachment|bookmark|image|embed-)/;
 const CARDS = [M.BookmarkBlockModel, M.EmbedGithubModel, M.EmbedLinkedDocModel];
-const PREVIEW =
-  "surface:surface-ref.content:Edgeless content|note:drag-preview.note:Note block|frame:drag-preview.frame:Frame block|image:drag-preview.image:Image block";
+const PREVIEW_LABELS: Readonly<Record<string, readonly [string, string]>> = {
+  "myoxus:surface": ["surface-ref.content", "Edgeless content"],
+  "myoxus:note": ["drag-preview.note", "Note block"],
+  "myoxus:frame": ["drag-preview.frame", "Frame block"],
+  "myoxus:image": ["drag-preview.image", "Image block"],
+  "myoxus:paragraph": ["drag-preview.paragraph", "Text block"],
+  "myoxus:list": ["drag-preview.list", "List item"],
+  "myoxus:code": ["drag-preview.code", "Code block"],
+  "myoxus:callout": ["drag-preview.callout", "Callout"],
+  "myoxus:attachment": ["drag-preview.attachment", "Attachment"],
+  "myoxus:bookmark": ["drag-preview.bookmark", "Bookmark"],
+  "myoxus:divider": ["drag-preview.divider", "Divider"],
+  "myoxus:table": ["drag-preview.table", "Table"],
+  "myoxus:latex": ["drag-preview.equation", "Equation"],
+};
 const BADGE_CSS =
-  "display:inline-flex;align-items:center;padding:6px 12px;border-radius:8px;background:var(--myoxus-background-overlay-panel-color);color:var(--myoxus-text-primary-color);border:1px solid var(--myoxus-border-color);font-family:var(--myoxus-font-family);font-size:13px;line-height:20px;box-shadow:var(--myoxus-shadow-1);white-space:nowrap;";
+  "position:relative;display:inline-flex;align-items:center;gap:8px;max-width:260px;padding:6px 12px;border-radius:8px;background:var(--myoxus-background-overlay-panel-color);color:var(--myoxus-text-primary-color);border:1px solid var(--myoxus-border-color);font-family:var(--myoxus-font-family);font-size:13px;line-height:20px;box-shadow:var(--myoxus-shadow-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+const STACK_BACKING_CSS =
+  "position:absolute;inset:4px -4px -4px 4px;border-radius:8px;background:var(--myoxus-background-secondary-color);border:1px solid var(--myoxus-border-color);z-index:-1;pointer-events:none;";
+const COUNT_PILL_CSS =
+  "display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--myoxus-primary-color);color:var(--myoxus-white);font-size:11px;font-weight:600;flex-shrink:0;";
+
+function extractSnapshotPreviewText(snap: SS): string {
+  const first = snap.content[0];
+  if (!first) return "";
+  const props = first.props as Record<string, unknown> | undefined;
+  const textProp = props?.text as
+    { delta?: Array<{ insert?: unknown }> } | string | undefined;
+  if (typeof textProp === "string" && textProp.trim()) {
+    return textProp.trim().slice(0, 48);
+  }
+  if (
+    textProp &&
+    typeof textProp === "object" &&
+    Array.isArray(textProp.delta)
+  ) {
+    const joined = textProp.delta
+      .map((op) => (typeof op.insert === "string" ? op.insert : ""))
+      .join("")
+      .trim();
+    if (joined) return joined.slice(0, 48);
+  }
+  const titleProp = props?.title ?? props?.name ?? props?.caption;
+  if (typeof titleProp === "string" && titleProp.trim()) {
+    return titleProp.trim().slice(0, 48);
+  }
+  return "";
+}
+
+function isInsideNoteSubtree(store: St.Store, model: St.BlockModel): boolean {
+  let cursor = store.getParent(model);
+  while (cursor) {
+    if (U.matchModels(cursor, [M.NoteBlockModel])) return true;
+    cursor = store.getParent(cursor);
+  }
+  return false;
+}
 
 function buildTransformer(std: Std, keep?: Set<string>) {
   const st = std.store;
@@ -56,26 +109,32 @@ function buildTransformer(std: Std, keep?: Set<string>) {
         else if (p.type === "block" && !same)
           p.snapshot.id = std.workspace.idGenerator();
       });
+      const visitImported = (node: { id: string }) => {
+        const m = st.getModelById(node.id);
+        if (!m) return;
+        if (isInsideNoteSubtree(st, m)) {
+          const att = m instanceof M.AttachmentBlockModel;
+          if (att || U.matchModels(m, CARDS))
+            st.updateBlock(m, {
+              style: att ? "horizontalThin" : "horizontal",
+            });
+        }
+        if (
+          U.matchModels(m, [M.ListBlockModel]) &&
+          m.props.type === "numbered"
+        ) {
+          const nx = st.getNext(m);
+          Content.correctNumberedListsOrderToPrev(st, m);
+          if (nx) Content.correctNumberedListsOrderToPrev(st, nx);
+        }
+        for (const child of m.children) {
+          visitImported(child);
+        }
+      };
       const b = slots.afterImport.subscribe((p) => {
         if (p.type !== "slice") return;
         for (const c of p.slice.content) {
-          const m = st.getModelById(c.id);
-          if (!m) continue;
-          if (U.matchModels(st.getParent(m), [M.NoteBlockModel])) {
-            const att = m instanceof M.AttachmentBlockModel;
-            if (att || U.matchModels(m, CARDS))
-              st.updateBlock(m, {
-                style: att ? "horizontalThin" : "horizontal",
-              });
-          }
-          if (
-            U.matchModels(m, [M.ListBlockModel]) &&
-            m.props.type === "numbered"
-          ) {
-            const nx = st.getNext(m);
-            Content.correctNumberedListsOrderToPrev(st, m);
-            if (nx) Content.correctNumberedListsOrderToPrev(st, nx);
-          }
+          visitImported(c);
         }
       });
       return () => (a.unsubscribe(), b.unsubscribe());
@@ -83,44 +142,50 @@ function buildTransformer(std: Std, keep?: Set<string>) {
     surfaceRefToEmbed(std),
   ];
   if (keep) {
-    const gfx = std.get(Gfx.GfxController);
-    mws.push(({ slots, transformerConfigs }) => {
-      const a = slots.beforeExport.subscribe((p) => {
-        if (p.type !== "block" || p.model.flavour !== "myoxus:surface") return;
-        transformerConfigs.set("selectedElements", keep);
-        p.model.children = p.model.children.filter((c) => keep.has(c.id));
-      });
-      const b = slots.afterExport.subscribe((p) => {
-        if (p.type !== "block" || p.model.flavour !== "myoxus:surface") return;
-        const els = (p.snapshot.props.elements ?? {}) as Record<
-          string,
-          Hit.RawEl
-        >;
-        for (const [eid, e] of Object.entries(els)) {
-          if (e.type !== "connector") continue;
-          const cn = gfx.getElementById(eid) as M.ConnectorElementModel | null;
-          if (!cn) {
-            delete els[eid];
-            continue;
-          }
-          e.xywh = cn.xywh;
-          for (const k of ["source", "target"] as const) {
-            const ep = e[k];
-            if (!ep?.id || keep.has(ep.id)) continue;
-            const t = gfx.getElementById(ep.id) as Gfx.GfxModel | null;
-            if (!t) {
+    const gfx = std.getOptional(Gfx.GfxControllerIdentifier);
+    if (gfx) {
+      mws.push(({ slots, transformerConfigs }) => {
+        const a = slots.beforeExport.subscribe((p) => {
+          if (p.type !== "block" || p.model.flavour !== "myoxus:surface")
+            return;
+          transformerConfigs.set("selectedElements", keep);
+          p.model.children = p.model.children.filter((c) => keep.has(c.id));
+        });
+        const b = slots.afterExport.subscribe((p) => {
+          if (p.type !== "block" || p.model.flavour !== "myoxus:surface")
+            return;
+          const els = (p.snapshot.props.elements ?? {}) as Record<
+            string,
+            Hit.RawEl
+          >;
+          for (const [eid, e] of Object.entries(els)) {
+            if (e.type !== "connector") continue;
+            const cn = gfx.getElementById(
+              eid,
+            ) as M.ConnectorElementModel | null;
+            if (!cn) {
               delete els[eid];
-              break;
+              continue;
             }
-            const pos = t.elementBound.getRelativePoint(
-              ep.position ?? [0.5, 0.5],
-            );
-            e[k] = { position: pos };
+            e.xywh = cn.xywh;
+            for (const k of ["source", "target"] as const) {
+              const ep = e[k];
+              if (!ep?.id || keep.has(ep.id)) continue;
+              const t = gfx.getElementById(ep.id) as Gfx.GfxModel | null;
+              if (!t) {
+                delete els[eid];
+                break;
+              }
+              const pos = t.elementBound.getRelativePoint(
+                ep.position ?? [0.5, 0.5],
+              );
+              e[k] = { position: pos };
+            }
           }
-        }
+        });
+        return () => (a.unsubscribe(), b.unsubscribe());
       });
-      return () => (a.unsubscribe(), b.unsubscribe());
-    });
+    }
   }
   return st.getTransformer(mws);
 }
@@ -142,9 +207,9 @@ const importSlice = (std: Std, snap: SS, pid?: string, idx?: number) =>
     .catch(() => null);
 
 export function captureGfxSnapshot(std: Std, aid: string) {
-  const gfx = std.get(Gfx.GfxControllerIdentifier);
-  const root = gfx.getElementById(aid);
-  if (!root) return undefined;
+  const gfx = std.getOptional(Gfx.GfxControllerIdentifier);
+  const root = gfx?.getElementById(aid);
+  if (!gfx || !root) return undefined;
   let withSurf = false;
   const keep = new Set<string>();
   const top: St.BlockModel[] = [];
@@ -185,26 +250,51 @@ export function captureBlockSnapshot(std: Std, selected: Blk[]) {
   return exportSlice(std, blks);
 }
 
-export function mountDragPreviewBadge(std: Std, snap: SS, box: HTMLElement) {
+export function mountDragPreviewBadge(
+  std: Std,
+  snap: SS,
+  box: HTMLElement,
+  fromMode: "block" | "gfx" = "block",
+) {
   const f = snap.content[0]?.flavour ?? "";
-  const hit = PREVIEW.split("|")
-    .map((s) => s.split(":"))
-    .find(([k]) => f === `myoxus:${k}`);
-  const def = f.startsWith("myoxus:embed-")
-    ? ["", "drag-preview.embed", "Embed block"]
-    : ["", "drag-preview.shape", "Edgeless shape"];
-  const [, k, fb] = hit ?? def;
+  const matched = PREVIEW_LABELS[f];
+  const fallbackEntry: readonly [string, string] = f.startsWith("myoxus:embed-")
+    ? ["drag-preview.embed", "Embed block"]
+    : fromMode === "gfx"
+      ? ["drag-preview.shape", "Edgeless shape"]
+      : ["drag-preview.block", "Block"];
+  const [key, fallbackLabel] = matched ?? fallbackEntry;
   const i18n = std.getOptional(Svc.EditorI18nProvider) ?? undefined;
-  const txt = Svc.resolveEditorMessage(
-    Svc.editorMessage(`com.myoxus.editor.${k}`, fb),
+  const label = Svc.resolveEditorMessage(
+    Svc.editorMessage(`com.myoxus.editor.${key}`, fallbackLabel),
     i18n,
   );
-  const el = box.ownerDocument.createElement("div");
-  el.textContent =
-    snap.content.length > 1 ? `${txt} (${snap.content.length})` : txt;
-  el.style.cssText = BADGE_CSS;
+  const snippet = fromMode === "block" ? extractSnapshotPreviewText(snap) : "";
+  const doc = box.ownerDocument;
+  const card = doc.createElement("div");
+  card.style.cssText = BADGE_CSS;
+
+  if (snap.content.length > 1) {
+    const backing = doc.createElement("div");
+    backing.style.cssText = STACK_BACKING_CSS;
+    card.append(backing);
+  }
+
+  const textSpan = doc.createElement("span");
+  textSpan.style.cssText =
+    "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+  textSpan.textContent = snippet || label;
+  card.append(textSpan);
+
+  if (snap.content.length > 1) {
+    const countPill = doc.createElement("span");
+    countPill.style.cssText = COUNT_PILL_CSS;
+    countPill.textContent = String(snap.content.length);
+    card.append(countPill);
+  }
+
   box.style.position = "absolute";
-  box.append(el);
+  box.append(card);
   return { x: 12, y: 12 };
 }
 
@@ -296,7 +386,17 @@ export async function mergeCrossDocGfx(std: Std, snap: SS, pt0?: G.Point) {
 async function commitGfxIntoNote(ctx: Hit.DropCtx, pid: string, idx: number) {
   const { std, snap } = ctx;
   const st = std.store;
-  const gfx = std.get(Gfx.GfxControllerIdentifier);
+  const gfx = std.getOptional(Gfx.GfxControllerIdentifier);
+  if (!gfx) {
+    // Page-mode targets do not provide GfxController; fall back to a linked-doc embed.
+    st.addBlock(
+      "myoxus:embed-linked-doc",
+      { pageId: ctx.fromId ?? st.doc.id },
+      pid,
+      idx,
+    );
+    return;
+  }
   const ids: string[] = [];
   if (ctx.fromId === st.id)
     Hit.walkSnap(

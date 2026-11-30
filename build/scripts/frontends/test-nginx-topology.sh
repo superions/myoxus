@@ -226,6 +226,9 @@ assert_body ":root { --myoxus-test: 1; }" "$FRONTEND_URL/style/theme-fallback.cs
 assert_body "qa-artifact" "$FRONTEND_URL/qa/probe.txt"
 assert_body "api:/graphql" "$FRONTEND_URL/graphql"
 assert_body "api:/mcp" "$FRONTEND_URL/mcp"
+assert_body "api:/.well-known/oauth-protected-resource/mcp" "$FRONTEND_URL/.well-known/oauth-protected-resource/mcp"
+assert_body "api:/.well-known/oauth-protected-resource" "$FRONTEND_URL/.well-known/oauth-protected-resource"
+assert_body "api:/.well-known/oauth-authorization-server" "$FRONTEND_URL/.well-known/oauth-authorization-server"
 
 # The fixture's duplicate Content-Type deliberately produces an upstream warning.
 # Neither access nor request-error output may copy its URL or Referer credentials.

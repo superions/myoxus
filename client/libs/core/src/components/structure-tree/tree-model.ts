@@ -133,10 +133,14 @@ export type TreeActionIconKey =
   | "page"
   | "folder"
   | "open-tab"
+  | "split"
+  | "info"
+  | "duplicate"
   | "favorite"
   | "favorited"
   | "edit"
   | "remove-folder"
+  | "archive"
   | "delete";
 
 export interface TreeActionItem {
@@ -155,10 +159,14 @@ export interface TreeActionRuntime {
   onCreateSubfolder?: () => void;
   onAddDocs?: () => void;
   onOpenNewTab?: () => void;
+  onOpenSplitView?: () => void;
+  onPageInfo?: () => void;
+  onDuplicate?: () => void;
   onStartRename?: () => void;
   onEditCollection?: () => void;
   onToggleFavorite?: () => void;
   onRemoveFromFolder?: () => void;
+  onArchive?: () => void;
   onDelete?: () => void;
 }
 
@@ -204,13 +212,43 @@ export function resolveNodeActions(
     }
   }
 
-  if (node.kind === "doc" && ctx.onOpenNewTab) {
+  if (node.kind === "collection" && ctx.onCreateDoc) {
     actions.push({
-      id: "doc-open-tab",
+      id: "collection-new-doc",
       section: "create",
-      label: t["com.myoxus.all-docs.quick-action.tab"](),
+      label: t["New Page"](),
+      icon: "page",
+      onSelect: ctx.onCreateDoc,
+    });
+  }
+
+  if (
+    (node.kind === "doc" ||
+      node.kind === "collection" ||
+      node.kind === "tag") &&
+    ctx.onOpenNewTab
+  ) {
+    actions.push({
+      id: `${node.kind}-open-tab`,
+      section: "create",
+      label: t["com.myoxus.workbench.tab.page-menu-open"](),
       icon: "open-tab",
       onSelect: ctx.onOpenNewTab,
+    });
+  }
+
+  if (
+    (node.kind === "doc" ||
+      node.kind === "collection" ||
+      node.kind === "tag") &&
+    ctx.onOpenSplitView
+  ) {
+    actions.push({
+      id: `${node.kind}-open-split`,
+      section: "create",
+      label: t["com.myoxus.workbench.split-view.page-menu-open"](),
+      icon: "split",
+      onSelect: ctx.onOpenSplitView,
     });
   }
 
@@ -226,6 +264,26 @@ export function resolveNodeActions(
     });
   }
 
+  if (node.kind === "doc" && ctx.onPageInfo) {
+    actions.push({
+      id: "doc-page-info",
+      section: "manage",
+      label: t["com.myoxus.page-properties.page-info.view"](),
+      icon: "info",
+      onSelect: ctx.onPageInfo,
+    });
+  }
+
+  if (node.kind === "doc" && ctx.onDuplicate) {
+    actions.push({
+      id: "doc-duplicate",
+      section: "manage",
+      label: t["com.myoxus.header.option.duplicate"](),
+      icon: "duplicate",
+      onSelect: ctx.onDuplicate,
+    });
+  }
+
   if (node.kind === "collection" && ctx.onEditCollection) {
     actions.push({
       id: "collection-edit",
@@ -236,7 +294,7 @@ export function resolveNodeActions(
     });
   }
 
-  if (node.kind !== "doc" && ctx.onStartRename && node.canModify !== false) {
+  if (ctx.onStartRename && node.canModify !== false) {
     actions.push({
       id: `${node.kind}-rename`,
       section: "manage",
@@ -253,6 +311,18 @@ export function resolveNodeActions(
       label: t["com.myoxus.rootAppSidebar.organize.delete-from-folder"](),
       icon: "remove-folder",
       onSelect: ctx.onRemoveFromFolder,
+    });
+  }
+
+  if (ctx.onArchive && node.canDelete !== false) {
+    actions.push({
+      id: `${node.kind}-archive`,
+      section: "danger",
+      label: t["com.myoxus.tags.archive.action"](),
+      icon: "archive",
+      danger: true,
+      testId: node.kind === "tag" ? "tag-archive-button" : undefined,
+      onSelect: ctx.onArchive,
     });
   }
 

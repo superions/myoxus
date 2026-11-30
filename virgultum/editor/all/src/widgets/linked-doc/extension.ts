@@ -96,9 +96,9 @@ export class MyoxusLinkedDocWidget extends NativeEditorWidget<RootBlockModel> {
 
   private _closeCurrent(): void {
     const fn = this._teardown;
-    if (!fn) return;
     this._teardown = null;
     this._open$.value = false;
+    if (!fn) return;
     fn();
   }
 
@@ -133,32 +133,57 @@ export class MyoxusLinkedDocWidget extends NativeEditorWidget<RootBlockModel> {
         this._closeCurrent();
       },
     };
-    this._open$.value = true;
-    const releaseHL = highlightDocumentQuery(context);
-    const flags = this.std.store.get(FeatureFlagService);
-    const docked =
-      opts?.mode === "mobile" &&
-      Boolean(flags.getFlag("enable_mobile_linked_doc_menu"));
-    const session = new DocumentPickerSession(
-      context,
-      docked ? "docked" : undefined,
-    );
-    const portal = this.ownerDocument.createElement("div");
-    this.ownerDocument.body.append(portal);
-    const releaseHost = this.std
-      .get(EditorChromeHostIdentifier)
-      .mountDocumentPicker(portal, session);
+    let releaseHL: (() => void) | null = null;
+    let session: DocumentPickerSession | null = null;
+    let portal: HTMLDivElement | null = null;
+    let releaseHost: (() => void) | null = null;
     const release = () => {
-      session.cancel();
-      releaseHost();
-      portal.remove();
-      releaseHL();
+      session?.cancel();
+      releaseHost?.();
+      portal?.remove();
+      releaseHL?.();
     };
-    if (!active) return release();
-    this._teardown = () => {
+    try {
+      this._open$.value = true;
+      releaseHL = highlightDocumentQuery(context);
+      const flags = this.std.store.get(FeatureFlagService);
+      const docked =
+        opts?.mode === "mobile" &&
+        Boolean(flags.getFlag("enable_mobile_linked_doc_menu"));
+      session = new DocumentPickerSession(
+        context,
+        docked ? "docked" : undefined,
+      );
+      if (!active) {
+        release();
+        this._open$.value = false;
+        return;
+      }
+      portal = this.ownerDocument.createElement("div");
+      this.ownerDocument.body.append(portal);
+      releaseHost = this.std
+        .get(EditorChromeHostIdentifier)
+        .mountDocumentPicker(portal, session);
+      if (!active) {
+        release();
+        this._open$.value = false;
+        return;
+      }
+      this._teardown = () => {
+        active = false;
+        release();
+      };
+    } catch (error) {
       active = false;
+      this._teardown = null;
+      this._open$.value = false;
       release();
-    };
+      throw error;
+    } finally {
+      if (!this._teardown) {
+        this._open$.value = false;
+      }
+    }
   }
 }
 

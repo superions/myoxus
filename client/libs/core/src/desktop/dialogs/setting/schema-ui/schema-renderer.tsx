@@ -10,11 +10,12 @@ import {
   MenuItem,
   MenuTrigger,
   RadioGroup,
+  SettingsControlGroup,
   SettingsControlList,
   SettingsRow,
   SettingsSection,
-  SettingsSwitchRow,
   Slider,
+  Switch,
 } from "@myoxus/ui-facade";
 import { useMyoxusTheme } from "@myoxus/ui-facade/provider";
 import type { Color } from "@virgultum/editor/model";
@@ -61,6 +62,7 @@ export type SettingFieldDescriptor =
       readonly description?: ReactNode;
       readonly value: string;
       readonly options: readonly SettingOption[];
+      readonly disabled?: boolean;
       readonly testId?: string;
       readonly onChange: (value: string) => void;
     }
@@ -70,6 +72,7 @@ export type SettingFieldDescriptor =
       readonly label: ReactNode;
       readonly description?: ReactNode;
       readonly current: Color;
+      readonly defaultColor?: Color;
       readonly palette: readonly SwatchEntry[];
       readonly testId?: string;
       readonly onChange: (color: Color) => void;
@@ -83,6 +86,7 @@ export type SettingFieldDescriptor =
       readonly min: number;
       readonly max: number;
       readonly step?: number;
+      readonly disabled?: boolean;
       readonly onChange: (value: number) => void;
     }
   | {
@@ -139,7 +143,11 @@ export function translatePaletteLabel(
   t: ReturnType<typeof useI18n>,
   rawKey: string,
 ): string {
-  const normalized = rawKey.trim().toLowerCase().replace(/\s+/g, "-");
+  const normalized = rawKey
+    .trim()
+    .replace(/([a-z])([A-Z])/g, "$1-$2")
+    .replace(/\s+/g, "-")
+    .toLowerCase();
   const fullKey = `com.myoxus.settings.editorSettings.edgeless.palette.${normalized}`;
   const lookup = (t as unknown as Record<string, (() => string) | undefined>)[
     fullKey
@@ -147,16 +155,29 @@ export function translatePaletteLabel(
   return typeof lookup === "function" ? lookup() : rawKey;
 }
 
-/** Builds a theme-resolved swatch catalog from a Virgultum palette array. */
+/**
+ * Builds a theme-resolved swatch catalog from a Virgultum palette array.
+ * For non-shape-text palettes in dark mode, Virgultum's `Black` token resolves
+ * to white ink and `White` resolves to dark ink, so the visible label flips to
+ * match what the user actually sees.
+ */
 export function buildPaletteEntries(
   palettes: readonly { readonly key: string; readonly value: Color }[],
   scheme: ColorScheme,
+  isShapeText = false,
 ): SwatchEntry[] {
-  return palettes.map(({ key, value }) => ({
-    key,
-    color: value,
-    cssValue: resolveColor(value, scheme),
-  }));
+  return palettes.map(({ key, value }) => {
+    let displayKey = key;
+    if (!isShapeText && scheme === ColorScheme.Dark) {
+      if (key === "Black") displayKey = "White";
+      else if (key === "White") displayKey = "Black";
+    }
+    return {
+      key: displayKey,
+      color: value,
+      cssValue: resolveColor(value, scheme),
+    };
+  });
 }
 
 function ColorSwatchField({
@@ -166,15 +187,23 @@ function ColorSwatchField({
 }) {
   const t = useI18n();
   const scheme = useResolvedColorScheme();
-  const active = field.palette.find((entry) =>
-    sameColorToken(entry.color, field.current),
-  );
+  const resolvedInput = field.current ?? field.defaultColor;
+  const active =
+    field.palette.find((entry) => sameColorToken(entry.color, resolvedInput)) ??
+    (field.defaultColor
+      ? field.palette.find((entry) =>
+          sameColorToken(entry.color, field.defaultColor!),
+        )
+      : undefined) ??
+    field.palette.find(
+      (entry) => entry.cssValue === resolveColor(resolvedInput, scheme),
+    );
   const label = active
     ? translatePaletteLabel(t, active.key)
-    : resolveColor(field.current, scheme);
+    : resolveColor(resolvedInput, scheme);
   const swatchCss = active
     ? active.cssValue
-    : resolveColor(field.current, scheme);
+    : resolveColor(resolvedInput, scheme);
 
   return (
     <SettingsRow name={field.label} desc={field.description}>
@@ -185,7 +214,7 @@ function ColorSwatchField({
               <MenuItem
                 key={entry.key}
                 prefixIcon={<ColorDot color={entry.cssValue} />}
-                selected={sameColorToken(entry.color, field.current)}
+                selected={sameColorToken(entry.color, resolvedInput)}
                 onSelect={() => field.onChange(entry.color)}
               >
                 {translatePaletteLabel(t, entry.key)}
@@ -214,14 +243,18 @@ export function SchemaSettingField({
   switch (field.kind) {
     case "switch":
       return (
-        <SettingsSwitchRow
-          label={field.label}
-          description={field.description}
-          checked={field.checked}
+        <SettingsRow
+          name={field.label}
+          desc={field.description}
           disabled={field.disabled}
-          data-testid={field.testId}
-          onChange={field.onChange}
-        />
+        >
+          <Switch
+            checked={field.checked}
+            disabled={field.disabled}
+            testId={field.testId}
+            onChange={field.onChange}
+          />
+        </SettingsRow>
       );
     case "segmented":
       return (
@@ -239,9 +272,14 @@ export function SchemaSettingField({
       );
     case "select":
       return (
-        <SettingsRow name={field.label} desc={field.description}>
+        <SettingsRow
+          name={field.label}
+          desc={field.description}
+          disabled={field.disabled}
+        >
           <FormSelect
             data-testid={field.testId}
+            disabled={field.disabled}
             value={field.value}
             data={field.options.map((opt) => ({
               value: opt.value,
@@ -257,14 +295,22 @@ export function SchemaSettingField({
       return <ColorSwatchField field={field} />;
     case "slider":
       return (
-        <SettingsRow name={field.label} desc={field.description}>
-          <Slider
-            value={field.value}
-            min={field.min}
-            max={field.max}
-            step={field.step ?? 1}
-            onChange={field.onChange}
-          />
+        <SettingsRow
+          name={field.label}
+          desc={field.description}
+          disabled={field.disabled}
+        >
+          <SettingsControlGroup stretch>
+            <Slider
+              block
+              disabled={field.disabled}
+              value={field.value}
+              min={field.min}
+              max={field.max}
+              step={field.step ?? 1}
+              onChange={field.onChange}
+            />
+          </SettingsControlGroup>
         </SettingsRow>
       );
     case "text":

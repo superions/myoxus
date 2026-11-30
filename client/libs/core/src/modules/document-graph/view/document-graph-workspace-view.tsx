@@ -27,7 +27,6 @@ import { useService } from "@myoxus/infra";
 import {
   EmptyState,
   EmptyStateTitle,
-  Group,
   Loading,
   PageContentRail,
   Stack,
@@ -147,9 +146,16 @@ export function DocumentGraphWorkspaceView() {
         data-myoxus-ui-role="document-graph-content-rail"
       >
         {isLoading ? (
-          <Group justify="center" data-testid="document-graph-loading">
+          <Stack
+            align="center"
+            data-testid="document-graph-loading"
+            flex="1 1 auto"
+            justify="center"
+            mih={0}
+            w="100%"
+          >
             <Loading />
-          </Group>
+          </Stack>
         ) : error ? (
           <EmptyState
             title={

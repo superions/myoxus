@@ -183,6 +183,10 @@
     {
       "module": "invite_link_hash_test",
       "path": "server/crates/api/tests/ops/misc/invite_link_hash_test.rs"
+    },
+    {
+      "module": "mcp_oauth_test",
+      "path": "server/crates/api/tests/mcp/mcp_oauth_test.rs"
     }
   ],
   "server.branding.integration": [

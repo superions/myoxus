@@ -23,6 +23,7 @@ import { type ComponentType, useEffect, useState } from "react";
 import type {
   BaseStructureTreeNodeProps,
   NodeOperation,
+  StructureTreeNodeProps,
 } from "../../tree-model";
 
 export const CROSS_WORKSPACE_RESOURCE_KINDS = {
@@ -70,6 +71,14 @@ const LinkedWorkspaceIcon = ({ className }: { className?: string }) => (
 );
 const rootPath: readonly string[] = [];
 
+type LinkedFolderTreeNodeProps = BaseStructureTreeNodeProps &
+  Partial<
+    Pick<
+      StructureTreeNodeProps,
+      "canDrop" | "dndData" | "dropEffect" | "onDrop" | "reorderable"
+    >
+  >;
+
 export function LinkedFolderNode({
   treeNode: TreeNode,
   workspaceId,
@@ -78,15 +87,25 @@ export function LinkedFolderNode({
   ancestors = rootPath,
   operations,
   linked = true,
+  canDrop,
+  dndData,
+  dropEffect,
+  onDrop,
+  reorderable,
 }: {
-  treeNode: ComponentType<BaseStructureTreeNodeProps>;
+  treeNode: ComponentType<LinkedFolderTreeNodeProps>;
   workspaceId: string;
   folderId: string;
   name?: string;
   ancestors?: readonly string[];
   operations?: NodeOperation[];
   linked?: boolean;
-}) {
+} & Partial<
+  Pick<
+    StructureTreeNodeProps,
+    "canDrop" | "dndData" | "dropEffect" | "onDrop" | "reorderable"
+  >
+>) {
   const service = useService(WorkspaceContentOperationService);
   const navigate = useNavigateHelper();
   const t = useI18n();
@@ -174,6 +193,11 @@ export function LinkedFolderNode({
       setCollapsed={changeCollapsed}
       onClick={cycle ? undefined : () => changeCollapsed(!collapsed)}
       postfix={linked ? <LinkIcon aria-hidden="true" /> : undefined}
+      canDrop={canDrop}
+      dndData={dndData}
+      dropEffect={dropEffect}
+      onDrop={onDrop}
+      reorderable={reorderable}
       childrenPlaceholder={
         folder === undefined
           ? t["com.myoxus.loading"]()

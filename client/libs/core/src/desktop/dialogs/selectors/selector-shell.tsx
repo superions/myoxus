@@ -13,6 +13,8 @@ export interface SelectorShellProps {
   emptyDesc?: ReactNode;
   toolbar?: ReactNode;
   subHeader?: ReactNode;
+  confirmLabel?: ReactNode;
+  listLabel?: string;
   onQuery: (q: string) => void;
   onReset: () => void;
   onCancel?: () => void;
@@ -48,7 +50,7 @@ export function SelectorShell(p: SelectorShellProps) {
           <UI.EmptyState title={p.emptyTitle} description={p.emptyDesc} />
         ) : (
           <UI.Scrollable.Viewport fill scrollbars="y">
-            <UI.SurfaceList>{p.children}</UI.SurfaceList>
+            <UI.SurfaceList label={p.listLabel}>{p.children}</UI.SurfaceList>
           </UI.Scrollable.Viewport>
         )}
       </UI.Stack>
@@ -74,7 +76,7 @@ export function SelectorShell(p: SelectorShellProps) {
             variant="primary"
             onClick={p.onConfirm}
           >
-            {t["Confirm"]()}
+            {p.confirmLabel ?? t["Confirm"]()}
           </UI.Button>
         </UI.DialogFooterActions>
       </UI.DialogFooter>

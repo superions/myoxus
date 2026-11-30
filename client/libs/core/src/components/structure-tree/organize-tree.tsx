@@ -3,8 +3,15 @@
 
 import { useGuard } from "@myoxus/core/components/guard";
 import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
+import {
+  useWorkspaceTagCommands,
+  WorkspaceTagsMenuEditor,
+} from "@myoxus/core/components/tags";
 import { WorkspaceContentOperationMenuItems } from "@myoxus/core/components/workspace-content-operation/menu-items";
-import { CollectionService } from "@myoxus/core/modules/collection";
+import {
+  type Collection,
+  CollectionService,
+} from "@myoxus/core/modules/collection";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { DocsService } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
@@ -15,13 +22,14 @@ import {
   type FolderNode,
   OrganizeService,
 } from "@myoxus/core/modules/organize";
+import { GuardService } from "@myoxus/core/modules/permissions";
 import { WorkspaceServerService } from "@myoxus/core/modules/server";
 import {
   canonicalPublicWorkspaceUrl,
   WorkspaceShareSettingService,
 } from "@myoxus/core/modules/share-setting";
 import { StructureTreeStateService } from "@myoxus/core/modules/structure-tree";
-import { TagService } from "@myoxus/core/modules/tag";
+import { type Tag, TagService } from "@myoxus/core/modules/tag";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import {
   WorkspaceService,
@@ -29,38 +37,55 @@ import {
 } from "@myoxus/core/modules/workspace";
 import { WorkspaceContentOperationService } from "@myoxus/core/modules/workspace-content-operation";
 import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
+import { UserFriendlyError } from "@myoxus/error";
 import { WorkspaceContentResourceKindType } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
+  ArchiveIcon,
   CloudWorkspaceIcon,
   CollectionsIcon,
   DatabaseIcon,
   DeleteIcon,
+  DuplicateIcon,
   EditIcon,
   FavoritedIcon,
   FavoriteIcon,
+  FilterIcon,
   FolderIcon,
   FolderOpenIcon,
   GlobeIcon,
   HomeIcon,
+  InformationIcon,
   LinkIcon,
   OpenInNewIcon,
   PageIcon,
   PlusIcon,
   PlusThickIcon,
   RemoveFolderIcon,
+  SplitViewIcon,
   TagIcon,
   TagsIcon,
 } from "@myoxus/icons/react";
-import { useLiveData, useServiceOptional, useServices } from "@myoxus/infra";
 import {
+  LiveData,
+  useLiveData,
+  useServiceOptional,
+  useServices,
+} from "@myoxus/infra";
+import {
+  type DropTargetDropEvent,
   InlineLink,
   MenuItem,
   MenuSeparator,
   MenuSub,
   notify,
   SidebarNavSectionHeading,
+  StructureTreeActionButton,
   StructureTreeColorIcon,
+  StructureTreeEmptySection,
+  StructureTreeEmptySectionAction,
+  StructureTreeEmptySectionIcon,
+  StructureTreeEmptySectionMessage,
   StructureTreeLoading,
   Tooltip,
   useConfirmModal,
@@ -81,6 +106,7 @@ import {
   applySiblingEdgeDrop,
   canDropOnFolderNode,
   canDropOnOrganizeRoot,
+  canDropOnSiblingNode,
 } from "./tree-dnd";
 import {
   type NodeOperation,
@@ -94,6 +120,7 @@ import {
 import { StructureTreeNode, StructureTreeRoot } from "./tree-row";
 
 const NOOP_COLLAPSE = () => {};
+const EMPTY_TAG_IDS: string[] = [];
 
 const FolderClosedIcon: StructureTreeNodeIcon = ({
   className,
@@ -151,14 +178,37 @@ const resolveRootDropEffect: StructureTreeNodeDropEffect = ({ source }) => {
   return undefined;
 };
 
+const resolveSiblingDropEffect: StructureTreeNodeDropEffect = ({
+  source,
+  treeInstruction,
+}) => {
+  const entity = source.data.entity;
+  if (!entity) return undefined;
+  if (
+    treeInstruction?.type === "reorder-above" ||
+    treeInstruction?.type === "reorder-below" ||
+    treeInstruction?.type === "reparent"
+  ) {
+    return entity.type === "folder" ||
+      source.data.from?.at === "structure-tree:organize:folder-node"
+      ? "move"
+      : "link";
+  }
+  return undefined;
+};
+
 const ACTION_ICONS: Record<TreeActionIconKey, () => React.ReactNode> = {
   page: () => <PageIcon />,
   folder: () => <FolderIcon />,
   "open-tab": () => <OpenInNewIcon />,
+  split: () => <SplitViewIcon />,
+  info: () => <InformationIcon />,
+  duplicate: () => <DuplicateIcon />,
   favorite: () => <FavoriteIcon />,
   favorited: () => <FavoritedIcon />,
   edit: () => <EditIcon />,
   "remove-folder": () => <RemoveFolderIcon />,
+  archive: () => <ArchiveIcon />,
   delete: () => <DeleteIcon />,
 };
 
@@ -254,12 +304,20 @@ function CrossWorkspaceEntryRow({
   nodeType,
   targetWorkspaceId,
   targetId,
+  canOrganize,
+  isRootParent,
+  onUnsupportedDrop,
+  onReparent,
 }: {
   node: FolderNode;
   parentFolder: FolderNode;
   nodeType: string;
   targetWorkspaceId: string;
   targetId: string;
+  canOrganize: boolean;
+  isRootParent: boolean;
+  onUnsupportedDrop: () => void;
+  onReparent?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
 }) {
   const t = useI18n();
   const { workspaceContentOperationService } = useServices({
@@ -328,22 +386,46 @@ function CrossWorkspaceEntryRow({
     ? CROSS_WORKSPACE_ICONS[nodeType]
     : CloudWorkspaceNodeIcon;
 
+  const dndData = useMemo<MyoxusDNDData | undefined>(() => {
+    if (!canOrganize) return undefined;
+    if (
+      nodeType !== "workspace" &&
+      isCrossWorkspaceResourceKind(nodeType) &&
+      node.id
+    ) {
+      return {
+        draggable: {
+          entity: { type: nodeType, id: targetId },
+          from: { at: "structure-tree:organize:folder-node", nodeId: node.id },
+        },
+        dropTarget: { at: `structure-tree:${nodeType}` },
+      };
+    }
+    return {
+      draggable: {},
+      dropTarget: { at: "structure-tree:organize:folder" },
+    };
+  }, [canOrganize, node.id, nodeType, targetId]);
+
   const operations = useMemo<NodeOperation[]>(
-    () => [
-      {
-        index: 100,
-        view: (
-          <MenuItem
-            type="danger"
-            prefixIcon={<RemoveFolderIcon />}
-            onSelect={() => node.delete()}
-          >
-            {t["com.myoxus.rootAppSidebar.organize.delete-from-folder"]()}
-          </MenuItem>
-        ),
-      },
-    ],
-    [node, t],
+    () =>
+      canOrganize
+        ? [
+            {
+              index: 100,
+              view: (
+                <MenuItem
+                  type="danger"
+                  prefixIcon={<RemoveFolderIcon />}
+                  onSelect={() => node.delete()}
+                >
+                  {t["com.myoxus.rootAppSidebar.organize.delete-from-folder"]()}
+                </MenuItem>
+              ),
+            },
+          ]
+        : [],
+    [canOrganize, node, t],
   );
 
   return (
@@ -353,13 +435,74 @@ function CrossWorkspaceEntryRow({
       collapsed
       collapsible={false}
       canAcceptChildDrop={false}
+      reorderable={canOrganize}
+      dndData={dndData}
+      canDrop={(args) =>
+        canOrganize &&
+        canDropOnSiblingNode(parentFolder, args, { isRootParent })
+      }
+      dropEffect={resolveSiblingDropEffect}
       postfix={<LinkIcon aria-hidden="true" />}
       operations={operations}
       onClick={() => void handleOpen()}
       onDrop={(data) => {
-        if (node.id) applySiblingEdgeDrop(parentFolder, node.id, data);
+        if (node.id && canOrganize) {
+          applySiblingEdgeDrop(parentFolder, node.id, data, {
+            isRootParent,
+            onUnsupportedDrop,
+            onReparent,
+          });
+        }
       }}
       data-testid={`structure-tree-cross-workspace-${node.id}`}
+    />
+  );
+}
+
+function LinkedSimpleDocRow({
+  docId,
+  parentPath,
+  extraOperations,
+}: {
+  docId: string;
+  parentPath: string[];
+  extraOperations?: NodeOperation[];
+}) {
+  const { docsService, docDisplayMetaService, globalContextService } =
+    useServices({
+      DocsService,
+      DocDisplayMetaService,
+      GlobalContextService,
+    });
+  const docRecord = useLiveData(docsService.list.doc$(docId));
+  const trashed = useLiveData(docRecord?.trash$);
+  const title = useLiveData(docDisplayMetaService.title$(docId));
+  const DocIcon = useLiveData(docDisplayMetaService.icon$(docId));
+  const RenderedDocIcon = useMemo<StructureTreeNodeIcon>(
+    () =>
+      function LinkedDocTreeNodeIcon({ className }) {
+        return <DocIcon className={className} />;
+      },
+    [DocIcon],
+  );
+  const active =
+    useLiveData(globalContextService.globalContext.docId.$) === docId;
+
+  if (!docRecord || trashed) return null;
+
+  return (
+    <StructureTreeNode
+      name={title}
+      icon={RenderedDocIcon}
+      to={`/${docId}`}
+      active={active}
+      collapsed
+      collapsible={false}
+      canAcceptChildDrop={false}
+      reorderable={false}
+      extractEmojiAsIcon
+      operations={extraOperations}
+      data-structure-path={[...parentPath, `doc-${docId}`].join("/")}
     />
   );
 }
@@ -369,11 +512,19 @@ function OrganizeDocRow({
   node,
   parentFolder,
   parentPath,
+  canOrganize,
+  isRootParent,
+  onUnsupportedDrop,
+  onReparent,
 }: {
   docId: string;
   node: FolderNode;
   parentFolder: FolderNode;
   parentPath: string[];
+  canOrganize: boolean;
+  isRootParent: boolean;
+  onUnsupportedDrop: () => void;
+  onReparent?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
 }) {
   const t = useI18n();
   const {
@@ -389,6 +540,10 @@ function OrganizeDocRow({
     GlobalContextService,
     WorkbenchService,
   });
+  const workspaceService = useServiceOptional(WorkspaceService);
+  const workspaceDialogService = useServiceOptional(WorkspaceDialogService);
+  const tagService = useServiceOptional(TagService);
+  const guardService = useServiceOptional(GuardService);
   const { openConfirmModal } = useConfirmModal();
   const docRecord = useLiveData(docsService.list.doc$(docId));
   const trashed = useLiveData(docRecord?.trash$);
@@ -406,19 +561,105 @@ function OrganizeDocRow({
   const isFavorite = useLiveData(
     favoriteService.favoriteList.isFavorite$("doc", docId),
   );
+  const canUpdate = useGuard("Doc_Update", docId);
   const canTrash = useGuard("Doc_Trash", docId);
+  const [renaming, setRenaming] = useState(false);
+
+  const selectedTagIds =
+    useLiveData(
+      useMemo(
+        () => (tagService ? tagService.tagList.tagIdsByPageId$(docId) : null),
+        [docId, tagService],
+      ),
+    ) ?? EMPTY_TAG_IDS;
+  const assignmentState = useLiveData(
+    useMemo(
+      () => (tagService ? tagService.tagList.assignmentState$(docId) : null),
+      [docId, tagService],
+    ),
+  );
 
   const dndData = useMemo<MyoxusDNDData>(
     () => ({
-      draggable: {
-        entity: { type: "doc", id: docId },
-        from: node.id
-          ? { at: "structure-tree:organize:folder-node", nodeId: node.id }
-          : undefined,
-      },
+      draggable: canOrganize
+        ? {
+            entity: { type: "doc", id: docId },
+            from: node.id
+              ? { at: "structure-tree:organize:folder-node", nodeId: node.id }
+              : undefined,
+          }
+        : {},
       dropTarget: { at: "structure-tree:doc" },
     }),
-    [docId, node.id],
+    [canOrganize, docId, node.id],
+  );
+
+  const handleDuplicate = useCallback(async () => {
+    try {
+      const newPageId = await docsService.duplicate(docId);
+      workbenchService.workbench.openDoc(newPageId);
+    } catch {
+      notify.error({
+        title: t["com.myoxus.common.operation-failed"](),
+      });
+    }
+  }, [docId, docsService, t, workbenchService]);
+
+  const handleMoveToTrash = useCallback(async () => {
+    try {
+      const workspace = workspaceService?.workspace;
+      if (workspace?.engine?.doc?.updateAndWaitForSaved) {
+        await workspace.engine.doc.updateAndWaitForSaved(workspace.id, () => {
+          docsService.moveManyToTrash([docId]);
+        });
+      } else {
+        docRecord?.moveToTrash();
+      }
+      notify({ title: t["com.myoxus.toastMessage.movedTrash"]() });
+    } catch (error) {
+      notify.error(UserFriendlyError.fromAny(error));
+    }
+  }, [docId, docRecord, docsService, t, workspaceService]);
+
+  const handleDrop = useCallback(
+    async (data: DropTargetDropEvent<MyoxusDNDData>) => {
+      if (data.treeInstruction?.type === "make-child") {
+        const entity = data.source.data.entity;
+        if (entity?.type === "doc") {
+          const allowed = guardService
+            ? await guardService.can("Doc_Update", docId)
+            : canUpdate;
+          if (!allowed) {
+            notify({ title: t["com.myoxus.no-permission"]() });
+            return;
+          }
+          await docsService.addLinkedDoc(docId, entity.id);
+        } else {
+          notify({ title: t["com.myoxus.rootAppSidebar.doc.link-doc-only"]() });
+        }
+        return;
+      }
+      if (node.id && canOrganize) {
+        applySiblingEdgeDrop(parentFolder, node.id, data, {
+          isRootParent,
+          onUnsupportedDrop,
+          onReparent,
+        });
+      }
+    },
+    [
+      canOrganize,
+      canUpdate,
+      docId,
+      docsService,
+      guardService,
+      isRootParent,
+      node.id,
+      onReparent,
+      onUnsupportedDrop,
+      parentFolder,
+      t,
+    ],
   );
 
   const operations = useMemo<NodeOperation[]>(() => {
@@ -429,14 +670,23 @@ function OrganizeDocRow({
       folderNode: node,
       inFolder: true,
       isFavorite: Boolean(isFavorite),
+      canModify: canUpdate,
       canDelete: canTrash,
     };
     const items = resolveNodeActions(descriptor, {
       t,
       onOpenNewTab: () =>
         workbenchService.workbench.openDoc(docId, { at: "new-tab" }),
+      onOpenSplitView: BUILD_CONFIG.isElectron
+        ? () => workbenchService.workbench.openDoc(docId, { at: "beside" })
+        : undefined,
+      onPageInfo: workspaceDialogService
+        ? () => workspaceDialogService.open("doc-info", { docId })
+        : undefined,
+      onDuplicate: () => void handleDuplicate(),
+      onStartRename: canUpdate ? () => setRenaming(true) : undefined,
       onToggleFavorite: () => favoriteService.favoriteList.toggle("doc", docId),
-      onRemoveFromFolder: () => node.delete(),
+      onRemoveFromFolder: canOrganize ? () => node.delete() : undefined,
       onDelete: () => {
         openConfirmModal({
           title: t["com.myoxus.moveToTrash.confirmModal.title"](),
@@ -446,42 +696,70 @@ function OrganizeDocRow({
           confirmText: t["com.myoxus.moveToTrash.confirmModal.confirm"](),
           cancelText: t["com.myoxus.moveToTrash.confirmModal.cancel"](),
           confirmButtonOptions: { variant: "error" as const },
-          onConfirm: () => {
-            docRecord?.moveToTrash();
-          },
+          onConfirm: () => handleMoveToTrash(),
         });
       },
     });
+    const addTagsSubmenu = tagService ? (
+      <MenuSub
+        subContentOptions={{ panelWidth: "large" }}
+        triggerOptions={{
+          "data-testid": "structure-tree-doc-add-tags",
+          disabled: !canUpdate,
+          prefixIcon: <TagsIcon />,
+        }}
+        items={
+          <WorkspaceTagsMenuEditor
+            assignmentState={assignmentState ?? undefined}
+            commit={(nextIds) => tagService.tagList.setPageTags(docId, nextIds)}
+            selectedTags={selectedTagIds}
+            tagMode="inline-tag"
+          />
+        }
+      >
+        {t["com.myoxus.rootAppSidebar.organize.folder.add-tags"]()}
+      </MenuSub>
+    ) : null;
     return [
       {
         index: 0,
         view: renderGroupedActionMenu(
           items,
-          <WorkspaceContentOperationMenuItems
-            selection={{
-              type: "resources",
-              resources: [
-                {
-                  id: docId,
-                  kind: WorkspaceContentResourceKindType.Document,
-                },
-              ],
-            }}
-          />,
+          <>
+            {addTagsSubmenu}
+            <WorkspaceContentOperationMenuItems
+              selection={{
+                type: "resources",
+                resources: [
+                  {
+                    id: docId,
+                    kind: WorkspaceContentResourceKindType.Document,
+                  },
+                ],
+              }}
+            />
+          </>,
         ),
       },
     ];
   }, [
+    assignmentState,
+    canOrganize,
     canTrash,
+    canUpdate,
     docId,
-    docRecord,
     favoriteService,
+    handleDuplicate,
+    handleMoveToTrash,
     isFavorite,
     node,
     openConfirmModal,
+    selectedTagIds,
     t,
+    tagService,
     title,
     workbenchService,
+    workspaceDialogService,
   ]);
 
   if (!docRecord || trashed) return null;
@@ -494,16 +772,89 @@ function OrganizeDocRow({
       active={active}
       collapsed
       collapsible={false}
-      canAcceptChildDrop={false}
+      canAcceptChildDrop
+      reorderable={canOrganize}
       extractEmojiAsIcon
+      renameable={canUpdate}
+      renaming={renaming}
+      setRenaming={setRenaming}
+      onRename={(next) => void docsService.changeDocTitle(docId, next)}
+      explorerIconConfig={{ where: "doc", id: docId }}
       dndData={dndData}
-      operations={operations}
-      onDrop={(data) => {
-        if (node.id) applySiblingEdgeDrop(parentFolder, node.id, data);
+      canDrop={(args) => {
+        if (args.treeInstruction?.type === "make-child") {
+          return args.source.data.entity?.type === "doc";
+        }
+        return (
+          canOrganize &&
+          canDropOnSiblingNode(parentFolder, args, { isRootParent })
+        );
       }}
+      dropEffect={(args) => {
+        if (args.treeInstruction?.type === "make-child") {
+          return args.source.data.entity?.type === "doc" ? "link" : undefined;
+        }
+        return resolveSiblingDropEffect(args);
+      }}
+      operations={operations}
+      onDrop={(data) => void handleDrop(data)}
       data-testid={`structure-tree-doc-${docId}`}
       data-structure-path={[...parentPath, `doc-${docId}`].join("/")}
     />
+  );
+}
+
+function OrganizeCollectionDocs({
+  collection,
+  parentPath,
+}: {
+  collection: Collection;
+  parentPath: string[];
+}) {
+  const t = useI18n();
+  const { collectionService } = useServices({ CollectionService });
+  const docIds = useLiveData(
+    useMemo(() => LiveData.from(collection.watch(), []), [collection]),
+  );
+  const allowList = useLiveData(collection.allowList$);
+  const allowSet = useMemo(() => new Set(allowList), [allowList]);
+
+  return (
+    <>
+      {docIds.map((docId) => (
+        <LinkedSimpleDocRow
+          key={docId}
+          docId={docId}
+          parentPath={parentPath}
+          extraOperations={
+            allowSet.has(docId)
+              ? [
+                  {
+                    index: 90,
+                    view: (
+                      <MenuItem
+                        prefixIcon={<FilterIcon />}
+                        onSelect={() => {
+                          collectionService.removeDocFromCollection(
+                            collection.id,
+                            docId,
+                          );
+                          notify({
+                            title:
+                              t["com.myoxus.collection.removePage.success"](),
+                          });
+                        }}
+                      >
+                        {t["Remove special filter"]()}
+                      </MenuItem>
+                    ),
+                  },
+                ]
+              : undefined
+          }
+        />
+      ))}
+    </>
   );
 }
 
@@ -512,38 +863,88 @@ function OrganizeCollectionRow({
   node,
   parentFolder,
   parentPath,
+  canOrganize,
+  isRootParent,
+  onUnsupportedDrop,
+  onReparent,
 }: {
   collectionId: string;
   node: FolderNode;
   parentFolder: FolderNode;
   parentPath: string[];
+  canOrganize: boolean;
+  isRootParent: boolean;
+  onUnsupportedDrop: () => void;
+  onReparent?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
 }) {
   const t = useI18n();
-  const { collectionService, favoriteService, workspaceDialogService } =
-    useServices({
-      CollectionService,
-      FavoriteService,
-      WorkspaceDialogService,
-    });
+  const {
+    collectionService,
+    docsService,
+    favoriteService,
+    globalContextService,
+    workbenchService,
+    workspaceDialogService,
+  } = useServices({
+    CollectionService,
+    DocsService,
+    FavoriteService,
+    GlobalContextService,
+    WorkbenchService,
+    WorkspaceDialogService,
+  });
   const { openConfirmModal } = useConfirmModal();
   const collection = useLiveData(collectionService.collection$(collectionId));
   const name = useLiveData(collection?.name$) ?? "";
   const isFavorite = useLiveData(
     favoriteService.favoriteList.isFavorite$("collection", collectionId),
   );
+  const active =
+    useLiveData(globalContextService.globalContext.collectionId.$) ===
+    collectionId;
+  const path = useMemo(
+    () => [...parentPath, `collection-${collectionId}`],
+    [collectionId, parentPath],
+  );
+  const [collapsed, setCollapsed] = useTreeCollapsed(path);
   const [renaming, setRenaming] = useState(false);
+
+  const handleCreateNewDoc = useCallback(() => {
+    openConfirmModal({
+      title: t["com.myoxus.collection.add-doc.confirm.title"](),
+      description: t["com.myoxus.collection.add-doc.confirm.description"](),
+      confirmText: t["Confirm"](),
+      cancelText: t["Cancel"](),
+      onConfirm: () => {
+        const newDoc = docsService.createDoc();
+        collectionService.addDocToCollection(collectionId, newDoc.id);
+        setCollapsed(false);
+        workbenchService.workbench.openDoc(newDoc.id);
+      },
+    });
+  }, [
+    collectionId,
+    collectionService,
+    docsService,
+    openConfirmModal,
+    setCollapsed,
+    t,
+    workbenchService,
+  ]);
 
   const dndData = useMemo<MyoxusDNDData>(
     () => ({
-      draggable: {
-        entity: { type: "collection", id: collectionId },
-        from: node.id
-          ? { at: "structure-tree:organize:folder-node", nodeId: node.id }
-          : undefined,
-      },
-      dropTarget: { at: "structure-tree:doc" },
+      draggable: canOrganize
+        ? {
+            entity: { type: "collection", id: collectionId },
+            from: node.id
+              ? { at: "structure-tree:organize:folder-node", nodeId: node.id }
+              : undefined,
+          }
+        : {},
+      dropTarget: { at: "structure-tree:collection" },
     }),
-    [collectionId, node.id],
+    [canOrganize, collectionId, node.id],
   );
 
   const operations = useMemo<NodeOperation[]>(() => {
@@ -558,12 +959,23 @@ function OrganizeCollectionRow({
       },
       {
         t,
+        onCreateDoc: handleCreateNewDoc,
+        onOpenNewTab: () =>
+          workbenchService.workbench.openCollection(collectionId, {
+            at: "new-tab",
+          }),
+        onOpenSplitView: BUILD_CONFIG.isElectron
+          ? () =>
+              workbenchService.workbench.openCollection(collectionId, {
+                at: "beside",
+              })
+          : undefined,
         onStartRename: () => setRenaming(true),
         onEditCollection: () =>
           workspaceDialogService.open("collection-editor", { collectionId }),
         onToggleFavorite: () =>
           favoriteService.favoriteList.toggle("collection", collectionId),
-        onRemoveFromFolder: () => node.delete(),
+        onRemoveFromFolder: canOrganize ? () => node.delete() : undefined,
         onDelete: () =>
           openConfirmModal({
             title: t["Delete"](),
@@ -576,16 +988,40 @@ function OrganizeCollectionRow({
           }),
       },
     );
-    return [{ index: 0, view: renderGroupedActionMenu(items) }];
+    return [
+      {
+        index: -1,
+        inline: true,
+        view: (
+          <StructureTreeActionButton
+            data-testid="collection-add-doc-button"
+            tooltip={t[
+              "com.myoxus.rootAppSidebar.explorer.collection-add-tooltip"
+            ]()}
+            onClick={(ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              handleCreateNewDoc();
+            }}
+          >
+            <PlusIcon />
+          </StructureTreeActionButton>
+        ),
+      },
+      { index: 0, view: renderGroupedActionMenu(items) },
+    ];
   }, [
+    canOrganize,
     collectionId,
     collectionService,
     favoriteService,
+    handleCreateNewDoc,
     isFavorite,
     name,
     node,
     openConfirmModal,
     t,
+    workbenchService,
     workspaceDialogService,
   ]);
 
@@ -598,9 +1034,12 @@ function OrganizeCollectionRow({
       name={name || t["Untitled"]()}
       icon={CollectionNodeIcon}
       to={target}
-      collapsed
-      collapsible={false}
-      canAcceptChildDrop={false}
+      active={active}
+      collapsed={collapsed}
+      collapsible
+      setCollapsed={setCollapsed}
+      canAcceptChildDrop
+      reorderable={canOrganize}
       renameable
       renaming={renaming}
       setRenaming={setRenaming}
@@ -608,16 +1047,71 @@ function OrganizeCollectionRow({
         collectionService.updateCollection(collectionId, { name: next })
       }
       explorerIconConfig={{ where: "collection", id: collectionId }}
+      childrenPlaceholder={t["com.myoxus.collection.emptyCollection"]()}
       dndData={dndData}
+      canDrop={(args) => {
+        if (args.treeInstruction?.type === "make-child") {
+          return args.source.data.entity?.type === "doc";
+        }
+        return (
+          canOrganize &&
+          canDropOnSiblingNode(parentFolder, args, { isRootParent })
+        );
+      }}
+      dropEffect={(args) => {
+        if (args.treeInstruction?.type === "make-child") {
+          return args.source.data.entity?.type === "doc" ? "link" : undefined;
+        }
+        return resolveSiblingDropEffect(args);
+      }}
       operations={operations}
       onDrop={(data) => {
-        if (node.id) applySiblingEdgeDrop(parentFolder, node.id, data);
+        if (data.treeInstruction?.type === "make-child") {
+          const entity = data.source.data.entity;
+          if (entity?.type === "doc") {
+            if (collection.allowList$.value.includes(entity.id)) {
+              notify({
+                title: t["com.myoxus.collection.addPage.alreadyExists"](),
+              });
+            } else {
+              collectionService.addDocToCollection(collectionId, entity.id);
+              setCollapsed(false);
+            }
+          }
+          return;
+        }
+        if (node.id && canOrganize) {
+          applySiblingEdgeDrop(parentFolder, node.id, data, {
+            isRootParent,
+            onUnsupportedDrop,
+            onReparent,
+          });
+        }
       }}
       data-testid={`structure-tree-collection-${collectionId}`}
-      data-structure-path={[...parentPath, `collection-${collectionId}`].join(
-        "/",
-      )}
-    />
+      data-structure-path={path.join("/")}
+    >
+      {!collapsed ? (
+        <OrganizeCollectionDocs collection={collection} parentPath={path} />
+      ) : null}
+    </StructureTreeNode>
+  );
+}
+
+function OrganizeTagDocs({
+  tag,
+  parentPath,
+}: {
+  tag: Tag;
+  parentPath: string[];
+}) {
+  const pageIds = useLiveData(tag.pageIds$);
+  return (
+    <>
+      {pageIds.map((docId) => (
+        <LinkedSimpleDocRow key={docId} docId={docId} parentPath={parentPath} />
+      ))}
+    </>
   );
 }
 
@@ -626,24 +1120,52 @@ function OrganizeTagRow({
   node,
   parentFolder,
   parentPath,
+  canOrganize,
+  isRootParent,
+  onUnsupportedDrop,
+  onReparent,
 }: {
   tagId: string;
   node: FolderNode;
   parentFolder: FolderNode;
   parentPath: string[];
+  canOrganize: boolean;
+  isRootParent: boolean;
+  onUnsupportedDrop: () => void;
+  onReparent?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
 }) {
   const t = useI18n();
-  const { tagService, favoriteService } = useServices({
-    TagService,
+  const {
+    docsService,
+    favoriteService,
+    globalContextService,
+    tagService,
+    workbenchService,
+  } = useServices({
+    DocsService,
     FavoriteService,
+    GlobalContextService,
+    TagService,
+    WorkbenchService,
   });
-  const { openConfirmModal } = useConfirmModal();
+  const tagCommands = useWorkspaceTagCommands();
   const tag = useLiveData(tagService.tagList.tagByTagId$(tagId));
   const name = useLiveData(tag?.value$) ?? "";
   const color = useLiveData(tag?.color$);
+  const tagArchived = useLiveData(tag?.archived$) ?? false;
+  const catalogState = useLiveData(tagService.tagList.catalogState$);
+  const writable = catalogState.status === "ready" && !tagArchived;
+  const canDeleteTag = useGuard("Workspace_Properties_Delete");
   const isFavorite = useLiveData(
     favoriteService.favoriteList.isFavorite$("tag", tagId),
   );
+  const active =
+    useLiveData(globalContextService.globalContext.tagId.$) === tagId;
+  const path = useMemo(
+    () => [...parentPath, `tag-${tagId}`],
+    [parentPath, tagId],
+  );
+  const [collapsed, setCollapsed] = useTreeCollapsed(path);
   const [renaming, setRenaming] = useState(false);
 
   const TagDotIcon = useMemo<StructureTreeNodeIcon>(
@@ -654,17 +1176,31 @@ function OrganizeTagRow({
     [color],
   );
 
+  const handleCreateDocInTag = useCallback(async () => {
+    if (!writable || !tag) return;
+    const newDoc = docsService.createDoc();
+    try {
+      await tag.tag(newDoc.id);
+      setCollapsed(false);
+    } catch (error) {
+      tagCommands.reportError(error);
+    }
+    workbenchService.workbench.openDoc(newDoc.id);
+  }, [docsService, setCollapsed, tag, tagCommands, workbenchService, writable]);
+
   const dndData = useMemo<MyoxusDNDData>(
     () => ({
-      draggable: {
-        entity: { type: "tag", id: tagId },
-        from: node.id
-          ? { at: "structure-tree:organize:folder-node", nodeId: node.id }
-          : undefined,
-      },
+      draggable: canOrganize
+        ? {
+            entity: { type: "tag", id: tagId },
+            from: node.id
+              ? { at: "structure-tree:organize:folder-node", nodeId: node.id }
+              : undefined,
+          }
+        : {},
       dropTarget: { at: "structure-tree:tag" },
     }),
-    [node.id, tagId],
+    [canOrganize, node.id, tagId],
   );
 
   const operations = useMemo<NodeOperation[]>(() => {
@@ -676,35 +1212,74 @@ function OrganizeTagRow({
         folderNode: node,
         inFolder: true,
         isFavorite: Boolean(isFavorite),
+        canModify: writable,
+        canDelete: writable && canDeleteTag,
       },
       {
         t,
-        onStartRename: () => setRenaming(true),
+        onOpenNewTab: () =>
+          workbenchService.workbench.openTag(tagId, { at: "new-tab" }),
+        onOpenSplitView: BUILD_CONFIG.isElectron
+          ? () => workbenchService.workbench.openTag(tagId, { at: "beside" })
+          : undefined,
+        onStartRename: writable ? () => setRenaming(true) : undefined,
         onToggleFavorite: () =>
           favoriteService.favoriteList.toggle("tag", tagId),
-        onRemoveFromFolder: () => node.delete(),
-        onDelete: () =>
-          openConfirmModal({
-            title: t["Delete"](),
-            confirmText: t["Delete"](),
-            cancelText: t["Cancel"](),
-            confirmButtonOptions: { variant: "error" as const },
-            onConfirm: () => {
-              tagService.tagList.deleteTagPermanently(tagId);
-            },
-          }),
+        onRemoveFromFolder: canOrganize ? () => node.delete() : undefined,
+        onArchive:
+          writable && canDeleteTag
+            ? () => void tagCommands.archiveTags([tagId])
+            : undefined,
       },
     );
-    return [{ index: 0, view: renderGroupedActionMenu(items) }];
+    const list: NodeOperation[] = [];
+    if (writable) {
+      list.push({
+        index: -1,
+        inline: true,
+        view: (
+          <StructureTreeActionButton
+            data-testid="tag-add-doc-button"
+            tooltip={t["com.myoxus.rootAppSidebar.explorer.tag-add-tooltip"]()}
+            onClick={(ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              void handleCreateDocInTag();
+            }}
+          >
+            <PlusIcon />
+          </StructureTreeActionButton>
+        ),
+      });
+    }
+    list.push({
+      index: 0,
+      view: renderGroupedActionMenu(
+        items,
+        <WorkspaceContentOperationMenuItems
+          selection={{
+            type: "resources",
+            resources: [
+              { id: tagId, kind: WorkspaceContentResourceKindType.Tag },
+            ],
+          }}
+        />,
+      ),
+    });
+    return list;
   }, [
+    canDeleteTag,
+    canOrganize,
     favoriteService,
+    handleCreateDocInTag,
     isFavorite,
     name,
     node,
-    openConfirmModal,
     t,
+    tagCommands,
     tagId,
-    tagService,
+    workbenchService,
+    writable,
   ]);
 
   if (!tag) return null;
@@ -714,22 +1289,64 @@ function OrganizeTagRow({
       name={name || t["Untitled"]()}
       icon={TagDotIcon}
       to={`/tag/${tagId}`}
-      collapsed
-      collapsible={false}
-      canAcceptChildDrop={false}
-      renameable
+      active={active}
+      collapsed={collapsed}
+      collapsible
+      setCollapsed={setCollapsed}
+      canAcceptChildDrop={writable}
+      reorderable={canOrganize}
+      renameable={writable}
       renaming={renaming}
       setRenaming={setRenaming}
-      onRename={(next) => tag.rename(next)}
+      onRename={(next) => void tagCommands.renameTag(tagId, next)}
       explorerIconConfig={{ where: "tag", id: tagId }}
+      childrenPlaceholder={t["com.myoxus.rootAppSidebar.tags.no-doc"]()}
       dndData={dndData}
+      canDrop={(args) => {
+        if (args.treeInstruction?.type === "make-child") {
+          return writable && args.source.data.entity?.type === "doc";
+        }
+        return (
+          canOrganize &&
+          canDropOnSiblingNode(parentFolder, args, { isRootParent })
+        );
+      }}
+      dropEffect={(args) => {
+        if (args.treeInstruction?.type === "make-child") {
+          return writable && args.source.data.entity?.type === "doc"
+            ? "link"
+            : undefined;
+        }
+        return resolveSiblingDropEffect(args);
+      }}
       operations={operations}
       onDrop={(data) => {
-        if (node.id) applySiblingEdgeDrop(parentFolder, node.id, data);
+        if (data.treeInstruction?.type === "make-child") {
+          const entity = data.source.data.entity;
+          if (entity?.type === "doc") {
+            if (!writable) return;
+            void tag
+              .tag(entity.id)
+              .then(() => setCollapsed(false))
+              .catch((err) => tagCommands.reportError(err));
+          } else {
+            notify({ title: t["com.myoxus.rootAppSidebar.tag.doc-only"]() });
+          }
+          return;
+        }
+        if (node.id && canOrganize) {
+          applySiblingEdgeDrop(parentFolder, node.id, data, {
+            isRootParent,
+            onUnsupportedDrop,
+            onReparent,
+          });
+        }
       }}
       data-testid={`structure-tree-tag-${tagId}`}
-      data-structure-path={[...parentPath, `tag-${tagId}`].join("/")}
-    />
+      data-structure-path={path.join("/")}
+    >
+      {!collapsed ? <OrganizeTagDocs tag={tag} parentPath={path} /> : null}
+    </StructureTreeNode>
   );
 }
 
@@ -739,12 +1356,20 @@ function OrganizeFolderBranch({
   parentPath,
   initialRenamingId,
   onClearInitialRenaming,
+  canOrganize,
+  isRootParent,
+  onUnsupportedDrop,
+  onReparent,
 }: {
   folder: FolderNode;
   parentFolder: FolderNode;
   parentPath: string[];
   initialRenamingId: string | null;
   onClearInitialRenaming: () => void;
+  canOrganize: boolean;
+  isRootParent: boolean;
+  onUnsupportedDrop: () => void;
+  onReparent?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
 }) {
   const t = useI18n();
   const { favoriteService } = useServices({ FavoriteService });
@@ -797,7 +1422,7 @@ function OrganizeFolderBranch({
 
   const handleSyncFolderLinks = useCallback(
     (kind: "doc" | "collection" | "tag") => {
-      if (!workspaceDialogService) return;
+      if (!workspaceDialogService || !canOrganize) return;
       const existingIds = children
         .filter((child) => child.type$.value === kind)
         .map((child) => child.data$.value)
@@ -839,18 +1464,23 @@ function OrganizeFolderBranch({
         },
       );
     },
-    [children, folder, setCollapsed, workspaceDialogService],
+    [canOrganize, children, folder, setCollapsed, workspaceDialogService],
   );
 
   const dndData = useMemo<MyoxusDNDData>(
     () => ({
-      draggable: {
-        entity: { type: "folder", id: folderId },
-        from: { at: "structure-tree:organize:folder-node", nodeId: folderId },
-      },
+      draggable: canOrganize
+        ? {
+            entity: { type: "folder", id: folderId },
+            from: {
+              at: "structure-tree:organize:folder-node",
+              nodeId: folderId,
+            },
+          }
+        : {},
       dropTarget: { at: "structure-tree:organize:folder" },
     }),
-    [folderId],
+    [canOrganize, folderId],
   );
 
   const resolveFolderDropEffect = useCallback<StructureTreeNodeDropEffect>(
@@ -859,7 +1489,8 @@ function OrganizeFolderBranch({
       if (!entity) return undefined;
       if (
         treeInstruction?.type === "reorder-above" ||
-        treeInstruction?.type === "reorder-below"
+        treeInstruction?.type === "reorder-below" ||
+        treeInstruction?.type === "reparent"
       ) {
         return entity.type === "folder" ||
           source.data.from?.at === "structure-tree:organize:folder-node"
@@ -879,6 +1510,28 @@ function OrganizeFolderBranch({
     [folder],
   );
 
+  const handleFolderDrop = useCallback(
+    (data: DropTargetDropEvent<MyoxusDNDData>) => {
+      if (!canOrganize) return;
+      applyFolderDrop(folder, data, {
+        parentFolder,
+        isRootParent,
+        onExpand: () => setCollapsed(false),
+        onUnsupportedDrop,
+        onReparent,
+      });
+    },
+    [
+      canOrganize,
+      folder,
+      isRootParent,
+      onReparent,
+      onUnsupportedDrop,
+      parentFolder,
+      setCollapsed,
+    ],
+  );
+
   const operations = useMemo<NodeOperation[]>(() => {
     const items = resolveNodeActions(
       {
@@ -887,62 +1540,78 @@ function OrganizeFolderBranch({
         name,
         folderNode: folder,
         isFavorite: Boolean(isFavorite),
+        canModify: canOrganize,
+        canDelete: canOrganize,
       },
       {
         t,
-        onCreateDoc: () => {
-          setCollapsed(false);
-          createPageInFolder(folder);
-        },
-        onCreateSubfolder: () => {
-          setCollapsed(false);
-          const created = folder.createFolder(
-            t["com.myoxus.rootAppSidebar.organize.new-folders"](),
-            folder.indexAt("before"),
-          );
-          if (typeof created === "string") setNewSubfolderId(created);
-        },
-        onAddDocs: workspaceDialogService
-          ? () => handleSyncFolderLinks("doc")
+        onCreateDoc: canOrganize
+          ? () => {
+              setCollapsed(false);
+              createPageInFolder(folder);
+            }
           : undefined,
-        onStartRename: () => setRenaming(true),
+        onCreateSubfolder: canOrganize
+          ? () => {
+              setCollapsed(false);
+              const created = folder.createFolder(
+                t["com.myoxus.rootAppSidebar.organize.new-folders"](),
+                folder.indexAt("before"),
+              );
+              if (typeof created === "string") setNewSubfolderId(created);
+            }
+          : undefined,
+        onAddDocs:
+          canOrganize && workspaceDialogService
+            ? () => handleSyncFolderLinks("doc")
+            : undefined,
+        onStartRename: canOrganize ? () => setRenaming(true) : undefined,
         onToggleFavorite: () =>
           favoriteService.favoriteList.toggle("folder", folderId),
-        onDelete: () => {
-          folder.delete();
-          notify({
-            title: t["com.myoxus.rootAppSidebar.organize.delete.notify-title"]({
-              name,
-            }),
-            message:
-              t["com.myoxus.rootAppSidebar.organize.delete.notify-message"](),
-          });
-        },
+        onDelete: canOrganize
+          ? () => {
+              folder.delete();
+              notify({
+                title: t[
+                  "com.myoxus.rootAppSidebar.organize.delete.notify-title"
+                ]({
+                  name,
+                }),
+                message:
+                  t[
+                    "com.myoxus.rootAppSidebar.organize.delete.notify-message"
+                  ](),
+              });
+            }
+          : undefined,
       },
     );
-    const addOthersMenu = workspaceDialogService ? (
-      <MenuSub
-        triggerOptions={{ prefixIcon: <PlusThickIcon /> }}
-        items={
-          <>
-            <MenuItem
-              prefixIcon={<TagsIcon />}
-              onSelect={() => handleSyncFolderLinks("tag")}
-            >
-              {t["com.myoxus.rootAppSidebar.organize.folder.add-tags"]()}
-            </MenuItem>
-            <MenuItem
-              prefixIcon={<CollectionsIcon />}
-              onSelect={() => handleSyncFolderLinks("collection")}
-            >
-              {t["com.myoxus.rootAppSidebar.organize.folder.add-collections"]()}
-            </MenuItem>
-          </>
-        }
-      >
-        {t["com.myoxus.rootAppSidebar.organize.folder.add-others"]()}
-      </MenuSub>
-    ) : null;
+    const addOthersMenu =
+      canOrganize && workspaceDialogService ? (
+        <MenuSub
+          triggerOptions={{ prefixIcon: <PlusThickIcon /> }}
+          items={
+            <>
+              <MenuItem
+                prefixIcon={<TagsIcon />}
+                onSelect={() => handleSyncFolderLinks("tag")}
+              >
+                {t["com.myoxus.rootAppSidebar.organize.folder.add-tags"]()}
+              </MenuItem>
+              <MenuItem
+                prefixIcon={<CollectionsIcon />}
+                onSelect={() => handleSyncFolderLinks("collection")}
+              >
+                {t[
+                  "com.myoxus.rootAppSidebar.organize.folder.add-collections"
+                ]()}
+              </MenuItem>
+            </>
+          }
+        >
+          {t["com.myoxus.rootAppSidebar.organize.folder.add-others"]()}
+        </MenuSub>
+      ) : null;
     return [
       {
         index: 0,
@@ -956,6 +1625,7 @@ function OrganizeFolderBranch({
       },
     ];
   }, [
+    canOrganize,
     createPageInFolder,
     favoriteService,
     folder,
@@ -979,10 +1649,11 @@ function OrganizeFolderBranch({
       active={active}
       collapsed={!hasChildren || collapsed}
       collapsible={hasChildren}
-      canAcceptChildDrop
+      canAcceptChildDrop={canOrganize}
+      reorderable={canOrganize}
       setCollapsed={handleSetCollapsed}
       extractEmojiAsIcon
-      renameable
+      renameable={canOrganize}
       renaming={renaming}
       setRenaming={handleSetRenaming}
       onRename={(next) => {
@@ -991,14 +1662,11 @@ function OrganizeFolderBranch({
       }}
       explorerIconConfig={{ where: "folder", id: folderId }}
       dndData={dndData}
-      canDrop={(args) => canDropOnFolderNode(folder, args)}
-      dropEffect={resolveFolderDropEffect}
-      onDrop={(data) =>
-        applyFolderDrop(folder, data, {
-          parentFolder,
-          onExpand: () => setCollapsed(false),
-        })
+      canDrop={(args) =>
+        canOrganize && canDropOnFolderNode(folder, args, { isRootParent })
       }
+      dropEffect={resolveFolderDropEffect}
+      onDrop={handleFolderDrop}
       operations={operations}
       data-testid={`structure-tree-folder-${folderId}`}
       data-structure-path={path.join("/")}
@@ -1009,6 +1677,10 @@ function OrganizeFolderBranch({
           node={child}
           parentFolder={folder}
           parentPath={path}
+          canOrganize={canOrganize}
+          isRootParent={false}
+          onUnsupportedDrop={onUnsupportedDrop}
+          onReparent={handleFolderDrop}
           initialRenamingId={newSubfolderId}
           onClearInitialRenaming={() => setNewSubfolderId(null)}
         />
@@ -1021,12 +1693,20 @@ function OrganizeChildDispatcher({
   node,
   parentFolder,
   parentPath,
+  canOrganize,
+  isRootParent,
+  onUnsupportedDrop,
+  onReparent,
   initialRenamingId,
   onClearInitialRenaming,
 }: {
   node: FolderNode;
   parentFolder: FolderNode;
   parentPath: string[];
+  canOrganize: boolean;
+  isRootParent: boolean;
+  onUnsupportedDrop: () => void;
+  onReparent?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
   initialRenamingId: string | null;
   onClearInitialRenaming: () => void;
 }) {
@@ -1041,6 +1721,10 @@ function OrganizeChildDispatcher({
         folder={node}
         parentFolder={parentFolder}
         parentPath={parentPath}
+        canOrganize={canOrganize}
+        isRootParent={isRootParent}
+        onUnsupportedDrop={onUnsupportedDrop}
+        onReparent={onReparent}
         initialRenamingId={initialRenamingId}
         onClearInitialRenaming={onClearInitialRenaming}
       />
@@ -1053,20 +1737,49 @@ function OrganizeChildDispatcher({
         treeNode={StructureTreeNode}
         workspaceId={targetWorkspaceId}
         folderId={dataId}
-        operations={[
-          {
-            index: 100,
-            view: (
-              <MenuItem
-                type="danger"
-                prefixIcon={<RemoveFolderIcon />}
-                onSelect={() => node.delete()}
-              >
-                {t["com.myoxus.rootAppSidebar.organize.delete-from-folder"]()}
-              </MenuItem>
-            ),
-          },
-        ]}
+        reorderable={canOrganize}
+        dndData={
+          canOrganize
+            ? {
+                draggable: {},
+                dropTarget: { at: "structure-tree:organize:folder" },
+              }
+            : undefined
+        }
+        canDrop={(args) =>
+          canOrganize &&
+          canDropOnSiblingNode(parentFolder, args, { isRootParent })
+        }
+        dropEffect={resolveSiblingDropEffect}
+        onDrop={(data) => {
+          if (node.id && canOrganize) {
+            applySiblingEdgeDrop(parentFolder, node.id, data, {
+              isRootParent,
+              onUnsupportedDrop,
+              onReparent,
+            });
+          }
+        }}
+        operations={
+          canOrganize
+            ? [
+                {
+                  index: 100,
+                  view: (
+                    <MenuItem
+                      type="danger"
+                      prefixIcon={<RemoveFolderIcon />}
+                      onSelect={() => node.delete()}
+                    >
+                      {t[
+                        "com.myoxus.rootAppSidebar.organize.delete-from-folder"
+                      ]()}
+                    </MenuItem>
+                  ),
+                },
+              ]
+            : undefined
+        }
       />
     );
   }
@@ -1083,6 +1796,10 @@ function OrganizeChildDispatcher({
         nodeType={type}
         targetWorkspaceId={targetWorkspaceId}
         targetId={dataId}
+        canOrganize={canOrganize}
+        isRootParent={isRootParent}
+        onUnsupportedDrop={onUnsupportedDrop}
+        onReparent={onReparent}
       />
     );
   }
@@ -1096,6 +1813,10 @@ function OrganizeChildDispatcher({
         node={node}
         parentFolder={parentFolder}
         parentPath={parentPath}
+        canOrganize={canOrganize}
+        isRootParent={isRootParent}
+        onUnsupportedDrop={onUnsupportedDrop}
+        onReparent={onReparent}
       />
     );
   }
@@ -1107,6 +1828,10 @@ function OrganizeChildDispatcher({
         node={node}
         parentFolder={parentFolder}
         parentPath={parentPath}
+        canOrganize={canOrganize}
+        isRootParent={isRootParent}
+        onUnsupportedDrop={onUnsupportedDrop}
+        onReparent={onReparent}
       />
     );
   }
@@ -1118,6 +1843,10 @@ function OrganizeChildDispatcher({
         node={node}
         parentFolder={parentFolder}
         parentPath={parentPath}
+        canOrganize={canOrganize}
+        isRootParent={isRootParent}
+        onUnsupportedDrop={onUnsupportedDrop}
+        onReparent={onReparent}
       />
     );
   }
@@ -1127,28 +1856,46 @@ function OrganizeChildDispatcher({
       <StructureTreeDatabaseNode
         databaseId={dataId}
         parentPath={parentPath}
+        reorderable={canOrganize}
         location={
           node.id
             ? { at: "structure-tree:organize:folder-node", nodeId: node.id }
             : undefined
         }
+        canDrop={(args) =>
+          canOrganize &&
+          canDropOnSiblingNode(parentFolder, args, { isRootParent })
+        }
+        dropEffect={resolveSiblingDropEffect}
         onDrop={(data) => {
-          if (node.id) applySiblingEdgeDrop(parentFolder, node.id, data);
+          if (node.id && canOrganize) {
+            applySiblingEdgeDrop(parentFolder, node.id, data, {
+              isRootParent,
+              onUnsupportedDrop,
+              onReparent,
+            });
+          }
         }}
-        operations={[
-          {
-            index: 100,
-            view: (
-              <MenuItem
-                type="danger"
-                prefixIcon={<RemoveFolderIcon />}
-                onSelect={() => node.delete()}
-              >
-                {t["com.myoxus.rootAppSidebar.organize.delete-from-folder"]()}
-              </MenuItem>
-            ),
-          },
-        ]}
+        operations={
+          canOrganize
+            ? [
+                {
+                  index: 100,
+                  view: (
+                    <MenuItem
+                      type="danger"
+                      prefixIcon={<RemoveFolderIcon />}
+                      onSelect={() => node.delete()}
+                    >
+                      {t[
+                        "com.myoxus.rootAppSidebar.organize.delete-from-folder"
+                      ]()}
+                    </MenuItem>
+                  ),
+                },
+              ]
+            : undefined
+        }
       />
     );
   }
@@ -1167,7 +1914,7 @@ export function StructureTreeOrganizeTree({
   chrome = "folders",
   currentDocId,
 }: {
-  chrome?: "folders" | "organize";
+  chrome?: "folders" | "organize" | "section" | "plain";
   currentDocId?: string;
 }) {
   const t = useI18n();
@@ -1228,17 +1975,27 @@ export function StructureTreeOrganizeTree({
         })
       : null;
 
+  const canOrganize = useGuard("Workspace_Properties_Update");
+
+  const handleUnsupportedRootDrop = useCallback(() => {
+    notify.error({
+      title: t["com.myoxus.rootAppSidebar.organize.root-folder-only"](),
+    });
+  }, [t]);
+
   const handleCreateRootFolder = useCallback(() => {
+    if (!canOrganize) return;
     const id = rootFolder.createFolder(
       t["com.myoxus.rootAppSidebar.organize.new-folders"](),
       rootFolder.indexAt("before"),
     );
     if (typeof id === "string") setCreatedFolderId(id);
     return id;
-  }, [rootFolder, t]);
+  }, [canOrganize, rootFolder, t]);
 
   const handleLinkDroppedOnRoot = useCallback(
     (entityType: FolderLinkType, entityId: string) => {
+      if (!canOrganize) return;
       const id = rootFolder.createFolder(
         t["com.myoxus.rootAppSidebar.organize.new-folders"](),
         rootFolder.indexAt("before"),
@@ -1247,10 +2004,8 @@ export function StructureTreeOrganizeTree({
       const created = folderTree.folderNode$?.(id)?.value;
       created?.createLink(entityType, entityId, created.indexAt("after"));
     },
-    [folderTree, rootFolder, t],
+    [canOrganize, folderTree, rootFolder, t],
   );
-
-  const canOrganize = useGuard("Workspace_Properties_Update");
 
   const rootOperations = useMemo<NodeOperation[]>(() => {
     const list: NodeOperation[] = [];
@@ -1298,16 +2053,54 @@ export function StructureTreeOrganizeTree({
     [],
   );
 
+  const rootEmptyPlaceholder = (
+    <StructureTreeEmptySection>
+      <StructureTreeEmptySectionIcon>
+        <FolderIcon />
+      </StructureTreeEmptySectionIcon>
+      <StructureTreeEmptySectionMessage>
+        {t["com.myoxus.rootAppSidebar.organize.empty"]()}
+      </StructureTreeEmptySectionMessage>
+      {canOrganize ? (
+        <StructureTreeEmptySectionAction onClick={handleCreateRootFolder}>
+          {t["com.myoxus.rootAppSidebar.organize.empty.new-folders-button"]()}
+        </StructureTreeEmptySectionAction>
+      ) : null}
+    </StructureTreeEmptySection>
+  );
+
+  const childNodes = rootChildren.map((child) => (
+    <OrganizeChildDispatcher
+      key={child.id ?? "root-child"}
+      node={child}
+      parentFolder={rootFolder}
+      parentPath={ORGANIZE_ROOT_PATH}
+      canOrganize={canOrganize}
+      isRootParent
+      onUnsupportedDrop={handleUnsupportedRootDrop}
+      initialRenamingId={createdFolderId}
+      onClearInitialRenaming={() => setCreatedFolderId(null)}
+    />
+  ));
+
   return (
     <div data-testid="structure-tree-organize">
       {chrome === "folders" ? (
         <SidebarNavSectionHeading>
           {t["com.myoxus.sidebar.hierarchy.folders"]()}
         </SidebarNavSectionHeading>
+      ) : chrome === "section" ? (
+        <SidebarNavSectionHeading>
+          {t["com.myoxus.rootAppSidebar.organize"]()}
+        </SidebarNavSectionHeading>
       ) : null}
 
       {isLoading ? (
         <StructureTreeLoading />
+      ) : chrome === "section" || chrome === "plain" ? (
+        <StructureTreeRoot density="compact" placeholder={rootEmptyPlaceholder}>
+          {childNodes}
+        </StructureTreeRoot>
       ) : (
         <StructureTreeRoot density="compact">
           <StructureTreeNode
@@ -1316,40 +2109,25 @@ export function StructureTreeOrganizeTree({
             collapsed={false}
             setCollapsed={NOOP_COLLAPSE}
             collapsible={false}
-            canAcceptChildDrop
+            canAcceptChildDrop={canOrganize}
             reorderable={false}
             dndData={rootDndData}
-            canDrop={canDropOnOrganizeRoot}
+            canDrop={(args) => canOrganize && canDropOnOrganizeRoot(args)}
             dropEffect={resolveRootDropEffect}
-            onDrop={(data) =>
+            onDrop={(data) => {
+              if (!canOrganize) return;
               applyOrganizeRootDrop(
                 rootFolder,
                 data,
-                () => {
-                  notify.error({
-                    title:
-                      t[
-                        "com.myoxus.rootAppSidebar.organize.root-folder-only"
-                      ](),
-                  });
-                },
+                handleUnsupportedRootDrop,
                 handleLinkDroppedOnRoot,
-              )
-            }
+              );
+            }}
             onClick={() => navigate.jumpToWorkspaceOverview(workspaceId)}
             operations={rootOperations}
             data-testid={`structure-tree-workspace-${workspaceId}`}
           >
-            {rootChildren.map((child) => (
-              <OrganizeChildDispatcher
-                key={child.id ?? "root-child"}
-                node={child}
-                parentFolder={rootFolder}
-                parentPath={ORGANIZE_ROOT_PATH}
-                initialRenamingId={createdFolderId}
-                onClearInitialRenaming={() => setCreatedFolderId(null)}
-              />
-            ))}
+            {childNodes}
           </StructureTreeNode>
         </StructureTreeRoot>
       )}

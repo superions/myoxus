@@ -11,10 +11,43 @@ import {
   Button,
   MediaPreviewIcon,
 } from "@myoxus/ui-facade";
-import { useCallback } from "react";
+import { type PropsWithChildren, Suspense, useCallback } from "react";
+import { ErrorBoundary, type FallbackProps } from "react-error-boundary";
 
 import { download, splitAttachmentFilename } from "./attachment-actions";
 import type { AttachmentViewerProps } from "./contracts";
+
+function AttachmentErrorFallback({ error }: FallbackProps) {
+  const t = useI18n();
+  const subtitle = error instanceof Error ? error.message : String(error ?? "");
+
+  return (
+    <AttachmentViewerErrorRoot data-testid="attachment-viewer-error">
+      <MediaPreviewIcon previewSize="file">
+        <AttachmentIcon />
+      </MediaPreviewIcon>
+      <AttachmentViewerErrorTitle>
+        {t["com.myoxus.attachment.preview.error.title"]()}
+      </AttachmentViewerErrorTitle>
+      <AttachmentViewerErrorMessage>{subtitle}</AttachmentViewerErrorMessage>
+    </AttachmentViewerErrorRoot>
+  );
+}
+
+/**
+ * Isolates attachment preview errors (PDF workers, audio decoders, or missing
+ * blobs) inside a dedicated `ErrorBoundary` + `Suspense` boundary so they never
+ * crash the host document or workbench view.
+ */
+export function AttachmentPreviewErrorBoundary({
+  children,
+}: PropsWithChildren) {
+  return (
+    <ErrorBoundary FallbackComponent={AttachmentErrorFallback}>
+      <Suspense>{children}</Suspense>
+    </ErrorBoundary>
+  );
+}
 
 /**
  * Fallback surface displayed when an attachment MIME type cannot be previewed

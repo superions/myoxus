@@ -100,49 +100,19 @@ impl ApiKeyMutationRoot {
       return Err(async_graphql::Error::new("MCP feature is disabled"));
     }
 
-    // Validate scopes
-    let valid_scopes = [
-      "read:workspaces",
-      "write:workspaces",
-      "read:docs",
-      "write:docs",
-      "read:databases",
-      "write:databases",
-      "read:document_graph",
-      "read:templates",
-      "read:automations",
-      "write:automations",
-      "read:organization",
-      "write:organization",
-      "read:users",
-      "write:users",
-      "read:calendar",
-      "write:calendar",
-    ];
-    for scope in &scopes {
-      if !valid_scopes.contains(&scope.as_str()) {
-        return Err(async_graphql::Error::new(format!("Invalid scope: {scope}")));
-      }
-    }
-    let organization_scope = scopes
-      .iter()
-      .any(|scope| matches!(scope.as_str(), "read:organization" | "write:organization"));
-    let user_scope = scopes
-      .iter()
-      .any(|scope| matches!(scope.as_str(), "read:users" | "write:users"));
-    if organization_scope || user_scope {
+    // Validate scopes through the shared application credential scope owner.
+    let validated_scopes = myoxus_application::api_key::validate_manual_api_key_scopes(&scopes)
+      .map_err(|err| async_graphql::Error::new(err.to_string()))?;
+    if validated_scopes.requires_global_admin() {
       let current = state
         .auth()
         .get_user_by_id(snapshot.user.id)
         .await
         .map_err(map_gql_error)?;
-      if !current.is_some_and(|user| user.is_admin && !user.disabled) {
-        return Err(async_graphql::Error::new(if user_scope {
-          "User MCP scopes require an active global administrator"
-        } else {
-          "Organization MCP scopes require an active global administrator"
-        }));
-      }
+      let is_active_admin = current.is_some_and(|user| user.is_admin && !user.disabled);
+      validated_scopes
+        .check_admin_requirement(is_active_admin)
+        .map_err(|err| async_graphql::Error::new(err.to_string()))?;
     }
 
     let expires_at = expires_in_days.map(|days| Utc::now() + Duration::days(days as i64));

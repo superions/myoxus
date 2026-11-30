@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { TagMeta } from "@myoxus/core/components/page-list";
 import type {
   AIDraftService,
   AIToolsConfigService,
@@ -14,7 +15,15 @@ import {
   FileIcon,
   TagIcon,
 } from "@myoxus/icons/react";
-import { Dropzone, Stack, useForm } from "@myoxus/ui-facade";
+import {
+  Card,
+  Dropzone,
+  type FileRejection,
+  notify,
+  Stack,
+  useForm,
+} from "@myoxus/ui-facade";
+import { signal, type Signal } from "@preact/signals-core";
 import {
   type ClipboardEvent,
   useCallback,
@@ -24,7 +33,10 @@ import {
   useState,
 } from "react";
 
-import { AddContext } from "../components/ai-chat-chips/context-options";
+import {
+  AddContext,
+  ContextSuggestions,
+} from "../components/ai-chat-chips/context-options";
 import { DocumentContextChip } from "../components/ai-chat-chips/document-context-chip";
 import {
   ChatChipsView,
@@ -37,6 +49,7 @@ import type { ConversationSessionStore } from "./conversation-store";
 import {
   type AIReasoningConfig,
   type ChatChip,
+  type DocChip,
   type DocDisplayConfig,
   getChipIdentity,
   getChipTooltip,
@@ -49,6 +62,24 @@ import {
 } from "./types";
 
 const COLLAPSED_CHIP_LIMIT = 4;
+const MAX_CANDIDATES = 3;
+const MAX_CONTEXT_FILE_SIZE_BYTES = 50 * 1024 * 1024;
+const COMPOSER_DROPZONE_ACCEPT = {
+  "image/*": [],
+  "application/pdf": [".pdf"],
+  "text/plain": [".txt", ".md"],
+  "text/csv": [".csv"],
+};
+
+const EMPTY_TAG_LIST: TagMeta[] = [];
+const EMPTY_COLLECTION_LIST: Array<{ id: string; name: string }> = [];
+const EMPTY_REF_LIST: Array<{ docId: string; title: string }> = [];
+const EMPTY_TAGS = signal<TagMeta[]>(EMPTY_TAG_LIST);
+const EMPTY_COLLECTIONS = signal<Array<{ id: string; name: string }>>(
+  EMPTY_COLLECTION_LIST,
+);
+const EMPTY_REFS =
+  signal<Array<{ docId: string; title: string }>>(EMPTY_REF_LIST);
 
 export interface ConversationComposerProps {
   store: ConversationSessionStore;
@@ -65,7 +96,7 @@ export interface ConversationComposerProps {
 
 /**
  * Unified Copilot prompt composer powered by `@myoxus/ui-facade` `useForm`,
- * `Dropzone`, and `ConversationSessionStore` signals.
+ * `Card`, `Dropzone`, and `ConversationSessionStore` signals.
  */
 export function ConversationComposer({
   store,
@@ -84,6 +115,7 @@ export function ConversationComposer({
   const chips = useSignalValue(store.chips$);
   const images = useSignalValue(store.images$);
   const quote = useSignalValue(store.quote$);
+  const pendingDraft = useSignalValue(store.pendingDraft$);
   const retrievalAvailable = useSignalValue(store.retrievalAvailable$);
   const reasoningEnabled = useSignalValue(reasoningConfig.enabled) ?? false;
   const models = useSignalValue(aiModelService.models);
@@ -92,7 +124,63 @@ export function ConversationComposer({
   const modelStatus = useSignalValue(aiModelService.status);
   const toolsConfig = useSignalValue(aiToolsConfigService.config);
 
+  const composerRef = useRef<HTMLDivElement | null>(null);
   const [chipsExpanded, setChipsExpanded] = useState(false);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+
+  const [tagsSignal, setTagsSignal] = useState<Signal<TagMeta[]>>(EMPTY_TAGS);
+  const [collectionsSignal, setCollectionsSignal] =
+    useState<Signal<Array<{ id: string; name: string }>>>(EMPTY_COLLECTIONS);
+  const [referenceDocsSignal, setReferenceDocsSignal] =
+    useState<Signal<Array<{ docId: string; title: string }>>>(EMPTY_REFS);
+  const refCleanupRef = useRef<(() => void) | null>(null);
+  const prevDocIdsKeyRef = useRef<string>("");
+
+  useEffect(() => {
+    const tagsSource = docDisplayConfig.getTags();
+    const collectionsSource = docDisplayConfig.getCollections();
+    setTagsSignal(tagsSource.signal);
+    setCollectionsSignal(collectionsSource.signal);
+    return () => {
+      tagsSource.cleanup();
+      collectionsSource.cleanup();
+    };
+  }, [docDisplayConfig]);
+
+  const activeDocIds = useMemo(
+    () =>
+      chips
+        .filter(isDocChip)
+        .filter((chip) => chip.state !== "candidate")
+        .map((chip) => chip.docId),
+    [chips],
+  );
+  const activeDocIdsKey = activeDocIds.join(",");
+
+  useEffect(() => {
+    if (activeDocIdsKey === prevDocIdsKeyRef.current && refCleanupRef.current) {
+      return;
+    }
+    prevDocIdsKeyRef.current = activeDocIdsKey;
+    const docsSource = docDisplayConfig.getReferenceDocs(activeDocIds);
+    refCleanupRef.current?.();
+    setReferenceDocsSignal(docsSource.signal);
+    refCleanupRef.current = docsSource.cleanup;
+  }, [activeDocIds, activeDocIdsKey, docDisplayConfig]);
+
+  useEffect(
+    () => () => {
+      refCleanupRef.current?.();
+      refCleanupRef.current = null;
+      prevDocIdsKeyRef.current = "";
+    },
+    [docDisplayConfig],
+  );
+
+  const tags = useSignalValue(tagsSignal) ?? EMPTY_TAG_LIST;
+  const collections =
+    useSignalValue(collectionsSignal) ?? EMPTY_COLLECTION_LIST;
+  const referenceDocs = useSignalValue(referenceDocsSignal) ?? EMPTY_REF_LIST;
 
   const form = useForm({
     initialValues: { prompt: "" },
@@ -116,6 +204,18 @@ export function ConversationComposer({
       active = false;
     };
   }, [aiDraftService]);
+
+  // Apply one-shot prefilled drafts (e.g., "Continue in chat").
+  useEffect(() => {
+    if (pendingDraft === null) return;
+    const consumed = store.consumePendingDraft();
+    if (consumed !== null) {
+      formRef.current.setFieldValue("prompt", consumed);
+      if (aiDraftService) {
+        void aiDraftService.setDraft({ input: consumed }).catch(() => {});
+      }
+    }
+  }, [aiDraftService, pendingDraft, store]);
 
   const handleInput = useCallback(
     (next: string) => {
@@ -145,9 +245,11 @@ export function ConversationComposer({
   const imageInputUnsupported =
     images.length > 0 && activeModel?.supportsVision === false;
 
+  const isContextProcessing = chips.some((c) => c.state === "processing");
   const generating = status === "loading" || status === "transmitting";
   const sendDisabled =
     disabled ||
+    isContextProcessing ||
     imageInputUnsupported ||
     (!form.values.prompt.trim() && images.length === 0);
 
@@ -156,13 +258,27 @@ export function ConversationComposer({
       event?.preventDefault?.();
       if (sendDisabled || generating) return;
       const value = form.values.prompt;
-      form.reset();
-      if (aiDraftService) {
-        void aiDraftService.setDraft({ input: "" }).catch(() => {});
-      }
-      void store.sendPrompt(value).then(() => onAfterSend?.());
+      void store
+        .sendPrompt(value, {
+          onAck: () => {
+            formRef.current.reset();
+            if (aiDraftService) {
+              void aiDraftService.setDraft({ input: "" }).catch(() => {});
+            }
+          },
+        })
+        .then((sent) => {
+          if (sent) onAfterSend?.();
+        });
     },
-    [aiDraftService, form, generating, onAfterSend, sendDisabled, store],
+    [
+      aiDraftService,
+      form.values.prompt,
+      generating,
+      onAfterSend,
+      sendDisabled,
+      store,
+    ],
   );
 
   const handlePaste = useCallback(
@@ -184,10 +300,107 @@ export function ConversationComposer({
     [store],
   );
 
+  const handleDropFiles = useCallback(
+    (files: File[]) => {
+      setDraggingFiles(false);
+      if (disabled || generating) return;
+      const imageFiles = files.filter((f) => f.type.startsWith("image/"));
+      if (imageFiles.length > 0) store.addImages(imageFiles);
+      const contextFiles = files.filter((f) => !f.type.startsWith("image/"));
+      void Promise.all(
+        contextFiles.map(async (file) => {
+          if (file.size > MAX_CONTEXT_FILE_SIZE_BYTES) {
+            notify({
+              title: t["com.myoxus.ai.chat-panel.file-too-large"]({
+                name: file.name,
+              }),
+            });
+            return;
+          }
+          await store.addChip({ file, state: "processing" });
+        }),
+      );
+    },
+    [disabled, generating, store, t],
+  );
+
+  const handleRejectFiles = useCallback(
+    (rejections: FileRejection[]) => {
+      setDraggingFiles(false);
+      if (disabled || generating) return;
+      for (const rejection of rejections) {
+        if (rejection.file.size > MAX_CONTEXT_FILE_SIZE_BYTES) {
+          notify({
+            title: t["com.myoxus.ai.chat-panel.file-too-large"]({
+              name: rejection.file.name,
+            }),
+          });
+        } else {
+          notify({
+            title: t["com.myoxus.common.operation-failed"](),
+            message: rejection.file.name,
+          });
+        }
+      }
+    },
+    [disabled, generating, t],
+  );
+
+  const actOnChip = useCallback(
+    async (action: () => void | Promise<void>, removing = false) => {
+      const focused = document.activeElement;
+      try {
+        await action();
+        // Restore focus to the Add Context button if a removed chip owned focus.
+        const active = document.activeElement;
+        const container = composerRef.current;
+        if (
+          container?.isConnected &&
+          (removing || (focused && !focused.isConnected)) &&
+          (active === document.body || active === focused)
+        ) {
+          container
+            .querySelector<HTMLButtonElement>(
+              'button[data-testid="chat-panel-with-button"]',
+            )
+            ?.focus();
+        }
+      } catch {
+        notify({ title: t["com.myoxus.ai.chat-panel.context-error"]() });
+      }
+    },
+    [t],
+  );
+
+  const existingDocIds = useMemo(
+    () => new Set(chips.filter(isDocChip).map((c) => c.docId)),
+    [chips],
+  );
+  const candidateDocs = useMemo(
+    () => referenceDocs.filter((doc) => !existingDocIds.has(doc.docId)),
+    [existingDocIds, referenceDocs],
+  );
+  const candidateChips: DocChip[] = useMemo(
+    () =>
+      candidateDocs.slice(0, MAX_CANDIDATES).map((doc) => ({
+        docId: doc.docId,
+        state: "candidate",
+      })),
+    [candidateDocs],
+  );
+  const moreCandidateDocs = useMemo(
+    () => candidateDocs.slice(MAX_CANDIDATES),
+    [candidateDocs],
+  );
+
+  const allChips = useMemo(
+    () => [...chips, ...candidateChips],
+    [candidateChips, chips],
+  );
   const visibleChips = chipsExpanded
-    ? chips
-    : chips.slice(0, COLLAPSED_CHIP_LIMIT);
-  const hiddenCount = Math.max(0, chips.length - visibleChips.length);
+    ? allChips
+    : allChips.slice(0, COLLAPSED_CHIP_LIMIT);
+  const hiddenCount = Math.max(0, allChips.length - visibleChips.length);
 
   const renderChip = (chip: ChatChip) => {
     const key = getChipIdentity(chip);
@@ -199,8 +412,8 @@ export function ConversationComposer({
           config={docDisplayConfig}
           fits={(c, tokens) => store.fitsTokenBudget(c, tokens)}
           update={(c, patch) => store.updateChip(c, patch)}
-          onAdd={() => void store.addChip(chip)}
-          onRemove={() => void store.removeChip(chip)}
+          onAdd={() => void actOnChip(() => store.addChip(chip))}
+          onRemove={() => void actOnChip(() => store.removeChip(chip), true)}
         />
       );
     }
@@ -212,14 +425,17 @@ export function ConversationComposer({
           name={chip.file.name}
           tooltip={getChipTooltip(chip.state, chip.file.name, chip.tooltip)}
           icon={<FileIcon />}
-          closeable={chip.state !== "processing"}
-          onAdd={() => void store.addChip(chip)}
-          onRemove={() => void store.removeChip(chip)}
+          closeable
+          onAdd={() => void actOnChip(() => store.addChip(chip))}
+          onRemove={() => void actOnChip(() => store.removeChip(chip), true)}
+          onRetry={() => void actOnChip(() => store.retryFileChip(chip))}
         />
       );
     }
     if (isTagChip(chip)) {
-      const label = docDisplayConfig.getTagTitle(chip.tagId) || chip.tagId;
+      const tag = tags.find((item) => item.id === chip.tagId);
+      const label =
+        tag?.name || docDisplayConfig.getTagTitle(chip.tagId) || chip.tagId;
       return (
         <ChatChipView
           key={key}
@@ -227,23 +443,26 @@ export function ConversationComposer({
           name={label}
           tooltip={getChipTooltip(chip.state, label, chip.tooltip)}
           icon={<TagIcon />}
+          tagColor={tag?.color}
           closeable
-          onAdd={() => void store.addChip(chip)}
-          onRemove={() => void store.removeChip(chip)}
+          onAdd={() => void actOnChip(() => store.addChip(chip))}
+          onRemove={() => void actOnChip(() => store.removeChip(chip), true)}
         />
       );
     }
     if (isCollectionChip(chip)) {
+      const collection = collections.find((c) => c.id === chip.collectionId);
+      const label = collection?.name || chip.collectionId;
       return (
         <ChatChipView
           key={key}
           state={chip.state}
-          name={chip.collectionId}
-          tooltip={getChipTooltip(chip.state, chip.collectionId, chip.tooltip)}
+          name={label}
+          tooltip={getChipTooltip(chip.state, label, chip.tooltip)}
           icon={<CollectionsIcon />}
           closeable
-          onAdd={() => void store.addChip(chip)}
-          onRemove={() => void store.removeChip(chip)}
+          onAdd={() => void actOnChip(() => store.addChip(chip))}
+          onRemove={() => void actOnChip(() => store.removeChip(chip), true)}
         />
       );
     }
@@ -256,8 +475,9 @@ export function ConversationComposer({
           tooltip={getChipTooltip(chip.state, chip.name, chip.tooltip)}
           icon={<AttachmentIcon />}
           closeable={chip.state !== "processing"}
-          onAdd={() => void store.addChip(chip)}
-          onRemove={() => void store.removeChip(chip)}
+          onAdd={() => void actOnChip(() => store.addChip(chip))}
+          onRemove={() => void actOnChip(() => store.removeChip(chip), true)}
+          onRetry={() => void actOnChip(() => store.retryAttachmentChip(chip))}
         />
       );
     }
@@ -269,83 +489,120 @@ export function ConversationComposer({
         tooltip={chip.tooltip ?? ""}
         icon={<FileIcon />}
         closeable
-        onAdd={() => void store.addChip(chip)}
-        onRemove={() => void store.removeChip(chip)}
+        onAdd={() => void actOnChip(() => store.addChip(chip))}
+        onRemove={() => void actOnChip(() => store.removeChip(chip), true)}
       />
     );
   };
 
   return (
-    <Dropzone
-      enablePointerEvents
-      activateOnClick={false}
-      activateOnKeyboard={false}
-      accept={["image/*"]}
-      disabled={disabled}
-      onDrop={(files) => {
-        if (!generating) store.addImages(files);
-      }}
+    <Card
+      ref={composerRef}
+      withBorder
+      padding="sm"
+      data-myoxus-ui-role="chat-composer"
     >
-      <Stack gap="xs" data-myoxus-ui-role="conversation-composer">
-        {chips.length > 0 ? (
-          <ChatChipsView
-            hiddenCount={hiddenCount}
-            onExpand={() => setChipsExpanded(true)}
-          >
-            {visibleChips.map(renderChip)}
-          </ChatChipsView>
-        ) : null}
-        <ChatInputView
-          value={form.values.prompt}
-          quote={quote || undefined}
-          images={
-            imagePreviews.length > 0 ? (
-              <ChatImagePreviewView
-                images={imagePreviews}
-                onRemove={(file) => store.removeImage(file)}
-                onError={(file) => store.removeImage(file)}
-              />
-            ) : null
-          }
-          context={
-            <AddContext
-              disabled={disabled || generating}
-              docId={store.docId}
-              independentMode={independentMode}
-              searchMenuConfig={searchMenuConfig}
-              docDisplayConfig={docDisplayConfig}
-              addChip={(chip) => store.addChip(chip)}
-              addImages={(files) => store.addImages(files)}
-            />
-          }
-          preferences={
-            <ChatPreferenceMenu
-              models={models}
-              modelId={activeModelId}
-              modelStatus={modelStatus}
-              onReloadModels={() => aiModelService.reload()}
-              reasoning={reasoningEnabled}
-              reasoningAvailable={activeModel?.reasoningAvailable}
-              searchWorkspace={Boolean(toolsConfig.searchWorkspace)}
-              disabled={disabled || generating}
-              onModelChange={(id) => aiModelService.setModel(id)}
-              onReasoningChange={(en) => reasoningConfig.setEnabled(en)}
-              onSearchChange={(en) =>
-                aiToolsConfigService.setConfig({ searchWorkspace: en })
+      <Dropzone
+        enablePointerEvents
+        activateOnClick={false}
+        activateOnKeyboard={false}
+        accept={COMPOSER_DROPZONE_ACCEPT}
+        maxSize={MAX_CONTEXT_FILE_SIZE_BYTES}
+        disabled={disabled}
+        p={0}
+        style={{
+          borderColor: draggingFiles
+            ? "var(--mantine-primary-color-filled)"
+            : "transparent",
+          background: "transparent",
+        }}
+        onDragEnter={() => {
+          if (!disabled && !generating) setDraggingFiles(true);
+        }}
+        onDragLeave={() => setDraggingFiles(false)}
+        onDrop={handleDropFiles}
+        onReject={handleRejectFiles}
+      >
+        <Stack gap="xs" data-myoxus-ui-role="conversation-composer">
+          {allChips.length > 0 ? (
+            <ChatChipsView
+              hiddenCount={hiddenCount}
+              onExpand={() => setChipsExpanded(true)}
+              renderCandidates={
+                moreCandidateDocs.length > 0
+                  ? (controller) => (
+                      <ContextSuggestions
+                        docs={moreCandidateDocs}
+                        addChip={(chip) => store.addChip(chip)}
+                        config={docDisplayConfig}
+                        controller={controller}
+                      />
+                    )
+                  : undefined
               }
-            />
-          }
-          generating={generating}
-          retrievalUnavailable={!retrievalAvailable}
-          imageInputUnsupported={imageInputUnsupported}
-          sendDisabled={sendDisabled}
-          onInput={handleInput}
-          onSend={handleSend}
-          onStop={() => store.stopStream()}
-          onPaste={handlePaste}
-          onRemoveQuote={() => store.setSelectionContext("", "")}
-        />
-      </Stack>
-    </Dropzone>
+            >
+              {visibleChips.map(renderChip)}
+            </ChatChipsView>
+          ) : null}
+          <ChatInputView
+            value={form.values.prompt}
+            quote={quote || undefined}
+            images={
+              imagePreviews.length > 0 ? (
+                <ChatImagePreviewView
+                  images={imagePreviews}
+                  onRemove={(file) => store.removeImage(file)}
+                  onError={(file) => store.removeImage(file)}
+                />
+              ) : null
+            }
+            context={
+              <AddContext
+                disabled={disabled || generating}
+                docId={store.docId}
+                independentMode={independentMode}
+                searchMenuConfig={searchMenuConfig}
+                docDisplayConfig={docDisplayConfig}
+                addChip={(chip) => store.addChip(chip)}
+                addImages={(files) => store.addImages(files)}
+              />
+            }
+            preferences={
+              <ChatPreferenceMenu
+                models={models}
+                modelId={activeModelId}
+                modelStatus={modelStatus}
+                onReloadModels={() => aiModelService.reload()}
+                reasoning={reasoningEnabled}
+                reasoningAvailable={activeModel?.reasoningAvailable}
+                searchWorkspace={Boolean(
+                  toolsConfig.searchWorkspace && toolsConfig.readingDocs,
+                )}
+                disabled={disabled || generating}
+                onModelChange={(id) => aiModelService.setModel(id)}
+                onReasoningChange={(en) => reasoningConfig.setEnabled(en)}
+                onSearchChange={(en) =>
+                  aiToolsConfigService.setConfig({
+                    searchWorkspace: en,
+                    readingDocs: en,
+                  })
+                }
+              />
+            }
+            generating={generating}
+            retrievalUnavailable={
+              !retrievalAvailable && toolsConfig.searchWorkspace !== false
+            }
+            imageInputUnsupported={imageInputUnsupported}
+            sendDisabled={sendDisabled}
+            onInput={handleInput}
+            onSend={handleSend}
+            onStop={() => store.stopStream()}
+            onPaste={handlePaste}
+            onRemoveQuote={() => store.setSelectionContext("", "")}
+          />
+        </Stack>
+      </Dropzone>
+    </Card>
   );
 }

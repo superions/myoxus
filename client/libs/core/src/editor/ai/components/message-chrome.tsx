@@ -90,14 +90,21 @@ export function ChatConversation({
   return (
     <Stack data-testid="chat-panel-messages-container">
       {empty ? (
-        <Stack data-testid="chat-panel-messages-placeholder">
-          <Group>
+        <Stack
+          align="center"
+          justify="center"
+          gap="xs"
+          py="md"
+          data-testid="chat-panel-messages-placeholder"
+        >
+          <Group justify="center" align="center" gap="xs">
             <ThemeIcon variant="transparent" color="myoxus-text-secondary">
               <BrainIcon size="calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))" />
             </ThemeIcon>
             {loading ? <MyoxusLoader /> : null}
           </Group>
           <MyoxusText
+            ta="center"
             data-testid={
               loading ? "chat-panel-loading-state" : "chat-panel-empty-state"
             }
@@ -197,8 +204,13 @@ export function ChatMessageSurface({
 
 export function ChatDisclaimer({ children }: { children?: ReactNode }) {
   return (
-    <Stack>
-      <MyoxusText typographySlot="caption" tone="secondary" component="div">
+    <Stack align="center">
+      <MyoxusText
+        typographySlot="caption"
+        tone="secondary"
+        ta="center"
+        component="div"
+      >
         {children}
       </MyoxusText>
     </Stack>
@@ -264,11 +276,27 @@ export function ChatConversationLayout({
       </Box>
     );
   }
+  if (!open) {
+    return (
+      <Box
+        w="100%"
+        h="100%"
+        mih={0}
+        display="flex"
+        style={{ justifyContent: "center" }}
+      >
+        <PageContentRail width="editor" fill centerContent>
+          {main}
+        </PageContentRail>
+      </Box>
+    );
+  }
   return (
     <Splitter
-      sizes={open ? [ratio, 100 - ratio] : [100]}
+      w="100%"
+      h="100%"
+      sizes={[ratio, 100 - ratio]}
       onSizeChange={(sizes) => {
-        if (!open) return;
         const next = Number(sizes[0]);
         if (Number.isFinite(next) && next >= 20 && next <= 80) {
           setLiveRatio(next);
@@ -282,16 +310,14 @@ export function ChatConversationLayout({
         }
       }}
     >
-      <Splitter.Pane defaultSize={50} min={open ? 20 : 0} max={open ? 80 : 100}>
-        <PageContentRail width="editor" fill>
+      <Splitter.Pane defaultSize={50} min={20} max={80}>
+        <PageContentRail width="editor" fill centerContent>
           {main}
         </PageContentRail>
       </Splitter.Pane>
-      {open ? (
-        <Splitter.Pane defaultSize={50} min={20} max={80}>
-          {preview}
-        </Splitter.Pane>
-      ) : null}
+      <Splitter.Pane defaultSize={50} min={20} max={80}>
+        {preview}
+      </Splitter.Pane>
     </Splitter>
   );
 }

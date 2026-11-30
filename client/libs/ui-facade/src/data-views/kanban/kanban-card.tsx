@@ -515,10 +515,17 @@ export function KanbanBoardCard({
       {surface ? (
         <SurfaceListItemMain>
           {card.cover}
-          <Group justify="space-between" wrap="nowrap">
+          <Group
+            align="flex-start"
+            gap="xs"
+            justify="space-between"
+            wrap="nowrap"
+          >
             <SurfaceListText
               kind="card-title"
               component="div"
+              flex="1 1 auto"
+              miw={0}
               truncate={title ? undefined : false}
               lineClamp={title ? undefined : 2}
             >

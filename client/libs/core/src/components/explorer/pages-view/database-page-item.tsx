@@ -22,6 +22,7 @@ import {
 import { useLiveData, useService } from "@myoxus/infra";
 import {
   Badge,
+  Box,
   Checkbox,
   ContextMenu,
   DragHandle as DragHandleIcon,
@@ -368,20 +369,19 @@ function DatabasePageItemContent({
                 </Menu>
               </SurfaceListCardHeader>
               {showPreview ? (
-                <SurfaceListText kind="preview" lineClamp={6} truncate={false}>
+                <SurfaceListText kind="preview" lineClamp={3} truncate={false}>
                   {database.description ||
                     t["com.myoxus.workspace-pages.description.empty"]()}
                 </SurfaceListText>
               ) : null}
-              <SurfaceListMeta layout="card">
-                <Badge tone="neutral">{profileLabel}</Badge>
-                <MyoxusText tone="secondary" typographySlot="body-small">
-                  {createdLabel}
-                </MyoxusText>
-                <MyoxusText tone="secondary" typographySlot="body-small">
-                  {updatedLabel}
-                </MyoxusText>
-              </SurfaceListMeta>
+              <Box mt="auto">
+                <SurfaceListMeta layout="card">
+                  <Badge tone="neutral">{profileLabel}</Badge>
+                  <MyoxusText tone="secondary" typographySlot="body-small">
+                    {updatedLabel}
+                  </MyoxusText>
+                </SurfaceListMeta>
+              </Box>
             </SurfaceListItem>
           )}
         </SurfaceListItemFrame>

@@ -39,6 +39,7 @@ pub mod organization;
 pub mod pdf_export_adapter;
 pub mod pdf_export_cleanup;
 pub mod preview;
+pub mod registered_workers;
 pub mod request_id;
 pub mod search;
 pub mod startup_checks;
@@ -216,7 +217,8 @@ use handlers::template_export::{
 };
 use handlers::workspace_doc::{
   workspace_doc_handler, workspace_doc_history_by_id_handler, workspace_doc_history_handler,
-  workspace_doc_preview_handler, workspace_renderer_handler, workspace_renderer_root_handler,
+  workspace_doc_preview_excerpts_handler, workspace_doc_preview_handler, workspace_renderer_handler,
+  workspace_renderer_root_handler,
 };
 use handlers::workspace_export::obsidian_vault_export_handler;
 use handlers::workspace_import::workspace_import_part_upload_handler;
@@ -234,6 +236,8 @@ use myoxus_mcp::{
 /// Adapts the canonical live configuration snapshot to the MCP feature gate.
 struct LiveMcpAvailability {
   baseline_default: bool,
+  oauth_baseline_default: bool,
+  server_origin: String,
   overrides: Arc<tokio::sync::RwLock<crate::config_reload::ConfigOverrides>>,
 }
 
@@ -248,6 +252,57 @@ impl McpAvailability for LiveMcpAvailability {
       .get("mcp.enabled")
       .and_then(serde_json::Value::as_bool)
       .unwrap_or(self.baseline_default)
+  }
+
+  async fn oauth_enabled(&self) -> bool {
+    let overrides = self.overrides.read().await;
+    let mcp_enabled = overrides
+      .overrides
+      .get("mcp.enabled")
+      .and_then(serde_json::Value::as_bool)
+      .unwrap_or(self.baseline_default);
+    if !mcp_enabled {
+      return false;
+    }
+    overrides
+      .overrides
+      .get("mcp.oauth.enabled")
+      .and_then(serde_json::Value::as_bool)
+      .unwrap_or(self.oauth_baseline_default)
+  }
+
+  async fn resource_metadata_url(&self) -> Option<String> {
+    if !self.oauth_enabled().await {
+      return None;
+    }
+    let origin = self.resolved_origin().await;
+    myoxus_application::mcp_oauth::McpOAuthInstanceOrigin::from_effective_origin(&origin)
+      .ok()
+      .map(|parsed| parsed.resource_metadata_url())
+  }
+
+  async fn oauth_resource(&self) -> Option<String> {
+    if !self.oauth_enabled().await {
+      return None;
+    }
+    let origin = self.resolved_origin().await;
+    myoxus_application::mcp_oauth::McpOAuthInstanceOrigin::from_effective_origin(&origin)
+      .ok()
+      .map(|parsed| parsed.resource().to_string())
+  }
+}
+
+impl LiveMcpAvailability {
+  async fn resolved_origin(&self) -> String {
+    self
+      .overrides
+      .read()
+      .await
+      .overrides
+      .get("server.origin")
+      .and_then(serde_json::Value::as_str)
+      .map(str::to_string)
+      .unwrap_or_else(|| self.server_origin.clone())
   }
 }
 
@@ -386,6 +441,7 @@ fn build_router_with_options(
   let document_template_service = state.document_template_service();
   let mcp_state = McpState {
     key_service: state.api_key_service().clone(),
+    oauth_store: state.mcp_oauth_store(),
     tool_state: McpToolState {
       html_catalog: state.html_catalog(),
       workspace_service: state.workspace().clone(),
@@ -468,6 +524,8 @@ fn build_router_with_options(
     subscriptions: SubscriptionHub::with_updates(state.resource_updates.clone()),
     availability: Arc::new(LiveMcpAvailability {
       baseline_default: state.config_file_baseline.mcp.enabled,
+      oauth_baseline_default: state.config_file_baseline.mcp.oauth.enabled,
+      server_origin: state.config.server.origin.clone(),
       overrides: Arc::clone(&state.config_overrides),
     }),
   };
@@ -518,6 +576,31 @@ fn build_router_with_options(
       "/api/calendar/oauth/callback",
       get(auth::oauth::oauth_callback_get).post(auth::oauth::oauth_callback),
     )
+    .route(
+      "/.well-known/oauth-protected-resource/mcp",
+      get(auth::mcp_oauth::protected_resource_metadata_handler),
+    )
+    .route(
+      "/.well-known/oauth-protected-resource",
+      get(auth::mcp_oauth::protected_resource_metadata_handler),
+    )
+    .route(
+      "/.well-known/oauth-authorization-server",
+      get(auth::mcp_oauth::authorization_server_metadata_handler),
+    )
+    .route("/api/auth/mcp/oauth/authorize", get(auth::mcp_oauth::authorize_handler))
+    .route("/api/auth/mcp/oauth/login", post(auth::mcp_oauth::login_handler))
+    .route("/api/auth/mcp/oauth/consent", post(auth::mcp_oauth::consent_handler))
+    .route("/api/auth/mcp/oauth/token", post(auth::mcp_oauth::token_handler))
+    .route("/api/auth/mcp/oauth/revoke", post(auth::mcp_oauth::revoke_handler))
+    .route(
+      "/api/auth/mcp/oauth/connections",
+      get(auth::mcp_oauth::connections_get_handler).post(auth::mcp_oauth::connections_post_handler),
+    )
+    .route(
+      "/api/auth/mcp/oauth/assets/mcp-oauth.js",
+      get(auth::mcp_oauth::mcp_oauth_js_asset_handler),
+    )
     .route("/api/blob-upload/part", put(blob_upload_part_handler))
     .route(
       "/api/workspace-import/upload-part",
@@ -543,6 +626,10 @@ fn build_router_with_options(
     .route(
       "/api/workspaces/{workspace_id}/docs/{guid}/export/docx",
       post(export_docx_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/preview-excerpts",
+      post(workspace_doc_preview_excerpts_handler),
     )
     .route(
       "/api/workspaces/{workspace_id}/docs/{guid}/preview",

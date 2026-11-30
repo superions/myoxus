@@ -28,6 +28,8 @@ import {
   Button,
   Group,
   MyoxusText,
+  NotificationPanelEntity,
+  NotificationPanelEntityIcon,
   notify,
   ThemeIcon,
 } from "@myoxus/ui-facade";
@@ -137,7 +139,7 @@ function InlineDocumentTitle({
   if (raw !== null) {
     const { emoji, rest } = extractEmojiIcon(raw);
     return (
-      <Group component="span" display="inline-flex" gap={4} wrap="nowrap">
+      <Group component="span" display="inline-flex" gap="2xs" wrap="nowrap">
         {emoji ? (
           <span aria-hidden="true">{emoji}</span>
         ) : mode === "edgeless" ? (
@@ -151,7 +153,7 @@ function InlineDocumentTitle({
   }
 
   return (
-    <Group component="span" display="inline-flex" gap={4} wrap="nowrap">
+    <Group component="span" display="inline-flex" gap="2xs" wrap="nowrap">
       {mode === "edgeless" ? (
         <EdgelessIcon aria-hidden="true" />
       ) : (
@@ -162,8 +164,35 @@ function InlineDocumentTitle({
   );
 }
 
-function StrongInline({ children }: { children?: ReactNode }) {
-  return <strong>{children}</strong>;
+function ActorEntity({
+  children,
+  inactive,
+}: {
+  children?: ReactNode;
+  inactive?: boolean;
+}) {
+  return (
+    <NotificationPanelEntity inactive={inactive}>
+      {children}
+    </NotificationPanelEntity>
+  );
+}
+
+function WorkspaceEntity({
+  children,
+  inactive,
+}: {
+  children?: ReactNode;
+  inactive?: boolean;
+}) {
+  return (
+    <NotificationPanelEntity inactive={inactive}>
+      <NotificationPanelEntityIcon>
+        <CollaborationIcon aria-hidden="true" />
+      </NotificationPanelEntityIcon>
+      {children}
+    </NotificationPanelEntity>
+  );
 }
 
 interface DocumentTarget {
@@ -185,10 +214,10 @@ function parseDocumentTarget(
   const mode = doc?.mode;
   if (!workspaceId || !docId || !isDocMode(mode)) return null;
   return {
-    blockId: nonEmptyString(body?.blockId) ?? undefined,
+    blockId: nonEmptyString(doc?.blockId) ?? undefined,
     docId,
     docTitle: nonEmptyString(doc?.title) ?? untitled,
-    elementId: nonEmptyString(body?.elementId) ?? undefined,
+    elementId: nonEmptyString(doc?.elementId) ?? undefined,
     mode,
     workspaceId,
   };
@@ -454,13 +483,11 @@ function InvitationControls({
     } catch (error) {
       const friendly = UserFriendlyError.fromAny(error);
       if (friendly.is("ALREADY_IN_SPACE")) {
+        await workspacesService.list.waitForRevalidation();
         await markRead(notificationId);
         setJoined(true);
       } else {
-        notify.error({
-          message: friendly.message,
-          title: i18n["com.myoxus.notification.load-error"](),
-        });
+        notify.error(friendly);
       }
     } finally {
       setAccepting(false);
@@ -523,9 +550,9 @@ function renderMention(
       notification,
       ctx,
       "com.myoxus.notification.unsupported",
-      <ActorAvatar body={body} />,
     );
   }
+  const hasActor = Boolean(body?.createdByUser);
   const username =
     extractActor(body).name ?? ctx.i18n["com.myoxus.inactive-member"]();
   return {
@@ -533,7 +560,7 @@ function renderMention(
     message: (
       <Trans
         components={{
-          1: <StrongInline />,
+          1: <ActorEntity inactive={!hasActor} />,
           2: <InlineDocumentTitle mode={target.mode} />,
         }}
         i18nKey="com.myoxus.notification.mention"
@@ -556,9 +583,9 @@ function renderDocumentChanged(
       notification,
       ctx,
       "com.myoxus.notification.document-change-unavailable",
-      <ActorAvatar body={body} />,
     );
   }
+  const hasActor = Boolean(body?.createdByUser);
   const username =
     extractActor(body).name ?? ctx.i18n["com.myoxus.inactive-member"]();
   const otherActorCount =
@@ -571,7 +598,7 @@ function renderDocumentChanged(
       otherActorCount > 0 ? (
         <Trans
           components={{
-            1: <StrongInline />,
+            1: <ActorEntity inactive={!hasActor} />,
             2: <InlineDocumentTitle mode={target.mode} />,
           }}
           i18nKey="com.myoxus.notification.document-changed-many"
@@ -584,7 +611,7 @@ function renderDocumentChanged(
       ) : (
         <Trans
           components={{
-            1: <StrongInline />,
+            1: <ActorEntity inactive={!hasActor} />,
             2: <InlineDocumentTitle mode={target.mode} />,
           }}
           i18nKey="com.myoxus.notification.document-changed"
@@ -609,9 +636,9 @@ function renderCommentFactory(
         notification,
         ctx,
         "com.myoxus.notification.unsupported",
-        <ActorAvatar body={body} />,
       );
     }
+    const hasActor = Boolean(body?.createdByUser);
     const username =
       extractActor(body).name ?? ctx.i18n["com.myoxus.inactive-member"]();
     return {
@@ -619,7 +646,7 @@ function renderCommentFactory(
       message: (
         <Trans
           components={{
-            1: <StrongInline />,
+            1: <ActorEntity inactive={!hasActor} />,
             2: <InlineDocumentTitle mode={target.mode} />,
           }}
           i18nKey={i18nKey}
@@ -793,6 +820,8 @@ function renderInvitation(
   ctx: NotificationRenderContext,
 ): RenderedNotificationDescriptor {
   const body = asRecord(notification.body);
+  const hasActor = Boolean(body?.createdByUser);
+  const hasWorkspace = Boolean(asRecord(body?.workspace));
   const username =
     extractActor(body).name ?? ctx.i18n["com.myoxus.inactive-member"]();
   const workspace = extractWorkspaceInfo(body);
@@ -800,18 +829,22 @@ function renderInvitation(
     workspace.name ?? ctx.i18n["com.myoxus.inactive-workspace"]();
   const inviteId = nonEmptyString(body?.inviteId) ?? undefined;
   return {
-    controls: workspace.id ? (
-      <InvitationControls
-        inviteId={inviteId}
-        markRead={ctx.markRead}
-        notificationId={notification.id}
-        workspaceId={workspace.id}
-      />
-    ) : undefined,
+    controls:
+      hasWorkspace && workspace.id ? (
+        <InvitationControls
+          inviteId={inviteId}
+          markRead={ctx.markRead}
+          notificationId={notification.id}
+          workspaceId={workspace.id}
+        />
+      ) : undefined,
     leading: <ActorAvatar body={body} />,
     message: (
       <Trans
-        components={{ 1: <StrongInline />, 2: <StrongInline /> }}
+        components={{
+          1: <ActorEntity inactive={!hasActor} />,
+          2: <WorkspaceEntity inactive={!hasWorkspace} />,
+        }}
         i18nKey="com.myoxus.notification.invitation"
         values={{ username, workspaceName }}
       />
@@ -855,6 +888,7 @@ function renderInvitationAccepted(
   ctx: NotificationRenderContext,
 ): RenderedNotificationDescriptor {
   const body = asRecord(notification.body);
+  const hasActor = Boolean(body?.createdByUser);
   const username =
     extractActor(body).name ?? ctx.i18n["com.myoxus.inactive-member"]();
   const workspace = extractWorkspaceInfo(body);
@@ -862,7 +896,7 @@ function renderInvitationAccepted(
     leading: <ActorAvatar body={body} />,
     message: (
       <Trans
-        components={{ 1: <StrongInline /> }}
+        components={{ 1: <ActorEntity inactive={!hasActor} /> }}
         i18nKey="com.myoxus.notification.invitation-accepted"
         values={{ username }}
       />
@@ -876,6 +910,7 @@ function renderInvitationBlocked(
   ctx: NotificationRenderContext,
 ): RenderedNotificationDescriptor {
   const body = asRecord(notification.body);
+  const hasWorkspace = Boolean(asRecord(body?.workspace));
   const workspace = extractWorkspaceInfo(body);
   const workspaceName =
     workspace.name ?? ctx.i18n["com.myoxus.inactive-workspace"]();
@@ -883,12 +918,12 @@ function renderInvitationBlocked(
     leading: <SystemGlyphBadge icon={<CollaborationIcon />} />,
     message: (
       <Trans
-        components={{ 1: <StrongInline /> }}
+        components={{ 1: <WorkspaceEntity inactive={!hasWorkspace} /> }}
         i18nKey="com.myoxus.notification.invitation-blocked"
         values={{ workspaceName }}
       />
     ),
-    workspaceId: workspace.id,
+    workspaceId: hasWorkspace ? workspace.id : undefined,
   });
 }
 
@@ -897,6 +932,8 @@ function renderMemberApproval(
   ctx: NotificationRenderContext,
 ): RenderedNotificationDescriptor {
   const body = asRecord(notification.body);
+  const hasActor = Boolean(body?.createdByUser);
+  const hasWorkspace = Boolean(asRecord(body?.workspace));
   const username =
     extractActor(body).name ?? ctx.i18n["com.myoxus.inactive-member"]();
   const workspace = extractWorkspaceInfo(body);
@@ -906,12 +943,15 @@ function renderMemberApproval(
     leading: <ActorAvatar body={body} />,
     message: (
       <Trans
-        components={{ 1: <StrongInline />, 2: <StrongInline /> }}
+        components={{
+          1: <ActorEntity inactive={!hasActor} />,
+          2: <WorkspaceEntity inactive={!hasWorkspace} />,
+        }}
         i18nKey="com.myoxus.notification.invitation-review-request"
         values={{ username, workspaceName }}
       />
     ),
-    workspaceId: workspace.id,
+    workspaceId: hasWorkspace ? workspace.id : undefined,
   });
 }
 
@@ -920,6 +960,8 @@ function renderMemberApprovalDeclined(
   ctx: NotificationRenderContext,
 ): RenderedNotificationDescriptor {
   const body = asRecord(notification.body);
+  const hasActor = Boolean(body?.createdByUser);
+  const hasWorkspace = Boolean(asRecord(body?.workspace));
   const username =
     extractActor(body).name ?? ctx.i18n["com.myoxus.inactive-member"]();
   const workspaceName =
@@ -929,7 +971,10 @@ function renderMemberApprovalDeclined(
     leading: <ActorAvatar body={body} />,
     message: (
       <Trans
-        components={{ 1: <StrongInline />, 2: <StrongInline /> }}
+        components={{
+          1: <ActorEntity inactive={!hasActor} />,
+          2: <WorkspaceEntity inactive={!hasWorkspace} />,
+        }}
         i18nKey="com.myoxus.notification.invitation-review-declined"
         values={{ username, workspaceName }}
       />
@@ -943,36 +988,42 @@ function renderMemberApproved(
   ctx: NotificationRenderContext,
 ): RenderedNotificationDescriptor {
   const body = asRecord(notification.body);
+  const hasActor = Boolean(body?.createdByUser);
+  const hasWorkspace = Boolean(asRecord(body?.workspace));
   const username =
     extractActor(body).name ?? ctx.i18n["com.myoxus.inactive-member"]();
   const workspace = extractWorkspaceInfo(body);
   const workspaceName =
     workspace.name ?? ctx.i18n["com.myoxus.inactive-workspace"]();
   return {
-    controls: workspace.id ? (
-      <Group gap="xs">
-        <Button
-          onClick={() => {
-            track.$.sidebar.notifications.clickNotification({
-              button: "open",
-              item: "button",
-              type: NotificationType.MemberApproved,
-            });
-            ctx.navigate.jumpToPage(workspace.id!, "home");
-            void ctx.markRead(notification.id);
-          }}
-          variant="secondary"
-        >
-          {ctx.i18n[
-            "com.myoxus.notification.invitation-review-approved.open-workspace"
-          ]()}
-        </Button>
-      </Group>
-    ) : undefined,
+    controls:
+      hasWorkspace && workspace.id ? (
+        <Group gap="xs">
+          <Button
+            onClick={() => {
+              track.$.sidebar.notifications.clickNotification({
+                button: "open",
+                item: "button",
+                type: NotificationType.MemberApproved,
+              });
+              ctx.navigate.jumpToPage(workspace.id!, "home");
+              void ctx.markRead(notification.id);
+            }}
+            variant="secondary"
+          >
+            {ctx.i18n[
+              "com.myoxus.notification.invitation-review-approved.open-workspace"
+            ]()}
+          </Button>
+        </Group>
+      ) : undefined,
     leading: <ActorAvatar body={body} />,
     message: (
       <Trans
-        components={{ 1: <StrongInline />, 2: <StrongInline /> }}
+        components={{
+          1: <ActorEntity inactive={!hasActor} />,
+          2: <WorkspaceEntity inactive={!hasWorkspace} />,
+        }}
         i18nKey="com.myoxus.notification.invitation-review-approved"
         values={{ username, workspaceName }}
       />

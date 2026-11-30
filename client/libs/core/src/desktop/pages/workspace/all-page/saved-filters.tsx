@@ -190,7 +190,7 @@ export const AllDocsSavedFilters = ({
               onActiveAll();
             }
           }}
-          value={tagsActive ? "tags" : "all"}
+          value={tagsActive ? "tags" : allActive ? "all" : ""}
         />
       }
       search={
@@ -214,6 +214,7 @@ export const AddAdHocFilter = ({
   const [open, setOpen] = useState(false);
   return (
     <Menu
+      contentOptions={{ panelWidth: "default" }}
       rootOptions={{
         closeOnItemClick: false,
         open,

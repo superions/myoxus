@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { getDatabaseWorkspaceAvailability } from "@myoxus/core/modules/database/availability";
 import { GlobalContextService } from "@myoxus/core/modules/global-context";
 import { TagService } from "@myoxus/core/modules/tag";
 import { TagDetailHeader } from "@myoxus/core/modules/tag/view/tag-detail-header";
@@ -15,11 +16,11 @@ import {
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useServices } from "@myoxus/infra";
-import { PageContentRail } from "@myoxus/ui-facade";
+import { MyoxusText, PageContentRail, Stack } from "@myoxus/ui-facade";
 import { useEffect } from "react";
 import { useParams } from "react-router";
 
-import { PageNotFound } from "../../404";
+import { WorkbenchRouteNotFound } from "../../404";
 
 function useTagDetailScope(tagId: string | undefined) {
   const active = useIsActiveView();
@@ -31,33 +32,38 @@ function useTagDetailScope(tagId: string | undefined) {
 
   const tagEntity = useLiveData(tagService.tagList.tagByTagId$(tagId));
   const rawName = useLiveData(tagEntity?.value$);
+  const rawDescription = useLiveData(tagEntity?.description$);
   const catalog = useLiveData(tagService.tagList.catalogState$);
 
   useEffect(() => {
-    if (!active || !tagId) return;
+    if (!active || !tagEntity) return;
     const ctx = globalContextService.globalContext;
-    ctx.tagId.set(tagId);
+    ctx.tagId.set(tagEntity.id);
     ctx.isTag.set(true);
     return () => {
       ctx.tagId.set(null);
       ctx.isTag.set(false);
     };
-  }, [active, globalContextService, tagId]);
+  }, [active, globalContextService, tagEntity]);
 
   return {
+    description: rawDescription?.trim() || null,
     missing: !tagId || (!tagEntity && catalog.status === "ready"),
     rawName,
-    workspaceId: workspaceService.workspace.id,
+    workspaceId: getDatabaseWorkspaceAvailability(workspaceService.workspace)
+      .serverWorkspaceId,
   };
 }
 
 /** Desktop detail route displaying documents and database rows assigned to one tag. */
 export function TagDetail(props: { tagId?: string }) {
   const translations = useI18n();
-  const { missing, rawName, workspaceId } = useTagDetailScope(props.tagId);
+  const { description, missing, rawName, workspaceId } = useTagDetailScope(
+    props.tagId,
+  );
 
   if (missing || !props.tagId) {
-    return <PageNotFound />;
+    return <WorkbenchRouteNotFound />;
   }
 
   const resolvedTitle = rawName?.trim() || translations["Untitled"]();
@@ -75,7 +81,18 @@ export function TagDetail(props: { tagId?: string }) {
           scroll
           width="data"
         >
-          <TagUsageList tagId={props.tagId} workspaceId={workspaceId} />
+          <Stack>
+            {description ? (
+              <MyoxusText
+                data-myoxus-ui-role="tag-detail-description"
+                tone="secondary"
+                typographySlot="body-small"
+              >
+                {description}
+              </MyoxusText>
+            ) : null}
+            <TagUsageList tagId={props.tagId} workspaceId={workspaceId} />
+          </Stack>
         </PageContentRail>
       </ViewBody>
     </>

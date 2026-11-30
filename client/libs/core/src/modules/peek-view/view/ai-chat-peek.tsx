@@ -18,7 +18,7 @@ import { FetchService } from "@myoxus/core/modules/server";
 import { useService, useServiceOptional } from "@myoxus/infra";
 import { Box, Scrollable } from "@myoxus/ui-facade";
 import type { EditorHost } from "@virgultum/editor/std";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import { PeekViewService } from "../service";
 
@@ -26,6 +26,8 @@ export interface AIChatBlockPeekViewProps {
   readonly model: AIChatBlockModel;
   readonly host: EditorHost;
 }
+
+const noopSubscribe = () => () => {};
 
 /**
  * Renders persisted AI chat messages in read-only mode when workspace AI is
@@ -39,9 +41,18 @@ export function ReadonlyAIChatBlockPeekView({
   const peekService = useServiceOptional(PeekViewService);
   const chatConfig = useAIChatConfig();
 
+  const rawMessages = useSyncExternalStore(
+    (notify) => {
+      const stream = model.props.messages$;
+      if (!stream?.subscribe) return noopSubscribe();
+      return stream.subscribe(notify);
+    },
+    () => model.props.messages$?.value ?? model.props.messages,
+  );
+
   const storedMessages = useMemo(
-    () => readStoredMessages(model.props.messages),
-    [model.props.messages],
+    () => readStoredMessages(rawMessages),
+    [rawMessages],
   );
 
   const handleDownloadArtifact = useCallback(
@@ -87,7 +98,11 @@ function InteractiveChatPeekHost({ model, host }: AIChatBlockPeekViewProps) {
     peekViewService: peekService,
   };
 
-  return <ChatBlockPeek {...peekProps} />;
+  return (
+    <Box h="100%">
+      <ChatBlockPeek {...peekProps} />
+    </Box>
+  );
 }
 
 /**
@@ -98,10 +113,19 @@ export function AIChatBlockPeekView({ model, host }: AIChatBlockPeekViewProps) {
   const workspaceAiActive = useEnableAI();
   const toolsService = useServiceOptional(AIToolsConfigService);
   const modelService = useServiceOptional(AIModelService);
+  const store = host.store;
+  const readonly = useSyncExternalStore(
+    (notify) => {
+      const stream = store.readonly$;
+      if (!stream?.subscribe) return noopSubscribe();
+      return stream.subscribe(notify);
+    },
+    () => store.readonly,
+  );
 
   const canContinue =
     workspaceAiActive &&
-    !host.store.readonly &&
+    !readonly &&
     Boolean(toolsService) &&
     Boolean(modelService);
 

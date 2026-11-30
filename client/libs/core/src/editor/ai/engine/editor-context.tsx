@@ -5,7 +5,13 @@ import {
   insertFromMarkdown,
   replaceFromMarkdown,
 } from "@myoxus/core/editor/utils";
-import type { MyoxusIconExportName } from "@myoxus/icons/names";
+import {
+  BlockIcon,
+  EdgelessIcon,
+  InsertBleowIcon,
+  LinkedPageIcon,
+  PageIcon,
+} from "@myoxus/icons/react";
 import {
   Card,
   Divider,
@@ -14,17 +20,32 @@ import {
   Stack,
   Title,
 } from "@myoxus/ui-facade";
-import type { SurfaceBlockComponent } from "@virgultum/editor/blocks/surface";
-import { Bound } from "@virgultum/editor/global/gfx";
-import type { ImageBlockModel } from "@virgultum/editor/model";
+import {
+  EdgelessCRUDIdentifier,
+  type SurfaceBlockComponent,
+} from "@virgultum/editor/blocks/surface";
+import {
+  Bound,
+  getCommonBoundWithRotation,
+  type SerializedXYWH,
+} from "@virgultum/editor/global/gfx";
+import { RefNodeSlotsProvider } from "@virgultum/editor/inlines/reference";
+import {
+  type DocMode,
+  type ImageBlockModel,
+  NoteDisplayMode,
+} from "@virgultum/editor/model";
 import type { ImageSelection } from "@virgultum/editor/shared/selection";
 import {
   DocModeProvider,
+  EditPropsStore,
   NotificationProvider,
+  TelemetryProvider,
 } from "@virgultum/editor/shared/services";
 import {
   type BlockComponent,
   BlockSelection,
+  type BlockStdScope,
   type EditorHost,
   TextSelection,
 } from "@virgultum/editor/std";
@@ -32,6 +53,7 @@ import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
 import { type BlockModel, type Store, Text } from "@virgultum/editor/store";
 import { createElement, type ReactNode } from "react";
 
+import { continueInChat, reviewCodeActions } from "../_common/code-actions";
 import type { ChatContextValue } from "../conversation/types";
 import type { HistoryMessage, StreamObject } from "../conversation/types";
 import { StoredAnswerText } from "../components/ai-message-content/stored-answer-text";
@@ -196,6 +218,18 @@ export interface ExtractedSelectionPayload {
   models: BlockModel[];
 }
 
+function collectModelsInDocumentOrder(root: BlockModel): BlockModel[] {
+  const ordered: BlockModel[] = [];
+  const visit = (node: BlockModel) => {
+    ordered.push(node);
+    for (const child of node.children ?? []) {
+      visit(child);
+    }
+  };
+  visit(root);
+  return ordered;
+}
+
 /**
  * Extracts text, markdown, and image blobs from the active editor selection
  * (Note text/block selection or Edgeless surface selection).
@@ -224,6 +258,25 @@ export async function collectEditorSelection(
       } else {
         lines.push(raw.slice(textSel.from.index));
         const toModel = host.store.getModelById(textSel.to.blockId);
+        // Include all intermediate blocks between `from` and `to` in document order.
+        if (toModel && host.store.root) {
+          const ordered = collectModelsInDocumentOrder(host.store.root);
+          const fromIdx = ordered.findIndex((b) => b.id === fromModel.id);
+          const toIdx = ordered.findIndex((b) => b.id === toModel.id);
+          if (fromIdx >= 0 && toIdx > fromIdx + 1) {
+            for (let i = fromIdx + 1; i < toIdx; i++) {
+              const mid = ordered[i]!;
+              models.push(mid);
+              if (mid.flavour === "myoxus:image") {
+                const blob = await readImageBlockBlob(host, mid);
+                if (blob) attachments.push(blob);
+              } else {
+                const ownText = mid.text?.toString().trim();
+                if (ownText) lines.push(ownText);
+              }
+            }
+          }
+        }
         if (toModel) {
           models.push(toModel);
           const endRaw = toModel.text?.toString() ?? "";
@@ -599,6 +652,7 @@ export function renderMarkdownAnswer(
 export function AIChatErrorRenderer(
   error: AIError,
   _host?: EditorHost | null,
+  retry?: () => void,
 ): ReactNode {
   const t = chatI18n();
   if (error instanceof UnauthorizedError) {
@@ -612,7 +666,10 @@ export function AIChatErrorRenderer(
     text: t["com.myoxus.ai.chat-panel.error"](),
     details: error.message,
     action: t["Retry"](),
-    onAction: () => reportResponse("result:retry"),
+    onAction: () => {
+      reportResponse("result:retry");
+      retry?.();
+    },
   });
 }
 
@@ -620,8 +677,11 @@ export function AIChatErrorRenderer(
 // Chat & Code Block Action Bridges (consumed by Chat Hosts & PageCode)
 // ---------------------------------------------------------------------------
 
+const AI_CHAT_ACTION_ICON_SIZE =
+  "calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))";
+
 export interface ChatAction {
-  icon: MyoxusIconExportName;
+  icon: ReactNode;
   title: string;
   toast: string;
   testId?: string;
@@ -639,12 +699,79 @@ export interface ChatAction {
   ) => Promise<boolean> | boolean;
 }
 
+function getViewportCenter(mode: DocMode, std: BlockStdScope) {
+  const center = { x: 400, y: 50 };
+  if (mode === "page") {
+    const viewport = std.getOptional(EditPropsStore)?.getStorage("viewport");
+    if (viewport) {
+      if ("xywh" in viewport) {
+        const bound = Bound.deserialize(viewport.xywh);
+        center.x = bound.x + bound.w / 2;
+        center.y = bound.y + bound.h / 2;
+      } else {
+        center.x = viewport.centerX;
+        center.y = viewport.centerY;
+      }
+    }
+  } else {
+    const viewport = std.getOptional(GfxControllerIdentifier)?.viewport;
+    if (viewport) {
+      center.x = viewport.centerX;
+      center.y = viewport.centerY;
+    }
+  }
+  return center;
+}
+
+function addAIChatBlock(
+  host: EditorHost,
+  messages: HistoryMessage[],
+  sessionId: string,
+  viewportCenter: { x: number; y: number },
+  index: string,
+) {
+  if (!messages.length || !sessionId) return undefined;
+  const { store } = host;
+  const surfaceBlock = store
+    .getAllModels()
+    .find((block) => block.flavour === "myoxus:surface");
+  if (!surfaceBlock) return undefined;
+
+  const width = 300;
+  const height = 320;
+  const bound = new Bound(
+    viewportCenter.x - width / 2,
+    viewportCenter.y - height / 2,
+    width,
+    height,
+  );
+  return store.addBlock(
+    "myoxus:embed-ai-chat",
+    {
+      xywh: bound.serialize(),
+      messages: JSON.stringify(messages),
+      index,
+      sessionId,
+      rootWorkspaceId: store.workspace.id,
+      rootDocId: store.id,
+    },
+    surfaceBlock.id,
+  );
+}
+
 export const PAGE_INSERT: ChatAction = {
-  icon: "InsertBelowIcon",
-  title: "Insert below",
-  toast: "Inserted below",
+  icon: createElement(InsertBleowIcon, {
+    width: AI_CHAT_ACTION_ICON_SIZE,
+    height: AI_CHAT_ACTION_ICON_SIZE,
+  }),
+  get title() {
+    return chatI18n()["com.myoxus.common.insert"]();
+  },
+  get toast() {
+    return chatI18n()["com.myoxus.ai.chat-panel.inserted"]();
+  },
   testId: "chat-action-insert-below",
-  showWhen: () => true,
+  showWhen: (host) => !host.std.store.readonly$.value,
   handler: async (host, content, selection) => {
     reportResponse("result:insert");
     const inserted = await insertAfterSelection(host, content, selection);
@@ -652,51 +779,280 @@ export const PAGE_INSERT: ChatAction = {
   },
 };
 
-export const EDGELESS_INSERT: ChatAction = {
-  icon: "AddTextIcon",
-  title: "Add to edgeless as note",
-  toast: "Added as note",
+export const ADD_TO_EDGELESS_AS_NOTE: ChatAction = {
+  icon: createElement(EdgelessIcon, {
+    width: AI_CHAT_ACTION_ICON_SIZE,
+    height: AI_CHAT_ACTION_ICON_SIZE,
+  }),
+  get title() {
+    return chatI18n()["com.myoxus.ai.chat-panel.add-as-note"]();
+  },
+  get toast() {
+    return chatI18n()["com.myoxus.ai.chat-panel.note-created"]();
+  },
   testId: "chat-action-add-note",
-  showWhen: () => true,
+  showWhen: (host) => !host.std.store.readonly$.value,
   handler: async (host, content) => {
     reportResponse("result:add-note");
-    return Boolean(await insertAsEdgelessNote(host, content));
+    const { store } = host;
+    if (!store.root) return false;
+    const gfx = host.std.getOptional(GfxControllerIdentifier);
+    const elements = gfx?.selection.selectedElements ?? [];
+    const props: { displayMode: NoteDisplayMode; xywh?: SerializedXYWH } = {
+      displayMode: NoteDisplayMode.EdgelessOnly,
+    };
+    if (elements.length > 0) {
+      const bound = getCommonBoundWithRotation(
+        elements.map((e) => Bound.deserialize(e.xywh)),
+      );
+      props.xywh = new Bound(bound.x, bound.maxY + 10, bound.w).serialize();
+    } else if (gfx) {
+      const center = gfx.viewport.center;
+      props.xywh = new Bound(
+        center.x - 240,
+        center.y - 120,
+        480,
+        120,
+      ).serialize();
+    }
+    store.captureSync();
+    const id = store.addBlock("myoxus:note", props, store.root.id);
+    await insertFromMarkdown(host, content, store, id, 0);
+    store.captureSync();
+    gfx?.selection.set({ elements: [id], editing: false });
+    return true;
+  },
+};
+
+export const EDGELESS_INSERT: ChatAction = {
+  icon: createElement(InsertBleowIcon, {
+    width: AI_CHAT_ACTION_ICON_SIZE,
+    height: AI_CHAT_ACTION_ICON_SIZE,
+  }),
+  get title() {
+    return chatI18n()["com.myoxus.common.insert"]();
+  },
+  get toast() {
+    return chatI18n()["com.myoxus.ai.chat-panel.inserted"]();
+  },
+  testId: "chat-action-edgeless-insert",
+  showWhen: (host) => !host.std.store.readonly$.value,
+  handler: async (host, content, selection) => {
+    if (selection?.text || (selection?.blocks && selection.blocks.length > 0)) {
+      reportResponse("result:insert");
+      const inserted = await insertAfterSelection(host, content, selection);
+      return inserted.length > 0;
+    }
+    return Boolean(await ADD_TO_EDGELESS_AS_NOTE.handler(host, content));
   },
 };
 
 export const SAVE_AS_DOC: ChatAction = {
-  icon: "NewIcon",
-  title: "Save as doc",
-  toast: "Saved as new document",
+  icon: createElement(PageIcon, {
+    width: AI_CHAT_ACTION_ICON_SIZE,
+    height: AI_CHAT_ACTION_ICON_SIZE,
+  }),
+  get title() {
+    return chatI18n()["com.myoxus.ai.chat-panel.save-as-doc"]();
+  },
+  get toast() {
+    return chatI18n()["com.myoxus.ai.chat-panel.doc-created"]();
+  },
   testId: "chat-action-save-doc",
   showWhen: () => true,
   handler: async (host, content) => {
     reportResponse("result:add-page");
     const collection = host.store.workspace;
     const nextDoc = collection.createDoc().getStore();
-    nextDoc.load();
-    const pageId = nextDoc.addBlock("myoxus:page");
-    nextDoc.addBlock("myoxus:surface", {}, pageId);
-    const noteId = nextDoc.addBlock("myoxus:note", {}, pageId);
-    await insertFromMarkdown(host, content, nextDoc, noteId, 0);
-    host.std
-      .getOptional(NotificationProvider)
-      ?.toast(chatI18n()["com.myoxus.ai.chat-panel.doc-created"]());
+    try {
+      nextDoc.load();
+      const pageId = nextDoc.addBlock("myoxus:page");
+      nextDoc.addBlock("myoxus:surface", {}, pageId);
+      const noteId = nextDoc.addBlock("myoxus:note", {}, pageId);
+      // Write into destination Store before navigation replaces the source editor.
+      await insertFromMarkdown(host, content, nextDoc, noteId, 0);
+      if (!nextDoc.getModelById(noteId)?.children.length) {
+        throw new Error("The saved answer has no importable content");
+      }
+    } catch (error) {
+      collection.removeDoc(nextDoc.id);
+      console.error(error);
+      host.std
+        .getOptional(NotificationProvider)
+        ?.toast(chatI18n()["com.myoxus.workspace-home.layout.save-failed"]());
+      return false;
+    }
+
+    host.std.getOptional(RefNodeSlotsProvider)?.docLinkClicked.next({
+      pageId: nextDoc.id,
+      host,
+    });
     return true;
   },
 };
 
-export const PageEditorActions: ChatAction[] = [PAGE_INSERT, SAVE_AS_DOC];
+export const SAVE_AS_BLOCK: ChatAction = {
+  icon: createElement(BlockIcon, {
+    width: AI_CHAT_ACTION_ICON_SIZE,
+    height: AI_CHAT_ACTION_ICON_SIZE,
+  }),
+  get title() {
+    return chatI18n()["com.myoxus.ai.chat-panel.save-as-block"]();
+  },
+  get toast() {
+    return chatI18n()["com.myoxus.ai.chat-panel.block-saved"]();
+  },
+  testId: "chat-action-save-block",
+  showWhen: (host) => !host.std.store.readonly$.value,
+  handler: async (host, _content, _selection, chatSessionId, messageId) => {
+    if (!messageId || !chatSessionId) return false;
+    const notificationService = host.std.getOptional(NotificationProvider);
+    const docModeService = host.std.getOptional(DocModeProvider);
+    const gfx = host.std.getOptional(GfxControllerIdentifier);
+    if (!gfx) return false;
+    const curMode = docModeService?.getEditorMode() ?? "page";
+    const viewportCenter = getViewportCenter(curMode, host.std);
+    const newBlockIndex = gfx.layer.generateIndex();
+    if (curMode !== "edgeless") {
+      docModeService?.setEditorMode("edgeless" as DocMode);
+      notificationService?.notify({
+        title: chatI18n()["com.myoxus.ai.chat-panel.save-as-block"](),
+        accent: "info",
+        message: chatI18n()["com.myoxus.ai.chat-panel.block-mode"](),
+        onClose: () => {},
+      });
+    }
+
+    try {
+      const newSessionId = await AIProvider.forkChat?.({
+        workspaceId: host.store.workspace.id,
+        docId: host.store.id,
+        sessionId: chatSessionId,
+        latestMessageId: messageId,
+      });
+      if (!newSessionId) return false;
+
+      const userInfo = await Promise.resolve(AIProvider.userInfo);
+      const forkMessages = await queryHistoryMessages(
+        host.store.workspace.id,
+        newSessionId,
+        host.store.id,
+      );
+      const messages = constructUserInfoWithMessages(forkMessages, userInfo);
+      const blockId = addAIChatBlock(
+        host,
+        messages,
+        newSessionId,
+        viewportCenter,
+        newBlockIndex,
+      );
+      if (!blockId) return false;
+
+      host.std.getOptional(TelemetryProvider)?.track("CanvasElementAdded", {
+        control: "manually save",
+        page: "whiteboard editor",
+        module: "ai chat panel",
+        segment: "right sidebar",
+        type: "chat block",
+        category: "root",
+      });
+      return true;
+    } catch (err) {
+      console.error(err);
+      notificationService?.notify({
+        title: chatI18n()["com.myoxus.ai.chat-panel.block-save-failed"](),
+        accent: "error",
+        onClose: () => {},
+      });
+      return false;
+    }
+  },
+};
+
+export const CREATE_AS_LINKED_DOC: ChatAction = {
+  icon: createElement(LinkedPageIcon, {
+    width: AI_CHAT_ACTION_ICON_SIZE,
+    height: AI_CHAT_ACTION_ICON_SIZE,
+  }),
+  get title() {
+    return chatI18n()["com.myoxus.editor.toolbar.create-linked-doc"]();
+  },
+  get toast() {
+    return chatI18n()["com.myoxus.ai.chat-panel.doc-created"]();
+  },
+  testId: "chat-action-create-linked-doc",
+  showWhen: (host) => !host.std.store.readonly$.value,
+  handler: async (host, content) => {
+    reportResponse("result:add-page");
+    const { store } = host;
+    const surfaceBlock = store
+      .getAllModels()
+      .find((block) => block.flavour === "myoxus:surface");
+    if (!surfaceBlock) return false;
+    const mode = host.std.getOptional(DocModeProvider)?.getEditorMode();
+    if (mode !== "edgeless") return false;
+
+    const newDoc = store.workspace.createDoc().getStore();
+    try {
+      newDoc.load();
+      const rootId = newDoc.addBlock("myoxus:page");
+      newDoc.addBlock("myoxus:surface", {}, rootId);
+      const noteId = newDoc.addBlock("myoxus:note", {}, rootId);
+      await insertFromMarkdown(host, content, newDoc, noteId, 0);
+    } catch (error) {
+      store.workspace.removeDoc(newDoc.id);
+      console.error(error);
+      return false;
+    }
+
+    const gfx = host.std.getOptional(GfxControllerIdentifier);
+    const elements = gfx?.selection.selectedElements ?? [];
+    const width = 364;
+    const height = 390;
+    let x = 0;
+    let y = 0;
+    if (elements.length) {
+      const bound = getCommonBoundWithRotation(
+        elements.map((e) => Bound.deserialize(e.xywh)),
+      );
+      x = bound.x;
+      y = bound.y + bound.h + 100;
+    }
+    if (!Number.isFinite(x) || !Number.isFinite(y) || elements.length === 0) {
+      const viewportCenter = getViewportCenter(mode, host.std);
+      x = viewportCenter.x - width / 2;
+      y = viewportCenter.y - height / 2;
+    }
+
+    host.std.getOptional(EdgelessCRUDIdentifier)?.addBlock(
+      "myoxus:embed-linked-doc",
+      {
+        xywh: `[${x}, ${y}, ${width}, ${height}]`,
+        style: "vertical",
+        pageId: newDoc.id,
+      },
+      surfaceBlock.id,
+    );
+    return true;
+  },
+};
+
+export const PageEditorActions: ChatAction[] = [
+  PAGE_INSERT,
+  SAVE_AS_DOC,
+  SAVE_AS_BLOCK,
+];
 
 export const EdgelessEditorActions: ChatAction[] = [
   EDGELESS_INSERT,
+  ADD_TO_EDGELESS_AS_NOTE,
   SAVE_AS_DOC,
+  SAVE_AS_BLOCK,
 ];
 
 export const ChatBlockPeekViewActions: ChatAction[] = [
-  PAGE_INSERT,
-  EDGELESS_INSERT,
-  SAVE_AS_DOC,
+  ADD_TO_EDGELESS_AS_NOTE,
+  CREATE_AS_LINKED_DOC,
 ];
 
 export function constructUserInfoWithMessages(
@@ -728,30 +1084,7 @@ export async function queryHistoryMessages(
   return (matched?.messages as HistoryMessage[] | undefined) ?? [];
 }
 
-export interface CodeBlockAIItem {
-  readonly testId: string;
-  readonly name: string;
-  readonly iconName: MyoxusIconExportName;
-}
-
-export const reviewCodeActions: readonly CodeBlockAIItem[] = [
-  {
-    testId: "action-check-code-error",
-    name: "Check code error",
-    iconName: "CheckBoxCheckLinearIcon",
-  },
-  {
-    testId: "action-explain-code",
-    name: "Explain this code",
-    iconName: "ExplainIcon",
-  },
-];
-
-export const continueInChat: CodeBlockAIItem = {
-  testId: "action-continue-in-chat",
-  name: "Continue in AI chat",
-  iconName: "AiIcon",
-};
+export { continueInChat, reviewCodeActions };
 
 export function isHostEdgeless(host: EditorHost): boolean {
   return host.std.getOptional(DocModeProvider)?.getEditorMode() === "edgeless";

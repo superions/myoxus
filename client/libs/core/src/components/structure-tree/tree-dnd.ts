@@ -69,12 +69,55 @@ export function applyOrganizeRootDrop(
 export function canDropOnFolderNode(
   folder: FolderNode,
   data: DropTargetGetFeedback<MyoxusDNDData>,
+  options: { isRootParent?: boolean } = {},
 ): boolean {
   const entity = data.source.data.entity;
   if (!entity) return false;
+  const instruction = data.treeInstruction?.type;
+  const isSiblingReorder =
+    instruction === "reorder-above" || instruction === "reorder-below";
+  if (isSiblingReorder && options.isRootParent && entity.type !== "folder") {
+    return false;
+  }
   if (entity.type === "folder") {
-    if (entity.id === folder.id) return false;
+    if (instruction !== "reparent" && entity.id === folder.id) return false;
     if (folder.beChildOf(entity.id)) return false;
+    return true;
+  }
+  return isFolderLinkType(entity.type);
+}
+
+/**
+ * Checks whether a sibling row inside `parentFolder` can accept an edge-reorder
+ * or reparent drop without forming cycles or violating the root-folder-only
+ * invariant.
+ */
+export function canDropOnSiblingNode(
+  parentFolder: FolderNode,
+  data: DropTargetGetFeedback<MyoxusDNDData>,
+  options: { isRootParent?: boolean } = {},
+): boolean {
+  const entity = data.source.data.entity;
+  if (!entity) return false;
+  const instruction = data.treeInstruction?.type;
+  if (
+    instruction !== "reorder-above" &&
+    instruction !== "reorder-below" &&
+    instruction !== "reparent"
+  ) {
+    return false;
+  }
+  if (
+    (instruction === "reorder-above" || instruction === "reorder-below") &&
+    options.isRootParent &&
+    entity.type !== "folder"
+  ) {
+    return false;
+  }
+  if (entity.type === "folder") {
+    if (parentFolder.id === entity.id || parentFolder.beChildOf(entity.id)) {
+      return false;
+    }
     return true;
   }
   return isFolderLinkType(entity.type);
@@ -89,13 +132,38 @@ export function applyFolderDrop(
   data: DropTargetDropEvent<MyoxusDNDData>,
   options: {
     parentFolder?: FolderNode;
+    isRootParent?: boolean;
     onExpand?: () => void;
+    onUnsupportedDrop?: () => void;
+    onReparent?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
   } = {},
 ): void {
   const instruction = data.treeInstruction;
   const from = data.source.data.from;
   const entity = data.source.data.entity;
   if (!entity) return;
+
+  if (instruction?.type === "reparent" && options.onReparent) {
+    if (instruction.currentLevel === instruction.desiredLevel + 1) {
+      options.onReparent({
+        ...data,
+        treeInstruction: {
+          ...instruction,
+          type: "reorder-below",
+          currentLevel: instruction.desiredLevel,
+        },
+      });
+    } else {
+      options.onReparent({
+        ...data,
+        treeInstruction: {
+          ...instruction,
+          currentLevel: instruction.currentLevel - 1,
+        },
+      });
+    }
+    return;
+  }
 
   const isReorder =
     (instruction?.type === "reorder-above" ||
@@ -104,6 +172,10 @@ export function applyFolderDrop(
     targetFolder.id;
 
   if (isReorder && options.parentFolder && targetFolder.id) {
+    if (options.isRootParent && entity.type !== "folder") {
+      options.onUnsupportedDrop?.();
+      return;
+    }
     const position = instruction.type === "reorder-above" ? "before" : "after";
     const nextIndex = options.parentFolder.indexAt(position, targetFolder.id);
     if (from?.at === "structure-tree:organize:folder-node") {
@@ -149,24 +221,55 @@ export function applyFolderDrop(
 
 /**
  * Reorders or inserts a dragged item relative to a non-folder child inside
- * `parentFolder` when edge-dropped above or below the row.
+ * `parentFolder` when edge-dropped above or below the row, or forwards reparent
+ * instructions upward to the parent folder.
  */
 export function applySiblingEdgeDrop(
   parentFolder: FolderNode,
   siblingNodeId: string,
   data: DropTargetDropEvent<MyoxusDNDData>,
+  options: {
+    isRootParent?: boolean;
+    onUnsupportedDrop?: () => void;
+    onReparent?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
+  } = {},
 ): void {
   const instruction = data.treeInstruction;
+  if (instruction?.type === "reparent" && options.onReparent) {
+    if (instruction.currentLevel === instruction.desiredLevel + 1) {
+      options.onReparent({
+        ...data,
+        treeInstruction: {
+          ...instruction,
+          type: "reorder-below",
+          currentLevel: instruction.desiredLevel,
+        },
+      });
+    } else {
+      options.onReparent({
+        ...data,
+        treeInstruction: {
+          ...instruction,
+          currentLevel: instruction.currentLevel - 1,
+        },
+      });
+    }
+    return;
+  }
   if (
     instruction?.type !== "reorder-above" &&
     instruction?.type !== "reorder-below"
   ) {
     return;
   }
-  const position = instruction.type === "reorder-above" ? "before" : "after";
-  const nextIndex = parentFolder.indexAt(position, siblingNodeId);
   const from = data.source.data.from;
   const entity = data.source.data.entity;
+  if (options.isRootParent && entity?.type !== "folder") {
+    options.onUnsupportedDrop?.();
+    return;
+  }
+  const position = instruction.type === "reorder-above" ? "before" : "after";
+  const nextIndex = parentFolder.indexAt(position, siblingNodeId);
   if (from?.at === "structure-tree:organize:folder-node") {
     if (from.nodeId === siblingNodeId) return;
     parentFolder.moveHere(from.nodeId, nextIndex);
@@ -194,11 +297,13 @@ export interface TreeNodeDndOptions {
   level: number;
   collapsible: boolean;
   collapsed: boolean;
+  lastInGroup?: boolean;
   canAcceptChildDrop?: boolean;
   reorderable: boolean;
   canDrop?: DropTargetOptions<MyoxusDNDData>["canDrop"];
   onDrop?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
   onExpandOnHover?: () => void;
+  onCancelExpandOnHover?: () => void;
 }
 
 export interface TreeNodeDndResult {
@@ -219,11 +324,13 @@ export function useTreeNodeDnd({
   level,
   collapsible,
   collapsed,
+  lastInGroup = false,
   canAcceptChildDrop,
   reorderable,
   canDrop,
   onDrop,
   onExpandOnHover,
+  onCancelExpandOnHover,
 }: TreeNodeDndOptions): TreeNodeDndResult {
   const rowCid = useId();
   const draggableData = dndData?.draggable;
@@ -244,18 +351,19 @@ export function useTreeNodeDnd({
     () => ({
       currentLevel: level,
       indentPerLevel: STRUCTURE_TREE_INDENT_PER_LEVEL,
-      mode: reorderable
-        ? collapsible && !collapsed
-          ? ("expanded" as const)
-          : ("standard" as const)
-        : ("standard" as const),
+      mode: !collapsed
+        ? ("expanded" as const)
+        : lastInGroup
+          ? ("last-in-group" as const)
+          : ("standard" as const),
       block: [
-        ...(!reorderable ? (["reorder-above", "reorder-below"] as const) : []),
+        ...(!reorderable
+          ? (["reorder-above", "reorder-below", "reparent"] as const)
+          : []),
         ...(!allowMakeChild ? (["make-child"] as const) : []),
-        "reparent" as const,
       ],
     }),
-    [allowMakeChild, collapsed, collapsible, level, reorderable],
+    [allowMakeChild, collapsed, lastInGroup, level, reorderable],
   );
 
   const {
@@ -278,16 +386,29 @@ export function useTreeNodeDnd({
           return false;
         }
         if (typeof canDrop === "function") return canDrop(args);
-        return canDrop ?? true;
+        return canDrop ?? false;
       },
       onDrop: (data) => {
-        if (data.source.data.__cid === rowCid) return;
+        onCancelExpandOnHover?.();
+        if (
+          data.source.data.__cid === rowCid &&
+          data.treeInstruction?.type !== "reparent"
+        ) {
+          return;
+        }
         onDrop?.(data);
       },
-      onDragEnter: () => {
-        if (collapsible && collapsed) {
+      onDragEnter: (args) => {
+        if (
+          collapsible &&
+          collapsed &&
+          args.treeInstruction?.type === "make-child"
+        ) {
           onExpandOnHover?.();
         }
+      },
+      onDragLeave: () => {
+        onCancelExpandOnHover?.();
       },
       treeInstruction: treeOptions,
     }),
@@ -296,6 +417,7 @@ export function useTreeNodeDnd({
       collapsed,
       collapsible,
       dropTargetData,
+      onCancelExpandOnHover,
       onDrop,
       onExpandOnHover,
       reorderable,

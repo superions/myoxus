@@ -1,14 +1,44 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { NotificationProvider } from "@virgultum/editor/shared/services";
+import {
+  MermaidFamilyReactHostIdentifier,
+  type MindmapDesign,
+} from "@virgultum/block-mermaid";
+import {
+  EdgelessClipboardController,
+  splitElements,
+} from "@virgultum/editor/blocks/root";
+import {
+  Bound,
+  getCommonBoundWithRotation,
+} from "@virgultum/editor/global/gfx";
+import { TextElementModel } from "@virgultum/editor/model";
 import type { EditorHost } from "@virgultum/editor/std";
 import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
-import { Bound } from "@virgultum/editor/global/gfx";
+import { Text } from "@virgultum/editor/store";
+import { createElement } from "react";
 
-import type { AIItemGroupConfig } from "../conversation/types";
-import { chatI18n } from "../components/chat-i18n";
+import { HtmlCodePreview } from "../../view-extensions/code-block-preview/html-preview";
+import {
+  acceptSourceMindmap,
+  captureMindmapSourceBasis,
+  type MindmapAcceptanceContext,
+  type MindmapSourceBasis,
+  sourceMindmapOutline,
+  sourceMindmapSelection,
+} from "../actions/mindmap-source";
+import {
+  type AIItemGroupConfig,
+  StreamObjectSchema,
+} from "../conversation/types";
+import {
+  markdownToMindmap,
+  type MindmapTreeNode,
+  MiniMindmapPreview,
+} from "../mini-mindmap";
 import { createSlideDeckBuilder } from "../slides/slide-builder";
+import { preprocessHtml } from "../utils/html";
 import { AIPanelControllerIdentifier } from "../widgets/ai-panel/controller";
 import {
   collectEditorSelection,
@@ -17,12 +47,10 @@ import {
   insertAfterSelection,
   insertAsEdgelessNote,
   isHostEdgeless,
-  parseMindmapOutline,
   renderMarkdownAnswer,
   renderMindmapPreview,
   renderSlidesPreview,
   replace,
-  toMermaidMindmapSource,
 } from "./editor-context";
 import { AIProvider, reportResponse } from "./runtime";
 import {
@@ -34,16 +62,170 @@ import {
   type WRITING_TONES,
 } from "./types";
 
+// Canvas snapshots are sent to AI providers as neutral bitmap inputs. This is
+// export data, not product UI chrome, so keep the persisted canvas background
+// explicit and outside runtime theme color roles.
+const EDGELESS_AI_EXPORT_CANVAS_BACKGROUND = "white";
+
 export interface ExecuteActionParams {
   lang?: (typeof TRANSLATION_LANGUAGES)[number];
   tone?: (typeof WRITING_TONES)[number];
   customInput?: string;
 }
 
+/**
+ * Extracts displayable markdown text from a streamed SSE chunk.
+ *
+ * `StreamEndpoint.StreamObject` emits JSON frames such as
+ * `{"type":"text-delta","textDelta":"..."}`, reasoning frames, and tool frames.
+ * Plain text streams emit raw strings. Returning `""` for non-text JSON frames
+ * prevents raw JSON from leaking into inline AI panels or inserted blocks.
+ */
+export function extractStreamDeltaText(chunk: string): string {
+  const trimmed = chunk.trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    try {
+      const parsed = StreamObjectSchema.safeParse(JSON.parse(trimmed));
+      if (parsed.success) {
+        return parsed.data.type === "text-delta" ? parsed.data.textDelta : "";
+      }
+    } catch {
+      // Not valid JSON; fall through as raw text.
+    }
+  }
+  return chunk;
+}
+
+function extractHtmlAnswer(answer: string): string {
+  if (answer.includes("<!DOCTYPE html>") && answer.includes("</html>")) {
+    return preprocessHtml(answer);
+  }
+  const fenced = answer.match(/```html\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) return fenced[1].trim();
+  return answer;
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), "image/png");
+  });
+}
+
+async function captureMakeItRealCanvas(
+  host: EditorHost,
+): Promise<{ blob: Blob; width: number; height: number } | null> {
+  const gfx = host.std.getOptional(GfxControllerIdentifier);
+  const selectedElements = gfx?.selection.selectedElements ?? [];
+  if (selectedElements.length === 0) return null;
+
+  const { notes, frames, shapes, images, edgelessTexts } =
+    splitElements(selectedElements);
+  const total =
+    frames.length +
+    images.length +
+    notes.length +
+    shapes.length +
+    edgelessTexts.length;
+  if (total === 0) return null;
+
+  // Single text/note element does not require a bitmap capture.
+  if (
+    images.length === 0 &&
+    notes.length + shapes.length + edgelessTexts.length === 1 &&
+    (notes.length === 1 ||
+      edgelessTexts.length === 1 ||
+      (shapes.length === 1 && shapes[0] instanceof TextElementModel))
+  ) {
+    return null;
+  }
+
+  const edgelessClipboard = host.std.getOptional(EdgelessClipboardController);
+  if (!edgelessClipboard) return null;
+
+  const canvas = await edgelessClipboard.toCanvas(
+    [...notes, ...frames, ...images],
+    shapes,
+    {
+      dpr: 1,
+      background: EDGELESS_AI_EXPORT_CANVAS_BACKGROUND,
+    },
+  );
+  if (!canvas) return null;
+  const blob = await canvasToPngBlob(canvas);
+  if (!blob) return null;
+  return { blob, width: canvas.width, height: canvas.height };
+}
+
+function insertHtmlResult(
+  host: EditorHost,
+  rawAnswer: string,
+  capturedSize?: { width: number; height: number } | null,
+): boolean {
+  const html = extractHtmlAnswer(rawAnswer);
+  if (!html.trim()) return false;
+  const store = host.store;
+  const edgeless = isHostEdgeless(host);
+
+  if (!edgeless) {
+    const note = store.getBlocksByFlavour("myoxus:note")[0]?.model;
+    if (!note) return false;
+    store.captureSync();
+    store.addBlock(
+      "myoxus:code",
+      { text: new Text(html), language: "html", preview: true },
+      note.id,
+    );
+    store.captureSync();
+    return true;
+  }
+
+  const surface = store.getBlocksByFlavour("myoxus:surface")[0]?.model;
+  if (!surface) return false;
+  const gfx = host.std.getOptional(GfxControllerIdentifier);
+  const selected = gfx?.selection.selectedElements ?? [];
+  const width = capturedSize?.width ? Math.max(capturedSize.width, 480) : 640;
+  const height = capturedSize?.height
+    ? Math.max(capturedSize.height, 360)
+    : 480;
+  let x = 0;
+  let y = 0;
+  if (selected.length > 0) {
+    const common = getCommonBoundWithRotation(
+      selected.map((e) => Bound.deserialize(e.xywh)),
+    );
+    x = common.maxX + 40;
+    y = common.y;
+  } else if (gfx) {
+    x = gfx.viewport.centerX - width / 2;
+    y = gfx.viewport.centerY - height / 2;
+  }
+
+  store.captureSync();
+  store.addBlock(
+    "myoxus:embed-html",
+    {
+      html,
+      design: "ai:makeItReal",
+      xywh: new Bound(x, y, width, height).serialize(),
+    },
+    surface.id,
+  );
+  store.captureSync();
+  return true;
+}
+
+interface MindmapRunState {
+  node: MindmapTreeNode | null;
+  style?: MindmapDesign;
+  mindmapSourceBasis?: MindmapSourceBasis;
+}
+
 function buildResponseGroups(
   host: EditorHost,
   spec: CopilotActionSpec,
   getAnswer: () => string,
+  mindmapState: MindmapRunState,
+  getCapturedSize: () => { width: number; height: number } | null,
   retry: () => void,
   hide: () => void,
 ): AIItemGroupConfig[] {
@@ -62,35 +244,56 @@ function buildResponseGroups(
       },
     });
   } else if (spec.outputMode === "mindmap") {
+    const isExpand = spec.actionKey === "expandMindmap";
+    const isRegenerate = Boolean(spec.regenerate);
+    const acceptCtx: MindmapAcceptanceContext = {
+      get: () => ({
+        node:
+          mindmapState.node ??
+          markdownToMindmap(getAnswer(), host.store, host.std.store.provider),
+        style: mindmapState.style,
+        mindmapSourceBasis: mindmapState.mindmapSourceBasis,
+      }),
+    };
     items.push({
-      name: "Insert mindmap",
-      testId: "answer-insert-mindmap",
+      name: isExpand
+        ? "Expand mind map"
+        : isRegenerate
+          ? "Regenerate mind map"
+          : "Insert mindmap",
+      testId: isExpand
+        ? "answer-expand-mindmap"
+        : isRegenerate
+          ? "answer-regenerate-mindmap"
+          : "answer-insert-mindmap",
       iconName: "MindmapIcon",
+      handler: () => {
+        const gfx = host.std.getOptional(GfxControllerIdentifier);
+        const center = gfx?.viewport.center ?? { x: 0, y: 0 };
+        const target = isExpand
+          ? ({ kind: "expand" } as const)
+          : edgeless
+            ? ({ kind: "native", x: center.x, y: center.y } as const)
+            : ({ kind: "page", place: "after" } as const);
+        void acceptSourceMindmap(host, acceptCtx, target).then((accepted) => {
+          if (accepted) {
+            reportResponse("result:insert");
+            hide();
+          }
+        });
+      },
+    });
+  } else if (spec.outputMode === "html") {
+    items.push({
+      name: "Insert",
+      testId: "answer-insert-html",
+      iconName: "InsertBelowIcon",
       handler: () => {
         const answer = getAnswer();
         hide();
-        const source = toMermaidMindmapSource(parseMindmapOutline(answer));
-        const store = host.store;
-        const root = store.root;
-        if (!root) return;
-        const gfx = host.std.getOptional(GfxControllerIdentifier);
-        const center = gfx?.viewport.center ?? { x: 0, y: 0 };
-        store.captureSync();
-        store.addBlock(
-          "myoxus:mermaid",
-          {
-            source,
-            xywh: new Bound(
-              center.x - 260,
-              center.y - 180,
-              520,
-              360,
-            ).serialize(),
-          },
-          root.id,
-        );
-        store.captureSync();
-        reportResponse("result:insert");
+        if (insertHtmlResult(host, answer, getCapturedSize())) {
+          reportResponse("result:insert");
+        }
       },
     });
   } else {
@@ -211,6 +414,8 @@ function invokeRuntimeStream(
   spec: CopilotActionSpec,
   payload: {
     input: string;
+    mindmapOutline?: string;
+    mindmapNodeText?: string;
     attachments: Blob[];
     signal: AbortSignal;
     params?: ExecuteActionParams;
@@ -252,14 +457,19 @@ function invokeRuntimeStream(
     );
   }
   if (spec.actionKey === "brainstormMindmap") {
-    return AIProvider.actions.brainstormMindmap?.(common) ?? null;
+    return (
+      AIProvider.actions.brainstormMindmap?.({
+        ...common,
+        ...(spec.regenerate ? { regenerate: true } : {}),
+      }) ?? null
+    );
   }
   if (spec.actionKey === "expandMindmap") {
     return (
       AIProvider.actions.expandMindmap?.({
         ...common,
-        mindmap: payload.input,
-        content: payload.input,
+        mindmap: payload.mindmapOutline ?? payload.input,
+        content: payload.mindmapNodeText ?? payload.input,
       }) ?? null
     );
   }
@@ -284,6 +494,8 @@ export function buildPanelConfigForAction(
 ): MyoxusAIPanelWidgetConfig {
   const panel = host.std.getOptional(AIPanelControllerIdentifier);
   let latestAnswer = "";
+  let capturedSize: { width: number; height: number } | null = null;
+  const mindmapState: MindmapRunState = { node: null };
 
   const startGeneration = (
     input: string,
@@ -294,12 +506,50 @@ export function buildPanelConfigForAction(
     void (async () => {
       try {
         const extracted = await collectEditorSelection(host);
-        const promptInput = [input, extracted.markdown]
+        const attachments = [...extracted.attachments];
+        let promptInput = [input, extracted.markdown]
           .filter(Boolean)
           .join("\n\n");
+        let mindmapOutline: string | undefined;
+        let mindmapNodeText: string | undefined;
+
+        if (spec.outputMode === "mindmap") {
+          const gfx = host.std.getOptional(GfxControllerIdentifier);
+          const selectedEl = gfx?.selection.selectedElements[0];
+          const mmSel = sourceMindmapSelection(selectedEl);
+          if (
+            mmSel &&
+            (spec.actionKey === "expandMindmap" || spec.regenerate)
+          ) {
+            mindmapState.mindmapSourceBasis =
+              captureMindmapSourceBasis(selectedEl);
+            mindmapState.style = mmSel.projection.design;
+            mindmapOutline = sourceMindmapOutline(mmSel);
+            mindmapNodeText = mmSel.node.label;
+            if (!promptInput) {
+              promptInput = spec.regenerate ? mindmapOutline : mindmapNodeText;
+            }
+          } else {
+            mindmapState.mindmapSourceBasis = undefined;
+          }
+          mindmapState.node = null;
+        }
+
+        if (spec.actionKey === "makeItReal") {
+          const captured = await captureMakeItRealCanvas(host);
+          if (captured) {
+            capturedSize = { width: captured.width, height: captured.height };
+            attachments.push(captured.blob);
+          } else {
+            capturedSize = null;
+          }
+        }
+
         const response = invokeRuntimeStream(host, spec, {
           input: promptInput,
-          attachments: extracted.attachments,
+          mindmapOutline,
+          mindmapNodeText,
+          attachments,
           signal,
           params,
         });
@@ -307,20 +557,28 @@ export function buildPanelConfigForAction(
           finish("aborted");
           return;
         }
+        const usesStreamObject = spec.actionKey === "chat";
         if (typeof response === "object" && Symbol.asyncIterator in response) {
           let acc = "";
-          for await (const chunk of response) {
+          for await (const rawChunk of response) {
             if (signal.aborted) {
               finish("aborted");
               return;
             }
+            const chunk = usesStreamObject
+              ? extractStreamDeltaText(rawChunk)
+              : rawChunk;
+            if (!chunk && usesStreamObject) continue;
             acc = spec.outputMode === "slides" ? chunk : acc + chunk;
             latestAnswer = acc;
             update({ content: acc });
           }
           finish("success");
         } else {
-          const text = await response;
+          const rawText = await response;
+          const text = usesStreamObject
+            ? extractStreamDeltaText(rawText)
+            : rawText;
           latestAnswer = text;
           update({ content: text });
           finish("success");
@@ -342,14 +600,35 @@ export function buildPanelConfigForAction(
     host,
     spec,
     () => latestAnswer,
+    mindmapState,
+    () => capturedSize,
     () => panel?.generate(),
     () => panel?.hide(),
   );
 
   return {
     answerRenderer: (answer, state) => {
-      if (spec.outputMode === "mindmap") return renderMindmapPreview(answer);
+      if (spec.outputMode === "mindmap") {
+        if (host.std.getOptional(MermaidFamilyReactHostIdentifier)) {
+          return createElement(MiniMindmapPreview, {
+            answer,
+            host,
+            mindmapStyle: mindmapState.style,
+            templateShow: !mindmapState.mindmapSourceBasis,
+            onCandidateChange: ({ node, style }) => {
+              mindmapState.node = node;
+              mindmapState.style = style;
+            },
+          });
+        }
+        return renderMindmapPreview(answer);
+      }
       if (spec.outputMode === "slides") return renderSlidesPreview(answer);
+      if (spec.outputMode === "html") {
+        return createElement(HtmlCodePreview, {
+          source: extractHtmlAnswer(answer),
+        });
+      }
       return renderMarkdownAnswer(host, answer, state);
     },
     generateAnswer: ({ input, update, finish, signal }) => {
@@ -387,15 +666,8 @@ export function buildPanelConfigForAction(
     },
     copy: {
       allowed: true,
-      onCopy: async () => {
-        const ok = await copyText(latestAnswer);
-        if (ok) {
-          host.std
-            .getOptional(NotificationProvider)
-            ?.toast(chatI18n()["Copied to clipboard"]());
-        }
-        return ok;
-      },
+      // AIPanelView owns the single "Copied to clipboard" toast notification.
+      onCopy: () => copyText(latestAnswer),
     },
   };
 }

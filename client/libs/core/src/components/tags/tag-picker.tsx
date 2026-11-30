@@ -187,14 +187,18 @@ function useTagPickerState(props: TagsEditorProps) {
 
 function TagCreateOption({
   color,
+  focused,
   index,
   mode,
+  onHover,
   onSelect,
   query,
 }: {
   color: TagColorRole;
+  focused: boolean;
   index: number;
   mode: TagsEditorProps["tagMode"];
+  onHover: () => void;
   onSelect: () => void;
   query: string;
 }) {
@@ -207,11 +211,15 @@ function TagCreateOption({
           {i18n["com.myoxus.tags.empty.new-tag-button"]()}
         </MenuSectionLabel>
         <MenuItem
+          active={focused}
           closeMenuOnClick={false}
+          data-focused={focused || undefined}
           data-myoxus-ui-role="tag-selector-item"
+          data-option-index={index}
           data-tag-option-index={index}
           data-testid="tag-selector-item"
           onClick={onSelect}
+          onMouseEnter={onHover}
           prefixIcon={<PlusIcon />}
         >
           <Group
@@ -244,22 +252,7 @@ export function TagsEditor(props: TagsEditorProps) {
     <PickerMenuPanel
       doneLabel={doneCaption}
       doneText={doneCaption}
-      footer={
-        <>
-          {picker.creationEnabled ? (
-            <TagCreateOption
-              color={picker.creationColor}
-              index={picker.availableMatches.length}
-              mode={props.tagMode}
-              onSelect={() =>
-                void picker.pickAt(picker.availableMatches.length)
-              }
-              query={picker.filterInput}
-            />
-          ) : null}
-          {props.feedback}
-        </>
-      }
+      footer={props.feedback}
       headerRole="tags-editor-selected-tags"
       onQueryChange={picker.setFilterInput}
       onRemoveId={(id) => void props.onDeselectTag(id)}
@@ -278,63 +271,81 @@ export function TagsEditor(props: TagsEditorProps) {
           {inputNode}
         </InlineTagList>
       )}
-      renderOptions={(focusedOption, onPicked) =>
-        picker.availableMatches.length === 0 ? (
-          <MenuSectionLabel data-myoxus-ui-role="tag-selector-empty">
-            {i18n["com.myoxus.rootAppSidebar.tags.empty"]()}
-          </MenuSectionLabel>
-        ) : (
-          picker.availableMatches.map((entry, idx) => {
-            const highlighted = focusedOption === idx;
-            return (
-              <MenuDetailRow
-                key={entry.id}
-                data-myoxus-ui-role="tag-selector-row"
-                right={
-                  props.lifecycleDisabled ? undefined : (
-                    <TagEditMenu
-                      colors={props.tagColors}
-                      jumpToTag={props.jumpToTag}
-                      onTagArchive={(id) => void props.onTagArchive(id)}
-                      onTagRestore={
-                        props.onRestoreTag
-                          ? (id) => void props.onRestoreTag?.(id)
-                          : undefined
-                      }
-                      onTagUpdate={props.onTagUpdate}
-                      tag={entry}
-                    >
-                      <IconButton
-                        aria-label={i18n["Edit"]()}
-                        icon={<MoreHorizontalIcon />}
-                      />
-                    </TagEditMenu>
-                  )
-                }
-              >
-                <MenuItem
-                  active={highlighted}
-                  block
-                  closeMenuOnClick={false}
-                  data-focused={highlighted || undefined}
-                  data-myoxus-ui-role="tag-selector-item"
-                  data-tag-id={entry.id}
-                  data-tag-option-index={idx}
-                  data-tag-value={entry.name}
-                  data-testid="tag-selector-item"
-                  onClick={() => {
-                    void picker.pickAt(idx);
-                    onPicked();
-                  }}
-                  selected={props.selectedTags.includes(entry.id)}
+      renderOptions={(focusedOption, onPicked, onHoverOption) => (
+        <>
+          {picker.availableMatches.length === 0 ? (
+            <MenuSectionLabel data-myoxus-ui-role="tag-selector-empty">
+              {i18n["com.myoxus.rootAppSidebar.tags.empty"]()}
+            </MenuSectionLabel>
+          ) : (
+            picker.availableMatches.map((entry, idx) => {
+              const highlighted = focusedOption === idx;
+              return (
+                <MenuDetailRow
+                  key={entry.id}
+                  data-myoxus-ui-role="tag-selector-row"
+                  right={
+                    props.lifecycleDisabled ? undefined : (
+                      <TagEditMenu
+                        colors={props.tagColors}
+                        jumpToTag={props.jumpToTag}
+                        onTagArchive={(id) => void props.onTagArchive(id)}
+                        onTagRestore={
+                          props.onRestoreTag
+                            ? (id) => void props.onRestoreTag?.(id)
+                            : undefined
+                        }
+                        onTagUpdate={props.onTagUpdate}
+                        tag={entry}
+                      >
+                        <IconButton
+                          aria-label={i18n["Edit"]()}
+                          icon={<MoreHorizontalIcon />}
+                        />
+                      </TagEditMenu>
+                    )
+                  }
                 >
-                  <TagItem mode={props.tagMode} tag={entry} />
-                </MenuItem>
-              </MenuDetailRow>
-            );
-          })
-        )
-      }
+                  <MenuItem
+                    active={highlighted}
+                    block
+                    closeMenuOnClick={false}
+                    data-focused={highlighted || undefined}
+                    data-myoxus-ui-role="tag-selector-item"
+                    data-option-index={idx}
+                    data-tag-id={entry.id}
+                    data-tag-option-index={idx}
+                    data-tag-value={entry.name}
+                    data-testid="tag-selector-item"
+                    onClick={() => {
+                      void picker.pickAt(idx);
+                      onPicked();
+                    }}
+                    onMouseEnter={() => onHoverOption(idx)}
+                    selected={props.selectedTags.includes(entry.id)}
+                  >
+                    <TagItem mode={props.tagMode} tag={entry} />
+                  </MenuItem>
+                </MenuDetailRow>
+              );
+            })
+          )}
+          {picker.creationEnabled ? (
+            <TagCreateOption
+              color={picker.creationColor}
+              focused={focusedOption === picker.availableMatches.length}
+              index={picker.availableMatches.length}
+              mode={props.tagMode}
+              onHover={() => onHoverOption(picker.availableMatches.length)}
+              onSelect={() => {
+                void picker.pickAt(picker.availableMatches.length);
+                onPicked();
+              }}
+              query={picker.filterInput}
+            />
+          ) : null}
+        </>
+      )}
       sectionLabel={i18n["Tags"]()}
       sectionRole="tags-editor-selector"
       selectedIds={props.selectedTags}
@@ -514,8 +525,21 @@ function useWorkspaceTagPickerController(
     void tagService.tagList.retryCatalog().catch(() => undefined);
   }, [tagService]);
 
+  const effectiveCatalogStatus =
+    catalogState.status !== "ready"
+      ? catalogState.status
+      : (externalAssignmentState?.status ?? "ready");
+  const effectiveCatalogError =
+    effectiveCatalogStatus === "error"
+      ? (catalogState.error ?? externalAssignmentState?.error)
+      : null;
+
   const assignmentBanner =
-    assignment.status === "error" ? (
+    assignment.status === "saving" ? (
+      <Stack data-testid="workspace-tags-loading">
+        <Loading />
+      </Stack>
+    ) : assignment.status === "error" ? (
       <Alert
         data-testid="workspace-tags-assignment-error"
         title={commands.errorMessage(assignment.error)}
@@ -529,13 +553,9 @@ function useWorkspaceTagPickerController(
   return {
     catalogBanner: (
       <TagCatalogStatusBanner
-        error={catalogState.error ?? externalAssignmentState?.error}
+        error={effectiveCatalogError}
         onRetry={retryCatalog}
-        status={
-          catalogState.status !== "ready"
-            ? catalogState.status
-            : (externalAssignmentState?.status ?? "ready")
-        }
+        status={effectiveCatalogStatus}
       />
     ),
     catalogReady,

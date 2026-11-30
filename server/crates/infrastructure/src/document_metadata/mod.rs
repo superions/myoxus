@@ -307,6 +307,7 @@ fn db_error(error: sqlx::Error) -> RepositoryError {
         return RepositoryError::Validation("document metadata reference not found".to_string());
       }
       Some("23505") => return RepositoryError::Conflict("document metadata uniqueness violation"),
+      Some("40001") => return RepositoryError::Conflict(crate::doc::HISTORY_SERIALIZATION_CONFLICT),
       Some("23514") | Some("P0001") => return RepositoryError::Validation(dbe.message().to_string()),
       _ => {}
     }

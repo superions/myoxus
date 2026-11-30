@@ -20,18 +20,21 @@ const frontend =
 const shippedTemplates = [
   {
     slug: "meeting-agenda",
-    title: "Agenda · Besprechungsprotokoll",
-    enTitle: "Agenda · Meeting minutes",
+    title: "Agenda",
+    enTitle: "Agenda",
+    legacyCatalogTitle: "Agenda · Besprechungsprotokoll",
   },
   {
     slug: "meeting-focus",
-    title: "Fokus · Besprechungsprotokoll",
-    enTitle: "Fokus · Meeting minutes",
+    title: "Fokus",
+    enTitle: "Focus",
+    legacyCatalogTitle: "Fokus · Besprechungsprotokoll",
   },
   {
     slug: "meeting-register",
-    title: "Register · Besprechungsprotokoll",
-    enTitle: "Register · Meeting minutes",
+    title: "Register",
+    enTitle: "Register",
+    legacyCatalogTitle: "Register · Besprechungsprotokoll",
   },
 ] as const;
 
@@ -90,7 +93,7 @@ test.describe("Shipped meeting templates", () => {
       request,
       `query ShippedMeetingTemplateCatalog {
         admin {
-          templateCatalog(status: Active, take: 100) {
+          templateCatalog(status: Active, take: 200) {
             id
             slug
             title
@@ -108,10 +111,14 @@ test.describe("Shipped meeting templates", () => {
       const entry = catalog.get(expected.slug);
       expect(entry).toMatchObject({
         slug: expected.slug,
-        title: expected.title,
         source: "Bundle",
         status: "Active",
       });
+      expect([
+        expected.title,
+        expected.enTitle,
+        expected.legacyCatalogTitle,
+      ]).toContain(entry?.title);
     }
 
     type Instance = {
@@ -227,26 +234,24 @@ test.describe("Shipped meeting templates", () => {
     ).trim();
     expect([focus.title, focus.enTitle]).toContain(appliedFocusTitle);
     const isEnglishFocus = appliedFocusTitle === focus.enTitle;
-    const decisionLabel = isEnglishFocus ? "Decision" : "Entscheidung";
-    const placeholderText = isEnglishFocus
-      ? "[Outcome / Rationale]"
-      : "[Ergebnis / Begründung]";
     const outcomesHeading = isEnglishFocus
-      ? "Items & Outcomes"
-      : "Punkte & Ergebnisse";
+      ? "02 Topics & Outcomes"
+      : "02 Themen & Ergebnisse";
 
-    const decisionCell = page
-      .getByRole("row")
-      .filter({ has: page.getByText(decisionLabel, { exact: true }) })
-      .first()
+    const firstTopicRow = () =>
+      page
+        .getByRole("row")
+        .filter({ has: page.getByText("01", { exact: true }) })
+        .first();
+    const topicCell = firstTopicRow()
       .getByRole("cell")
       .nth(2)
       .locator("[data-cell-editor]");
-    await expect(decisionCell).toContainText(placeholderText);
-    const decision = `${decisionLabel} ${Date.now()}`;
-    await decisionCell.selectText();
+    await expect(topicCell).toBeVisible();
+    const decision = `${isEnglishFocus ? "Decision" : "Entscheidung"} ${Date.now()}`;
+    await topicCell.click();
     await page.keyboard.type(decision);
-    await expect(decisionCell).toHaveText(decision);
+    await expect(topicCell).toContainText(decision);
     await page.locator("[data-page-title]").first().click();
     await page.waitForTimeout(1_000);
     await page.reload();
@@ -261,13 +266,8 @@ test.describe("Shipped meeting templates", () => {
     expect(secondTargetId).not.toBe(firstTargetId);
     await expect(page.getByText(decision, { exact: true })).toHaveCount(0);
     await expect(
-      page
-        .getByRole("row")
-        .filter({ has: page.getByText(decisionLabel, { exact: true }) })
-        .first()
-        .getByRole("cell")
-        .nth(2),
-    ).toContainText(placeholderText);
+      firstTopicRow().getByRole("cell").nth(2).locator("[data-cell-editor]"),
+    ).toBeVisible();
 
     await page.goto(`${frontend}/workspace/${workspaceId}/${firstTargetId}`);
     await expect(page.getByText(decision, { exact: true })).toBeVisible();

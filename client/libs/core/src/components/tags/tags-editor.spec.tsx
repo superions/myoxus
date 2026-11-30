@@ -309,4 +309,25 @@ describe("TagsEditor behavior", () => {
         .contains(screen.getByTestId("assignment-feedback")),
     ).toBe(true);
   });
+
+  test("focuses the inline create option on keyboard navigation and mouse hover", () => {
+    renderEditor({});
+    const input = screen.getByPlaceholderText(
+      "com.myoxus.search-tags.placeholder",
+    );
+
+    fireEvent.change(input, { target: { value: "Existing" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+
+    const createOption = document.querySelector(
+      '[data-myoxus-ui-role="tag-create-section"] [data-option-index="1"]',
+    );
+    expect(createOption?.getAttribute("data-active")).toBe("true");
+
+    const firstRow = screen.getAllByTestId("tag-selector-item")[0]!;
+    fireEvent.mouseEnter(firstRow);
+    expect(firstRow.getAttribute("data-active")).toBe("true");
+    expect(createOption?.getAttribute("data-active")).toBeNull();
+  });
 });

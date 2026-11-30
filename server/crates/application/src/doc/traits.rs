@@ -635,6 +635,36 @@ pub trait DocMetadataStore: Send + Sync {
     ))
   }
 
+  /// Batched snapshot-plus-tail identities paired with any persisted structured
+  /// preview excerpts in one database round-trip.
+  async fn preview_source_identities_with_excerpts(
+    &self,
+    workspace_id: Uuid,
+    doc_ids: &[Uuid],
+  ) -> AuthResult<HashMap<Uuid, super::DocPreviewSourceWithExcerpt>> {
+    let identities = self.preview_source_identities(workspace_id, doc_ids).await?;
+    Ok(
+      identities
+        .into_iter()
+        .map(|(doc_id, identity)| {
+          (
+            doc_id,
+            super::DocPreviewSourceWithExcerpt {
+              identity,
+              persisted: None,
+            },
+          )
+        })
+        .collect(),
+    )
+  }
+
+  /// Persist one actor-independent structured preview excerpt. Implementations
+  /// must not overwrite a newer committed document revision with an older one.
+  async fn upsert_persisted_preview_excerpt(&self, _record: &super::PersistedPreviewExcerpt) -> AuthResult<()> {
+    Ok(())
+  }
+
   /// Resolve live external keys in batches for permission-filtered projections.
   async fn metadata_by_external_keys(&self, _workspace_id: Uuid, _keys: &[String]) -> AuthResult<HashMap<String, Doc>> {
     Err(AuthError::Storage(

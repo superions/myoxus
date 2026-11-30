@@ -75,12 +75,12 @@ export async function getSmokeWorkspaceId(
   return workspace.id;
 }
 
-/** Settle workspace metadata and document content before disposing their worker. */
+/** Settle workspace metadata and optional document content before disposing their worker. */
 export async function waitForWorkspaceDocSync(
   page: Page,
-  docId: string,
+  docId?: string,
 ): Promise<void> {
-  await page.evaluate(async (docId) => {
+  await page.evaluate(async (targetDocId) => {
     const workspace = (
       window as Window & {
         currentWorkspace?: {
@@ -97,8 +97,10 @@ export async function waitForWorkspaceDocSync(
       throw new Error("No active workspace for write acknowledgement");
     const signal = AbortSignal.timeout(30_000);
     await workspace.engine.doc.waitForSynced(workspace.id, signal);
-    await workspace.engine.doc.waitForSynced(docId, signal);
-  }, docId);
+    if (targetDocId) {
+      await workspace.engine.doc.waitForSynced(targetDocId, signal);
+    }
+  }, docId ?? null);
 }
 
 export async function waitForWorkspaceReady(

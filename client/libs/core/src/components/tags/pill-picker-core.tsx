@@ -4,6 +4,7 @@
 import { DoneIcon } from "@myoxus/icons/react";
 import {
   Divider,
+  Group,
   Menu,
   type MenuContentOptions,
   MenuItem,
@@ -14,7 +15,6 @@ import {
   MenuSectionLabel,
   MenuSeparator,
   RowInput,
-  Stack,
 } from "@myoxus/ui-facade";
 import {
   type CSSProperties,
@@ -23,6 +23,7 @@ import {
   type ReactNode,
   type Ref,
   useCallback,
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -51,6 +52,7 @@ export interface PickerPanelProps {
   renderOptions: (
     focusedOptionIndex: number,
     onPicked: () => void,
+    onHoverOption: (index: number) => void,
   ) => ReactNode;
   footer?: ReactNode;
   className?: string;
@@ -59,12 +61,14 @@ export interface PickerPanelProps {
 
 /**
  * Shared MenuPanel + keyboard/focus state machine for tag and member pickers.
- * Owns option arrow navigation, empty-query pill deletion, and input refocus.
+ * Owns option arrow navigation, hover focus sync, scrollIntoView, empty-query
+ * pill deletion, and input refocus.
  */
 export function PickerMenuPanel(props: PickerPanelProps) {
   const [optionIdx, setOptionIdx] = useState(-1);
   const [pillIdx, setPillIdx] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const { optionCount, selectedIds, query, onRemoveId, onSelectIndex } = props;
 
   const focusedOption =
@@ -75,6 +79,21 @@ export function PickerMenuPanel(props: PickerPanelProps) {
     selectedIds.length > 0 && pillIdx >= 0
       ? Math.min(pillIdx, selectedIds.length - 1)
       : -1;
+
+  useEffect(() => {
+    if (focusedOption < 0) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const activeNode = container.querySelector<HTMLElement>(
+      `[data-option-index="${focusedOption}"], [data-tag-option-index="${focusedOption}"]`,
+    );
+    activeNode?.scrollIntoView?.({ block: "nearest" });
+  }, [focusedOption]);
+
+  const handleHoverOption = useCallback((index: number) => {
+    setOptionIdx(index);
+    setPillIdx(-1);
+  }, []);
 
   const resetAfterPick = useCallback(() => {
     setOptionIdx(-1);
@@ -151,14 +170,20 @@ export function PickerMenuPanel(props: PickerPanelProps) {
       panelWidth={props.panelWidth}
       style={props.style}
     >
-      <Stack component="header" data-myoxus-ui-role={props.headerRole} gap={0}>
+      <Group
+        align="center"
+        component="header"
+        data-myoxus-ui-role={props.headerRole}
+        gap="xs"
+        wrap="nowrap"
+      >
         {props.renderHeaderChips(focusedPill, input)}
         {!isMobile && (
           <MenuItem aria-label={props.doneLabel} prefixIcon={<DoneIcon />}>
             {props.doneText}
           </MenuItem>
         )}
-      </Stack>
+      </Group>
       {!isMobile &&
         (props.separator === "menu" ? (
           <MenuSeparator />
@@ -169,8 +194,15 @@ export function PickerMenuPanel(props: PickerPanelProps) {
         {props.sectionLabel && (
           <MenuSectionLabel>{props.sectionLabel}</MenuSectionLabel>
         )}
-        <MenuScrollableSection maxHeight={isMobile ? "default" : "compact"}>
-          {props.renderOptions(focusedOption, resetAfterPick)}
+        <MenuScrollableSection
+          ref={scrollContainerRef}
+          maxHeight={isMobile ? "default" : "compact"}
+        >
+          {props.renderOptions(
+            focusedOption,
+            resetAfterPick,
+            handleHoverOption,
+          )}
         </MenuScrollableSection>
         {props.footer}
       </MenuSection>

@@ -169,9 +169,12 @@ outcomes. Prefer the Admin Security **Test OIDC provider** action before
 raising log volume; it returns redacted Discovery, JWKS and sample group-count
 diagnostics without logging raw claims.
 
-Never log client secrets, authorization codes, access tokens, ID tokens,
-cookies, full UserInfo/ID-token claim payloads or complete provider group
-lists. Reset `auth` to the production preset after diagnosis.
+Never log client secrets, authorization codes, PKCE verifiers, access tokens,
+refresh tokens, MCP OAuth bearer tokens (`myoxus_oauth_…`), CSRF tokens, ID
+tokens, cookies, full UserInfo/ID-token claim payloads or complete provider
+group lists. Request middleware strips query parameters and omits `Authorization`
+and `Cookie` headers on `/api/auth/mcp/oauth/*` and `/mcp` at all supported
+verbosity presets. Reset `auth` to the production preset after diagnosis.
 
 ### 3. "SQL queries slow"
 

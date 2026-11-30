@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
 [data-myoxus-ui-role="kanban-column-frame"] {
-  flex: 0 0 auto;
-  inline-size: calc(var(--mantine-spacing-2xl) * 8);
+  flex: 1 0 calc(var(--mantine-spacing-2xl) * 8);
+  min-inline-size: calc(var(--mantine-spacing-2xl) * 8);
 }
 
 [data-myoxus-ui-role="kanban-column-list"],

@@ -378,17 +378,15 @@ export function TagEditMenu(props: TagEditMenuProps) {
       >
         {children}
       </Menu>
-      {editorVisible ? (
-        <TagMetadataModal
-          colors={colors}
-          mode="edit"
-          onOpenChange={setEditorVisible}
-          onSubmit={(metadata) => onTagUpdate(tag.id, metadata)}
-          open={editorVisible}
-          returnFocusRef={openerElementRef}
-          tag={tag}
-        />
-      ) : null}
+      <TagMetadataModal
+        colors={colors}
+        mode="edit"
+        onOpenChange={setEditorVisible}
+        onSubmit={(metadata) => onTagUpdate(tag.id, metadata)}
+        open={editorVisible}
+        returnFocusRef={openerElementRef}
+        tag={tag}
+      />
     </>
   );
 }

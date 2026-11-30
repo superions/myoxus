@@ -22,6 +22,7 @@ import {
   Button,
   Divider,
   IconButton,
+  Loading,
   MediaLightboxCloseButton,
   MyoxusText,
   notify,
@@ -32,6 +33,7 @@ import type { ImageBlockModel } from "@virgultum/editor/model";
 import type { Store } from "@virgultum/editor/store";
 import {
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -50,6 +52,25 @@ function clampScale(next: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, rounded));
 }
 
+export function computeViewportFitScale(
+  naturalWidth: number,
+  naturalHeight: number,
+  rotationDeg = 0,
+): number {
+  if (naturalWidth <= 0 || naturalHeight <= 0) return 1;
+  const normalized = ((rotationDeg % 360) + 360) % 360;
+  const isQuarterTurn = normalized === 90 || normalized === 270;
+  const effectiveWidth = isQuarterTurn ? naturalHeight : naturalWidth;
+  const effectiveHeight = isQuarterTurn ? naturalWidth : naturalHeight;
+  const maxWidth = window.innerWidth * 0.8;
+  const maxHeight = window.innerHeight * 0.72;
+  const ratio = Math.min(
+    maxWidth / effectiveWidth,
+    maxHeight / effectiveHeight,
+  );
+  return clampScale(Math.min(2.5, ratio));
+}
+
 export interface GenericImagePreviewModalProps {
   readonly image: ImagePreviewSlide;
   readonly total: number;
@@ -58,8 +79,10 @@ export interface GenericImagePreviewModalProps {
 
 /**
  * Full-screen image lightbox built on `@myoxus/ui-facade` `ToolbarSurface` and
- * `MediaLightboxCloseButton`, supporting zoom, 90-degree rotation, localized
- * clipboard feedback, download, keyboard navigation, and optional deletion.
+ * `MediaLightboxCloseButton`, supporting zoom, mouse-wheel zoom, drag-to-pan
+ * when zoomed, 100% reset vs fit-to-screen, 90-degree rotation with swapped
+ * fit dimensions, localized clipboard feedback, download, keyboard navigation,
+ * and optional deletion over a dark translucent modal backdrop.
  */
 export function GenericImagePreviewModal({
   image,
@@ -75,6 +98,17 @@ export function GenericImagePreviewModal({
   } | null>(null);
   const [rotation, setRotation] = useState(0);
   const [fitMode, setFitMode] = useState(true);
+  const [pan, setPan] = useState<{ readonly x: number; readonly y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const [isDragging, setIsDragging] = useState(false);
+  const dragOriginRef = useRef<{
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
   const imageRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
@@ -83,21 +117,10 @@ export function GenericImagePreviewModal({
     setNaturalSize(null);
     setRotation(0);
     setFitMode(true);
+    setPan({ x: 0, y: 0 });
+    setIsDragging(false);
+    dragOriginRef.current = null;
   }, [image.index, image.url]);
-
-  const computeViewportFitScale = useCallback(
-    (naturalWidth: number, naturalHeight: number) => {
-      if (naturalWidth <= 0 || naturalHeight <= 0) return 1;
-      const maxWidth = window.innerWidth * 0.8;
-      const maxHeight = window.innerHeight * 0.72;
-      const ratio = Math.min(
-        maxWidth / naturalWidth,
-        maxHeight / naturalHeight,
-      );
-      return clampScale(Math.min(2.5, ratio));
-    },
-    [],
-  );
 
   const handleImageLoad = useCallback(() => {
     const img = imageRef.current;
@@ -106,11 +129,13 @@ export function GenericImagePreviewModal({
     const nextFit = computeViewportFitScale(
       img.naturalWidth,
       img.naturalHeight,
+      0,
     );
     setFitScale(nextFit);
     setScale(nextFit);
     setFitMode(true);
-  }, [computeViewportFitScale]);
+    setPan({ x: 0, y: 0 });
+  }, []);
 
   const zoomIn = useCallback(() => {
     setFitMode(false);
@@ -119,17 +144,49 @@ export function GenericImagePreviewModal({
 
   const zoomOut = useCallback(() => {
     setFitMode(false);
-    setScale((prev) => clampScale(prev - ZOOM_STEP));
-  }, []);
-
-  const resetScale = useCallback(() => {
-    setFitMode(true);
-    setScale(fitScale);
+    setScale((prev) => {
+      const next = clampScale(prev - ZOOM_STEP);
+      if (next <= fitScale + 0.001) {
+        setPan({ x: 0, y: 0 });
+      }
+      return next;
+    });
   }, [fitScale]);
 
-  const rotateImage = useCallback(() => {
-    setRotation((prev) => (prev + 90) % 360);
+  const fitToScreen = useCallback(() => {
+    const nextFit = naturalSize
+      ? computeViewportFitScale(naturalSize.width, naturalSize.height, rotation)
+      : fitScale;
+    setFitScale(nextFit);
+    setFitMode(true);
+    setScale(nextFit);
+    setPan({ x: 0, y: 0 });
+  }, [fitScale, naturalSize, rotation]);
+
+  const resetScale = useCallback(() => {
+    setFitMode(false);
+    setScale(1);
+    setPan({ x: 0, y: 0 });
   }, []);
+
+  const rotateImage = useCallback(() => {
+    setRotation((prev) => {
+      const next = (prev + 90) % 360;
+      if (naturalSize) {
+        const nextFit = computeViewportFitScale(
+          naturalSize.width,
+          naturalSize.height,
+          next,
+        );
+        setFitScale(nextFit);
+        if (fitMode) {
+          setScale(nextFit);
+          setPan({ x: 0, y: 0 });
+        }
+      }
+      return next;
+    });
+  }, [fitMode, naturalSize]);
 
   const copyImage = useCallback(async () => {
     try {
@@ -169,48 +226,124 @@ export function GenericImagePreviewModal({
       event.preventDefault();
       void copyImage();
     };
+    const handleWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return;
+      event.preventDefault();
+      if (event.deltaY < 0) {
+        zoomIn();
+      } else {
+        zoomOut();
+      }
+    };
+    const handleResize = () => {
+      if (!naturalSize) return;
+      const nextFit = computeViewportFitScale(
+        naturalSize.width,
+        naturalSize.height,
+        rotation,
+      );
+      setFitScale(nextFit);
+      if (fitMode) {
+        setScale(nextFit);
+        setPan({ x: 0, y: 0 });
+      }
+    };
 
     document.addEventListener("keyup", handleKeyUp);
     document.addEventListener("copy", handleCopy);
+    window.addEventListener("wheel", handleWheel, { passive: false });
+    window.addEventListener("resize", handleResize);
     return () => {
       document.removeEventListener("keyup", handleKeyUp);
       document.removeEventListener("copy", handleCopy);
+      window.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("resize", handleResize);
     };
-  }, [copyImage, image]);
+  }, [copyImage, fitMode, image, naturalSize, rotation, zoomIn, zoomOut]);
 
-  const isZoomedLarger = !fitMode && scale > fitScale;
+  const isZoomedLarger = !fitMode && scale > fitScale + 0.001;
+
+  const handleImageMouseDown = useCallback(
+    (event: ReactMouseEvent<HTMLImageElement>) => {
+      if (!isZoomedLarger || event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dragOriginRef.current = {
+        startX: event.clientX,
+        startY: event.clientY,
+        originX: pan.x,
+        originY: pan.y,
+      };
+      setIsDragging(true);
+    },
+    [isZoomedLarger, pan.x, pan.y],
+  );
+
+  useEffect(() => {
+    if (!isDragging) return;
+    const handleMouseMove = (event: MouseEvent) => {
+      const origin = dragOriginRef.current;
+      if (!origin) return;
+      event.preventDefault();
+      setPan({
+        x: origin.originX + (event.clientX - origin.startX),
+        y: origin.originY + (event.clientY - origin.startY),
+      });
+    };
+    const handleMouseUp = () => {
+      dragOriginRef.current = null;
+      setIsDragging(false);
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [isDragging]);
+
   const hasMultiple = total > 1;
   const percentLabel = `${Math.round(scale * 100)}%`;
 
   const imageStyle = useMemo(() => {
     const style: CSSProperties = {};
+    const transforms: string[] = [];
+    if (pan.x !== 0 || pan.y !== 0) {
+      transforms.push(`translate(${pan.x}px, ${pan.y}px)`);
+    }
     if (naturalSize) {
       style.width = Math.round(naturalSize.width * scale);
       style.height = Math.round(naturalSize.height * scale);
     } else if (scale !== 1) {
-      style.transform = `scale(${scale})`;
+      transforms.push(`scale(${scale})`);
     }
     if (rotation !== 0) {
-      style.transform = style.transform
-        ? `${style.transform} rotate(${rotation}deg)`
-        : `rotate(${rotation}deg)`;
+      transforms.push(`rotate(${rotation}deg)`);
+    }
+    if (transforms.length > 0) {
+      style.transform = transforms.join(" ");
+    }
+    if (!isDragging && rotation !== 0) {
       style.transition = "transform 120ms ease";
     }
+    if (isDragging) {
+      style.cursor = "grabbing";
+    } else if (isZoomedLarger) {
+      style.cursor = "grab";
+    }
     return Object.keys(style).length > 0 ? style : undefined;
-  }, [naturalSize, rotation, scale]);
+  }, [isDragging, isZoomedLarger, naturalSize, pan.x, pan.y, rotation, scale]);
 
   return (
-    <Box
-      bg="var(--myoxus-background-primary-color)"
-      data-testid="image-preview-modal"
-      data-myoxus-ui-role="media-lightbox"
-    >
+    <Box data-testid="image-preview-modal" data-myoxus-ui-role="media-lightbox">
       <Box
         data-myoxus-ui-role="media-lightbox-dismiss-layer"
         onClick={onClose}
       />
 
       <MediaLightboxCloseButton
+        data-testid="image-preview-close-button"
         aria-label={t["com.myoxus.peek-view-controls.close"]()}
         tooltip={t["com.myoxus.peek-view-controls.close"]()}
         onClick={onClose}
@@ -227,11 +360,13 @@ export function GenericImagePreviewModal({
               ref={imageRef}
               src={image.url}
               alt={image.caption ?? ""}
+              data-testid="image-content"
               draggable={false}
               onLoad={handleImageLoad}
+              onMouseDown={handleImageMouseDown}
               style={imageStyle}
             />
-            {image.caption ? (
+            {!isZoomedLarger && image.caption ? (
               <MyoxusText
                 data-testid="image-caption-zoomedout"
                 data-myoxus-ui-role="media-lightbox-caption"
@@ -244,11 +379,23 @@ export function GenericImagePreviewModal({
         </Box>
       </Box>
 
-      <Stack align="center" data-myoxus-ui-role="media-lightbox-bottom">
+      <Stack
+        align="center"
+        gap="xs"
+        data-myoxus-ui-role="media-lightbox-bottom"
+      >
+        {isZoomedLarger && image.caption ? (
+          <MyoxusText
+            data-testid="image-caption-zoomedin"
+            data-myoxus-ui-role="media-lightbox-floating-caption"
+            typographySlot="body-small"
+          >
+            {image.caption}
+          </MyoxusText>
+        ) : null}
         <ToolbarSurface
           compact
           justify="center"
-          placement="bottom-overlay"
           data-myoxus-ui-role="media-lightbox-toolbar"
         >
           {hasMultiple ? (
@@ -256,6 +403,7 @@ export function GenericImagePreviewModal({
               <IconButton
                 variant="plain"
                 icon={<ArrowLeftSmallIcon />}
+                data-testid="previous-image-button"
                 aria-label={t["common.previous"]()}
                 tooltip={t["common.previous"]()}
                 disabled={!image.previous}
@@ -270,6 +418,7 @@ export function GenericImagePreviewModal({
               <IconButton
                 variant="plain"
                 icon={<ArrowRightSmallIcon />}
+                data-testid="next-image-button"
                 aria-label={t["common.next"]()}
                 tooltip={t["common.next"]()}
                 disabled={!image.next}
@@ -282,13 +431,15 @@ export function GenericImagePreviewModal({
           <IconButton
             variant="plain"
             icon={<ExpandFullIcon />}
+            data-testid="fit-to-screen-button"
             aria-label={t["com.myoxus.editor.zoom.fit-to-screen"]()}
             tooltip={t["com.myoxus.editor.zoom.fit-to-screen"]()}
-            onClick={resetScale}
+            onClick={fitToScreen}
           />
           <IconButton
             variant="plain"
             icon={<MinusIcon />}
+            data-testid="zoom-out-button"
             aria-label={t["Zoom out"]()}
             tooltip={t["Zoom out"]()}
             disabled={scale <= MIN_SCALE}
@@ -306,6 +457,7 @@ export function GenericImagePreviewModal({
           <IconButton
             variant="plain"
             icon={<PlusIcon />}
+            data-testid="zoom-in-button"
             aria-label={t["Zoom in"]()}
             tooltip={t["Zoom in"]()}
             disabled={scale >= MAX_SCALE}
@@ -325,6 +477,7 @@ export function GenericImagePreviewModal({
           <IconButton
             variant="plain"
             icon={<DownloadIcon />}
+            data-testid="download-button"
             aria-label={t["com.myoxus.attachment.download"]()}
             tooltip={t["com.myoxus.attachment.download"]()}
             onClick={downloadImage}
@@ -332,6 +485,7 @@ export function GenericImagePreviewModal({
           <IconButton
             variant="plain"
             icon={<CopyIcon />}
+            data-testid="copy-to-clipboard-button"
             aria-label={t["com.myoxus.media-lightbox.copy-to-clipboard"]()}
             tooltip={t["com.myoxus.media-lightbox.copy-to-clipboard"]()}
             onClick={() => void copyImage()}
@@ -340,6 +494,7 @@ export function GenericImagePreviewModal({
             <IconButton
               variant="plain"
               icon={<DeleteIcon />}
+              data-testid="delete-button"
               aria-label={t["Delete"]()}
               tooltip={t["Delete"]()}
               onClick={image.onDelete}
@@ -359,16 +514,21 @@ export interface ImagePreviewPeekViewProps {
 
 /**
  * Document image-block gallery lightbox loading blobs directly from the active
- * store without SWR, managing object URLs cleanly across slide transitions.
+ * store without SWR, managing object URLs cleanly across slide transitions and
+ * keeping the close affordance visible during loading and error states.
  */
 export function ImagePreviewPeekView({
   doc,
   blockId,
   onClose,
 }: ImagePreviewPeekViewProps) {
+  const t = useI18n();
   const [currentBlockId, setCurrentBlockId] = useState(blockId);
   const [revision, setRevision] = useState(0);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [loadStatus, setLoadStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
 
   useEffect(() => {
     setCurrentBlockId(blockId);
@@ -399,22 +559,33 @@ export function ImagePreviewPeekView({
   useEffect(() => {
     if (!sourceId) {
       setBlobUrl(null);
+      setLoadStatus("error");
       return;
     }
 
     let alive = true;
     let allocatedUrl: string | null = null;
+    setBlobUrl(null);
+    setLoadStatus("loading");
 
     void doc.blobSync
       .get(sourceId)
       .then((blob) => {
-        if (!alive || !blob) return;
+        if (!alive) return;
+        if (!blob) {
+          setLoadStatus("error");
+          return;
+        }
         allocatedUrl = URL.createObjectURL(blob);
         setBlobUrl(allocatedUrl);
+        setLoadStatus("ready");
       })
       .catch((error) => {
         console.error("Failed to load image blob for lightbox", error);
-        if (alive) setBlobUrl(null);
+        if (alive) {
+          setBlobUrl(null);
+          setLoadStatus("error");
+        }
       });
 
     return () => {
@@ -440,7 +611,32 @@ export function ImagePreviewPeekView({
   }, [currentBlock, currentIndex, doc, imageBlocks, onClose]);
 
   if (!currentBlock || !blobUrl) {
-    return null;
+    return (
+      <Box
+        data-testid="image-preview-modal"
+        data-myoxus-ui-role="media-lightbox"
+      >
+        <Box
+          data-myoxus-ui-role="media-lightbox-dismiss-layer"
+          onClick={onClose}
+        />
+        <MediaLightboxCloseButton
+          data-testid="image-preview-close-button"
+          aria-label={t["com.myoxus.peek-view-controls.close"]()}
+          tooltip={t["com.myoxus.peek-view-controls.close"]()}
+          onClick={onClose}
+        />
+        <Box data-myoxus-ui-role="media-lightbox-stage">
+          {loadStatus === "loading" ? (
+            <Loading size={24} />
+          ) : (
+            <MyoxusText typographySlot="body-small">
+              {t["com.myoxus.common.preview-unavailable"]()}
+            </MyoxusText>
+          )}
+        </Box>
+      </Box>
+    );
   }
 
   const slide: ImagePreviewSlide = {

@@ -20,6 +20,7 @@ import {
 } from "../components/message-chrome";
 import {
   AIProvider,
+  ChatBlockPeekViewActions,
   constructUserInfoWithMessages,
   queryHistoryMessages,
 } from "../engine";
@@ -85,6 +86,7 @@ export function ChatBlockPeek({
 
   const workspaceId = host.store.workspace.id;
   const docId = host.store.id;
+  const beforeSendRef = useRef<() => Promise<void>>(async () => {});
 
   const store = useMemo(
     () =>
@@ -98,6 +100,7 @@ export function ChatBlockPeek({
         notificationService,
         getHost: () => host,
         isReasoningEnabled: () => Boolean(reasoningConfig.enabled.value),
+        beforeSend: () => beforeSendRef.current(),
       }),
     [
       aiModelService,
@@ -113,6 +116,7 @@ export function ChatBlockPeek({
 
   // Hydrate persisted block messages and enrich with remote stream artifacts.
   useEffect(() => {
+    store.activate();
     let alive = true;
     const base = parseBlockMessages(blockModel.props.messages);
     store.messages$.value = base;
@@ -168,11 +172,12 @@ export function ChatBlockPeek({
     if (forkSessionIdRef.current) return forkSessionIdRef.current;
     const { rootWorkspaceId, rootDocId, sessionId } = blockModel.props;
     if (!sessionId || !AIProvider.forkChat) return null;
+    const currentMessages = store.messages$.value;
     const forked = await AIProvider.forkChat({
       workspaceId: rootWorkspaceId || workspaceId,
       docId: rootDocId || docId,
       sessionId,
-      latestMessageId: messages.at(-1)?.id,
+      latestMessageId: currentMessages.at(-1)?.id,
     });
     if (forked) {
       forkSessionIdRef.current = forked;
@@ -180,7 +185,11 @@ export function ChatBlockPeek({
       if (loaded) store.session$.value = loaded;
     }
     return forked;
-  }, [blockModel.props, docId, messages, store, workspaceId]);
+  }, [blockModel.props, docId, store, workspaceId]);
+
+  beforeSendRef.current = async () => {
+    await ensureForkedSession();
+  };
 
   const handleSaveToBlock = useCallback(() => {
     if (host.store.readonly) return;
@@ -222,9 +231,6 @@ export function ChatBlockPeek({
           aiToolsConfigService={aiToolsConfigService}
           aiModelService={aiModelService}
           disabled={host.store.readonly}
-          onAfterSend={() => {
-            void ensureForkedSession().catch(() => {});
-          }}
         />
       }
     >
@@ -249,6 +255,7 @@ export function ChatBlockPeek({
             error={isLast ? error : null}
             sessionId={session?.sessionId ?? blockModel.props.sessionId}
             host={host}
+            actions={ChatBlockPeekViewActions}
             docDisplayConfig={docDisplayConfig}
             peekViewService={peekViewService}
             notificationService={notificationService}

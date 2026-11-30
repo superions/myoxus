@@ -172,9 +172,11 @@ function makeBaseConfig(copilotOverrides?: any) {
       provider_password: "",
       auto_index_batch_size: 50,
     },
-    mcp: { enabled: false },
+    mcp: { enabled: false, oauth: { enabled: false } },
   };
 }
+
+let testFieldStates: Record<string, any> | undefined;
 
 vi.mock("../settings/use-app-config", () => ({
   useAppConfig: () => {
@@ -217,6 +219,7 @@ vi.mock("../settings/use-app-config", () => ({
         ),
       isGroupSaving: () => testSaving,
       getGroupVersion: () => version,
+      configFieldStates: testFieldStates,
       fieldErrorsByPath: serverErrors,
     };
   },
@@ -235,6 +238,7 @@ describe("AiPage — P100-H-03", () => {
   beforeEach(() => {
     serverErrors = {};
     testSchema = null;
+    testFieldStates = undefined;
     testSaving = false;
     testCopilotEnabled = true;
     testSupportsTools = false;
@@ -313,6 +317,59 @@ describe("AiPage — P100-H-03", () => {
     expect(
       screen.getByTestId("config-field-mcp/enabled").textContent,
     ).toContain("MCP");
+    // mcp.oauth.enabled stays visible even while mcp.enabled is false
+    expect(
+      screen.getByTestId("config-field-mcp/oauth.enabled").textContent,
+    ).toContain("OAuth");
+  });
+
+  test("mcp.oauth.enabled honors server read-only and source provenance metadata", () => {
+    testSchema = {
+      modules: [
+        {
+          module: "mcp",
+          groups: [
+            {
+              fields: [
+                {
+                  key: "enabled",
+                  path: "mcp.enabled",
+                  valueType: "Boolean",
+                  databaseWritable: true,
+                  immediate_apply: true,
+                  restart_required: false,
+                },
+                {
+                  key: "oauth.enabled",
+                  path: "mcp.oauth.enabled",
+                  valueType: "Boolean",
+                  databaseWritable: true,
+                  immediate_apply: true,
+                  restart_required: false,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    testFieldStates = {
+      "mcp.oauth.enabled": {
+        editable: false,
+        databaseWritable: true,
+        winningSource: "ENV",
+      },
+    };
+    window.history.replaceState({}, "", "/adminfrontend/ai?tab=mcp");
+    renderWithFacade(<AiPage />);
+
+    const oauthField = screen.getByTestId("config-field-mcp/oauth.enabled");
+    const oauthSwitch = oauthField.querySelector(
+      'input[type="checkbox"]',
+    ) as HTMLInputElement;
+    expect(oauthSwitch).toBeTruthy();
+    expect(oauthSwitch.disabled).toBe(true);
+    expect(oauthField.textContent).toContain("ENV");
   });
 
   test("(b) api_key field is type=password after expanding a provider card", async () => {

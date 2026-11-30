@@ -7,6 +7,7 @@ import { GuardService } from "@myoxus/core/modules/permissions";
 import { WorkspaceServerService } from "@myoxus/core/modules/server";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { Framework, FrameworkRoot, LiveData } from "@myoxus/infra";
+import type { DocumentExcerptDocument } from "@myoxus/ui-facade";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
   act,
@@ -29,25 +30,30 @@ import {
 
 import { DocSummaryStore } from "../../modules/doc-summary/stores/doc-summary";
 import { PagePreview } from "./preview-surface";
-import { requestPagePreview } from "./server-page-preview-request";
+import { requestPagePreviewExcerpt } from "./server-page-preview-request";
 
 const observed = new Set<Element>();
-let intersection: IntersectionObserverCallback;
+const callbacks = new Map<Element, IntersectionObserverCallback>();
+
 beforeAll(() => {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
+      private readonly cb: IntersectionObserverCallback;
       constructor(callback: IntersectionObserverCallback) {
-        intersection = callback;
+        this.cb = callback;
       }
       observe(target: Element) {
         observed.add(target);
+        callbacks.set(target, this.cb);
       }
       unobserve(target: Element) {
         observed.delete(target);
+        callbacks.delete(target);
       }
       disconnect() {
         observed.clear();
+        callbacks.clear();
       }
     },
   );
@@ -55,15 +61,25 @@ beforeAll(() => {
 afterAll(() => vi.unstubAllGlobals());
 
 function visibility(visible: boolean) {
-  act(() =>
-    intersection(
-      [...observed].map(
-        (target) =>
-          ({ target, isIntersecting: visible }) as IntersectionObserverEntry,
-      ),
-      {} as IntersectionObserver,
-    ),
-  );
+  act(() => {
+    const grouped = new Map<
+      IntersectionObserverCallback,
+      IntersectionObserverEntry[]
+    >();
+    for (const target of observed) {
+      const cb = callbacks.get(target);
+      if (!cb) continue;
+      const entries = grouped.get(cb) ?? [];
+      entries.push({
+        target,
+        isIntersecting: visible,
+      } as IntersectionObserverEntry);
+      grouped.set(cb, entries);
+    }
+    for (const [cb, entries] of grouped) {
+      cb(entries, {} as IntersectionObserver);
+    }
+  });
 }
 
 const disposals: Array<() => void> = [];
@@ -73,9 +89,39 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function excerptPayload(
+  text: string,
+  opts?: Partial<DocumentExcerptDocument>,
+): DocumentExcerptDocument {
+  return {
+    title: "Test Document",
+    blocks: [{ kind: "paragraph", text: [{ text }] }],
+    partial: false,
+    truncated: false,
+    ...opts,
+  };
+}
+
+function batchResponse(
+  items: Record<
+    string,
+    {
+      status: "ready" | "empty" | "unsupported" | "unavailable" | "failed";
+      revision?: string;
+      excerpt?: DocumentExcerptDocument;
+    }
+  >,
+): Response {
+  return new Response(JSON.stringify({ items }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
 function setup() {
   const requests: Array<{
     url: string;
+    body: { docIds: string[] };
     signal: AbortSignal;
     resolve: (response: Response) => void;
   }> = [];
@@ -107,7 +153,7 @@ function setup() {
     account$,
     config$: new LiveData({
       preview: {
-        maxConcurrentRequests: 1,
+        maxConcurrentRequests: 2,
         requestTimeoutMs: 5000,
         retryCount: 0,
       },
@@ -115,11 +161,20 @@ function setup() {
     fetch: vi.fn(
       (url: string, init: RequestInit) =>
         new Promise<Response>((resolve) =>
-          requests.push({ url, signal: init.signal!, resolve }),
+          requests.push({
+            url,
+            body: JSON.parse(String(init.body ?? "{}")) as { docIds: string[] },
+            signal: init.signal!,
+            resolve,
+          }),
         ),
     ),
   };
-  const record = { trash$: new LiveData(false), updatedAt$: new LiveData(1) };
+  const record = {
+    trash$: new LiveData(false),
+    title$: new LiveData("Doc title"),
+    updatedAt$: new LiveData(1),
+  };
   const open = vi.fn(() => {
     throw new Error("Cloud previews must not open editor stores");
   });
@@ -174,16 +229,9 @@ function setup() {
   const provider = framework.provider();
   const summaries = provider.get(DocSummaryService);
   disposals.push(() => {
-    requests.forEach((request) =>
-      request.resolve(new Response(null, { status: 204 })),
-    );
+    requests.forEach((request) => request.resolve(batchResponse({})));
     provider.dispose();
   });
-  let urlCount = 0;
-  const create = vi
-    .spyOn(URL, "createObjectURL")
-    .mockImplementation(() => `blob:preview-${++urlCount}`);
-  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   const navigate = vi.fn();
   const content = (pageId: string, inventoryPreview?: "grid" | "masonry") => (
     <MyoxusUIProvider>
@@ -194,6 +242,25 @@ function setup() {
             variant="image"
             inventoryPreview={inventoryPreview}
           />
+        </div>
+      </FrameworkRoot>
+    </MyoxusUIProvider>
+  );
+  const multiContent = (
+    pageIds: string[],
+    inventoryPreview?: "grid" | "masonry",
+  ) => (
+    <MyoxusUIProvider>
+      <FrameworkRoot framework={provider}>
+        <div onClick={navigate}>
+          {pageIds.map((id) => (
+            <PagePreview
+              key={id}
+              pageId={id}
+              variant="image"
+              inventoryPreview={inventoryPreview}
+            />
+          ))}
         </div>
       </FrameworkRoot>
     </MyoxusUIProvider>
@@ -223,43 +290,89 @@ function setup() {
     server,
     open,
     index,
-    create,
-    revoke,
     navigate,
     summaries,
     changeDoc: (id: string) => view.rerender(content(id)),
+    showMany: (ids: string[], layout: "grid" | "masonry" = "grid") =>
+      view.rerender(multiContent(ids, layout)),
     showInventory: (layout: "grid" | "masonry") =>
       view.rerender(content("a", layout)),
     showText: (id: string) => view.rerender(textContent(id)),
   };
 }
 
-const svg = () =>
-  new Response(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><path d="M0 0L20 20"/></svg>',
-    { headers: { "content-type": "image/svg+xml" } },
-  );
-
-describe("cloud PagePreview consumption", () => {
-  test("inventory crops from metadata by width without requesting another artifact on layout change", async () => {
+describe("cloud PagePreview batched excerpt consumption", () => {
+  test("switches between masonry and grid without re-requesting the excerpt", async () => {
     const view = setup();
     view.showInventory("masonry");
     visibility(true);
     await waitFor(() => expect(view.requests).toHaveLength(1));
-    const response = svg();
-    response.headers.set("x-preview-content-height", "96");
-    response.headers.set("x-preview-partial", "true");
-    act(() => view.requests[0]?.resolve(response));
-    const image = await screen.findByRole("img", { name: "Server summary" });
-    const aspect = image.closest(".mantine-AspectRatio-root") as HTMLElement;
-    expect(aspect?.style.getPropertyValue("--ar-ratio")).toBe(
-      (640 / 96).toString(),
+    expect(view.requests[0]?.url).toBe(
+      "/api/workspaces/workspace-a/docs/preview-excerpts",
     );
-    expect(screen.getByText("com.myoxus.common.preview-partial")).toBeDefined();
+    expect(view.requests[0]?.body).toEqual({ docIds: ["a"] });
+
+    act(() =>
+      view.requests[0]?.resolve(
+        batchResponse({
+          a: {
+            status: "ready",
+            revision: "4",
+            excerpt: excerptPayload("Structured body excerpt", {
+              partial: true,
+            }),
+          },
+        }),
+      ),
+    );
+    const rendered = await screen.findByText("Structured body excerpt");
+    expect(
+      rendered
+        .closest('[data-myoxus-ui-role="document-excerpt-preview"]')
+        ?.getAttribute("data-mode"),
+    ).toBe("masonry");
 
     view.showInventory("grid");
-    expect(aspect?.style.getPropertyValue("--ar-ratio")).toBe("1.6");
+    expect(
+      screen
+        .getByText("Structured body excerpt")
+        .closest('[data-myoxus-ui-role="document-excerpt-preview"]')
+        ?.getAttribute("data-mode"),
+    ).toBe("grid");
     expect(view.requests).toHaveLength(1);
+  });
+
+  test("coalesces multiple visible cards in the same frame into one batch POST request", async () => {
+    const view = setup();
+    view.showMany(["a", "b", "c"], "grid");
+    visibility(true);
+    await waitFor(() => expect(view.requests).toHaveLength(1));
+    expect(view.requests[0]?.body.docIds).toEqual(["a", "b", "c"]);
+
+    act(() =>
+      view.requests[0]?.resolve(
+        batchResponse({
+          a: {
+            status: "ready",
+            revision: "1",
+            excerpt: excerptPayload("Alpha"),
+          },
+          b: { status: "empty", revision: "1" },
+          c: { status: "unsupported" },
+        }),
+      ),
+    );
+    await screen.findByText("Alpha");
+    expect(
+      document
+        .querySelector('[data-doc-id="b"]')
+        ?.getAttribute("data-page-preview"),
+    ).toBe("empty");
+    expect(
+      document
+        .querySelector('[data-doc-id="c"]')
+        ?.getAttribute("data-page-preview"),
+    ).toBe("unsupported");
   });
 
   test("acquires a list snippet only while its row is visible", async () => {
@@ -284,84 +397,46 @@ describe("cloud PagePreview consumption", () => {
     expect(screen.getByText("Snippet empty")).toBeDefined();
   });
 
-  test("requests browser revalidation and never consumes a raw 304 body", async () => {
-    const server = { fetch: vi.fn().mockResolvedValue(svg()) };
-    const policy = {
-      maxConcurrentRequests: 1,
-      requestTimeoutMs: 5000,
-      retryCount: 0,
-    };
-    const request = () =>
-      requestPagePreview(
-        server as never,
-        "workspace-a",
-        "a",
-        policy,
-        new AbortController().signal,
-        "dark",
-      );
-    expect(await request()).toMatchObject({
-      state: "ready",
-      contentHeight: 400,
-      partial: null,
-      truncated: null,
-    });
-    const withMetadata = svg();
-    withMetadata.headers.set("x-preview-height", "400");
-    withMetadata.headers.set("x-preview-content-height", "96");
-    withMetadata.headers.set("x-preview-partial", "true");
-    withMetadata.headers.set("x-preview-truncated", "false");
-    withMetadata.headers.set("x-doc-revision", "9");
-    server.fetch.mockResolvedValue(withMetadata);
-    expect(await request()).toMatchObject({
-      state: "ready",
-      contentHeight: 96,
-      partial: true,
-      truncated: false,
-      revision: "9",
-    });
-    const invalidMetadata = svg();
-    invalidMetadata.headers.set("x-preview-content-height", "Infinity");
-    invalidMetadata.headers.set("x-preview-partial", "perhaps");
-    server.fetch.mockResolvedValue(invalidMetadata);
-    expect(await request()).toMatchObject({
-      state: "ready",
-      contentHeight: 400,
-      partial: null,
-    });
-    expect(server.fetch).toHaveBeenLastCalledWith(
-      "/api/workspaces/workspace-a/docs/a/preview?colorScheme=dark",
-      expect.objectContaining({ cache: "no-cache", credentials: "include" }),
-    );
-    const raw = new Response(null, { status: 304 });
-    const blob = vi.spyOn(raw, "blob");
-    server.fetch.mockResolvedValue(raw);
-    expect(await request()).toEqual({ state: "failed" });
-    expect(blob).not.toHaveBeenCalled();
-  });
-
-  test("cancels hidden in-flight work and releases late results before resuming demand", async () => {
+  test("cancels hidden in-flight work and discards late results before resuming demand", async () => {
     const view = setup();
     visibility(true);
     await waitFor(() => expect(view.requests).toHaveLength(1));
     visibility(false);
-    expect(view.requests[0].signal.aborted).toBe(true);
-    await act(async () => view.requests[0].resolve(svg()));
-    expect(view.create).not.toHaveBeenCalled();
+    expect(view.requests[0]?.signal.aborted).toBe(true);
+    await act(async () =>
+      view.requests[0]?.resolve(
+        batchResponse({
+          a: { status: "ready", excerpt: excerptPayload("Stale text") },
+        }),
+      ),
+    );
+    expect(screen.queryByText("Stale text")).toBeNull();
     visibility(true);
     await waitFor(() => expect(view.requests).toHaveLength(2));
-    await act(async () => view.requests[1].resolve(svg()));
-    await screen.findByRole("img");
+    await act(async () =>
+      view.requests[1]?.resolve(
+        batchResponse({
+          a: { status: "ready", excerpt: excerptPayload("Fresh text") },
+        }),
+      ),
+    );
+    await screen.findByText("Fresh text");
   });
 
   test.each(["update", "upload", "sync", "trash", "account"])(
-    "invalidates a hidden ready image immediately on %s",
+    "invalidates a hidden ready excerpt immediately on %s",
     async (cause) => {
       const view = setup();
       visibility(true);
       await waitFor(() => expect(view.requests).toHaveLength(1));
-      await act(async () => view.requests[0].resolve(svg()));
-      await screen.findByRole("img");
+      await act(async () =>
+        view.requests[0]?.resolve(
+          batchResponse({
+            a: { status: "ready", excerpt: excerptPayload("Initial excerpt") },
+          }),
+        ),
+      );
+      await screen.findByText("Initial excerpt");
       visibility(false);
       act(() => {
         if (cause === "update") view.updates.next({ docId: "a" });
@@ -376,127 +451,128 @@ describe("cloud PagePreview consumption", () => {
         if (cause === "trash") view.record.trash$.next(true);
         if (cause === "account") view.account$.next({ id: "bob" });
       });
-      expect(screen.queryByRole("img")).toBeNull();
-      expect(view.revoke).toHaveBeenCalledExactlyOnceWith("blob:preview-1");
+      expect(screen.queryByText("Initial excerpt")).toBeNull();
       expect(view.requests).toHaveLength(1);
       visibility(true);
       if (cause === "trash") {
         expect(view.requests).toHaveLength(1);
       } else {
         await waitFor(() => expect(view.requests).toHaveLength(2));
-        await act(async () => view.requests[1].resolve(svg()));
-        expect((await screen.findByRole("img")).getAttribute("src")).toBe(
-          "blob:preview-2",
+        await act(async () =>
+          view.requests[1]?.resolve(
+            batchResponse({
+              a: {
+                status: "ready",
+                excerpt: excerptPayload("Refreshed excerpt"),
+              },
+            }),
+          ),
         );
+        await screen.findByText("Refreshed excerpt");
       }
     },
   );
 
-  test("gives queued cards a request budget after admission, not while waiting", async () => {
-    vi.useFakeTimers();
-    const server = {
-      fetch: vi.fn(
-        (url: string, { signal }: RequestInit) =>
-          new Promise<Response>((resolve, reject) => {
-            const abort = () => {
-              clearTimeout(timer);
-              reject(signal!.reason);
-            };
-            const timer = setTimeout(
-              () => {
-                signal!.removeEventListener("abort", abort);
-                resolve(svg());
-              },
-              url.includes("/slow/") ? 150 : 75,
-            );
-            signal!.addEventListener("abort", abort, { once: true });
-          }),
-      ),
-    };
-    const policy = {
-      maxConcurrentRequests: 1,
-      requestTimeoutMs: 100,
-      retryCount: 0,
-    };
-    const controller = new AbortController();
-    const requests = ["a", "b", "slow"].map((id) =>
-      requestPagePreview(
-        server as never,
-        "workspace-a",
-        id,
-        policy,
-        controller.signal,
-        "light",
-      ),
-    );
-    const results = Promise.allSettled(requests);
-    try {
-      await vi.advanceTimersByTimeAsync(75);
-      expect(server.fetch).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(175);
-      expect(await results).toMatchObject([
-        { status: "fulfilled", value: { state: "ready" } },
-        { status: "fulfilled", value: { state: "ready" } },
-        { status: "rejected", reason: new Error("Preview timed out") },
-      ]);
-    } finally {
-      controller.abort();
-      await results;
-      vi.useRealTimers();
-    }
-  });
-
-  test("bounds visible requests, rejects late identity results and clears revoked access without hydration", async () => {
+  test("isolates late results across doc/account changes and clears revoked access without hydration", async () => {
     const view = setup();
     expect(view.requests).toHaveLength(0);
     visibility(true);
     await waitFor(() => expect(view.requests).toHaveLength(1));
     view.changeDoc("b");
-    expect(view.requests[0].signal.aborted).toBe(true);
-    expect(view.requests).toHaveLength(1);
-    await act(async () => view.requests[0].resolve(svg()));
-    await waitFor(() => expect(view.requests).toHaveLength(2));
-    expect(view.requests[1].url).toContain("/docs/b/preview");
-    expect(view.create).not.toHaveBeenCalled();
-    await act(async () => view.requests[1].resolve(svg()));
-    const image = await screen.findByRole("img", { name: "Server summary" });
-    expect(image.getAttribute("src")).toBe("blob:preview-1");
-    act(() => view.account$.next({ id: "bob" }));
-    expect(screen.queryByRole("img")).toBeNull();
-    expect(view.revoke).toHaveBeenCalledWith("blob:preview-1");
-    await waitFor(() => expect(view.requests).toHaveLength(3));
-    await act(async () => view.requests[2].resolve(svg()));
-    expect((await screen.findByRole("img")).getAttribute("src")).toBe(
-      "blob:preview-2",
+    expect(view.requests[0]?.signal.aborted).toBe(true);
+    await act(async () =>
+      view.requests[0]?.resolve(
+        batchResponse({
+          a: { status: "ready", excerpt: excerptPayload("Doc A") },
+        }),
+      ),
     );
+    await waitFor(() => expect(view.requests).toHaveLength(2));
+    expect(view.requests[1]?.body.docIds).toEqual(["b"]);
+    expect(screen.queryByText("Doc A")).toBeNull();
+    await act(async () =>
+      view.requests[1]?.resolve(
+        batchResponse({
+          b: { status: "ready", excerpt: excerptPayload("Doc B Alice") },
+        }),
+      ),
+    );
+    await screen.findByText("Doc B Alice");
+    act(() => view.account$.next({ id: "bob" }));
+    expect(screen.queryByText("Doc B Alice")).toBeNull();
+    await waitFor(() => expect(view.requests).toHaveLength(3));
+    await act(async () =>
+      view.requests[2]?.resolve(
+        batchResponse({
+          b: { status: "ready", excerpt: excerptPayload("Doc B Bob") },
+        }),
+      ),
+    );
+    await screen.findByText("Doc B Bob");
     act(() => view.read$.next(false));
-    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByText("Doc B Bob")).toBeNull();
     expect(screen.queryByText("Server summary")).toBeNull();
-    expect(view.revoke).toHaveBeenCalledWith("blob:preview-2");
     expect(view.open).not.toHaveBeenCalled();
     expect(view.index).not.toHaveBeenCalled();
   });
 
-  test("retries a failed image without opening the card and retains mounted images across visibility changes and releases on unmount", async () => {
+  test("retries a failed excerpt without opening the card and serves cached excerpts on remount", async () => {
     const view = setup();
     visibility(true);
     await waitFor(() => expect(view.requests).toHaveLength(1));
     await act(async () =>
-      view.requests[0].resolve(new Response(null, { status: 500 })),
+      view.requests[0]?.resolve(new Response(null, { status: 500 })),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     expect(view.navigate).not.toHaveBeenCalled();
     await waitFor(() => expect(view.requests).toHaveLength(2));
-    await act(async () => view.requests[1].resolve(svg()));
-    await screen.findByRole("img");
-    visibility(false);
-    expect(screen.getByRole("img").getAttribute("src")).toBe("blob:preview-1");
-    expect(view.revoke).not.toHaveBeenCalled();
-    visibility(true);
-    expect(screen.getByRole("img").getAttribute("src")).toBe("blob:preview-1");
-    expect(view.requests).toHaveLength(2);
-    expect(view.create).toHaveBeenCalledTimes(1);
-    view.unmount();
-    expect(view.revoke).toHaveBeenCalledExactlyOnceWith("blob:preview-1");
+    await act(async () =>
+      view.requests[1]?.resolve(
+        batchResponse({
+          a: { status: "ready", excerpt: excerptPayload("Recovered body") },
+        }),
+      ),
+    );
+    await screen.findByText("Recovered body");
+
+    // Switching back and forth uses the warm client LRU cache with zero extra requests.
+    view.changeDoc("b");
+    view.changeDoc("a");
+    expect(screen.getByText("Recovered body")).toBeDefined();
+  });
+
+  test("batched request helper keeps other callers alive if one caller aborts", async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      batchResponse({
+        a: { status: "ready", excerpt: excerptPayload("A") },
+        b: { status: "ready", excerpt: excerptPayload("B") },
+      }),
+    );
+    const server = { fetch } as never;
+    const policy = {
+      maxConcurrentRequests: 2,
+      requestTimeoutMs: 5000,
+      retryCount: 0,
+    };
+    const abortA = new AbortController();
+    const abortB = new AbortController();
+    const pA = requestPagePreviewExcerpt(
+      server,
+      "workspace-a",
+      "a",
+      policy,
+      abortA.signal,
+    );
+    const pB = requestPagePreviewExcerpt(
+      server,
+      "workspace-a",
+      "b",
+      policy,
+      abortB.signal,
+    );
+    abortA.abort(new Error("scrolled away"));
+    await expect(pA).rejects.toThrow("scrolled away");
+    await expect(pB).resolves.toMatchObject({ state: "ready" });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

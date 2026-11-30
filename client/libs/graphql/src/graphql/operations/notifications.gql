@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+query listNotifications($pagination: PaginationInput!, $filter: NotificationListFilterInput) {
+  currentUser {
+    notifications(pagination: $pagination, filter: $filter) {
+      totalCount
+      edges {
+        cursor
+        node {
+          id
+          type
+          level
+          read
+          createdAt
+          updatedAt
+          body
+        }
+      }
+      pageInfo {
+        startCursor
+        endCursor
+        hasNextPage
+        hasPreviousPage
+      }
+    }
+  }
+}
+
+query notificationCount {
+  currentUser {
+    notifications(pagination: {first: 1}) {
+      totalCount
+    }
+  }
+}
+
+mutation readAllNotifications {
+  readAllNotifications
+}
+
+mutation readNotification($id: String!) {
+  readNotification(id: $id)
+}

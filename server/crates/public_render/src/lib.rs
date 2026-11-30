@@ -6,7 +6,12 @@
 
 pub mod assets;
 pub mod catalog;
-pub use catalog::{HTML_CATALOG_FILES, HtmlRenderer, HtmlRendererProvider};
+pub use catalog::{HTML_CATALOG_FILES, HtmlRenderer, HtmlRendererProvider, McpOAuthLabels};
+pub use response_pages::{
+  McpOAuthGrantView, McpOAuthPageContext, McpOAuthPageState, McpOAuthScopeView, McpOAuthSsoProviderView,
+  localize_mcp_oauth_scope, render_mcp_oauth_page,
+};
+pub mod excerpt;
 pub mod highlight;
 pub mod html;
 pub mod ir;
@@ -23,6 +28,10 @@ pub use assets::{
   AssetResolution, PrivateAssetManifestEntry, PublicAssetCandidate, apply_private_asset_paths, apply_public_asset_url,
   is_external_asset_source, resolve_asset_candidates,
 };
+pub use excerpt::{
+  PREVIEW_EXCERPT_VERSION, PreviewExcerptBlock, PreviewExcerptDocument, PreviewExcerptListItem, PreviewExcerptSpan,
+  build_preview_excerpt, excerpt_requires_svg_context,
+};
 pub use html::{
   HtmlRenderOptions, HtmlRenderOutput, PrivateHtmlRenderOptions, render_document_html, render_private_document_html,
   render_workspace_index_html,
@@ -30,8 +39,8 @@ pub use html::{
 pub use ir::{
   AssetRef, Block, CalloutAppearance, Document, DocumentBadge, InlineText, NativeTableIdentity,
   PreviewProjectionLimits, PublicDocIr, PublicList, PublicListItem, PublicListKind, RenderDiagnostic, WorkspaceIndex,
-  WorkspaceIndexFolder, WorkspaceIndexItem, WorkspaceRegisterValue, document_excerpt_from_yjs, document_from_yjs,
-  document_from_yjs_for_editing,
+  WorkspaceIndexFolder, WorkspaceIndexItem, WorkspaceRegisterValue, document_excerpt_from_yjs,
+  document_excerpt_from_yrs_doc, document_from_yjs, document_from_yjs_for_editing,
 };
 pub use preview::{
   PreparedPreviewContext, PreviewAsset, PreviewAssetKind, PreviewFont, PreviewOutput, PreviewOutputFormat,

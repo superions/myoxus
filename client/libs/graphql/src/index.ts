@@ -1,17 +1,7 @@
-/**
- * @file index.ts — @myoxus/graphql
- *
- * Public entry-point for the `@myoxus/graphql` package.
- *
- * Re-exports:
- *  - `./fetcher`  — HTTP transport, type helpers, and {@link gqlFetcherFactory}
- *  - `./graphql`  — Generated GraphQL query/mutation definitions and fragments
- *  - `./schema`   — Generated TypeScript types derived from the GraphQL schema
- *
- * Note: The generated files (`graphql/index.ts`, `schema.ts`) are NOT edited
- * manually.  Local adaptations live exclusively in `fetcher.ts`.
- */
-export * from "./fetcher";
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export * from "./transport";
 export * from "./graphql";
 export * from "./operations";
 export * from "./schema";

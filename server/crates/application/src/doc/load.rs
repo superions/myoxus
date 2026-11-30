@@ -227,6 +227,82 @@ impl DocLoadService {
     })
   }
 
+  /// Stream snapshot and ordered tail directly into one live [`yrs::Doc`] on a
+  /// single blocking worker and run `project` against it without re-encoding or
+  /// re-decoding the full Yjs binary.
+  #[instrument(skip(self, project), fields(%workspace_id, %doc_id, max_input_bytes))]
+  pub async fn load_and_project_bounded<T, F>(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    max_input_bytes: usize,
+    project: F,
+  ) -> AuthResult<super::DocProjectedState<T>>
+  where
+    T: Send + 'static,
+    F: FnOnce(&yrs::Doc) -> T + Send + 'static,
+  {
+    let cancellation = DocLoadCancellation::default();
+    let permit = self
+      .decoder_semaphore
+      .clone()
+      .acquire_owned()
+      .await
+      .map_err(|_| AuthError::YjsDecoderUnavailable)?;
+    let (sender, mut receiver) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
+    let consumer_cancellation = cancellation.clone();
+    let consumer = tokio::task::spawn_blocking(move || {
+      let _permit = permit;
+      let materialized = yjs::materialize_doc_v1(
+        std::iter::from_fn(move || receiver.blocking_recv()),
+        max_input_bytes,
+        || consumer_cancellation.is_cancelled(),
+      )?;
+      let projected = project(&materialized.doc);
+      Ok::<_, yjs::YjsDiffMaterializationError>((projected, materialized.input_bytes, materialized.update_count))
+    });
+
+    let stream_result = self
+      .store
+      .stream_doc_state(Uuid::new_v4(), workspace_id, doc_id, sender.clone(), cancellation)
+      .await;
+    drop(sender);
+    let consumer_result = consumer.await.map_err(|_| AuthError::YjsDecoderUnavailable)?;
+    let (projected, input_bytes, update_count) = match consumer_result {
+      Ok(result) => result,
+      Err(yjs::YjsDiffMaterializationError::Cancelled) => return Err(AuthError::DocSyncCancelled),
+      Err(yjs::YjsDiffMaterializationError::InvalidStateVector) => return Err(AuthError::InvalidYjsStateVector),
+      Err(yjs::YjsDiffMaterializationError::InputTooLarge) => {
+        return Err(AuthError::DocSyncPayloadTooLarge {
+          max_bytes: max_input_bytes,
+        });
+      }
+      Err(yjs::YjsDiffMaterializationError::WorkerUnavailable) => return Err(AuthError::YjsDecoderUnavailable),
+      Err(yjs::YjsDiffMaterializationError::InvalidUpdate | yjs::YjsDiffMaterializationError::ApplyFailed) => {
+        return Err(AuthError::Storage(
+          "persisted Yjs document state is invalid".to_string(),
+        ));
+      }
+    };
+    let stream_meta = stream_result?;
+    if !stream_meta.exists {
+      return Err(AuthError::NotFound("document".to_string()));
+    }
+    debug_assert_eq!(
+      update_count, stream_meta.stats.update_count,
+      "materializer and repository stream accounting diverged"
+    );
+    debug_assert_eq!(
+      input_bytes, stream_meta.stats.input_bytes,
+      "materializer and repository byte accounting diverged"
+    );
+    Ok(super::DocProjectedState {
+      projected,
+      revision: stream_meta.revision,
+      has_real_content: stream_meta.has_real_content,
+    })
+  }
+
   /// Load one complete source/revision pair while bounding bytes before Yjs
   /// projection. Exceeding the limit aborts materialization; callers never
   /// receive or render a truncated CRDT update.

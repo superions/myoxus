@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "mcp": {
+      "url": "${MYOXUS_INSTANCE_URL}/mcp",
+      "variables": [
+        {
+          "name": "MYOXUS_INSTANCE_URL",
+          "title": "Myoxus Instance URL",
+          "description": "Base HTTPS origin of your Myoxus server without a trailing slash (for example, https://myoxus.example.com)."
+        }
+      ]
+    }
+  }
+}

@@ -515,3 +515,25 @@ test("a foreign currentUser receipt cannot expose results or resume the opening 
   expect(f.create).not.toHaveBeenCalled();
   expect(f.close).not.toHaveBeenCalled();
 });
+
+test("unauthenticated sign-in passes activeServer.baseUrl instead of server.id and preserves draft name", async () => {
+  const f = fixture();
+  f.account.value = null;
+  f.mount();
+  const input = (await screen.findByTestId(
+    "create-workspace-input",
+  )) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "Pending Auth Space" } });
+  fireEvent.submit(document.getElementById("create-workspace-sign-in-form")!);
+  expect(f.signIn).toHaveBeenCalledWith("sign-in", {
+    server: "https://server.invalid",
+  });
+  await act(async () => {
+    f.account.value = { id: "actor-a", label: "Creator A" };
+  });
+  await waitFor(() =>
+    expect(
+      (screen.getByTestId("create-workspace-input") as HTMLInputElement).value,
+    ).toBe("Pending Auth Space"),
+  );
+});

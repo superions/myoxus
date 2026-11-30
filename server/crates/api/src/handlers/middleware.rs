@@ -106,6 +106,15 @@ pub(crate) fn throttle_route_policy(path: &str) -> ThrottleRoutePolicy {
     || path.starts_with("/api/auth/open-app/sign-in")
     || path.starts_with("/api/auth/open-app/sign-in-code")
     || path.starts_with("/api/auth/challenge")
+    || matches!(
+      path,
+      "/api/auth/mcp/oauth/authorize"
+        | "/api/auth/mcp/oauth/login"
+        | "/api/auth/mcp/oauth/consent"
+        | "/api/auth/mcp/oauth/token"
+        | "/api/auth/mcp/oauth/revoke"
+        | "/api/auth/mcp/oauth/connections"
+    )
   {
     return ThrottleRoutePolicy::ProtectedStrict;
   }
@@ -143,6 +152,8 @@ pub(crate) fn throttle_scope(path: &str) -> &'static str {
     "calendar"
   } else if path.starts_with("/rpc/") {
     "rpc"
+  } else if path.starts_with("/api/auth/mcp/oauth/") && !path.starts_with("/api/auth/mcp/oauth/assets/") {
+    "mcp-oauth"
   } else if path.starts_with("/api/auth/") {
     "auth"
   } else {

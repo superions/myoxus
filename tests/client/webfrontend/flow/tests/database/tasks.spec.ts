@@ -1683,7 +1683,7 @@ test("Empty Workspace Tasks starts from Home, Tasks and a note, then explicitly 
     expect(await inventory()).toEqual([]);
 
     await page.goto(`${FRONTEND}/workspace/${f.workspaceId}/databases`);
-    await page.getByTestId("database-menu-trigger").click();
+    await page.getByTestId("database-header-create-menu").click();
     await page.getByTestId("database-create-project").click();
     const assistant = page.getByTestId("database-creation-assistant");
     await assistant.getByTestId("database-assistant-next").click();

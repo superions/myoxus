@@ -330,7 +330,7 @@ function openAliasModal(
   });
 }
 
-function resolveAuthorMetadata(ctx: ToolbarContext): string | null {
+function readAuthorMetadataTarget(ctx: ToolbarContext) {
   if (!ctx.features.getFlag("enable_block_meta")) return null;
   if (ctx.selection.filter(BlockSelection).length !== 1) return null;
 
@@ -354,6 +354,18 @@ function resolveAuthorMetadata(ctx: ToolbarContext): string | null {
 
   const users = ctx.std.getOptional(UserProvider);
   if (!users) return null;
+  return { authorId, stamp, users };
+}
+
+function hasAuthorMetadata(ctx: ToolbarContext): boolean {
+  return readAuthorMetadataTarget(ctx) !== null;
+}
+
+function resolveAuthorMetadata(ctx: ToolbarContext): string | null {
+  const target = readAuthorMetadataTarget(ctx);
+  if (!target) return null;
+
+  const { authorId, stamp, users } = target;
   users.revalidateUserInfo(authorId);
 
   const info$ = users.userInfo$(authorId);
@@ -577,7 +589,7 @@ function buildGlobalOverflowModule(
         actions: [
           {
             id: "block-meta-display",
-            when: (ctx) => resolveAuthorMetadata(ctx) !== null,
+            when: hasAuthorMetadata,
             generate: (ctx) => {
               const summary = resolveAuthorMetadata(ctx);
               return summary

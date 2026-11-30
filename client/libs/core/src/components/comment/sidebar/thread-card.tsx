@@ -31,7 +31,7 @@ import {
   TimelineListItem,
 } from "@myoxus/ui-facade";
 import type { Store } from "@virgultum/editor/store";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { CommentEditor } from "../comment-editor";
 import type {
@@ -39,7 +39,7 @@ import type {
   CommentThreadsController,
 } from "./use-comment-threads";
 
-const MAX_COLLAPSED = 2;
+const COLLAPSE_THRESHOLD = 4;
 const fmtTime = (ts: number) =>
   i18nTime(ts, { relative: { max: [1, "day"], accuracy: "minute" } });
 
@@ -60,6 +60,7 @@ export function ReplyComposer({
   onCancel: () => void;
 }) {
   const t = useI18n();
+  const disabled = controller.isMutating;
   return (
     <Stack gap="xs" w="100%" data-myoxus-ui-role="comment-reply-composer">
       <Group justify="space-between" align="center" wrap="nowrap">
@@ -75,11 +76,12 @@ export function ReplyComposer({
         </Group>
         <IconButton
           size="xs"
+          disabled={disabled}
           aria-label={t["Cancel"]()}
           icon={<CloseIcon />}
           onClick={(e) => {
             e.stopPropagation();
-            onCancel();
+            if (!disabled) onCancel();
           }}
         />
       </Group>
@@ -98,10 +100,118 @@ export function ReplyComposer({
         uploadCommentAttachment={(id, file) =>
           controller.actions.upload(kind, id, file)
         }
-        onCommit={() => void onCommit()}
-        onCancel={onCancel}
+        onCommit={() => {
+          if (!disabled) void onCommit();
+        }}
+        onCancel={() => {
+          if (!disabled) onCancel();
+        }}
       />
     </Stack>
+  );
+}
+
+function EntryActionMenu({
+  kind,
+  entry,
+  thread,
+  controller,
+  testId,
+  onOpenChange,
+}: {
+  kind: "comment" | "reply";
+  entry: DocComment | DocCommentReply;
+  thread: DocComment;
+  controller: CommentThreadsController;
+  testId?: string;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const t = useI18n();
+  const [open, setOpen] = useState(false);
+  const { account, actions, permissions, isMutating } = controller;
+  const owned = Boolean(account && account.id === entry.user.id);
+  const snap = entry.content?.snapshot;
+  const replyTarget = kind === "reply" ? (entry as DocCommentReply) : undefined;
+
+  const canReply = permissions.canCreate;
+  const canEdit = Boolean(owned && permissions.canCreate && snap);
+  const canDelete = Boolean(
+    (owned && permissions.canCreate) || permissions.canDelete,
+  );
+  const hasCopyLink = kind === "comment";
+  if (!canReply && !hasCopyLink && !canEdit && !canDelete) return null;
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+
+  const actionsLabel = t["com.myoxus.actions"]();
+  const items = (
+    <>
+      {canReply && (
+        <MenuItem
+          disabled={isMutating || thread.resolved}
+          prefixIcon={<CommentIcon />}
+          onSelect={() => void actions.reply(thread, replyTarget)}
+        >
+          {t["com.myoxus.comment.reply"]()}
+        </MenuItem>
+      )}
+      {hasCopyLink && (
+        <MenuItem
+          prefixIcon={<LinkIcon />}
+          onSelect={() => void actions.copyLink(thread)}
+        >
+          {t["com.myoxus.comment.copy-link"]()}
+        </MenuItem>
+      )}
+      {canEdit && snap && (
+        <MenuItem
+          disabled={isMutating || thread.resolved}
+          prefixIcon={<EditIcon />}
+          onSelect={() =>
+            void actions.edit(
+              thread,
+              entry.id,
+              kind,
+              snap,
+              entry.content?.attachments ?? [],
+            )
+          }
+        >
+          {t["Edit"]()}
+        </MenuItem>
+      )}
+      {canDelete && (
+        <MenuItem
+          disabled={isMutating}
+          type="danger"
+          prefixIcon={<DeleteIcon />}
+          onSelect={() => actions.confirmDelete(kind, entry.id)}
+        >
+          {t["Delete"]()}
+        </MenuItem>
+      )}
+    </>
+  );
+
+  return (
+    <Menu
+      noPortal
+      rootOptions={{ open, onOpenChange: handleOpenChange }}
+      items={items}
+    >
+      <IconButton
+        size="xs"
+        aria-label={actionsLabel}
+        tooltip={actionsLabel}
+        tooltipOptions={{ opened: open ? false : undefined }}
+        data-testid={testId}
+        icon={<MoreHorizontalIcon />}
+        onClick={(e) => e.stopPropagation()}
+      />
+    </Menu>
   );
 }
 
@@ -114,19 +224,91 @@ export function ThreadCard({
   controller: CommentThreadsController;
 }) {
   const t = useI18n();
-  const [expanded, setExpanded] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
+  const [collapsed, setCollapsed] = useState(
+    (thread.replies?.length ?? 0) > COLLAPSE_THRESHOLD,
+  );
+  const [rootMenuOpen, setRootMenuOpen] = useState(false);
 
-  const { entity, account, editingDraft, pendingReply, actions } = controller;
+  const {
+    entity,
+    account,
+    editingDraft,
+    pendingReply,
+    highlightedId,
+    permissions,
+    isMutating,
+    actions,
+  } = controller;
+
   const isEditingRoot =
     editingDraft?.type === "comment" && editingDraft.id === thread.id;
   const replyDraft =
     pendingReply?.commentId === thread.id ? pendingReply : null;
-  const replies = thread.replies ?? [];
-  const hidden =
-    !expanded && replies.length > MAX_COLLAPSED
-      ? replies.length - MAX_COLLAPSED
-      : 0;
-  const visibleReplies = hidden > 0 ? replies.slice(hidden) : replies;
+
+  const sortedReplies = useMemo(
+    () => (thread.replies ?? []).toSorted((a, b) => a.createdAt - b.createdAt),
+    [thread.replies],
+  );
+  const shouldCollapse = collapsed && sortedReplies.length > COLLAPSE_THRESHOLD;
+  const hiddenCount = shouldCollapse ? sortedReplies.length - 3 : 0;
+
+  // Enforce resolved threads as strictly read-only: dismiss any open reply/edit draft on resolve.
+  useEffect(() => {
+    if (!thread.resolved || !entity) return;
+    if (replyDraft) {
+      entity.dismissDraftReply();
+    }
+    if (
+      editingDraft &&
+      ((editingDraft.type === "comment" && editingDraft.id === thread.id) ||
+        (editingDraft.type === "reply" &&
+          sortedReplies.some((r) => r.id === editingDraft.id)))
+    ) {
+      entity.dismissDraftEditing();
+    }
+  }, [
+    editingDraft,
+    entity,
+    replyDraft,
+    sortedReplies,
+    thread.id,
+    thread.resolved,
+  ]);
+
+  const prevHighlightedIdRef = useRef(highlightedId);
+  const replyDraftRef = useRef(replyDraft);
+  replyDraftRef.current = replyDraft;
+  const isEditingRootRef = useRef(isEditingRoot);
+  isEditingRootRef.current = isEditingRoot;
+
+  // Auto-open or dismiss the reply composer ONLY on highlightedId transitions
+  // so clicking "Reply" on an unhighlighted thread stays open and cancelling
+  // or editing on a highlighted thread never immediately re-spawns a reply draft.
+  useEffect(() => {
+    const prev = prevHighlightedIdRef.current;
+    prevHighlightedIdRef.current = highlightedId;
+    if (!entity || prev === highlightedId) return;
+    if (highlightedId === thread.id) {
+      if (
+        cardRef.current &&
+        !replyDraftRef.current &&
+        !isEditingRootRef.current &&
+        !thread.resolved &&
+        permissions.canCreate
+      ) {
+        void entity.addReply(thread.id).catch(() => {});
+      }
+    } else if (prev === thread.id && replyDraftRef.current) {
+      entity.dismissDraftReply();
+    }
+  }, [
+    entity,
+    highlightedId,
+    permissions.canCreate,
+    thread.id,
+    thread.resolved,
+  ]);
 
   const renderAuthor = (name: string, createdAt: number) => (
     <Group gap="xs" align="baseline" miw={0} wrap="nowrap">
@@ -144,13 +326,13 @@ export function ThreadCard({
     author: { name: string; avatarUrl?: string | null },
     content?: DocCommentContent,
   ) =>
-    editing && editingDraft ? (
+    editing && editingDraft && !thread.resolved && permissions.canCreate ? (
       <ReplyComposer
         kind="edit"
         draft={editingDraft}
         author={author}
         controller={controller}
-        onCommit={() => entity?.commitEditing()}
+        onCommit={() => actions.commitEditing()}
         onCancel={() => entity?.dismissDraftEditing()}
       />
     ) : content?.snapshot ? (
@@ -161,72 +343,43 @@ export function ThreadCard({
       />
     ) : null;
 
-  const renderMenu = (
-    kind: "comment" | "reply",
-    entry: DocComment | DocCommentReply,
-    testId?: string,
-  ) => {
-    const owned = account?.id === entry.user.id;
-    const snap = entry.content?.snapshot;
-    const replyTarget =
-      kind === "reply" ? (entry as DocCommentReply) : undefined;
-    const items = (
-      <>
-        <MenuItem
-          prefixIcon={<CommentIcon />}
-          onSelect={() => void actions.reply(thread.id, replyTarget)}
-        >
-          {t["com.myoxus.comment.reply"]()}
-        </MenuItem>
-        {kind === "comment" && (
-          <MenuItem
-            prefixIcon={<LinkIcon />}
-            onSelect={() => void actions.copyLink(thread)}
-          >
-            {t["com.myoxus.comment.copy-link"]()}
-          </MenuItem>
-        )}
-        {owned && snap && (
-          <MenuItem
-            prefixIcon={<EditIcon />}
-            onSelect={() =>
-              void actions.edit(
-                entry.id,
-                kind,
-                snap,
-                entry.content?.attachments ?? [],
-              )
-            }
-          >
-            {t["Edit"]()}
-          </MenuItem>
-        )}
-        {owned && (
-          <MenuItem
-            type="danger"
-            prefixIcon={<DeleteIcon />}
-            onSelect={() => actions.confirmDelete(kind, entry.id)}
-          >
-            {t["Delete"]()}
-          </MenuItem>
-        )}
-      </>
-    );
-    return (
-      <Menu items={items}>
-        <IconButton
-          size="xs"
-          aria-label={t["com.myoxus.comment.comments"]()}
-          data-testid={testId}
-          icon={<MoreHorizontalIcon />}
-          onClick={(e) => e.stopPropagation()}
+  const renderReplyItem = (reply: DocCommentReply) => (
+    <TimelineListItem
+      key={reply.id}
+      bullet={
+        <Avatar
+          size={18}
+          url={reply.user.avatarUrl ?? undefined}
+          name={reply.user.name}
         />
-      </Menu>
-    );
-  };
+      }
+      title={
+        <Group justify="space-between" align="center" wrap="nowrap">
+          {renderAuthor(reply.user.name, reply.createdAt)}
+          <EntryActionMenu
+            kind="reply"
+            entry={reply}
+            thread={thread}
+            controller={controller}
+          />
+        </Group>
+      }
+    >
+      {renderBody(
+        editingDraft?.type === "reply" && editingDraft.id === reply.id,
+        reply.user,
+        reply.content,
+      )}
+    </TimelineListItem>
+  );
+
+  const resolveLabel = thread.resolved
+    ? t["com.myoxus.documentGraph.state.unresolved"]()
+    : t["Complete"]();
 
   return (
     <SurfaceListItem
+      ref={cardRef}
       appearance="card"
       component="article"
       density="compact"
@@ -234,7 +387,10 @@ export function ThreadCard({
       interactive
       layout="column"
       muted={thread.resolved}
-      selected={controller.highlightedId === thread.id}
+      selected={highlightedId === thread.id || rootMenuOpen}
+      style={{ overflow: "visible" }}
+      data-comment-id={thread.id}
+      data-resolved={thread.resolved ? "true" : "false"}
       data-testid={`comment-thread-${thread.id}`}
       data-myoxus-ui-role="comment-thread-card"
       onClick={() => actions.focus(thread)}
@@ -249,19 +405,30 @@ export function ThreadCard({
           {renderAuthor(thread.user.name, thread.createdAt)}
         </Group>
         <Group gap="2xs" wrap="nowrap">
-          <IconButton
-            size="xs"
-            variant={thread.resolved ? "primary" : "plain"}
-            aria-pressed={thread.resolved}
-            aria-label={t["com.myoxus.comment.filter.show-resolved"]()}
-            data-testid={`comment-resolve-${thread.id}`}
-            icon={<DoneIcon />}
-            onClick={(e) => {
-              e.stopPropagation();
-              void entity?.resolveComment(thread.id, !thread.resolved);
-            }}
+          {permissions.canResolve ? (
+            <IconButton
+              size="xs"
+              disabled={isMutating}
+              variant={thread.resolved ? "primary" : "plain"}
+              aria-pressed={thread.resolved}
+              aria-label={resolveLabel}
+              tooltip={resolveLabel}
+              data-testid={`comment-resolve-${thread.id}`}
+              icon={<DoneIcon />}
+              onClick={(e) => {
+                e.stopPropagation();
+                void actions.resolve(thread.id, !thread.resolved);
+              }}
+            />
+          ) : null}
+          <EntryActionMenu
+            kind="comment"
+            entry={thread}
+            thread={thread}
+            controller={controller}
+            testId={`comment-menu-${thread.id}`}
+            onOpenChange={setRootMenuOpen}
           />
-          {renderMenu("comment", thread, `comment-menu-${thread.id}`)}
         </Group>
       </Group>
 
@@ -273,74 +440,58 @@ export function ThreadCard({
 
       {renderBody(isEditingRoot, thread.user, thread.content)}
 
-      {replies.length > 0 && (
+      {sortedReplies.length > 0 && (
         <Stack gap="xs" w="100%" pt="xs">
-          {hidden > 0 && (
-            <Button
-              variant="plain"
-              size="compact-xs"
-              onClick={(e) => {
-                e.stopPropagation();
-                setExpanded(true);
-              }}
-            >
-              {t["com.myoxus.comment.reply.show-more"]({
-                count: String(hidden),
-              })}
-            </Button>
-          )}
-          <TimelineList>
-            {visibleReplies.map((reply) => (
-              <TimelineListItem
-                key={reply.id}
-                bullet={
-                  <Avatar
-                    size={18}
-                    url={reply.user.avatarUrl ?? undefined}
-                    name={reply.user.name}
-                  />
-                }
-                title={
-                  <Group justify="space-between" align="center" wrap="nowrap">
-                    {renderAuthor(reply.user.name, reply.createdAt)}
-                    {renderMenu("reply", reply)}
-                  </Group>
-                }
+          {shouldCollapse ? (
+            <>
+              <TimelineList>{renderReplyItem(sortedReplies[0]!)}</TimelineList>
+              <Button
+                variant="plain"
+                size="compact-xs"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCollapsed(false);
+                }}
               >
-                {renderBody(
-                  editingDraft?.type === "reply" &&
-                    editingDraft.id === reply.id,
-                  reply.user,
-                  reply.content,
-                )}
-              </TimelineListItem>
-            ))}
-          </TimelineList>
+                {t["com.myoxus.comment.reply.show-more"]({
+                  count: String(hiddenCount),
+                })}
+              </Button>
+              <TimelineList>
+                {sortedReplies.slice(-2).map(renderReplyItem)}
+              </TimelineList>
+            </>
+          ) : (
+            <TimelineList>{sortedReplies.map(renderReplyItem)}</TimelineList>
+          )}
         </Stack>
       )}
 
-      {replyDraft && account ? (
-        <ReplyComposer
-          kind="reply"
-          draft={replyDraft}
-          author={account}
-          controller={controller}
-          onCommit={() => entity?.commitReply(replyDraft.id)}
-          onCancel={() => entity?.dismissDraftReply()}
-        />
-      ) : !isEditingRoot ? (
-        <Button
-          variant="plain"
-          size="compact-xs"
-          prefix={<CommentIcon />}
-          data-testid={`comment-reply-trigger-${thread.id}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            void actions.reply(thread.id);
-          }}
-        >
-          {t["com.myoxus.comment.reply"]()}
-        </Button>
+      {permissions.canCreate && !thread.resolved ? (
+        replyDraft && account ? (
+          <ReplyComposer
+            kind="reply"
+            draft={replyDraft}
+            author={account}
+            controller={controller}
+            onCommit={() => actions.commitReply(replyDraft.id)}
+            onCancel={() => entity?.dismissDraftReply()}
+          />
+        ) : !isEditingRoot ? (
+          <Button
+            variant="plain"
+            size="compact-xs"
+            disabled={isMutating}
+            prefix={<CommentIcon />}
+            data-testid={`comment-reply-trigger-${thread.id}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void actions.reply(thread);
+            }}
+          >
+            {t["com.myoxus.comment.reply"]()}
+          </Button>
+        ) : null
       ) : null}
     </SurfaceListItem>
   );

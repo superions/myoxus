@@ -17,6 +17,7 @@ pub trait RetentionRepository: Send + Sync {
   async fn clean_registered_occurrences(&self) -> AuthResult<u64>;
   async fn clean_merged_document_updates(&self) -> AuthResult<u64>;
   async fn clean_orphaned_session_links(&self) -> AuthResult<u64>;
+  async fn clean_expired_mcp_oauth(&self) -> AuthResult<u64>;
 }
 
 #[derive(Clone)]
@@ -62,5 +63,12 @@ impl RetentionService {
 
   pub async fn clean_orphaned_session_links(&self) -> AuthResult<u64> {
     self.repository.clean_orphaned_session_links().await
+  }
+
+  /// Delete expired MCP OAuth authorization requests and expired/revoked grant
+  /// families (along with their bound `api_keys` rows in the same statement so
+  /// retention never leaves an orphaned key).
+  pub async fn clean_expired_mcp_oauth(&self) -> AuthResult<u64> {
+    self.repository.clean_expired_mcp_oauth().await
   }
 }

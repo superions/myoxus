@@ -102,9 +102,12 @@ export function FilterOptionsGroup({
   return items.map((entry) => {
     if (typeof entry !== "function") return entry;
     const index = current++;
+    const childIsDraft = Boolean(isDraft) && step === index;
     return entry({
-      isDraft: Boolean(isDraft) && step === index,
-      onDraftCompleted: advance,
+      isDraft: childIsDraft,
+      onDraftCompleted: () => {
+        if (childIsDraft) advance();
+      },
       menuRef: (node: MenuRef | null) => {
         menus.current[index] = node;
         return () => {
@@ -195,37 +198,42 @@ export function Condition({
         isDraft={isDraft}
         onDraftCompleted={onDraftCompleted}
         items={[
-          ({ menuRef, onDraftCompleted: finishMethod }) => (
-            <Menu
-              key="method"
-              ref={menuRef}
-              rootOptions={{ onClose: finishMethod }}
-              items={methods.map(([methodKey, label]) => (
-                <MenuItem
-                  key={methodKey}
-                  selected={filter.method === methodKey}
-                  onClick={() => onChange?.({ ...filter, method: methodKey })}
+          methods.length > 0
+            ? ({ menuRef, onDraftCompleted: finishMethod }) => (
+                <Menu
+                  key="method"
+                  ref={menuRef}
+                  rootOptions={{ onClose: finishMethod }}
+                  items={methods.map(([methodKey, label]) => (
+                    <MenuItem
+                      key={methodKey}
+                      selected={filter.method === methodKey}
+                      onClick={() =>
+                        onChange?.({ ...filter, method: methodKey })
+                      }
+                    >
+                      {label}
+                    </MenuItem>
+                  ))}
                 >
-                  {label}
-                </MenuItem>
-              ))}
-            >
-              <FilterChipTrigger data-testid="filter-method">
-                {matchedMethod ?? "unknown"}
-              </FilterChipTrigger>
-            </Menu>
-          ),
-          ({ isDraft: draftValue, onDraftCompleted: finishValue }) =>
-            ValueEditor ? (
-              <FilterChipValueSlot key="value" data-testid="filter-value">
-                <ValueEditor
-                  filter={filter}
-                  isDraft={draftValue}
-                  onChange={onChange}
-                  onDraftCompleted={finishValue}
-                />
-              </FilterChipValueSlot>
-            ) : null,
+                  <FilterChipTrigger data-testid="filter-method">
+                    {matchedMethod ?? "unknown"}
+                  </FilterChipTrigger>
+                </Menu>
+              )
+            : null,
+          ValueEditor
+            ? ({ isDraft: draftValue, onDraftCompleted: finishValue }) => (
+                <FilterChipValueSlot key="value" data-testid="filter-value">
+                  <ValueEditor
+                    filter={filter}
+                    isDraft={draftValue}
+                    onChange={onChange}
+                    onDraftCompleted={finishValue}
+                  />
+                </FilterChipValueSlot>
+              )
+            : null,
         ]}
       />
     </>
@@ -254,6 +262,9 @@ export function PropertyFilterCondition(
     return <UnknownFilterCondition {...props} />;
   }
   const spec = WorkspacePropertyTypes[info.type];
+  if (!spec.filterMethod) {
+    return <UnknownFilterCondition {...props} />;
+  }
   return (
     <Condition
       {...props}
@@ -274,6 +285,9 @@ export function SystemFilterCondition(
     return <UnknownFilterCondition {...props} />;
   }
   const spec = SystemPropertyTypes[props.filter.key];
+  if (!spec.filterMethod || !spec.filterValue) {
+    return <UnknownFilterCondition {...props} />;
+  }
   const Icon = spec.icon;
   return (
     <Condition

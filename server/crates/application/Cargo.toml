@@ -25,6 +25,8 @@ icu_datetime = { version = "=2.2.0", default-features = false, features = [
 icu_decimal = "=2.2.0"
 icu_locale = "=2.2.0"
 image.workspace = true
+oxide-auth.workspace = true
+oxide-auth-async.workspace = true
 pulldown-cmark.workspace = true
 rand.workspace = true
 scraper.workspace = true

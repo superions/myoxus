@@ -228,6 +228,9 @@ function collectFailures(root) {
     "proxy_pass http://myoxus_api",
     "include /etc/nginx/basepath-extra.conf;",
     /location = \/ready \{[^}]*proxy_pass http:\/\/myoxus_api\/ready;/,
+    /location = \/\.well-known\/oauth-protected-resource\/mcp \{[^}]*proxy_pass http:\/\/myoxus_api\/\.well-known\/oauth-protected-resource\/mcp;/,
+    /location = \/\.well-known\/oauth-protected-resource \{[^}]*proxy_pass http:\/\/myoxus_api\/\.well-known\/oauth-protected-resource;/,
+    /location = \/\.well-known\/oauth-authorization-server \{[^}]*proxy_pass http:\/\/myoxus_api\/\.well-known\/oauth-authorization-server;/,
   ]);
   assertPresent(
     failures,

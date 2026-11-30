@@ -111,6 +111,12 @@ test("recovery preserves unresolved content but excludes permanently deleted sta
       .click();
     await expect(recovery).toBeHidden();
     await expect.poll(rootCount).toBe(1);
+    // Filter /all to the recovered title so concurrent starter template
+    // materialization cannot push the recovered row outside the virtual window.
+    await page
+      .getByRole("searchbox", { name: "Search" })
+      .first()
+      .fill(fixture.title);
     await page.getByText(fixture.title, { exact: true }).first().click();
     await expect(page.locator("[data-page-title]")).toHaveText(fixture.title);
     await expect(
@@ -129,6 +135,10 @@ test("recovery preserves unresolved content but excludes permanently deleted sta
       .getByRole("radio", { name: "List", exact: true })
       .locator("..")
       .click();
+    await page
+      .getByRole("searchbox", { name: "Search" })
+      .first()
+      .fill(fixture.title);
     const item = page.locator(
       `[data-testid="doc-list-item"][data-doc-id="${fixture.id}"]`,
     );

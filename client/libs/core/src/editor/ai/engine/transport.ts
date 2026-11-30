@@ -781,14 +781,39 @@ export class CopilotClient {
   }): Promise<string[]> {
     const runner =
       this.fetchFile ?? ((u: string, init?: RequestInit) => fetch(u, init));
-    const qs = new URLSearchParams({
-      query: options.query,
-      width: String(options.width),
-      height: String(options.height),
-    });
-    const res = await runner(`/api/copilot/unsplash/photos?${qs.toString()}`);
+    const qs = new URLSearchParams();
+    if (options.query) qs.set("query", options.query);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    const res = await runner(`/api/copilot/unsplash/photos${suffix}`);
     if (!res.ok) return [];
-    const data = (await res.json()) as { urls?: unknown } | string[];
+    const data = (await res.json()) as
+      | {
+          results?: Array<{ urls?: { regular?: string } }>;
+          urls?: unknown;
+        }
+      | string[];
+    if (!Array.isArray(data) && Array.isArray(data?.results)) {
+      const dpr = String(
+        typeof window !== "undefined" ? (window.devicePixelRatio ?? 2) : 2,
+      );
+      const out: string[] = [];
+      for (const item of data.results) {
+        const regular = item?.urls?.regular;
+        if (typeof regular !== "string" || !regular) continue;
+        try {
+          const url = new URL(regular);
+          url.searchParams.set("fit", "crop");
+          url.searchParams.set("crop", "edges");
+          url.searchParams.set("dpr", dpr);
+          url.searchParams.set("w", String(options.width));
+          url.searchParams.set("h", String(options.height));
+          out.push(url.toString());
+        } catch {
+          out.push(regular);
+        }
+      }
+      return out;
+    }
     const list = Array.isArray(data) ? data : data?.urls;
     return Array.isArray(list)
       ? list.filter((u): u is string => typeof u === "string")

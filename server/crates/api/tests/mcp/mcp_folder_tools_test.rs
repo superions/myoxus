@@ -1291,7 +1291,7 @@ async fn inv_mcp_document_import_existing_folder_is_compact_replay_safe_and_comp
       vec!["read:workspaces".into(), "read:docs".into(), "write:docs".into()], None).await.expect("SDK key");
     let auth = McpAuthContext { user_id: editor_id, key_id: key.id, scopes: key.scopes };
     let router = myoxus_mcp::router::mcp_router::<()>(myoxus_mcp::router::McpState {
-      key_service: key_service.clone(), tool_state: state.clone(),
+      key_service: key_service.clone(), oauth_store: None, tool_state: state.clone(),
       subscriptions: myoxus_mcp::subscriptions::SubscriptionHub::new(),
       availability: Arc::new(myoxus_mcp::router::StaticMcpAvailability(true)),
     });

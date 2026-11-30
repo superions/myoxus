@@ -2255,6 +2255,8 @@ export interface MyoxusI18nFunctions {
   ["admin.config.mailer.fallbackSMTP.username.desc"](): string;
   /** Enable MCP API key management endpoints and operations. */
   ["admin.config.mcp.enabled.desc"](): string;
+  /** Enable MCP OAuth 2.0 sign-in for external clients. Requires MCP to be enabled; manual API keys remain unaffected. */
+  ["admin.config.mcp.oauth.enabled.desc"](): string;
   /** Hard upper bound on distinct label combinations per metric name. Samples beyond the limit are dropped and counted in myoxus_metrics_cardinality_drops_total (INV-MET-06). */
   ["admin.config.metrics.cardinalityLimitPerMetric.desc"](): string;
   /** Cardinality limit */

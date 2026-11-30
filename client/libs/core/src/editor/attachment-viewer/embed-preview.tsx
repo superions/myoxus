@@ -9,10 +9,12 @@ import { classifyAttachment } from "./attachment-actions";
 import { AudioBlockEmbedded } from "./audio/audio-player-block";
 import type { AttachmentEmbedPreviewProps } from "./contracts";
 import { PDFViewerEmbedded } from "./pdf/viewer";
+import { AttachmentPreviewErrorBoundary } from "./unsupported-preview";
 
 /**
  * Dispatches embedded attachment blocks inside page or edgeless views to the
- * matching AGPL inline preview (PDF or Audio).
+ * matching AGPL inline preview (PDF or Audio), isolated inside an error and
+ * suspense boundary so attachment failures never crash the document view.
  */
 export function AttachmentEmbedPreview({ model }: AttachmentEmbedPreviewProps) {
   const peekView = useServiceOptional(PeekViewService)?.peekView;
@@ -24,14 +26,20 @@ export function AttachmentEmbedPreview({ model }: AttachmentEmbedPreviewProps) {
   const kind = classifyAttachment(model);
   if (kind === "pdf") {
     return (
-      <PDFViewerEmbedded
-        model={model}
-        onOpenPeek={peekView ? openInPeek : undefined}
-      />
+      <AttachmentPreviewErrorBoundary>
+        <PDFViewerEmbedded
+          model={model}
+          onOpenPeek={peekView ? openInPeek : undefined}
+        />
+      </AttachmentPreviewErrorBoundary>
     );
   }
   if (kind === "audio") {
-    return <AudioBlockEmbedded model={model} />;
+    return (
+      <AttachmentPreviewErrorBoundary>
+        <AudioBlockEmbedded model={model} />
+      </AttachmentPreviewErrorBoundary>
+    );
   }
   return null;
 }

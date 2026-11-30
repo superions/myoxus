@@ -746,6 +746,37 @@ where
   })
 }
 
+/// Materialized Yrs document from a single ordered snapshot/update stream.
+pub struct MaterializedYjsDoc {
+  pub doc: Doc,
+  pub input_bytes: usize,
+  pub update_count: usize,
+}
+
+/// Apply an ordered snapshot/update stream once into a live [`yrs::Doc`]
+/// without re-encoding a full binary update.
+pub fn materialize_doc_v1<I, B, C>(
+  updates: I,
+  max_input_bytes: usize,
+  is_cancelled: C,
+) -> Result<MaterializedYjsDoc, YjsDiffMaterializationError>
+where
+  I: IntoIterator<Item = B>,
+  B: AsRef<[u8]>,
+  C: Fn() -> bool,
+{
+  let doc = Doc::new();
+  let (input_bytes, update_count) = apply_ordered_updates(&doc, updates, max_input_bytes, &is_cancelled)?;
+  if is_cancelled() {
+    return Err(YjsDiffMaterializationError::Cancelled);
+  }
+  Ok(MaterializedYjsDoc {
+    doc,
+    input_bytes,
+    update_count,
+  })
+}
+
 /// Apply an ordered snapshot/update stream once and derive state and diff.
 ///
 /// The iterator is consumed incrementally, so callers can bridge a bounded

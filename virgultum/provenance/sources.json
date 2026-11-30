@@ -8692,7 +8692,7 @@
         },
         {
           "path": "virgultum/core/src/services/toolbar-service/action-resolver.ts",
-          "sha256": "51679fec4784fc4115ebc5df72671286fc33049e59182189b10882a5a808f52e"
+          "sha256": "4e08eabfc49ba1c5d7db2e037a6d5b2c8c02075844808508290473a9154393f7"
         },
         {
           "path": "virgultum/core/src/services/toolbar-service/color-control.ts",
@@ -8976,7 +8976,7 @@
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/frame-navigator-controller.ts",
-          "sha256": "6909614ccb1433c15d0b9dfcc06b43c7dac75a86df63bc853d86cc7cdf299345"
+          "sha256": "66031bf56f418e2b9f4724753149089e699b5e7b4ebda1d4573df73ff431267a"
         },
         {
           "path": "virgultum/editor/all/src/fragments/frame-panel/index.ts",
@@ -9012,7 +9012,7 @@
         },
         {
           "path": "virgultum/editor/all/src/widgets/drag-handle/drop-commit.ts",
-          "sha256": "4c1cd638ee1723ea29ce53fc19e914d2b83766b2f64fb0b7b386be5cb44e5a83"
+          "sha256": "325834c83af3ac701f0b00bb7ad6aee951c8af82ad164c650e957641f2f121e1"
         },
         {
           "path": "virgultum/editor/all/src/widgets/drag-handle/extension.ts",
@@ -9028,11 +9028,11 @@
         },
         {
           "path": "virgultum/editor/all/src/widgets/drag-handle/overlay-host.ts",
-          "sha256": "a87e8ce8d2db4ba276220428b687fcdec6f829972593fa09e9f65d4724b2cd58"
+          "sha256": "0ecdd1bc22aec3fbe7223547c87032f7c0b8438354ed9ce9d68fe270ee94144b"
         },
         {
           "path": "virgultum/editor/all/src/widgets/drag-handle/state-machine.ts",
-          "sha256": "be6b9f3ca6107fae85415daf64a9842f17bed45686cb1353caf8bafea2a6bf18"
+          "sha256": "a99c84dd512329ddd0b62119bfc47e3ef3d9f1e0581066c3d3d9e365e96a9a4c"
         },
         {
           "path": "virgultum/editor/all/src/widgets/edgeless-zoom-toolbar/mount-zoom.ts",
@@ -9044,7 +9044,7 @@
         },
         {
           "path": "virgultum/editor/all/src/widgets/linked-doc/__tests__/document-picker-session.unit.spec.ts",
-          "sha256": "a58b3f8e31bd32df5bd212ae5c5d74f91a5c1ffc7c2444e4b5ec65f0a3548e34"
+          "sha256": "77f368f3fb40541e0e86b5b8043f6d98ab0b2518e6ca1a25212b93b754d5170c"
         },
         {
           "path": "virgultum/editor/all/src/widgets/linked-doc/__tests__/linked-doc-trigger.unit.spec.ts",
@@ -9068,7 +9068,7 @@
         },
         {
           "path": "virgultum/editor/all/src/widgets/linked-doc/extension.ts",
-          "sha256": "fe952c3d5bfe1ba8b281818840928fab51a08ab1cdf9efa9f390e17c923662f3"
+          "sha256": "24bc5f7781c492a4a3b7c726456b87846a5ef67b4b4bcd49cf7558d7c25d4a5f"
         },
         {
           "path": "virgultum/editor/all/src/widgets/linked-doc/index.ts",
@@ -9108,7 +9108,7 @@
         },
         {
           "path": "virgultum/editor/all/src/widgets/toolbar/__tests__/selection-controller.unit.spec.ts",
-          "sha256": "5daff16bdad287778896498fba98619d5694c2e292cf334b088d863029da444a"
+          "sha256": "af152cfeb08d74545b694545eab574f17a1d6958b19c37f65ffe449766a6d86d"
         },
         {
           "path": "virgultum/editor/all/src/widgets/toolbar/anchor-geometry.ts",

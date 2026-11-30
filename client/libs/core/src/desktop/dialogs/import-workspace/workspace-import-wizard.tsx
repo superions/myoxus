@@ -19,7 +19,10 @@ import * as UI from "@myoxus/ui-facade";
 import { useEffect, useRef, useState } from "react";
 
 import * as Diag from "./diagnostics";
-import { workspaceImportSessionStore } from "./session-store";
+import {
+  workspaceImportSessionStore,
+  type WorkspaceImportUploadRecovery,
+} from "./session-store";
 import * as Imp from "./workspace-import";
 
 // Keep historical archive extensions here so active-path contracts and user
@@ -63,9 +66,7 @@ export function ImportWorkspaceDialog({
   const workspacesService = useService(WorkspacesService);
   const [open, setOpen] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
-  const pendingCloseRef = useRef<{ workspace: WorkspaceMetadata } | undefined>(
-    undefined,
-  );
+  const revalidatedTargetRef = useRef<string | null>(null);
 
   const [state, setState] = useState(() => ({
     importId: workspaceImportSessionStore.get()?.importId ?? null,
@@ -94,15 +95,18 @@ export function ImportWorkspaceDialog({
   const completeUpload = useMutation({
     mutation: GQL.completeWorkspaceImportUploadMutation,
   });
-  const previewImport = useMutation({
-    mutation: GQL.previewWorkspaceImportMutation,
-  });
-  const applyImport = useMutation({
-    mutation: GQL.applyWorkspaceImportMutation,
-  });
-  const cancelImport = useMutation({
-    mutation: GQL.cancelWorkspaceImportMutation,
-  });
+  const previewImport = useMutation(
+    { mutation: GQL.previewWorkspaceImportMutation },
+    { suppressErrorNotification: true },
+  );
+  const applyImport = useMutation(
+    { mutation: GQL.applyWorkspaceImportMutation },
+    { suppressErrorNotification: true },
+  );
+  const cancelImport = useMutation(
+    { mutation: GQL.cancelWorkspaceImportMutation },
+    { suppressErrorNotification: true },
+  );
 
   const query = useQuery(
     state.importId
@@ -112,14 +116,72 @@ export function ImportWorkspaceDialog({
         }
       : undefined,
     {
+      suspense: false,
+      suppressErrorNotification: true,
       refreshInterval: (d) =>
         Imp.isWorkspaceImportPollingStatus(d?.workspaceImport?.status)
-          ? 1500
+          ? 750
           : 0,
     },
   );
   const record = query.data?.workspaceImport;
+  const preview = record?.preview;
+  const planFingerprint = preview?.planFingerprint;
+
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    patch({ accepted: false });
+  }, [planFingerprint]);
+
+  useEffect(() => {
+    if (
+      record?.status === "succeeded" &&
+      record.targetWorkspaceId &&
+      revalidatedTargetRef.current !== record.targetWorkspaceId
+    ) {
+      revalidatedTargetRef.current = record.targetWorkspaceId;
+      void workspacesService.list.waitForRevalidation().catch(() => {});
+    }
+  }, [record?.status, record?.targetWorkspaceId, workspacesService.list]);
+
+  const queuePreview = async (workspaceImportId: string) => {
+    const queued = await previewImport.trigger({ workspaceImportId });
+    await query.mutate({ workspaceImport: queued.previewWorkspaceImport });
+  };
+
+  const uploadPrepared = async (recovery: WorkspaceImportUploadRecovery) => {
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    patch({ phase: "uploading", progress: 35, hasError: false });
+    await Imp.uploadWorkspaceImportParts(recovery.file, recovery.signedParts, {
+      signal: ac.signal,
+      onProgress: (done, total) =>
+        patch({
+          phase: "uploading",
+          progress: 35 + (total > 0 ? Math.round((done / total) * 50) : 0),
+        }),
+    });
+    patch({ phase: "completing", progress: 90 });
+    const completed = await completeUpload.trigger({
+      workspaceImportId: recovery.importId,
+      sourceHash: recovery.prepared.sourceHash,
+      sourceSizeBytes: recovery.prepared.sourceSizeBytes,
+    });
+    await query.mutate(
+      { workspaceImport: completed.completeWorkspaceImportUpload },
+      { revalidate: false },
+    );
+    workspaceImportSessionStore.clearUpload(recovery.importId);
+    patch({
+      importId: recovery.importId,
+      phase: "idle",
+      progress: 100,
+      hasError: false,
+    });
+    await queuePreview(recovery.importId);
+  };
 
   const handleUpload = async (file: File) => {
     abortRef.current?.abort();
@@ -146,39 +208,59 @@ export function ImportWorkspaceDialog({
           sourceSizeBytes: prepared.sourceSizeBytes,
           parts: prepared.parts,
         });
-      workspaceImportSessionStore.set({ importId: upload.workspaceImportId });
-      await Imp.uploadWorkspaceImportParts(file, upload.parts, {
-        signal: ac.signal,
-        onProgress: (done, total) =>
-          patch({
-            phase: "uploading",
-            progress: 35 + (total > 0 ? Math.round((done / total) * 50) : 0),
-          }),
-      });
-      patch({ phase: "completing", progress: 90 });
-      await completeUpload.trigger({
-        workspaceImportId: upload.workspaceImportId,
-        sourceHash: prepared.sourceHash,
-        sourceSizeBytes: prepared.sourceSizeBytes,
-      });
-      const queued = await previewImport.trigger({
-        workspaceImportId: upload.workspaceImportId,
-      });
-      patch({
+      if (upload.partSizeBytes !== Imp.WORKSPACE_IMPORT_PART_BYTES) {
+        throw new Error("Workspace import upload contract mismatch");
+      }
+      const recovery: WorkspaceImportUploadRecovery = {
+        file,
         importId: upload.workspaceImportId,
-        phase: "idle",
-        progress: 100,
-        hasError: false,
+        prepared,
+        signedParts: upload.parts,
+      };
+      workspaceImportSessionStore.set({
+        importId: upload.workspaceImportId,
+        upload: recovery,
       });
-      await query.mutate({ workspaceImport: queued.previewWorkspaceImport });
+      patch({ importId: upload.workspaceImportId });
+      await uploadPrepared(recovery);
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") reset();
-      else
+      if (err instanceof DOMException && err.name === "AbortError") {
+        reset();
+      } else {
+        const hasPersistedImport = Boolean(
+          workspaceImportSessionStore.get()?.importId,
+        );
         patch({
           busy: false,
-          phase: state.importId ? "idle" : "error",
+          phase: hasPersistedImport ? "idle" : "error",
           hasError: true,
         });
+      }
+    }
+  };
+
+  const resumeUpload = async () => {
+    const recovery = workspaceImportSessionStore.get()?.upload;
+    if (!recovery) return;
+    try {
+      await uploadPrepared(recovery);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        patch({ phase: "idle" });
+      } else {
+        patch({ busy: false, phase: "idle", hasError: true });
+      }
+    }
+  };
+
+  const handleOperation = async (fn: () => Promise<unknown>) => {
+    if (state.busy) return;
+    patch({ busy: true, hasError: false });
+    try {
+      await fn();
+      patch({ busy: false });
+    } catch {
+      patch({ busy: false, hasError: true });
     }
   };
 
@@ -224,19 +306,30 @@ export function ImportWorkspaceDialog({
       const found = workspacesService.list.workspaces$.value.find(
         (w) => w.id === targetId,
       );
+      const workspace: WorkspaceMetadata = found ?? {
+        id: targetId,
+        flavour: "myoxus-cloud",
+      };
       workspaceImportSessionStore.clear();
-      pendingCloseRef.current = found ? { workspace: found } : undefined;
       setOpen(false);
-      close(pendingCloseRef.current);
+      close({ workspace });
     } finally {
       patch({ busy: false });
     }
   };
 
-  const preview = record?.preview;
+  const localBusy =
+    state.phase === "preparing" ||
+    state.phase === "uploading" ||
+    state.phase === "completing";
+  const uploadRecovery = workspaceImportSessionStore.get()?.upload;
   const needsConfirm = Diag.workspaceImportRequiresConfirmation(preview);
   const blocking =
     preview?.diagnostics.filter((d) => d.severity === "blocking") ?? [];
+  const errorText = record?.errorCode
+    ? Diag.getWorkspaceImportDiagnosticText(t, record.errorCode)
+    : t["com.myoxus.workspace-import.error.generic"]();
+
   const startOver = (
     <UI.Button
       data-testid="workspace-import-start-over"
@@ -278,17 +371,22 @@ export function ImportWorkspaceDialog({
     <UI.Modal
       open={open}
       width="lg"
+      scrollable
+      persistent={localBusy}
+      withoutCloseButton={localBusy}
       returnFocusRef={returnFocusRef}
       title={t["com.myoxus.cmdk.import-workspace"]()}
       onOpenChange={(next) => {
-        if (!next) {
-          setOpen(false);
-          close(pendingCloseRef.current);
-        }
+        if (!next && !localBusy) setOpen(false);
       }}
+      onEscape={(event) => {
+        event.stopPropagation();
+        if (!localBusy) setOpen(false);
+      }}
+      onExitTransitionEnd={() => close()}
       contentOptions={{
         "aria-label": t["com.myoxus.cmdk.import-workspace"](),
-        ["data-testid" as string]: "workspace-import-dialog",
+        ["data-testid" as string]: open ? "workspace-import-dialog" : undefined,
       }}
     >
       <UI.Stack gap="md">
@@ -303,7 +401,7 @@ export function ImportWorkspaceDialog({
           <UI.StepperStep label={t["Apply"]()} />
         </UI.Stepper>
 
-        {state.hasError ? (
+        {state.hasError && !query.error ? (
           <UI.SettingsNotice tone="error">
             <UI.MyoxusText>
               {t["com.myoxus.workspace-import.error.generic"]()}
@@ -350,9 +448,83 @@ export function ImportWorkspaceDialog({
           </UI.Stack>
         ) : !state.importId && state.phase === "error" ? (
           <UI.DialogFooterActions>{startOver}</UI.DialogFooterActions>
-        ) : !state.importId ||
-          !record ||
-          Imp.isWorkspaceImportPollingStatus(record.status) ? (
+        ) : state.importId && query.error ? (
+          <UI.Stack gap="sm">
+            <UI.SettingsNotice tone="error">
+              <UI.MyoxusText>{errorText}</UI.MyoxusText>
+            </UI.SettingsNotice>
+            <UI.DialogFooterActions>
+              {startOver}
+              <UI.Button
+                variant="primary"
+                disabled={state.busy}
+                onClick={() => void handleOperation(() => query.mutate())}
+              >
+                {t["Retry"]()}
+              </UI.Button>
+            </UI.DialogFooterActions>
+          </UI.Stack>
+        ) : localBusy ? (
+          <UI.Stack gap="sm">
+            <UI.MyoxusText>
+              {state.phase === "preparing"
+                ? t["com.myoxus.workspace-import.preparing"]()
+                : t["com.myoxus.workspace-import.uploading"]()}
+            </UI.MyoxusText>
+            <UI.Progress value={state.progress} />
+          </UI.Stack>
+        ) : record?.status === "staged" ? (
+          uploadRecovery ? (
+            <UI.Stack gap="sm">
+              <UI.SettingsNotice
+                title={t["com.myoxus.workspace-import.resume-title"]()}
+              >
+                <UI.MyoxusText>
+                  {t["com.myoxus.workspace-import.resume-description"]()}
+                </UI.MyoxusText>
+              </UI.SettingsNotice>
+              <UI.DialogFooterActions>
+                {startOver}
+                <UI.Button
+                  variant="primary"
+                  disabled={state.busy}
+                  onClick={() => void resumeUpload()}
+                >
+                  {t["com.myoxus.workspace-import.resume"]()}
+                </UI.Button>
+              </UI.DialogFooterActions>
+            </UI.Stack>
+          ) : (
+            <UI.Stack gap="sm">
+              <UI.SettingsNotice
+                title={t["com.myoxus.workspace-import.preview-retry-title"]()}
+              >
+                <UI.MyoxusText>
+                  {t["com.myoxus.workspace-import.preview-retry-description"]()}
+                </UI.MyoxusText>
+              </UI.SettingsNotice>
+              <UI.DialogFooterActions>
+                {startOver}
+                <UI.Button
+                  variant="primary"
+                  disabled={previewImport.isMutating || state.busy}
+                  onClick={() =>
+                    void runJob(
+                      async () =>
+                        (
+                          await previewImport.trigger({
+                            workspaceImportId: state.importId!,
+                          })
+                        ).previewWorkspaceImport,
+                    )
+                  }
+                >
+                  {t["Retry"]()}
+                </UI.Button>
+              </UI.DialogFooterActions>
+            </UI.Stack>
+          )
+        ) : !record || Imp.isWorkspaceImportPollingStatus(record.status) ? (
           <UI.Stack gap="sm">
             <UI.MyoxusText>
               {record?.queuedOperation === "apply"
@@ -371,7 +543,12 @@ export function ImportWorkspaceDialog({
             />
             <UI.DialogFooterActions>
               <UI.Button
-                disabled={state.busy}
+                data-testid="workspace-import-cancel"
+                disabled={
+                  state.busy ||
+                  cancelImport.isMutating ||
+                  Boolean(record?.cancelRequested)
+                }
                 onClick={() =>
                   void runJob(
                     async () =>
@@ -453,7 +630,7 @@ export function ImportWorkspaceDialog({
                         );
                         const suffix = src ? ` (${src})` : "";
                         return (
-                          <UI.Stack key={`${d.code}-${i}`} gap={2}>
+                          <UI.Stack key={`${d.code}-${i}`} gap="2xs">
                             <UI.MyoxusText typographySlot="body-small">
                               {title}
                               {title === detail ? suffix : ""}
@@ -530,6 +707,10 @@ export function ImportWorkspaceDialog({
                   onClick={() => void handleOpen()}
                 >
                   {t["com.myoxus.workspace-import.open"]()}
+                </UI.Button>
+              ) : record.status === "cleanup_required" ? (
+                <UI.Button variant="secondary" onClick={() => setOpen(false)}>
+                  {t["com.myoxus.workspace-import.close"]()}
                 </UI.Button>
               ) : (
                 startOver

@@ -17,6 +17,7 @@ export {
   QuickSearchService,
 } from "./engine";
 export {
+  formatHighlightedMatches,
   HighlightText,
   matchQuickSearchText,
   QuickSearchTagIcon,

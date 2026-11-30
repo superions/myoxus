@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { i18nTime } from "@myoxus/i18n";
 import {
+  DateTimeIcon,
   EdgelessIcon,
   LinkIcon,
   PageIcon,
   ViewLayersIcon,
 } from "@myoxus/icons/react";
 import { Entity, LiveData } from "@myoxus/infra";
-import dayjs from "dayjs";
 import {
   catchError,
   debounceTime,
@@ -27,11 +28,12 @@ import {
   PreconditionStrategy,
 } from "../../commands";
 import type { CollectionService } from "../collection";
+import type { WorkspaceDialogService } from "../dialogs";
 import type { DocsService } from "../doc";
 import type { DocDisplayMetaService } from "../doc-display-meta";
 import type { DocsSearchService } from "../docs-search";
 import type { GlobalContextService } from "../global-context";
-import type { JournalService } from "../journal";
+import { type JournalService, suggestJournalDate } from "../journal";
 import { isLink, resolveLinkToDoc } from "../navigation/utils";
 import type { TagService } from "../tag";
 import type { WorkspaceService } from "../workspace";
@@ -48,47 +50,47 @@ const GROUPS = {
   quickActions: {
     id: "quick-actions",
     label: { i18nKey: "com.myoxus.command-center.quick-actions" },
-    score: 12,
+    score: 30,
   },
   commands: {
     id: "commands",
     label: { i18nKey: "com.myoxus.command-center.commands" },
-    score: 15,
+    score: 30,
   },
   creation: {
     id: "creation",
-    label: { i18nKey: "com.myoxus.quicksearch.group.creation" },
-    score: 1,
+    label: { i18nKey: "Create" },
+    score: -1,
   },
   collections: {
     id: "collections",
-    label: { i18nKey: "com.myoxus.rootAppSidebar.collections" },
-    score: 14,
+    label: { i18nKey: "Collections" },
+    score: 10,
   },
   tags: {
     id: "tags",
-    label: { i18nKey: "com.myoxus.rootAppSidebar.tags" },
-    score: 13,
+    label: { i18nKey: "Tags" },
+    score: 9,
   },
   recentDocs: {
     id: "recent-docs",
     label: { i18nKey: "com.myoxus.cmdk.category.recent" },
-    score: 20,
+    score: 15,
   },
   links: {
     id: "links",
     label: { i18nKey: "com.myoxus.cmdk.insert-link" },
     score: 25,
   },
-  datePicker: {
-    id: "date-picker",
-    label: { i18nKey: "com.myoxus.cmdk.category.date-picker" },
-    score: 16,
+  journals: {
+    id: "journals",
+    label: { i18nKey: "com.myoxus.cmdk.category.journal" },
+    score: 0,
   },
   docs: {
     id: "docs",
     label: { i18nKey: "com.myoxus.cmdk.category.pages" },
-    score: 19,
+    score: 20,
   },
 } as const satisfies Record<string, QuickSearchGroup>;
 
@@ -111,8 +113,8 @@ export interface WorkspaceLinkQuickSearchPayload {
   readonly elementIds?: string[];
 }
 export interface JournalDateQuickSearchPayload {
-  readonly date: string;
-  readonly getDocId: () => Promise<string | null>;
+  readonly date?: string;
+  readonly getDocId: () => Promise<string | undefined>;
 }
 interface RawDocHit {
   readonly docId: string;
@@ -266,7 +268,9 @@ export class CreationQuickSearchSession extends QueryBackedQuickSearchSession<
       if (!title) return [];
       return CREATION_OPTIONS.filter((entry) => {
         const registered = MyoxusCommandRegistry.commands.get(entry.commandId);
-        return !registered || isCommandAvailable(registered);
+        return Boolean(
+          registered && isCommandAvailable(registered, { docMode: undefined }),
+        );
       }).map((entry) => ({
         id: entry.id,
         source: "creation",
@@ -342,13 +346,18 @@ export class DocsQuickSearchSession
       const hits = get(this.hits$);
       const query = get(this.activeQuery$);
       if (!query || hits.length === 0) return [];
+      const useLocalLabel = this.workspaceService.workspace.flavour === "local";
+      const truncatedQuery =
+        query.length > 30 ? `${query.slice(0, 27)}...` : query;
       const searchGroup: QuickSearchGroup = {
         id: "docs",
         label: {
-          i18nKey: "com.myoxus.quicksearch.group.searchfor",
-          options: { query },
+          i18nKey: useLocalLabel
+            ? "com.myoxus.quicksearch.group.searchfor-locally"
+            : "com.myoxus.quicksearch.group.searchfor",
+          options: { query: truncatedQuery },
         },
-        score: 19,
+        score: 20,
       };
       return hits.map((hit) => {
         const localDoc = get(this.docsService.list.doc$(hit.docId));
@@ -441,7 +450,7 @@ export class RecentDocsQuickSearchSession extends QueryBackedQuickSearchSession<
 }
 
 export class CollectionsQuickSearchSession extends QueryBackedQuickSearchSession<
-  "collection",
+  "collections",
   { readonly collectionId: string }
 > {
   constructor(private readonly collectionService: CollectionService) {
@@ -457,9 +466,9 @@ export class CollectionsQuickSearchSession extends QueryBackedQuickSearchSession
       (collection) => collection.name,
       (collection, markedText, score) => ({
         id: `collection:${collection.id}`,
-        source: "collection",
+        source: "collections",
         group: GROUPS.collections,
-        label: { title: markedText },
+        label: { title: markedText || { i18nKey: "Untitled" } },
         icon: ViewLayersIcon,
         score,
         payload: { collectionId: collection.id },
@@ -469,7 +478,7 @@ export class CollectionsQuickSearchSession extends QueryBackedQuickSearchSession
 }
 
 export class TagsQuickSearchSession extends QueryBackedQuickSearchSession<
-  "tag",
+  "tags",
   { readonly tagId: string }
 > {
   constructor(private readonly tagService: TagService) {
@@ -485,9 +494,9 @@ export class TagsQuickSearchSession extends QueryBackedQuickSearchSession<
       (tag) => tag.name,
       (tag, markedText, score) => ({
         id: `tag:${tag.id}`,
-        source: "tag",
+        source: "tags",
         group: GROUPS.tags,
-        label: { title: markedText },
+        label: { title: markedText || { i18nKey: "Untitled" } },
         icon: <QuickSearchTagIcon color={tag.color} />,
         score,
         payload: { tagId: tag.id },
@@ -517,7 +526,7 @@ export class LinksQuickSearchSession extends QueryBackedQuickSearchSession<
       )
         return [];
       const doc = get(this.docsService.list.doc$(resolved.docId));
-      if (!doc) return [];
+      if (!doc || get(doc.trash$)) return [];
       const meta = this.docDisplayMetaService.getDocDisplayMeta(doc);
       return [
         {
@@ -575,24 +584,13 @@ export class ExternalLinksQuickSearchSession extends QueryBackedQuickSearchSessi
   );
 }
 
-function resolveDateCandidate(rawQuery: string): dayjs.Dayjs | null {
-  const normalized = rawQuery.trim().toLowerCase();
-  if (normalized === "today") return dayjs();
-  if (normalized === "tomorrow") return dayjs().add(1, "day");
-  if (normalized === "yesterday") return dayjs().subtract(1, "day");
-  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
-    const parsed = dayjs(normalized);
-    return parsed.isValid() ? parsed : null;
-  }
-  return null;
-}
-
 export class JournalsQuickSearchSession extends QueryBackedQuickSearchSession<
   "date-picker",
   JournalDateQuickSearchPayload
 > {
   constructor(
     private readonly journalService: JournalService,
+    private readonly dialogService: WorkspaceDialogService,
     private readonly docDisplayMetaService: DocDisplayMetaService,
   ) {
     super();
@@ -600,24 +598,76 @@ export class JournalsQuickSearchSession extends QueryBackedQuickSearchSession<
 
   readonly items$ = LiveData.computed(
     (get): QuickSearchItem<"date-picker", JournalDateQuickSearchPayload>[] => {
-      const candidate = resolveDateCandidate(get(this.query$));
-      if (!candidate) return [];
-      const isoDate = candidate.format("YYYY-MM-DD");
-      return [
+      const getDateDocId = (date?: string) =>
+        date ? this.journalService.ensureJournalByDate(date).id : undefined;
+
+      const items: QuickSearchItem<
+        "date-picker",
+        JournalDateQuickSearchPayload
+      >[] = [
         {
-          id: `journal-date:${isoDate}`,
+          id: "journal:pick-a-date",
           source: "date-picker",
-          group: GROUPS.datePicker,
-          label: { title: isoDate },
-          icon: this.docDisplayMetaService.getJournalIcon(candidate),
-          score: 60,
+          group: GROUPS.journals,
+          label: {
+            title: { i18nKey: "com.myoxus.cmdk.category.date-picker" },
+          },
+          icon: DateTimeIcon,
+          score: 0,
           payload: {
-            date: isoDate,
-            getDocId: async () =>
-              this.journalService.ensureJournalByDate(isoDate).id,
+            getDocId: () =>
+              new Promise((resolve) => {
+                let dialogId: string | undefined;
+                let settled = false;
+                const finish = (value: string | undefined) => {
+                  if (settled) return;
+                  settled = true;
+                  resolve(value);
+                };
+                dialogId = this.dialogService.open(
+                  "date-selector",
+                  {
+                    onSelect: (date) => {
+                      finish(getDateDocId(date));
+                      if (dialogId) {
+                        this.dialogService.close(dialogId);
+                      } else {
+                        queueMicrotask(() => {
+                          if (dialogId) this.dialogService.close(dialogId);
+                        });
+                      }
+                    },
+                  },
+                  () => finish(undefined),
+                );
+              }),
           },
         },
       ];
+
+      const suggestedDate = suggestJournalDate(get(this.query$));
+      if (suggestedDate) {
+        const { dateString, alias } = suggestedDate;
+        const dateDisplay = i18nTime(dateString, {
+          absolute: { accuracy: "day" },
+        });
+        items.unshift({
+          id: `journal:date-${dateString}`,
+          source: "date-picker",
+          group: GROUPS.journals,
+          label: {
+            title: alias ? `${alias}, ${dateDisplay}` : dateDisplay,
+          },
+          icon: this.docDisplayMetaService.getJournalIcon(dateString),
+          score: 0,
+          payload: {
+            date: dateString,
+            getDocId: () => Promise.resolve(getDateDocId(dateString)),
+          },
+        });
+      }
+
+      return items;
     },
   );
 }

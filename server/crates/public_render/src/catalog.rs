@@ -12,8 +12,10 @@ pub const HTML_CATALOG_FILES: &[&str] = &[
   "social_card.svg.tera",
   "workspace_page.html.tera",
   "rsvp_page.html.tera",
+  "mcp_oauth.html.tera",
   "assets/public.css",
   "assets/public.js",
+  "assets/mcp-oauth.js",
   "i18n/en.json",
   "i18n/de.json",
   "i18n/fr.json",
@@ -27,12 +29,70 @@ pub struct HtmlRenderer {
   locales: BTreeMap<String, LocalizedLabels>,
   pub(crate) css: String,
   pub(crate) js: String,
+  pub(crate) mcp_oauth_js: String,
   content_hash: String,
 }
 
 /// Allows CLI composition to defer its single capture until HTML is requested.
 pub trait HtmlRendererProvider: Send + Sync {
   fn renderer(&self) -> Result<&HtmlRenderer, String>;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpOAuthLabels {
+  pub page_title: String,
+  pub instance_label: String,
+  pub account_label: String,
+  pub client_label: String,
+  pub client_origin_label: String,
+  pub login_heading: String,
+  pub login_subtitle: String,
+  pub email_label: String,
+  pub password_label: String,
+  pub sign_in_button: String,
+  pub signing_in: String,
+  pub magic_link_toggle: String,
+  pub magic_link_send: String,
+  pub magic_link_sent: String,
+  pub magic_link_code_label: String,
+  pub magic_link_verify: String,
+  pub sso_heading: String,
+  pub consent_heading: String,
+  pub consent_subtitle: String,
+  pub permissions_heading: String,
+  pub scope_read_workspaces: String,
+  pub scope_read_docs: String,
+  pub scope_write_docs: String,
+  pub scope_offline_access: String,
+  pub optional_write_label: String,
+  pub optional_write_hint: String,
+  pub expiry_notice_refresh: String,
+  pub expiry_notice_access_only: String,
+  pub allow_button: String,
+  pub cancel_button: String,
+  pub submitting: String,
+  pub account_changed_heading: String,
+  pub account_changed_body: String,
+  pub invalid_heading: String,
+  pub invalid_body: String,
+  pub expired_heading: String,
+  pub expired_body: String,
+  pub denied_heading: String,
+  pub denied_body: String,
+  pub submission_error_heading: String,
+  pub submission_error_body: String,
+  pub recovery_restart_client: String,
+  pub manage_connections_link: String,
+  pub connections_heading: String,
+  pub connections_subtitle: String,
+  pub connections_empty: String,
+  pub connections_scopes_label: String,
+  pub connections_expires_label: String,
+  pub connections_revoked_notice: String,
+  pub disconnect_button: String,
+  pub captcha_solving: String,
+  pub captcha_failed: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,6 +125,7 @@ pub(crate) struct LocalizedLabels {
   count_other: String,
   updated: String,
   months: [String; 12],
+  pub mcp_oauth: McpOAuthLabels,
 }
 
 impl HtmlRenderer {
@@ -113,6 +174,7 @@ impl HtmlRenderer {
       locales,
       css: decoded.remove("assets/public.css").unwrap(),
       js: decoded.remove("assets/public.js").unwrap(),
+      mcp_oauth_js: decoded.remove("assets/mcp-oauth.js").unwrap(),
       content_hash: hex::encode(digest.finalize()),
     };
     crate::html::validate_catalog(&renderer)?;
@@ -132,6 +194,25 @@ impl HtmlRenderer {
   }
   pub fn public_js(&self) -> &str {
     &self.js
+  }
+  pub fn mcp_oauth_js(&self) -> &str {
+    &self.mcp_oauth_js
+  }
+
+  /// Localized confirmation notice shown after revoking a connected MCP OAuth client.
+  pub fn mcp_oauth_connections_revoked_notice(&self, locale: &str) -> &str {
+    &self.labels(locale).mcp_oauth.connections_revoked_notice
+  }
+  pub fn mcp_oauth_labels(&self, locale: &str) -> &McpOAuthLabels {
+    &self.labels(locale).mcp_oauth
+  }
+  pub fn normalized_language<'a>(&self, locale: &'a str) -> &'static str {
+    match language(locale) {
+      "de" => "de",
+      "fr" => "fr",
+      "es" => "es",
+      _ => "en",
+    }
   }
   pub(crate) fn render(&self, name: &str, context: &Context) -> Result<String, String> {
     self
@@ -213,6 +294,7 @@ fn read_locale(locale: &str, text: &str, digest: &mut Sha256) -> Result<Localize
     "register_changed",
     "register_unversioned",
     "register_timestamp",
+    "mcp_oauth",
   ] {
     if !projected.contains_key(key) {
       let value = defaults
@@ -228,21 +310,21 @@ fn read_locale(locale: &str, text: &str, digest: &mut Sha256) -> Result<Localize
       projected.insert(key.to_string(), value);
     }
   }
-  if let (Some(defaults), Some(authored)) = (
-    defaults.get("register_columns").and_then(|value| value.as_object()),
-    projected
-      .get_mut("register_columns")
-      .and_then(|value| value.as_object_mut()),
-  ) {
-    for (key, value) in defaults {
-      if !authored.contains_key(key) {
-        let encoded = serde_json::to_vec(value).map_err(|err| err.to_string())?;
-        digest.update(b"register_columns");
-        digest.update((key.len() as u64).to_be_bytes());
-        digest.update(key.as_bytes());
-        digest.update((encoded.len() as u64).to_be_bytes());
-        digest.update(&encoded);
-        authored.insert(key.clone(), value.clone());
+  for nested in ["register_columns", "mcp_oauth"] {
+    if let (Some(defaults_map), Some(authored_map)) = (
+      defaults.get(nested).and_then(|value| value.as_object()),
+      projected.get_mut(nested).and_then(|value| value.as_object_mut()),
+    ) {
+      for (key, value) in defaults_map {
+        if !authored_map.contains_key(key) {
+          let encoded = serde_json::to_vec(value).map_err(|err| err.to_string())?;
+          digest.update(nested.as_bytes());
+          digest.update((key.len() as u64).to_be_bytes());
+          digest.update(key.as_bytes());
+          digest.update((encoded.len() as u64).to_be_bytes());
+          digest.update(&encoded);
+          authored_map.insert(key.clone(), value.clone());
+        }
       }
     }
   }
@@ -257,6 +339,10 @@ fn language(locale: &str) -> &str {
 impl LocalizedLabels {
   fn validate(&self, locale: &str) -> Result<(), String> {
     let value = serde_json::to_value(self).map_err(|err| err.to_string())?;
+    let mcp_oauth_empty = serde_json::to_value(&self.mcp_oauth)
+      .ok()
+      .and_then(|v| v.as_object().cloned())
+      .is_none_or(|map| map.values().any(|v| v.as_str().is_none_or(|s| s.trim().is_empty())));
     if value
       .as_object()
       .unwrap()
@@ -264,6 +350,7 @@ impl LocalizedLabels {
       .any(|value| value.as_str().is_some_and(|text| text.trim().is_empty()))
       || self.months.iter().any(|month| month.trim().is_empty())
       || self.register_columns.values().any(|label| label.trim().is_empty())
+      || mcp_oauth_empty
     {
       return Err(format!("HTML catalog locale {locale}: empty required label"));
     }

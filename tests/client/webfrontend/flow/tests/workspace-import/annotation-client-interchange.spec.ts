@@ -107,10 +107,10 @@ async function focusPasteBoundary(page: Page) {
   const target = page
     .locator("[data-page-body][contenteditable=true] [data-page-text]")
     .last();
-  await target.click();
+  await expect(target).toBeVisible();
   await expect
-    .poll(() =>
-      target.evaluate((el) => {
+    .poll(async () => {
+      const ready = await target.evaluate((el) => {
         const native = document.getSelection();
         const anchor = native?.anchorNode;
         const caretElement =
@@ -122,8 +122,23 @@ async function focusPasteBoundary(page: Page) {
           line.contains(caretElement!) &&
           native!.anchorOffset === 0
         );
-      }),
-    )
+      });
+      if (ready) return true;
+      await target.click();
+      return target.evaluate((el) => {
+        const native = document.getSelection();
+        const anchor = native?.anchorNode;
+        const caretElement =
+          anchor instanceof Element ? anchor : anchor?.parentElement;
+        const line = el.closest(".plain-page-line") ?? el;
+        return (
+          Boolean(native?.isCollapsed) &&
+          Boolean(caretElement) &&
+          line.contains(caretElement!) &&
+          native!.anchorOffset === 0
+        );
+      });
+    })
     .toBe(true);
 }
 

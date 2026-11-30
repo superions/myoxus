@@ -431,6 +431,8 @@ mod mcp_document_template_test;
 mod mcp_document_version_test;
 #[path = "mcp/mcp_folder_tools_test.rs"]
 mod mcp_folder_tools_test;
+#[path = "mcp/mcp_oauth_test.rs"]
+mod mcp_oauth_test;
 #[path = "mcp/mcp_organization_unit_lifecycle_e2e_test.rs"]
 mod mcp_organization_unit_lifecycle_e2e_test;
 #[path = "mcp/mcp_pagination_test.rs"]

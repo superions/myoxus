@@ -17,16 +17,44 @@ import * as Fsm from "./state-machine.js";
 const TAG = Commit.MYOXUS_DRAG_HANDLE_WIDGET;
 type Blk = Rt.BlockComponent;
 
-const SHADOW_HTML = `<style>.myoxus-drag-handle-widget{display:flex;position:absolute;inset:0 auto auto 0;contain:size layout}.myoxus-drag-handle-container{position:absolute;inset:0 auto auto 0;display:flex;justify-content:center;width:${Hit.HANDLE_W}px;min-height:12px;pointer-events:auto;user-select:none;box-sizing:border-box}.myoxus-drag-handle-container:hover{cursor:grab;padding:calc(8px * var(--z,1)) 0!important;transition:padding .25s ease}.myoxus-drag-handle-grabber{width:calc(4px * var(--s,1));height:100%;border-radius:calc(4px * var(--s,1));background:var(--myoxus-placeholder-color);transition:width .25s ease}.myoxus-drag-handle-container:hover .myoxus-drag-handle-grabber:not(.dots){width:calc(2px * var(--s,1))}.myoxus-drag-handle-grabber.dots{width:14px;height:26px;box-sizing:border-box;padding:5px 2px;border-radius:4px;gap:2px;display:flex;flex-wrap:wrap;background:transparent;transform:translateX(-100%);transition:unset}.myoxus-drag-handle-grabber.dots:hover{background:var(--myoxus-hover-color)}.myoxus-drag-handle-grabber.dots>.dot{width:4px;height:4px;border-radius:50%;flex:0 0 4px;background:var(--myoxus-icon-secondary)}.myoxus-drag-hover-rect{position:absolute;inset:0 auto auto 0;border-radius:6px;background:var(--myoxus-hover-color);pointer-events:none;z-index:2}@media print{.myoxus-drag-handle-widget{display:none}}</style><div class="myoxus-drag-handle-widget"><div class="myoxus-drag-handle-container"><div class="myoxus-drag-handle-grabber"></div></div><div class="myoxus-drag-hover-rect" style="display:none"></div></div>`;
+const SHADOW_HTML = `<style>.myoxus-drag-handle-widget{display:flex;position:absolute;inset:0 auto auto 0;contain:size layout}.myoxus-drag-handle-container{position:absolute;inset:0 auto auto 0;display:flex;justify-content:center;width:${Hit.HANDLE_W}px;min-height:12px;pointer-events:auto;user-select:none;box-sizing:border-box}.myoxus-drag-handle-container:not(.gfx):hover{cursor:grab;padding:calc(8px * var(--z,1)) 0!important;transition:padding .25s ease}.myoxus-drag-handle-container.gfx:hover{cursor:grab}.myoxus-drag-handle-grabber{width:calc(4px * var(--s,1));height:100%;border-radius:calc(4px * var(--s,1));background:var(--myoxus-placeholder-color);transition:width .25s ease}.myoxus-drag-handle-container:not(.gfx):hover .myoxus-drag-handle-grabber:not(.dots){width:calc(2px * var(--s,1))}.myoxus-drag-handle-grabber.dots{width:14px;height:26px;box-sizing:border-box;padding:5px 2px;border-radius:4px;gap:2px;display:flex;flex-wrap:wrap;background:transparent;transform:translateX(-100%);transition:unset}.myoxus-drag-handle-grabber.dots:hover{background:var(--myoxus-hover-color)}.myoxus-drag-handle-grabber.dots>.dot{width:4px;height:4px;border-radius:50%;flex:0 0 4px;background:var(--myoxus-icon-secondary)}.myoxus-drag-hover-rect{position:absolute;inset:0 auto auto 0;border-radius:6px;background:var(--myoxus-hover-color);pointer-events:none;z-index:2}@media print{.myoxus-drag-handle-widget{display:none}}</style><div class="myoxus-drag-handle-widget"><div class="myoxus-drag-handle-container"><div class="myoxus-drag-handle-grabber"></div></div><div class="myoxus-drag-hover-rect" style="display:none"></div></div>`;
+
+/** Checks whether an event originated inside this widget's open shadow DOM. */
+export function isEventInsideDragHandle(
+  rawEvent: Event,
+  widget: HTMLElement,
+  container: HTMLElement,
+): boolean {
+  const path =
+    typeof rawEvent.composedPath === "function" ? rawEvent.composedPath() : [];
+  for (const node of path) {
+    if (node === container || node === widget) return true;
+    if (
+      node instanceof Element &&
+      node.classList.contains("myoxus-drag-handle-container")
+    ) {
+      return true;
+    }
+  }
+  const fallback = U.captureEventTarget(rawEvent.target);
+  return Boolean(
+    fallback === widget ||
+    fallback?.closest(".myoxus-drag-handle-container") ||
+    fallback?.closest(TAG) === widget,
+  );
+}
 
 /** Open-Shadow-DOM drag-handle overlay driven by the explicit FSM in `state-machine.ts`. */
 export class MyoxusDragHandleWidget extends Rt.NativeEditorWidget<RootBlockModel> {
   readonly dragHandleContainer: HTMLDivElement;
   readonly dragHandleGrabber: HTMLDivElement;
   dragState: Fsm.DragHandleState = Fsm.IDLE_STATE;
+  isDragHandleHovered = false;
   private readonly _hoverEl: HTMLDivElement;
   private _noteScale = 1;
   private _marked: Blk | null = null;
+  private _moveRaf: number | null = null;
+  private _pendingMoveState: Rt.PointerEventState | null = null;
 
   constructor() {
     super();
@@ -46,7 +74,7 @@ export class MyoxusDragHandleWidget extends Rt.NativeEditorWidget<RootBlockModel
   }
   private _scale() {
     if (!Hit.isEdgeless(this.std)) return 1;
-    return this.std.get(GfxControllerIdentifier).viewport.zoom;
+    return this.std.getOptional(GfxControllerIdentifier)?.viewport.zoom ?? 1;
   }
   private _id() {
     return this.dragState.kind === "idle" ? null : this.dragState.id;
@@ -63,6 +91,7 @@ export class MyoxusDragHandleWidget extends Rt.NativeEditorWidget<RootBlockModel
     const next = (this.dragState = Fsm.transitionDragState(this.dragState, ev));
     const mode = Fsm.stateMode(next);
     const g = this.dragHandleGrabber;
+    this.dragHandleContainer.classList.toggle("gfx", mode === "gfx");
     if (g.classList.contains("dots") !== (mode === "gfx")) {
       g.classList.toggle("dots", mode === "gfx");
       g.innerHTML = mode === "gfx" ? '<div class="dot"></div>'.repeat(6) : "";
@@ -74,7 +103,7 @@ export class MyoxusDragHandleWidget extends Rt.NativeEditorWidget<RootBlockModel
     super.connectedCallback();
     this.hide(true);
     const on = this.handleEvent.bind(this);
-    on("pointerMove", (c) => this._onMove(c.get("pointerState")));
+    on("pointerMove", (c) => this._scheduleMove(c.get("pointerState")));
     on("beforeInput", () => this.hide());
     on("click", (c) => this._onClick(c.get("pointerState")));
     const swallow: Rt.UIEventHandler = (c) => {
@@ -87,9 +116,15 @@ export class MyoxusDragHandleWidget extends Rt.NativeEditorWidget<RootBlockModel
     on("keyUp", swallow, { global: true });
     const d = this.disposables;
     const box = this.dragHandleContainer;
+    d.addFromEvent(box, "pointerenter", () => {
+      this.isDragHandleHovered = true;
+    });
     d.addFromEvent(box, "pointerdown", () => this._setHoverRect(this._area()));
     d.addFromEvent(box, "pointerup", () => this._setHoverRect(null));
-    d.addFromEvent(box, "pointerleave", () => this._setHoverRect(null));
+    d.addFromEvent(box, "pointerleave", () => {
+      this.isDragHandleHovered = false;
+      this._setHoverRect(null);
+    });
     d.add(Fsm.attachDragDnd(this));
     d.add(
       this.std.store.slots.blockUpdated.subscribe((p) => {
@@ -100,18 +135,43 @@ export class MyoxusDragHandleWidget extends Rt.NativeEditorWidget<RootBlockModel
       }),
     );
     d.addFromEvent(this.host, "pointerleave", () => this.hide());
+    d.addFromEvent(this.ownerDocument, "pointerout", (event: PointerEvent) => {
+      if (!event.relatedTarget) this.hide();
+    });
     if (U.isInsidePageEditor(this.host))
       d.add(this.std.get(Svc.PageViewportService).subscribe(() => this.hide()));
     else if (U.isInsideEdgelessEditor(this.host)) this._bindEdgeless();
   }
 
   override disconnectedCallback() {
+    this._cancelPendingMove();
     this.hide(true);
     super.disconnectedCallback();
   }
 
+  private _cancelPendingMove() {
+    if (this._moveRaf !== null) {
+      cancelAnimationFrame(this._moveRaf);
+      this._moveRaf = null;
+    }
+    this._pendingMoveState = null;
+  }
+
+  private _scheduleMove(st: Rt.PointerEventState) {
+    this._pendingMoveState = st;
+    if (this._moveRaf !== null) return;
+    this._moveRaf = requestAnimationFrame(() => {
+      this._moveRaf = null;
+      const latest = this._pendingMoveState;
+      this._pendingMoveState = null;
+      if (latest) this._onMove(latest);
+    });
+  }
+
   hide = (force = false) => {
     if (this.dragging && !force) return;
+    this._cancelPendingMove();
+    this.isDragHandleHovered = false;
     this._marked?.classList.remove("with-drag-handle");
     this._marked = null;
     this.dispatchDrag({ type: "reset" });
@@ -199,8 +259,13 @@ export class MyoxusDragHandleWidget extends Rt.NativeEditorWidget<RootBlockModel
     if (st.raw.buttons || this.activeDragHandle === "gfx") return;
     if (this.store.readonly || this.dragging || !this.isConnected)
       return this.hide();
-    const t = U.captureEventTarget(st.raw.target);
-    if (!t || t.closest(".myoxus-drag-handle-container") || !this.block) return;
+    if (
+      this.isDragHandleHovered ||
+      isEventInsideDragHandle(st.raw, this, this.dragHandleContainer)
+    ) {
+      return;
+    }
+    if (!this.block) return;
     const pt = new Point(st.raw.x, st.raw.y);
     const hit = Hit.resolveHoverTarget(this.std, this.block, pt, this._scale());
     if (!hit) return void (this.activeDragHandle && this.hide());
@@ -216,19 +281,24 @@ export class MyoxusDragHandleWidget extends Rt.NativeEditorWidget<RootBlockModel
 
   private _onClick(st: Rt.PointerEventState) {
     const id = this.activeDragHandle === "block" ? this._id() : null;
-    if (!id || !U.captureEventTarget(st.raw.target)?.closest(TAG)) return;
+    if (
+      !id ||
+      !isEventInsideDragHandle(st.raw, this, this.dragHandleContainer)
+    ) {
+      return;
+    }
     const s = this.std.selection;
     const txt = s.find(Rt.TextSelection);
     const blks = s.filter(Rt.BlockSelection);
-    if (!txt && blks[0]?.blockId === id) {
+    if (!txt && blks.length === 1 && blks[0]?.blockId === id) {
       s.clear(["block"]);
       this._setHoverRect(null);
       return this._renderBlockHandle();
     }
     const blk = this.std.view.getBlock(id);
     if (blk) {
-      if (blks.length > 1) this._renderBlockHandle();
       this._select([blk]);
+      if (blks.length > 1) this._renderBlockHandle();
     }
   }
 

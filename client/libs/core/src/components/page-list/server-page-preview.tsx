@@ -8,32 +8,34 @@ import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { RefreshCwIcon } from "@myoxus/icons/react";
 import { LiveData, useLiveData, useService } from "@myoxus/infra";
-import { BRANDING_STYLE_ID } from "@myoxus/theme";
 import {
   AspectRatio,
   Box,
+  DocumentExcerptPreview,
+  type DocumentExcerptDocument,
   IconButton,
-  Image,
   MediaPreviewFrame,
-  MediaPreviewImage,
   Stack,
   Text,
   observeIntersection,
-  useResolvedDomTheme,
 } from "@myoxus/ui-facade";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { requestPagePreview } from "./server-page-preview-request";
+import {
+  buildPreviewExcerptCacheKey,
+  getCachedPagePreviewExcerpt,
+  requestPagePreviewExcerpt,
+  setCachedPagePreviewExcerpt,
+} from "./server-page-preview-request";
 
-type ImageState = {
+type ExcerptState = {
   identity: object;
   status: "ready" | "empty" | "unsupported" | "failed" | "unavailable";
-  url?: string;
-  contentHeight?: number;
-  partial?: boolean | null;
-  truncated?: boolean | null;
+  excerpt?: DocumentExcerptDocument;
   revision?: string | null;
 };
+
+const PREFETCH_ROOT_MARGIN = "320px 0px";
 
 export function ServerPagePreview({
   pageId,
@@ -54,6 +56,7 @@ export function ServerPagePreview({
     useMemo(() => docs.list.doc$(pageId), [docs, pageId]),
   );
   const trashed = useLiveData(doc?.trash$ ?? null);
+  const docTitle = useLiveData(doc?.title$ ?? null);
   const updatedAt = useLiveData(doc?.updatedAt$ ?? null);
   const guard = useService(GuardService);
   const canRead = useLiveData(
@@ -66,32 +69,69 @@ export function ServerPagePreview({
       [summaries, pageId],
     ),
   );
-  const theme = useResolvedDomTheme();
   const element = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [image, setImage] = useState<ImageState>();
-  const ownedImage = useRef<ImageState>(undefined);
   const allowed = !!doc && !trashed && canRead !== false && !!account;
+  const cacheKey =
+    allowed && account
+      ? buildPreviewExcerptCacheKey({
+          accountId: account.id,
+          workspaceId: workspace.id,
+          docId: pageId,
+          updatedAt,
+          revision,
+        })
+      : null;
   const identity = useMemo(
-    () => ({}),
+    () => ({
+      server,
+      accountId: account?.id,
+      workspaceId: workspace.id,
+      pageId,
+      updatedAt,
+      revision,
+      allowed,
+      preview: config?.preview,
+    }),
     [
       server,
       account?.id,
       workspace.id,
       pageId,
       updatedAt,
-      theme,
       revision,
       allowed,
       config?.preview,
     ],
   );
 
+  // Synchronous L1 hit avoids any loading flash when remounting cards or
+  // navigating back to All Content for the same authorized identity.
+  const cachedResult =
+    server && cacheKey
+      ? getCachedPagePreviewExcerpt(server, cacheKey)
+      : undefined;
+
+  const [state, setState] = useState<ExcerptState | undefined>(() =>
+    cachedResult
+      ? {
+          identity,
+          status: cachedResult.state,
+          ...(cachedResult.state === "ready"
+            ? { excerpt: cachedResult.excerpt, revision: cachedResult.revision }
+            : {}),
+        }
+      : undefined,
+  );
+  const ownedState = useRef<ExcerptState | undefined>(state);
+
   useEffect(() => {
     if (!element.current) return;
-    return observeIntersection(element.current, (entry) =>
-      setVisible(entry.isIntersecting),
+    return observeIntersection(
+      element.current,
+      (entry) => setVisible(entry.isIntersecting),
+      { rootMargin: PREFETCH_ROOT_MARGIN },
     );
   }, []);
 
@@ -107,9 +147,9 @@ export function ServerPagePreview({
     let syncing = false;
     const subscription = workspace.engine.doc
       .docState$(pageId)
-      .subscribe((state) => {
-        if (syncing && state.synced) setRevision((value) => value + 1);
-        syncing = state.syncing;
+      .subscribe((docState) => {
+        if (syncing && docState.synced) setRevision((value) => value + 1);
+        syncing = docState.syncing;
       });
     return () => subscription.unsubscribe();
   }, [workspace, pageId]);
@@ -118,151 +158,149 @@ export function ServerPagePreview({
     // An image upload may finish after the document referencing it was pushed.
     // Reuse the upload owner's completion signal rather than polling previews.
     let uploading = 0;
-    const subscription = workspace.engine.blob.state$.subscribe((state) => {
-      if (uploading > 0 && state.uploading === 0)
+    const subscription = workspace.engine.blob.state$.subscribe((blobState) => {
+      if (uploading > 0 && blobState.uploading === 0)
         setRevision((value) => value + 1);
-      uploading = state.uploading;
+      uploading = blobState.uploading;
     });
     return () => subscription.unsubscribe();
   }, [workspace]);
 
   useEffect(() => {
-    const style = document.getElementById(BRANDING_STYLE_ID);
-    if (!style) return;
-    const observer = new MutationObserver(() =>
-      setRevision((value) => value + 1),
-    );
-    observer.observe(style, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    // Artifact lifetime belongs to the mounted identity, not viewport demand.
-    // Cleanup also covers access loss, account changes and recycled cards.
     return () => {
-      if (ownedImage.current?.url) URL.revokeObjectURL(ownedImage.current.url);
-      ownedImage.current = undefined;
+      ownedState.current = undefined;
     };
   }, [identity]);
 
   useEffect(() => {
-    if (!visible || !allowed || !server || !config?.preview) return;
-    if (ownedImage.current?.identity === identity) return;
+    if (!visible || !allowed || !server || !config?.preview || !cacheKey) {
+      return;
+    }
+    if (ownedState.current?.identity === identity) return;
+    const warm = getCachedPagePreviewExcerpt(server, cacheKey);
+    if (warm) {
+      const next: ExcerptState = {
+        identity,
+        status: warm.state,
+        ...(warm.state === "ready"
+          ? { excerpt: warm.excerpt, revision: warm.revision }
+          : {}),
+      };
+      ownedState.current = next;
+      setState(next);
+      return;
+    }
+
     const controller = new AbortController();
-    setImage(undefined);
-    void requestPagePreview(
+    setState(undefined);
+    void requestPagePreviewExcerpt(
       server,
       workspace.id,
       pageId,
       config.preview,
       controller.signal,
-      theme,
     )
       .then((result) => {
         if (controller.signal.aborted) return;
-        const url =
-          result.state === "ready"
-            ? URL.createObjectURL(result.blob)
-            : undefined;
-        ownedImage.current = {
+        setCachedPagePreviewExcerpt(server, cacheKey, result);
+        const next: ExcerptState = {
           identity,
           status: result.state,
-          url,
           ...(result.state === "ready"
-            ? {
-                contentHeight: result.contentHeight,
-                partial: result.partial,
-                truncated: result.truncated,
-                revision: result.revision,
-              }
+            ? { excerpt: result.excerpt, revision: result.revision }
             : {}),
         };
-        setImage(ownedImage.current);
+        ownedState.current = next;
+        setState(next);
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        console.warn("Document preview request failed", { error });
-        ownedImage.current = { identity, status: "failed" };
-        setImage(ownedImage.current);
+        console.warn("Document preview excerpt request failed", { error });
+        const next: ExcerptState = { identity, status: "failed" };
+        ownedState.current = next;
+        setState(next);
       });
     return () => {
       controller.abort();
     };
   }, [
     allowed,
+    cacheKey,
     config?.preview,
     identity,
     pageId,
     server,
-    theme,
     visible,
     workspace.id,
   ]);
 
-  // A recycled card must never render another account/document's previous blob,
-  // including the render before the old effect has been cleaned up.
-  const current = allowed && image?.identity === identity ? image : undefined;
+  // A recycled card must never render another account/document's previous
+  // excerpt, including the render before the old effect has been cleaned up.
+  const current: ExcerptState | undefined = !allowed
+    ? undefined
+    : state?.identity === identity
+      ? state
+      : cachedResult
+        ? {
+            identity,
+            status: cachedResult.state,
+            ...(cachedResult.state === "ready"
+              ? {
+                  excerpt: cachedResult.excerpt,
+                  revision: cachedResult.revision,
+                }
+              : {}),
+          }
+        : undefined;
+
   const status =
     !allowed || !config?.preview
       ? "unavailable"
       : (current?.status ?? "loading");
-  const content =
-    current?.url && current.status === "ready" ? (
-      inventoryPreview ? (
-        <Image
-          src={current.url}
-          alt={summary ?? ""}
-          fit="cover"
-          style={{ objectPosition: "top" }}
-          onError={() => {
-            URL.revokeObjectURL(current.url!);
-            ownedImage.current = { identity, status: "failed" };
-            setImage(ownedImage.current);
-          }}
-        />
-      ) : (
-        <MediaPreviewImage
-          src={current.url}
-          alt={summary ?? ""}
-          onError={() => {
-            URL.revokeObjectURL(current.url!);
-            ownedImage.current = { identity, status: "failed" };
-            setImage(ownedImage.current);
-          }}
-        />
-      )
-    ) : (
-      <Stack miw={0}>
-        <Text>
-          {status === "loading"
-            ? t.Loading()
-            : status === "empty"
-              ? t["com.myoxus.selectPage.empty"]()
-              : status === "unsupported"
-                ? t["com.myoxus.edgelessMode"]()
-                : t["com.myoxus.common.preview-unavailable"]()}
+  const normalizedSummary = summary?.trim();
+  const normalizedTitle = docTitle?.trim();
+  const visibleSummary =
+    normalizedSummary &&
+    (!normalizedTitle ||
+      normalizedSummary.toLocaleLowerCase() !==
+        normalizedTitle.toLocaleLowerCase())
+      ? normalizedSummary
+      : null;
+
+  const fallbackContent = (
+    <Stack align="center" gap="xs" justify="center" miw={0} p="sm">
+      <Text ta="center">
+        {status === "loading"
+          ? t.Loading()
+          : status === "empty"
+            ? t["com.myoxus.selectPage.empty"]()
+            : status === "unsupported"
+              ? t["com.myoxus.edgelessMode"]()
+              : t["com.myoxus.common.preview-unavailable"]()}
+      </Text>
+      {allowed && status !== "unavailable" && visibleSummary ? (
+        <Text lineClamp={2} ta="center">
+          {visibleSummary}
         </Text>
-        {allowed && status !== "unavailable" && summary ? (
-          <Text lineClamp={3}>{summary}</Text>
-        ) : null}
-        {status === "failed" ? (
-          <IconButton
-            aria-label={t.Retry()}
-            tooltip={t.Retry()}
-            icon={<RefreshCwIcon />}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setRevision((value) => value + 1);
-            }}
-          />
-        ) : null}
-      </Stack>
-    );
+      ) : null}
+      {status === "failed" ? (
+        <IconButton
+          aria-label={t.Retry()}
+          tooltip={t.Retry()}
+          icon={<RefreshCwIcon />}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            setRevision((value) => value + 1);
+          }}
+        />
+      ) : null}
+    </Stack>
+  );
+
+  const readyExcerpt =
+    current?.status === "ready" && current.excerpt ? current.excerpt : null;
+
   return (
     <Box
       ref={element}
@@ -272,28 +310,25 @@ export function ServerPagePreview({
       data-doc-id={pageId}
     >
       {inventoryPreview ? (
-        <Stack>
-          <AspectRatio
-            ratio={
-              640 /
-              (inventoryPreview === "masonry" && current?.status === "ready"
-                ? (current.contentHeight ?? 400)
-                : 400)
-            }
-          >
-            {content}
-          </AspectRatio>
-          {current?.status === "ready" && current.partial ? (
-            <Text>{t["com.myoxus.common.preview-partial"]()}</Text>
-          ) : null}
-        </Stack>
+        readyExcerpt ? (
+          <DocumentExcerptPreview
+            excerpt={readyExcerpt}
+            mode={inventoryPreview}
+          />
+        ) : (
+          <AspectRatio ratio={640 / 400}>{fallbackContent}</AspectRatio>
+        )
       ) : (
         <MediaPreviewFrame
           aspectRatio="640 / 400"
-          fit={current?.status === "ready" ? "cover" : "contain"}
+          fit={readyExcerpt ? "cover" : "contain"}
           fill={fill}
         >
-          {content}
+          {readyExcerpt ? (
+            <DocumentExcerptPreview excerpt={readyExcerpt} mode="fill" />
+          ) : (
+            fallbackContent
+          )}
         </MediaPreviewFrame>
       )}
     </Box>

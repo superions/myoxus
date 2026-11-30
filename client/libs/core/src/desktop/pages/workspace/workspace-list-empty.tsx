@@ -19,7 +19,13 @@ export function EmptyPageList({
   tagId?: string;
 }) {
   return (
-    <Stack data-myoxus-ui-role="page-list-empty" flex={1} justify="center">
+    <Stack
+      data-myoxus-ui-role="page-list-empty"
+      flex={1}
+      h="100%"
+      justify="center"
+      mih={0}
+    >
       {heading ? <Box>{heading}</Box> : null}
       <EmptyDocs tagId={tagId} type={type} />
     </Stack>
@@ -27,11 +33,23 @@ export function EmptyPageList({
 }
 
 /** Empty state container for the workspace collections catalog route. */
-export function EmptyCollectionList({ heading }: { heading?: ReactNode }) {
+export function EmptyCollectionList({
+  heading,
+  showAction = true,
+}: {
+  heading?: ReactNode;
+  showAction?: boolean;
+}) {
   return (
-    <Stack data-myoxus-ui-role="page-list-empty" flex={1} justify="center">
+    <Stack
+      data-myoxus-ui-role="page-list-empty:collections"
+      flex={1}
+      h="100%"
+      justify="center"
+      mih={0}
+    >
       {heading ? <Box>{heading}</Box> : null}
-      <EmptyCollections />
+      <EmptyCollections showAction={showAction} />
     </Stack>
   );
 }

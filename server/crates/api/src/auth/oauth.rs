@@ -79,6 +79,10 @@ pub struct OAuthStatePayload {
   pub client_nonce: String,
   /// Optional PKCE verifier for providers that require it.
   pub pkce: Option<OAuthPkceState>,
+  /// Optional server-validated `/api/auth/mcp/oauth/...` resume path when
+  /// upstream SSO was started from instance-local MCP OAuth sign-in.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub mcp_oauth_resume: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -752,6 +756,7 @@ pub async fn oauth_preflight(
     client: req.client.clone(),
     client_nonce: req.client_nonce.clone(),
     pkce,
+    mcp_oauth_resume: None,
   };
 
   let state_token = state
@@ -768,6 +773,71 @@ pub async fn oauth_preflight(
   Ok(Json(OAuthPreflightResponse {
     url: provider.get_auth_url(&state_token, &req.client_nonce, &redirect_uri),
   }))
+}
+
+/// Returns the list of currently configured upstream OAuth/OIDC provider names
+/// usable from server-rendered MCP OAuth sign-in.
+pub(crate) async fn list_enabled_oauth_providers(state: &ApiState) -> Vec<String> {
+  let mut providers = Vec::new();
+  for name in ["oidc", "google", "github", "apple"] {
+    if get_provider(state, name).await.is_ok() {
+      providers.push(name.to_string());
+    }
+  }
+  providers
+}
+
+/// Validates a server-generated MCP OAuth resume path (strictly under
+/// `/api/auth/mcp/oauth/` without protocol-relative prefixes or newlines).
+fn is_valid_mcp_oauth_resume_path(path: &str) -> bool {
+  path.starts_with("/api/auth/mcp/oauth/") && !path.starts_with("//") && !path.contains('\r') && !path.contains('\n')
+}
+
+/// Initiates an upstream SSO/OIDC login tagged to resume an instance-local MCP
+/// OAuth authorization or connections flow directly on the server without
+/// redirecting to Web `/sign-in` or `/oauth/callback`.
+pub(crate) async fn start_upstream_oauth_for_mcp_oauth(
+  state: &ApiState,
+  provider_name: &str,
+  mcp_oauth_resume: String,
+) -> Result<String, ApiError> {
+  if !is_valid_mcp_oauth_resume_path(&mcp_oauth_resume) {
+    return Err(ApiError::BadRequest {
+      name: "INVALID_REDIRECT_URI".into(),
+      message: "Invalid MCP OAuth resume target".into(),
+      data: None,
+    });
+  }
+  let normalized_provider = normalize_provider_name(provider_name);
+  let provider = get_provider(state, &normalized_provider).await?;
+  let client_nonce = uuid::Uuid::new_v4().to_string();
+
+  let state_payload = OAuthStatePayload {
+    provider: normalized_provider,
+    redirect_uri: Some(mcp_oauth_resume.clone()),
+    client: Some("mcp_oauth".to_string()),
+    client_nonce: client_nonce.clone(),
+    pkce: None,
+    mcp_oauth_resume: Some(mcp_oauth_resume),
+  };
+
+  let state_token = state
+    .auth()
+    .save_oauth_state(
+      "OAuthState",
+      serde_json::to_value(&state_payload)
+        .map_err(|e| ApiError::Internal(format!("failed to serialize OAuth state: {e}")))?,
+    )
+    .await
+    .map_err(map_auth_error)?;
+
+  let redirect_uri = format!("{}/api/oauth/callback", state.config.server.origin);
+  Ok(provider.get_auth_url(&state_token, &client_nonce, &redirect_uri))
+}
+
+fn append_query_param(base: &str, key: &str, value: &str) -> String {
+  let sep = if base.contains('?') { '&' } else { '?' };
+  format!("{base}{sep}{key}={}", urlencoding::encode(value))
 }
 
 /// `POST /api/oauth/callback` — complete the OAuth2 authorization code flow.
@@ -796,29 +866,82 @@ pub async fn oauth_callback_get(
 
 /// `GET /api/oauth/callback` — provider browser handoff for the Myoxus app.
 ///
-/// OAuth providers are registered against `/api/oauth/callback`. The browser
-/// callback must land in the frontend `/oauth/callback` route so the shared
-/// auth UI can complete the POST callback, close popup windows, and revalidate
-/// sessions consistently.
+/// OAuth providers are registered against `/api/oauth/callback`. For ordinary
+/// Web/native logins, this redirects into `/oauth/callback` or desktop app
+/// handoff unchanged. When the state payload carries a server-validated
+/// `mcp_oauth_resume` target, the callback completes server-side, sets ordinary
+/// session cookies, and resumes `/api/auth/mcp/oauth/...` directly without
+/// loading any Web bundle.
 pub async fn oauth_callback_frontend_redirect(
   State(state): State<ApiState>,
+  headers: HeaderMap,
   Query(req): Query<OAuthCallbackRedirectRequest>,
-) -> Redirect {
+) -> Response {
+  let Some(state_token) = req.state else {
+    return Redirect::temporary(&sign_in_error_redirect("Invalid oauth callback parameters")).into_response();
+  };
+
+  let payload = match load_oauth_state_payload(&state, &state_token).await {
+    Ok(payload) => payload,
+    Err(message) => return Redirect::temporary(&sign_in_error_redirect(message)).into_response(),
+  };
+
+  if let Some(resume_path) = payload
+    .mcp_oauth_resume
+    .as_deref()
+    .filter(|path| is_valid_mcp_oauth_resume_path(path))
+  {
+    let Some(code) = req.code else {
+      let _ = state.auth().consume_oauth_state(&state_token).await;
+      let target = append_query_param(resume_path, "auth_error", "sso_denied");
+      let mut resp = Redirect::to(&target).into_response();
+      resp.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+      );
+      return resp;
+    };
+
+    let callback_req = OAuthCallbackRequest {
+      code,
+      state: state_token,
+      client_nonce: Some(payload.client_nonce.clone()),
+    };
+    return match complete_oauth_callback_session(&state, &headers, callback_req).await {
+      Ok((completed, _redirect_uri)) => {
+        let mut resp = Redirect::to(resume_path).into_response();
+        add_session_cookies(
+          resp.headers_mut(),
+          &state,
+          completed.session.user_id,
+          &completed.session,
+        );
+        resp.headers_mut().insert(
+          axum::http::header::CACHE_CONTROL,
+          axum::http::HeaderValue::from_static("no-store"),
+        );
+        resp
+      }
+      Err(_) => {
+        let target = append_query_param(resume_path, "auth_error", "sso_failed");
+        let mut resp = Redirect::to(&target).into_response();
+        resp.headers_mut().insert(
+          axum::http::header::CACHE_CONTROL,
+          axum::http::HeaderValue::from_static("no-store"),
+        );
+        resp
+      }
+    };
+  }
+
   let Some(code) = req.code else {
     return Redirect::temporary(&sign_in_error_redirect(
       req
         .error_description
         .or(req.error)
         .unwrap_or_else(|| "Invalid oauth callback parameters".to_string()),
-    ));
-  };
-  let Some(state_token) = req.state else {
-    return Redirect::temporary(&sign_in_error_redirect("Invalid oauth callback parameters"));
-  };
-
-  let payload = match load_oauth_state_payload(&state, &state_token).await {
-    Ok(payload) => payload,
-    Err(message) => return Redirect::temporary(&sign_in_error_redirect(message)),
+    ))
+    .into_response();
   };
 
   if let Some(client) = payload.client.as_deref()
@@ -830,7 +953,8 @@ pub async fn oauth_callback_frontend_redirect(
       &state_token,
       &payload.provider,
       &state.config.server.origin,
-    ));
+    ))
+    .into_response();
   }
 
   Redirect::temporary(&format!(
@@ -838,6 +962,7 @@ pub async fn oauth_callback_frontend_redirect(
     urlencoding::encode(&code),
     urlencoding::encode(&state_token)
   ))
+  .into_response()
 }
 
 fn sign_in_error_redirect(message: impl AsRef<str>) -> String {
@@ -967,21 +1092,41 @@ fn sso_error_reason(error: &ApiError) -> &'static str {
   }
 }
 
-#[tracing::instrument(skip_all, fields(sso_operation_id = %uuid::Uuid::new_v4(), provider = tracing::field::Empty))]
 async fn handle_oauth_callback(
   state: ApiState,
   headers: HeaderMap,
   req: OAuthCallbackRequest,
 ) -> Result<Response, ApiError> {
+  let (completed, redirect_uri) = complete_oauth_callback_session(&state, &headers, req).await?;
+  let mut response = Json(OAuthCallbackResponse {
+    user: SessionUserResponse::from(completed.user),
+    redirect_uri,
+  })
+  .into_response();
+  add_session_cookies(
+    response.headers_mut(),
+    &state,
+    completed.session.user_id,
+    &completed.session,
+  );
+  Ok(response)
+}
+
+#[tracing::instrument(skip_all, fields(sso_operation_id = %uuid::Uuid::new_v4(), provider = tracing::field::Empty))]
+async fn complete_oauth_callback_session(
+  state: &ApiState,
+  headers: &HeaderMap,
+  req: OAuthCallbackRequest,
+) -> Result<(crate::auth::base::CompletedAuthSession, Option<String>), ApiError> {
   let started = std::time::Instant::now();
   let mut phase = "state_validation";
   tracing::debug!(event = "sso.callback.started", "SSO callback started");
   let result = async {
-    let payload = load_oauth_state_payload_api(&state, &req.state).await?;
+    let payload = load_oauth_state_payload_api(state, &req.state).await?;
     let provider_name = normalize_provider_name(&payload.provider);
     tracing::Span::current().record("provider", provider_name.as_str());
     phase = "provider_config";
-    let provider = get_provider(&state, &provider_name).await?;
+    let provider = get_provider(state, &provider_name).await?;
     phase = "client_nonce";
 
     if let Some(nonce) = &req.client_nonce {
@@ -1006,14 +1151,14 @@ async fn handle_oauth_callback(
       .get_token(&req.code, &redirect_uri, payload.pkce.as_ref())
       .await?;
     phase = "identity_claims";
-    let external_user = provider.get_user(&state, &tokens, &payload.client_nonce).await?;
+    let external_user = provider.get_user(state, &tokens, &payload.client_nonce).await?;
     phase = "group_policy";
     let group_mapping = provider.group_mapping();
     if let Some(mapping) = &group_mapping {
       oidc::validate_login_claims(external_user.groups.as_deref(), mapping)?;
     }
     phase = "account_policy";
-    let require_verified_email = crate::auth::base::is_email_verification_required(&state).await;
+    let require_verified_email = crate::auth::base::is_email_verification_required(state).await;
     let external_email_verified = external_user.email_verified == Some(true);
 
     let connected = state
@@ -1070,8 +1215,8 @@ async fn handle_oauth_callback(
       None => {
         // Gate signup: if auth.allowSignup or auth.allowSignupForOauth is false,
         // reject new OAuth user creation (existing users can still log in).
-        if !crate::auth::base::is_signup_allowed(&state).await
-          || !crate::auth::base::is_signup_for_oauth_allowed(&state).await
+        if !crate::auth::base::is_signup_allowed(state).await
+          || !crate::auth::base::is_signup_for_oauth_allowed(state).await
         {
           return Err(ApiError::Forbidden {
             name: "SIGNUP_DISABLED".into(),
@@ -1080,7 +1225,7 @@ async fn handle_oauth_callback(
         }
 
         // P42-B-01: Domain verification for new OAuth signups.
-        if let Err(reason) = crate::auth::base::validate_email_domain_for_signup(&state, &external_user.email).await {
+        if let Err(reason) = crate::auth::base::validate_email_domain_for_signup(state, &external_user.email).await {
           return Err(ApiError::Forbidden {
             name: "EMAIL_DOMAIN_INVALID".into(),
             message: reason,
@@ -1169,7 +1314,7 @@ async fn handle_oauth_callback(
     phase = "group_reconciliation";
     if let Some(mapping) = group_mapping {
       oidc::reconcile_group_memberships(
-        &state,
+        state,
         &provider_name,
         &external_user.id,
         user.id,
@@ -1201,8 +1346,8 @@ async fn handle_oauth_callback(
 
     phase = "session_creation";
     let context = SessionContext {
-      user_agent: header_to_string(&headers, USER_AGENT),
-      ip_address: x_forwarded_for(&headers),
+      user_agent: header_to_string(headers, USER_AGENT),
+      ip_address: x_forwarded_for(headers),
     };
     let session = state
       .auth()
@@ -1211,12 +1356,6 @@ async fn handle_oauth_callback(
       .map_err(map_auth_error)?;
 
     let redirect_uri = payload.redirect_uri.clone();
-    let mut response = Json(OAuthCallbackResponse {
-      user: SessionUserResponse::from(user),
-      redirect_uri,
-    })
-    .into_response();
-    add_session_cookies(response.headers_mut(), &state, session.user_id, &session);
 
     if state.auth().consume_oauth_state(&req.state).await.is_err() {
       tracing::warn!(
@@ -1226,7 +1365,7 @@ async fn handle_oauth_callback(
       );
     }
 
-    Ok(response)
+    Ok((crate::auth::base::CompletedAuthSession { user, session }, redirect_uri))
   }
   .await;
   let duration_ms = started.elapsed().as_millis() as u64;

@@ -50,10 +50,13 @@ impl PgDocumentVersionRepository {
     .execute(conn)
     .await
     .map_err(|e| {
-      if let sqlx::Error::Database(ref dbe) = e
-        && dbe.code().as_deref() == Some("23505")
-      {
-        return RepositoryError::Conflict("document version relation already exists");
+      if let sqlx::Error::Database(ref dbe) = e {
+        if dbe.code().as_deref() == Some("23505") {
+          return RepositoryError::Conflict("document version relation already exists");
+        }
+        if dbe.code().as_deref() == Some("40001") {
+          return RepositoryError::Conflict(crate::doc::HISTORY_SERIALIZATION_CONFLICT);
+        }
       }
       RepositoryError::Storage(e.to_string())
     })?;
@@ -99,10 +102,13 @@ impl PgDocumentVersionRepository {
     .fetch_one(conn)
     .await
     .map_err(|e| {
-      if let sqlx::Error::Database(ref dbe) = e
-        && dbe.code().as_deref() == Some("23505")
-      {
-        return RepositoryError::Conflict("document_version label already exists for this doc");
+      if let sqlx::Error::Database(ref dbe) = e {
+        if dbe.code().as_deref() == Some("23505") {
+          return RepositoryError::Conflict("document_version label already exists for this doc");
+        }
+        if dbe.code().as_deref() == Some("40001") {
+          return RepositoryError::Conflict(crate::doc::HISTORY_SERIALIZATION_CONFLICT);
+        }
       }
       RepositoryError::Storage(e.to_string())
     })?;
@@ -128,7 +134,14 @@ impl PgDocumentVersionRepository {
     .bind(counter_key)
     .fetch_one(conn)
     .await
-    .map_err(|e| RepositoryError::Storage(e.to_string()))
+    .map_err(|e| {
+      if let sqlx::Error::Database(ref dbe) = e
+        && dbe.code().as_deref() == Some("40001")
+      {
+        return RepositoryError::Conflict(crate::doc::HISTORY_SERIALIZATION_CONFLICT);
+      }
+      RepositoryError::Storage(e.to_string())
+    })
   }
 
   pub(crate) async fn get_in_tx(conn: &mut PgConnection, id: Uuid) -> RepoResult<Option<DocumentVersion>> {
@@ -597,10 +610,13 @@ impl DocumentVersionRepository for PgDocumentVersionRepository {
     .execute(&self.pool)
     .await
     .map_err(|e| {
-      if let sqlx::Error::Database(ref dbe) = e
-        && dbe.code().as_deref() == Some("23505")
-      {
-        return RepositoryError::Conflict("document_version label already exists for this doc");
+      if let sqlx::Error::Database(ref dbe) = e {
+        if dbe.code().as_deref() == Some("23505") {
+          return RepositoryError::Conflict("document_version label already exists for this doc");
+        }
+        if dbe.code().as_deref() == Some("40001") {
+          return RepositoryError::Conflict(crate::doc::HISTORY_SERIALIZATION_CONFLICT);
+        }
       }
       RepositoryError::Storage(e.to_string())
     })?;

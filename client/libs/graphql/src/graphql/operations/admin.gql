@@ -1,0 +1,338 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+query adminDashboard($input: AdminDashboardInput) {
+  admin {
+    adminDashboard(input: $input) {
+      syncActiveUsers
+      syncActiveUsersTimeline {
+        minute
+        activeUsers
+      }
+      syncWindow {
+        from
+        to
+        timezone
+        bucket
+        requestedSize
+        effectiveSize
+      }
+      copilotConversations
+      workspaceStorageBytes
+      blobStorageBytes
+      workspaceStorageHistory {
+        date
+        value
+      }
+      blobStorageHistory {
+        date
+        value
+      }
+      storageWindow {
+        from
+        to
+        timezone
+        bucket
+        requestedSize
+        effectiveSize
+      }
+      topSharedLinks {
+        workspaceId
+        docId
+        title
+        shareUrl
+        publishedAt
+        views
+        uniqueViews
+        guestViews
+        lastAccessedAt
+      }
+      topSharedLinksWindow {
+        from
+        to
+        timezone
+        bucket
+        requestedSize
+        effectiveSize
+      }
+      generatedAt
+    }
+  }
+}
+
+query adminServerConfig {
+  admin {
+    serverInfo {
+      version
+      baseUrl
+      name
+      features
+      type
+      deploymentType
+      initialized
+      i18n {
+        defaultLocale
+        availableLocales
+      }
+      credentialsRequirement {
+        ...CredentialsRequirements
+      }
+      availableUpgrade {
+        changelog
+        version
+        publishedAt
+        url
+      }
+      availableUserFeatures
+      availableWorkspaceFeatures
+    }
+  }
+}
+
+mutation adminUpdateWorkspace($input: AdminUpdateWorkspaceInput!) {
+  admin {
+    adminUpdateWorkspace(input: $input) {
+      id
+      public
+      createdAt
+      name
+      avatarKey
+      enableAi
+      enableSharing
+      enableUrlPreview
+      enableDocEmbedding
+      features
+      owner {
+        id
+        name
+        email
+        avatarUrl
+      }
+      memberCount
+      publicPageCount
+      snapshotCount
+      snapshotSize
+      blobCount
+      blobSize
+      storageQuotaBytes
+      storageQuotaUsed
+    }
+  }
+}
+
+query adminWorkspace($id: String!, $memberSkip: Int, $memberTake: Int, $memberQuery: String) {
+  admin {
+    adminWorkspace(id: $id) {
+      id
+      public
+      createdAt
+      name
+      avatarKey
+      isPersonal
+      workspaceType
+      ownerPrincipalType
+      ownerPrincipalId
+      ownerPrincipalName
+      enableAi
+      enableSharing
+      enableUrlPreview
+      enableDocEmbedding
+      features
+      owner {
+        id
+        name
+        email
+        avatarUrl
+      }
+      memberCount
+      publicPageCount
+      snapshotCount
+      snapshotSize
+      blobCount
+      blobSize
+      storageQuotaBytes
+      storageQuotaUsed
+      sharedLinks {
+        workspaceId
+        docId
+        title
+        publicMode
+        status
+        shareUrl
+        publishedAt
+      }
+      members(skip: $memberSkip, take: $memberTake, query: $memberQuery) {
+        id
+        name
+        email
+        avatarUrl
+        role
+        directRole
+        ouRole
+        ouNames
+        status
+      }
+    }
+  }
+}
+
+query adminWorkspaces($filter: ListWorkspaceInput!) {
+  admin {
+    adminWorkspaces(filter: $filter) {
+      id
+      public
+      createdAt
+      name
+      avatarKey
+      enableAi
+      enableSharing
+      enableUrlPreview
+      enableDocEmbedding
+      features
+      owner {
+        id
+        name
+        email
+        avatarUrl
+      }
+      ownerPrincipalType
+      ownerPrincipalId
+      ownerPrincipalName
+      memberCount
+      publicPageCount
+      snapshotCount
+      snapshotSize
+      blobCount
+      blobSize
+      storageQuotaBytes
+      storageQuotaUsed
+      isPersonal
+      workspaceType
+      gitSyncEnabled
+      gitSyncProfileId
+      gitSyncLastStatus
+      gitSyncTriggerMode
+      gitSyncNextScheduledAt
+      gitSyncTokenRotationProvider
+      gitSyncTokenRotationEnabled
+      gitSyncTokenRotationState
+    }
+  }
+}
+
+query adminWorkspacesCount($filter: ListWorkspaceInput!) {
+  admin {
+    adminWorkspacesCount(filter: $filter)
+  }
+}
+
+query adminWorkspacesList($filter: ListWorkspaceInput!) {
+  admin {
+    adminWorkspaces(filter: $filter) {
+      id
+      public
+      createdAt
+      name
+      avatarKey
+      enableAi
+      enableSharing
+      enableUrlPreview
+      enableDocEmbedding
+      features
+      owner {
+        id
+        name
+        email
+        avatarUrl
+      }
+      ownerPrincipalType
+      ownerPrincipalId
+      ownerPrincipalName
+      memberCount
+      publicPageCount
+      snapshotCount
+      snapshotSize
+      blobCount
+      blobSize
+      storageQuotaBytes
+      storageQuotaUsed
+      isPersonal
+      workspaceType
+      gitSyncEnabled
+      gitSyncProfileId
+      gitSyncLastStatus
+      gitSyncTriggerMode
+      gitSyncNextScheduledAt
+      gitSyncTokenRotationProvider
+      gitSyncTokenRotationEnabled
+      gitSyncTokenRotationState
+    }
+    adminWorkspacesCount(filter: $filter)
+  }
+}
+
+mutation createChangePasswordUrl($userId: String!) {
+  admin {
+    createChangePasswordUrl(userId: $userId)
+  }
+}
+
+mutation deleteUser($id: String!) {
+  admin {
+    deleteUser(id: $id) {
+      success
+    }
+  }
+}
+
+mutation disableUser($id: String!) {
+  admin {
+    banUser(id: $id) {
+      email
+      disabled
+    }
+  }
+}
+
+mutation enableUser($id: String!) {
+  admin {
+    enableUser(id: $id) {
+      email
+      disabled
+    }
+  }
+}
+
+query listUsers($filter: ListUserInput!) {
+  admin {
+    users(filter: $filter) {
+      id
+      name
+      email
+      disabled
+      features
+      hasPassword
+      emailVerified
+      avatarUrl
+    }
+    usersCount(filter: $filter)
+  }
+}
+
+mutation sendTestEmail($host: String!, $port: Int!, $name: String, $sender: String!, $username: String, $password: String, $transport: String!, $verifyCertificate: Boolean!) {
+  admin {
+    sendTestEmail(
+      config: {host: $host, port: $port, name: $name, sender: $sender, username: $username, password: $password, transport: $transport, verifyCertificate: $verifyCertificate}
+    )
+  }
+}
+
+mutation updateAccount($id: String!, $input: ManageUserInput!) {
+  admin {
+    updateUser(id: $id, input: $input) {
+      id
+      name
+      email
+    }
+  }
+}

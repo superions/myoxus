@@ -809,6 +809,16 @@ pub(crate) async fn mcp_handler(
   {
     return Err(StatusCode::NOT_FOUND);
   }
+  // OAuth-backed MCP bearer tokens are strictly scoped to canonical `<origin>/mcp`
+  // and must never be accepted on the legacy workspace-scoped bridge.
+  if headers
+    .get(axum::http::header::AUTHORIZATION)
+    .and_then(|v| v.to_str().ok())
+    .and_then(|v| v.strip_prefix("Bearer "))
+    .is_some_and(|t| t.starts_with(myoxus_application::mcp_oauth::MCP_OAUTH_ACCESS_TOKEN_PREFIX))
+  {
+    return Err(StatusCode::UNAUTHORIZED);
+  }
   let workspace_uuid = Uuid::parse_str(&workspace_id).map_err(|_| StatusCode::BAD_REQUEST)?;
   let _user_id = crate::require_workspace_read_user(&state, &headers, workspace_uuid).await?;
   let _protocol = req.jsonrpc.unwrap_or_else(|| "2.0".to_string());

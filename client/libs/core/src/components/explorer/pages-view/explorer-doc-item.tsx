@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useRegionalFormatters } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { type DocRecord, DocsService } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
@@ -23,6 +24,7 @@ import {
   type ComponentProps,
   type HTMLAttributes,
   type HTMLProps,
+  memo,
   type MouseEvent,
   type ReactNode,
   useContext,
@@ -229,31 +231,56 @@ const useGroupDef = () => {
   return p ? (WorkspacePropertyTypes[p.type] ?? null) : null;
 };
 
-export const ExplorerPropertyGroupHeader = (p: {
-  collapsed?: boolean;
-  groupId: string;
-  interactive?: boolean;
-  itemCount: number;
-}) => {
-  const Header = useGroupDef()?.groupHeader;
-  return Header ? (
-    <Header
-      collapsed={Boolean(p.collapsed)}
-      docCount={p.itemCount}
-      groupId={p.groupId}
-      interactive={p.interactive}
-    />
-  ) : null;
-};
+export const ExplorerPropertyGroupHeader = memo(
+  function ExplorerPropertyGroupHeader(p: {
+    collapsed?: boolean;
+    groupId: string;
+    interactive?: boolean;
+    itemCount: number;
+  }) {
+    const Header = useGroupDef()?.groupHeader;
+    return Header ? (
+      <Header
+        collapsed={Boolean(p.collapsed)}
+        docCount={p.itemCount}
+        groupId={p.groupId}
+        interactive={p.interactive}
+      />
+    ) : null;
+  },
+);
 
-export const ExplorerPropertyGroupActions = ({
-  groupId,
+export const ExplorerPropertyGroupActions = memo(
+  function ExplorerPropertyGroupActions({ groupId }: { groupId: string }) {
+    const Actions = useGroupDef()?.groupActions;
+    return Actions ? <Actions groupId={groupId} /> : null;
+  },
+);
+
+function SystemPropertyCell({
+  doc,
+  type,
 }: {
-  groupId: string;
-}) => {
-  const Actions = useGroupDef()?.groupActions;
-  return Actions ? <Actions groupId={groupId} /> : null;
-};
+  doc: DocRecord;
+  type: keyof typeof SystemPropertyTypes;
+}) {
+  const Sys = SystemPropertyTypes[type]?.docListProperty;
+  return Sys ? <Sys doc={doc} /> : null;
+}
+
+function WorkspacePropertyCell({
+  doc,
+  property,
+}: {
+  doc: DocRecord;
+  property: NonNullable<ExplorerPropertyEntry["workspaceProperty"]>;
+}) {
+  const val = useLiveData(doc.customProperty$(property.id));
+  const Custom = WorkspacePropertyTypes[property.type]?.docListProperty;
+  return Custom ? (
+    <Custom doc={doc} propertyInfo={property} value={val} />
+  ) : null;
+}
 
 function PropertyCell({
   doc,
@@ -262,19 +289,14 @@ function PropertyCell({
   doc: DocRecord;
   entry: ExplorerPropertyEntry;
 }) {
+  if (entry.systemProperty?.showInDocList) {
+    return <SystemPropertyCell doc={doc} type={entry.systemProperty.type} />;
+  }
   const wp = entry.workspaceProperty;
-  const val = useLiveData(wp ? doc.customProperty$(wp.id) : null);
-  const Sys = entry.systemProperty?.showInDocList
-    ? SystemPropertyTypes[entry.systemProperty.type]?.docListProperty
-    : null;
-  if (Sys) return <Sys doc={doc} />;
-  const Custom =
-    wp && WorkspacePropertyTypes[wp.type]?.showInDocList
-      ? WorkspacePropertyTypes[wp.type]?.docListProperty
-      : null;
-  return Custom && wp ? (
-    <Custom doc={doc} propertyInfo={wp} value={val} />
-  ) : null;
+  if (wp && WorkspacePropertyTypes[wp.type]?.showInDocList) {
+    return <WorkspacePropertyCell doc={doc} property={wp} />;
+  }
+  return null;
 }
 
 const entryKey = (e: ExplorerPropertyEntry) =>
@@ -323,8 +345,18 @@ function DocProperties({
     };
   }, [props, view]);
   if (!doc) return null;
-  const shown = (e: ExplorerPropertyEntry) =>
-    Boolean(keys?.includes(entryKey(e)));
+  const shown = (e: ExplorerPropertyEntry) => {
+    if (e.systemProperty && keys?.includes(`system:${e.systemProperty.type}`)) {
+      return true;
+    }
+    if (
+      e.workspaceProperty &&
+      keys?.includes(`property:${e.workspaceProperty.id}`)
+    ) {
+      return true;
+    }
+    return false;
+  };
   const stacked = stack
     .filter(shown)
     .map((e) => <PropertyCell doc={doc} entry={e} key={entryKey(e)} />);
@@ -357,14 +389,26 @@ function DocProperties({
       </UI.SurfaceListMeta>
     );
   });
-  if (view === "card")
+  if (view === "card") {
+    const nonTimestampInlined = inline
+      .filter(shown)
+      .filter(
+        (e) =>
+          e.systemProperty?.type !== "createdAt" &&
+          e.systemProperty?.type !== "updatedAt",
+      )
+      .map((e) => <PropertyCell doc={doc} entry={e} key={entryKey(e)} />);
+    if (nonTimestampInlined.length === 0 && stacked.length === 0 && !tagNode) {
+      return null;
+    }
     return (
       <UI.SurfaceListMeta layout="card">
-        {inlined}
+        {nonTimestampInlined}
         {stacked}
         {tagNode}
       </UI.SurfaceListMeta>
     );
+  }
   return (
     <>
       {density === "regular" ? (
@@ -382,18 +426,55 @@ function DocProperties({
   );
 }
 
-function RawDocIcon({ id, ...p }: HTMLProps<SVGSVGElement>) {
+const DocCardTimestamp = memo(function DocCardTimestamp({
+  doc,
+}: {
+  doc: DocRecord;
+}) {
+  const t = useI18n();
+  const keys = useLiveData(useContext(DocExplorerContext)?.displayProperties$);
+  const meta = useLiveData(doc.meta$);
+  const { formatDate } = useRegionalFormatters();
+  const showUpdated = Boolean(keys?.includes("system:updatedAt"));
+  const showCreated = Boolean(keys?.includes("system:createdAt"));
+  if (!meta || (!showUpdated && !showCreated)) return null;
+  if (showUpdated) {
+    const ts = meta.updatedDate ?? meta.createDate;
+    if (!ts) return null;
+    return (
+      <UI.MyoxusText tone="secondary" truncate typographySlot="body-small">
+        {t["com.myoxus.workspace-pages.meta.updated"]({
+          date: formatDate(ts),
+        })}
+      </UI.MyoxusText>
+    );
+  }
+  if (!meta.createDate) return null;
+  return (
+    <UI.MyoxusText tone="secondary" truncate typographySlot="body-small">
+      {t["com.myoxus.workspace-pages.meta.created"]({
+        date: formatDate(meta.createDate),
+      })}
+    </UI.MyoxusText>
+  );
+});
+
+const RawDocIcon = memo(function RawDocIcon({
+  id,
+  ...p
+}: HTMLProps<SVGSVGElement>) {
   const meta = useService(DocDisplayMetaService);
   const Icon = useLiveData(id ? meta.icon$(id) : null);
   return Icon ? <Icon {...p} /> : null;
-}
-const RawDocTitle = ({ id }: { id: string }) =>
-  useLiveData(useService(DocDisplayMetaService).title$(id));
+});
+const RawDocTitle = memo(function RawDocTitle({ id }: { id: string }) {
+  return useLiveData(useService(DocDisplayMetaService).title$(id));
+});
 
-const DocDragHandle = (p: {
+const DocDragHandle = memo(function DocDragHandle(p: {
   id?: string;
   placement?: "outside-left-center" | "outside-left-top";
-}) => {
+}) {
   const ctx = useContext(DocExplorerContext);
   const sel = useLiveData(ctx.selectMode$);
   const show = useLiveData(ctx.showDragHandle$);
@@ -402,9 +483,9 @@ const DocDragHandle = (p: {
       <UI.DragHandle />
     </UI.SurfaceListDragHandle>
   );
-};
+});
 
-function DocSelectionCheckbox(p: {
+const DocSelectionCheckbox = memo(function DocSelectionCheckbox(p: {
   groupId: string;
   id?: string;
   selectionKey?: string;
@@ -438,28 +519,30 @@ function DocSelectionCheckbox(p: {
       />
     </UI.SurfaceListSelectionSlot>
   );
-}
+});
 
-const DocIcon = ({
+const DocIcon = memo(function DocIcon({
   id,
   ...p
-}: ComponentProps<typeof UI.SurfaceListItemIcon>) =>
-  useLiveData(useContext(DocExplorerContext).showDocIcon$) ? (
+}: ComponentProps<typeof UI.SurfaceListItemIcon>) {
+  return useLiveData(useContext(DocExplorerContext).showDocIcon$) ? (
     <UI.SurfaceListItemIcon {...p}>
       <RawDocIcon id={id} />
     </UI.SurfaceListItemIcon>
   ) : null;
+});
 
-const DocTitle = ({
+const DocTitle = memo(function DocTitle({
   id,
   kind = "title",
   ...p
-}: ComponentProps<typeof UI.SurfaceListText> & { id: string }) =>
-  id ? (
+}: ComponentProps<typeof UI.SurfaceListText> & { id: string }) {
+  return id ? (
     <UI.SurfaceListText kind={kind} {...p}>
       <RawDocTitle id={id} />
     </UI.SurfaceListText>
   ) : null;
+});
 
 type DocPreviewProps = Pick<
   PagePreviewProps,
@@ -469,23 +552,31 @@ type DocPreviewProps = Pick<
   | "inventoryPreview"
 > & { id?: string; kind?: "description" | "preview" };
 
-function DocPreview(p: DocPreviewProps) {
-  const kind = p.kind ?? "description";
-  const show = useLiveData(useContext(DocExplorerContext).showDocPreview$);
-  const isCloud = useService(WorkspaceService).workspace.flavour !== "local";
-  if (!p.id || !show) return null;
+const RawDocPreview = memo(function RawDocPreview({
+  edgelessFallback,
+  emptyFallback,
+  enableLocalTextFallback,
+  id,
+  inventoryPreview,
+  isCloud,
+  kind,
+}: DocPreviewProps & {
+  id: string;
+  isCloud: boolean;
+  kind: "description" | "preview";
+}) {
   const opts: PagePreviewProps = {
-    edgelessFallback: p.edgelessFallback,
-    emptyFallback: p.emptyFallback,
-    enableLocalTextFallback: p.enableLocalTextFallback,
-    pageId: p.id,
+    edgelessFallback,
+    emptyFallback,
+    enableLocalTextFallback,
+    pageId: id,
   };
   if (kind === "preview" && isCloud)
     return (
       <PagePreview
         {...opts}
         fill
-        inventoryPreview={p.inventoryPreview}
+        inventoryPreview={inventoryPreview}
         variant="image"
       />
     );
@@ -501,7 +592,25 @@ function DocPreview(p: DocPreviewProps) {
       />
     </UI.SurfaceListText>
   );
-}
+});
+
+const DocPreview = memo(function DocPreview(p: DocPreviewProps) {
+  const kind = p.kind ?? "description";
+  const show = useLiveData(useContext(DocExplorerContext).showDocPreview$);
+  const isCloud = useService(WorkspaceService).workspace.flavour !== "local";
+  if (!p.id || !show) return null;
+  return (
+    <RawDocPreview
+      edgelessFallback={p.edgelessFallback}
+      emptyFallback={p.emptyFallback}
+      enableLocalTextFallback={p.enableLocalTextFallback}
+      id={p.id}
+      inventoryPreview={p.inventoryPreview}
+      isCloud={isCloud}
+      kind={kind}
+    />
+  );
+});
 
 const resolveListDensity = (width: number): DocListDensity =>
   width > 0 && width <= 560
@@ -704,12 +813,20 @@ export const CardViewDoc = ({
         <>
           {previewBlock}
           <UI.SurfaceListCardHeader>{titleNode}</UI.SurfaceListCardHeader>
-          <UI.Group justify="space-between" wrap="wrap">
-            <UI.Group wrap="wrap">
+          <DocProperties docId={docId} view="card" />
+          <UI.Group
+            align="center"
+            justify="space-between"
+            mt="auto"
+            wrap="nowrap"
+          >
+            <UI.Group align="center" gap="xs" miw={0} wrap="nowrap">
               <DocIcon id={docId} />
-              <DocProperties docId={docId} view="card" />
+              <DocCardTimestamp doc={doc} />
             </UI.Group>
-            <UI.Group wrap="nowrap">{actionCluster}</UI.Group>
+            <UI.Group gap="xs" wrap="nowrap">
+              {actionCluster}
+            </UI.Group>
           </UI.Group>
         </>
       ) : (
@@ -721,13 +838,16 @@ export const CardViewDoc = ({
           </UI.SurfaceListCardHeader>
           {previewBlock}
           <DocProperties docId={docId} view="card" />
+          <UI.Group align="center" gap="xs" mt="auto" wrap="nowrap">
+            <DocCardTimestamp doc={doc} />
+          </UI.Group>
         </>
       )}
     </DocRowMenuShell>
   );
 };
 
-function applySelectionRange(
+export function applySelectionRange(
   groups: ReadonlyArray<{ items: string[]; key: string }>,
   current: readonly string[],
   anchor: string,
@@ -736,14 +856,18 @@ function applySelectionRange(
   const tokens = groups.flatMap((g) =>
     g.items.map((k) => MixId.create(g.key, k)),
   );
-  const lo = Math.min(tokens.indexOf(anchor), tokens.indexOf(cursor));
-  const hi = Math.max(tokens.indexOf(anchor), tokens.indexOf(cursor));
+  const anchorIdx = tokens.indexOf(anchor);
+  const cursorIdx = tokens.indexOf(cursor);
+  if (anchorIdx < 0 || cursorIdx < 0) return [...current];
+  const lo = Math.min(anchorIdx, cursorIdx);
+  const hi = Math.max(anchorIdx, cursorIdx);
   const next = new Set(current);
   const seen = new Set<string>();
   for (let i = lo; i <= hi; i++) {
     if (tokens[i] === anchor) continue;
     const { docId, groupId } = MixId.parse(tokens[i]);
-    if (!groupId || !docId || seen.has(docId)) continue;
+    if (groupId === null || groupId === undefined || !docId || seen.has(docId))
+      continue;
     if (next.has(docId)) next.delete(docId);
     else next.add(docId);
     seen.add(docId);
@@ -866,13 +990,17 @@ export const DocListItem = (props: DocListItemProps) => {
   );
 };
 
-export const DocListItemComponent = (p: ExplorerItemComponentProps) => (
-  <DocListItem
-    docId={p.itemId}
-    groupId={p.groupId}
-    inventoryPreview={p.inventoryPreview}
-  />
-);
+export const DocListItemComponent = memo(function DocListItemComponent(
+  p: ExplorerItemComponentProps,
+) {
+  return (
+    <DocListItem
+      docId={p.itemId}
+      groupId={p.groupId}
+      inventoryPreview={p.inventoryPreview}
+    />
+  );
+});
 
 /** Unified document explorer view on `ExplorerItemsView` + `ExplorerSelectionToolbar`. */
 export const DocsExplorer = (

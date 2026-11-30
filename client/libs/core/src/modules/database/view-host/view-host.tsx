@@ -351,29 +351,6 @@ function DatabaseViewHostLayout({
                     wrap="wrap"
                     data-testid="database-view-toolbar"
                   >
-                    {(activeView.viewKind === DatabaseViewKind.Progress ||
-                      [
-                        DatabaseViewKind.Gantt,
-                        DatabaseViewKind.Timeline,
-                      ].includes(activeView.viewKind)) &&
-                    primaryAction ? (
-                      <Button
-                        size="sm"
-                        prefix={<PlusIcon />}
-                        disabled={primaryAction.disabled}
-                        tooltip={primaryAction.disabledReason}
-                        data-testid={
-                          activeView.viewKind === DatabaseViewKind.Gantt
-                            ? "database-gantt-add-row"
-                            : activeView.viewKind === DatabaseViewKind.Timeline
-                              ? "database-timeline-add-row"
-                              : "database-progress-global-add-task"
-                        }
-                        onClick={primaryAction.onSelect}
-                      >
-                        {primaryAction.label}
-                      </Button>
-                    ) : null}
                     {layout === "page" &&
                     ![
                       DatabaseViewKind.Gantt,
@@ -563,21 +540,45 @@ function DatabaseViewHostLayout({
                     ) : null}
                   </Group>
                 }
-                meta={
-                  <Group
-                    align="center"
-                    gap="xs"
-                    wrap="wrap"
-                    data-testid="database-view-context-toolbar"
-                  >
-                    {rowsLoading &&
+                actions={
+                  (activeView.viewKind === DatabaseViewKind.Progress ||
                     [
                       DatabaseViewKind.Gantt,
                       DatabaseViewKind.Timeline,
-                    ].includes(activeView.viewKind) ? (
+                    ].includes(activeView.viewKind)) &&
+                  primaryAction ? (
+                    <Button
+                      size="sm"
+                      prefix={<PlusIcon />}
+                      disabled={primaryAction.disabled}
+                      tooltip={primaryAction.disabledReason}
+                      data-testid={
+                        activeView.viewKind === DatabaseViewKind.Gantt
+                          ? "database-gantt-add-row"
+                          : activeView.viewKind === DatabaseViewKind.Timeline
+                            ? "database-timeline-add-row"
+                            : "database-progress-global-add-task"
+                      }
+                      onClick={primaryAction.onSelect}
+                    >
+                      {primaryAction.label}
+                    </Button>
+                  ) : undefined
+                }
+                meta={
+                  rowsLoading &&
+                  [DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
+                    activeView.viewKind,
+                  ) ? (
+                    <Group
+                      align="center"
+                      gap="xs"
+                      wrap="wrap"
+                      data-testid="database-view-context-toolbar"
+                    >
                       <Loading />
-                    ) : null}
-                  </Group>
+                    </Group>
+                  ) : undefined
                 }
               />
               {layout === "embedded" && hasPersonalChanges ? (

@@ -38,6 +38,7 @@ permissions.
 - [Write idempotency](#write-idempotency)
 - [Reading and editing documents](#reading-and-editing-documents)
 - [Generic streamable HTTP configuration](#generic-streamable-http-configuration)
+- [Google Antigravity plugin configuration](#google-antigravity-plugin-configuration)
 - [Codex CLI configuration](#codex-cli-configuration)
 - [GitHub Copilot CLI configuration](#github-copilot-cli-configuration)
 - [Other client configuration](#other-client-configuration)
@@ -1090,6 +1091,35 @@ curl --fail-with-body "$MYOXUS_MCP_URL" \
 Keep the URL and token in environment variables or a credential store. Do not
 put the token in shell history, support output or a committed MCP config.
 
+## Google Antigravity plugin configuration
+
+Myoxus ships a first-party Google Antigravity plugin under `plugins/myoxus/`
+that connects directly to your self-hosted Myoxus instance over Streamable HTTP
+MCP with automatic OAuth 2.0 (`S256` PKCE + Client ID Metadata Document) — no
+central relay or manual API key required:
+
+1. On your Myoxus server, verify a canonical HTTPS `server.origin`, enable both
+   `mcp.enabled` and `mcp.oauth.enabled` in Admin (**AI → MCP**), and make sure
+   your reverse proxy forwards `/.well-known/oauth-protected-resource/mcp`,
+   `/.well-known/oauth-protected-resource`, and
+   `/.well-known/oauth-authorization-server` to the API upstream.
+2. Install the plugin (`agy plugin install ./plugins/myoxus` locally or via the
+   Antigravity plugin list). Because `mcp_config.json` declares the required
+   `MYOXUS_INSTANCE_URL` variable, the plugin starts disabled until configured.
+3. Enable the **Myoxus** plugin and set **`MYOXUS_INSTANCE_URL`** to your
+   Myoxus base HTTPS origin **without a trailing slash** (for example,
+   `https://myoxus.example.com`). Trailing slashes or mismatched origins fail
+   closed against RFC 8707 `resource` validation.
+4. Complete browser sign-in and consent directly on your Myoxus server:
+   - Leave the write checkbox unchecked for the default **read-only** grant
+     (`read:workspaces`, `read:docs`).
+   - Check **Allow creating and editing documents (`write:docs`)** to allow
+     creating and patching documents.
+5. To revoke access or switch scopes/instances, disconnect the client at
+   `<your-instance>/api/auth/mcp/oauth/connections` (available even if
+   `mcp.oauth.enabled` is later turned off) and use Antigravity's native
+   **Sign out** action to clear cached local tokens before re-authorizing.
+
 ## Codex CLI configuration
 
 Codex supports Streamable HTTP and reads the Bearer token from an environment
@@ -1271,6 +1301,38 @@ MCP is enabled by the `mcp.enabled` app configuration value. When disabled:
 - global `/mcp` returns `404`;
 - the legacy workspace bridge returns `404`;
 - GraphQL API-key operations for MCP keys fail with a feature-disabled error.
+
+Instance-local MCP OAuth 2.0 is controlled separately by the live-updatable
+`mcp.oauth.enabled` setting (default `false`), configurable under
+`/adminfrontend/ai?tab=mcp`. Effective OAuth authority is
+`mcp.enabled && mcp.oauth.enabled`, so global `mcp.enabled` always retains
+precedence; disabling `mcp.oauth.enabled` leaves manual MCP API keys unaffected.
+
+### Instance-local MCP OAuth endpoints
+
+When `mcp.enabled` and `mcp.oauth.enabled` are both enabled, the server exposes
+instance-bound RFC 9728 / RFC 8414 discovery and OAuth 2.0 endpoints derived
+strictly from `server.origin` (never from request `Host` or forwarded headers),
+with `Cache-Control: no-store`:
+
+- `GET /.well-known/oauth-protected-resource/mcp` — canonical path-scoped RFC 9728 protected-resource metadata for `<origin>/mcp`
+- `GET /.well-known/oauth-protected-resource` — root fallback returning the identical canonical `<origin>/mcp` resource metadata
+- `GET /.well-known/oauth-authorization-server` — RFC 8414 authorization-server metadata advertising `S256` PKCE, `authorization_code` + `refresh_token`, `token_endpoint_auth_methods_supported: ["none"]`, and `"client_id_metadata_document_supported": true` (no DCR endpoint, no client secrets)
+- `GET /api/auth/mcp/oauth/authorize`, `POST /api/auth/mcp/oauth/login`, `POST /api/auth/mcp/oauth/consent`, `POST /api/auth/mcp/oauth/token`, `POST /api/auth/mcp/oauth/revoke`, `GET|POST /api/auth/mcp/oauth/connections` — instance-local OAuth endpoints (`ProtectedStrict` rate-limited; `/revoke` and `/connections` remain available for owner revocation even when `mcp.oauth.enabled` is disabled)
+
+Packaged Nginx delivery (`client/frontends/nginx/myoxus.conf`) proxies the three
+root-origin `/.well-known/oauth-*` routes directly to the API upstream so
+discovery returns JSON rather than the Web SPA shell. Custom reverse proxies
+must forward those three exact paths alongside `/api/` and `/mcp`.
+
+Users can review and disconnect active OAuth clients at any time at
+`<origin>/api/auth/mcp/oauth/connections` (even when `mcp.oauth.enabled` is
+turned off). Signed-out visitors authenticate through the same server-rendered
+sign-in page and return directly to their connections list without needing the
+Web frontend bundle. Disconnecting a client deletes the owning API key row and
+cascades revocation to the grant and all refresh tokens immediately; clients
+can also call `POST /api/auth/mcp/oauth/revoke` with an OAuth access or refresh
+token.
 
 The restart-bound server setting `mcp.documentExportMaxBytes` (environment:
 `MYOXUS__MCP__DOCUMENT_EXPORT_MAX_BYTES`) limits the complete serialized

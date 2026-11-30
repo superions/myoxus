@@ -65,7 +65,10 @@ export interface PdfDocumentHandle {
  * Acquires and retains a `PDF` entity for an attachment block's `sourceId`,
  * supporting deterministic reload recovery without leaking renderer references.
  */
-export function usePdfDocument(model: AttachmentBlockModel): PdfDocumentHandle {
+export function usePdfDocument(
+  model: AttachmentBlockModel,
+  enabled = true,
+): PdfDocumentHandle {
   const pdfService = useService(PDFService);
   const sourceId$ = useMemo(
     () => LiveData.fromSignal(model.props.sourceId$),
@@ -76,7 +79,7 @@ export function usePdfDocument(model: AttachmentBlockModel): PdfDocumentHandle {
   const [pdf, setPdf] = useState<PDF | null>(null);
 
   useEffect(() => {
-    if (!blobId) {
+    if (!enabled || !blobId) {
       setPdf(null);
       return;
     }
@@ -86,10 +89,12 @@ export function usePdfDocument(model: AttachmentBlockModel): PdfDocumentHandle {
       release();
       setPdf(null);
     };
-  }, [blobId, pdfService, reloadToken]);
+  }, [blobId, enabled, pdfService, reloadToken]);
 
   const liveState = useLiveData(pdf ? pdf.state$ : null);
-  const state: PDFRendererState = liveState ?? { status: PDFStatus.Opening };
+  const state: PDFRendererState = liveState ?? {
+    status: enabled ? PDFStatus.Opening : PDFStatus.IDLE,
+  };
 
   const reload = useCallback(() => {
     setReloadToken(nanoid());
@@ -158,6 +163,7 @@ export function usePdfZoomState(): PdfZoomController {
 
 export interface PdfFindController {
   readonly isOpen: boolean;
+  readonly isIndexing: boolean;
   readonly query: string;
   readonly caseSensitive: boolean;
   readonly matches: readonly PdfTextMatch[];
@@ -173,7 +179,8 @@ export interface PdfFindController {
 
 /**
  * Lazily extracts per-page text strings from the active `PDFRenderer` and
- * coordinates match indexing and cyclic navigation.
+ * coordinates match indexing, auto-scrolling to the first match, and cyclic
+ * navigation.
  */
 export function usePdfFindState(
   pdf: PDF,
@@ -181,6 +188,7 @@ export function usePdfFindState(
   onNavigateToPage: (pageNum: number) => void,
 ): PdfFindController {
   const [isOpen, setIsOpen] = useState(false);
+  const [isIndexing, setIsIndexing] = useState(false);
   const [query, setQueryState] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -190,13 +198,18 @@ export function usePdfFindState(
   const indexedPdfIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen || pageCount <= 0) return;
+    if (!isOpen || pageCount <= 0) {
+      setIsIndexing(false);
+      return;
+    }
     if (indexedPdfIdRef.current === pdf.id && textIndex.size >= pageCount) {
+      setIsIndexing(false);
       return;
     }
 
     let cancelled = false;
     indexedPdfIdRef.current = pdf.id;
+    setIsIndexing(true);
 
     void (async () => {
       const nextMap = new Map<number, string[]>();
@@ -213,6 +226,7 @@ export function usePdfFindState(
       }
       if (!cancelled) {
         setTextIndex(nextMap);
+        setIsIndexing(false);
       }
     })();
 
@@ -228,7 +242,10 @@ export function usePdfFindState(
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [caseSensitive, query]);
+    if (query && matches.length > 0) {
+      onNavigateToPage(matches[0].pageNum);
+    }
+  }, [caseSensitive, matches, onNavigateToPage, query]);
 
   const clampedIndex =
     matches.length > 0 ? Math.min(activeIndex, matches.length - 1) : 0;
@@ -241,6 +258,7 @@ export function usePdfFindState(
   const close = useCallback(() => {
     setIsOpen(false);
     setQueryState("");
+    setCaseSensitive(false);
     setActiveIndex(0);
   }, []);
 
@@ -271,6 +289,7 @@ export function usePdfFindState(
 
   return {
     isOpen,
+    isIndexing,
     query,
     caseSensitive,
     matches,

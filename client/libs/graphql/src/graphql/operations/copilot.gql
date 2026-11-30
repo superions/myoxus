@@ -1,0 +1,481 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+mutation applyDocUpdates($workspaceId: String!, $docId: String!, $op: String!, $updates: String!) {
+  applyDocUpdates(
+    workspaceId: $workspaceId
+    docId: $docId
+    op: $op
+    updates: $updates
+  )
+}
+
+mutation addContextCategory($options: AddContextCategoryInput!) {
+  addContextCategory(options: $options) {
+    id
+    createdAt
+    type
+    docs {
+      id
+      createdAt
+      status
+    }
+  }
+}
+
+mutation removeContextCategory($options: RemoveContextCategoryInput!) {
+  removeContextCategory(options: $options)
+}
+
+mutation removeContextDoc($options: RemoveContextDocInput!) {
+  removeContextDoc(options: $options)
+}
+
+mutation addContextFile($content: Upload!, $options: AddContextFileInput!) {
+  addContextFile(content: $content, options: $options) {
+    id
+    createdAt
+    name
+    mimeType
+    chunkSize
+    error
+    status
+    blobId
+  }
+}
+
+mutation removeContextFile($options: RemoveContextFileInput!) {
+  removeContextFile(options: $options)
+}
+
+query listContextObject($workspaceId: String!, $sessionId: String!, $contextId: String!) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      contexts(sessionId: $sessionId, contextId: $contextId) {
+        blobs {
+          id
+          status
+          createdAt
+        }
+        docs {
+          id
+          status
+          createdAt
+        }
+        files {
+          id
+          name
+          mimeType
+          blobId
+          chunkSize
+          error
+          status
+          createdAt
+        }
+        tags {
+          type
+          id
+          docs {
+            id
+            status
+            createdAt
+          }
+          createdAt
+        }
+        collections {
+          type
+          id
+          docs {
+            id
+            status
+            createdAt
+          }
+          createdAt
+        }
+      }
+    }
+  }
+}
+
+query listContext($workspaceId: String!, $sessionId: String!) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      contexts(sessionId: $sessionId) {
+        id
+        workspaceId
+      }
+    }
+  }
+}
+
+query matchWorkspaceDocs($contextId: String, $workspaceId: String, $content: String!, $limit: Int, $scopedThreshold: Float, $threshold: Float) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      contexts(contextId: $contextId) {
+        matchWorkspaceDocs(
+          content: $content
+          limit: $limit
+          scopedThreshold: $scopedThreshold
+          threshold: $threshold
+        ) {
+          docId
+          chunk
+          content
+          distance
+        }
+      }
+    }
+  }
+}
+
+query matchFiles($contextId: String, $workspaceId: String, $content: String!, $limit: Int, $scopedThreshold: Float, $threshold: Float) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      contexts(contextId: $contextId) {
+        matchFiles(
+          content: $content
+          limit: $limit
+          scopedThreshold: $scopedThreshold
+          threshold: $threshold
+        ) {
+          fileId
+          blobId
+          chunk
+          content
+          distance
+        }
+      }
+    }
+  }
+}
+
+query getWorkspaceEmbeddingStatus($workspaceId: String!) {
+  queryWorkspaceEmbeddingStatus(workspaceId: $workspaceId) {
+    total
+    embedded
+    available
+    status
+    error
+  }
+}
+
+mutation queueWorkspaceEmbedding($workspaceId: String!, $docId: [String!]!) {
+  queueWorkspaceEmbedding(workspaceId: $workspaceId, docId: $docId)
+}
+
+query getCopilotHistoryIds($workspaceId: String!, $pagination: PaginationInput!, $docId: String, $options: QueryChatHistoriesInput) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      chats(pagination: $pagination, docId: $docId, options: $options) {
+        pageInfo {
+          hasNextPage
+          hasPreviousPage
+          startCursor
+          endCursor
+        }
+        edges {
+          cursor
+          node {
+            sessionId
+            pinned
+            messages {
+              id
+              role
+              createdAt
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+query getCopilotDocSessions($workspaceId: String!, $docId: String!, $pagination: PaginationInput!, $options: QueryChatHistoriesInput) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      chats(pagination: $pagination, docId: $docId, options: $options) {
+        ...PaginatedCopilotChats
+      }
+    }
+  }
+}
+
+query getCopilotPinnedSessions($workspaceId: String!, $docId: String, $messageOrder: ChatHistoryOrder, $withPrompt: Boolean) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      chats(
+        pagination: {first: 1}
+        docId: $docId
+        options: {pinned: true, messageOrder: $messageOrder, withPrompt: $withPrompt}
+      ) {
+        ...PaginatedCopilotChats
+      }
+    }
+  }
+}
+
+query getCopilotWorkspaceSessions($workspaceId: String!, $pagination: PaginationInput!, $options: QueryChatHistoriesInput) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      chats(pagination: $pagination, docId: null, options: $options) {
+        ...PaginatedCopilotChats
+      }
+    }
+  }
+}
+
+query getCopilotHistories($workspaceId: String!, $pagination: PaginationInput!, $docId: String, $options: QueryChatHistoriesInput) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      chats(pagination: $pagination, docId: $docId, options: $options) {
+        ...PaginatedCopilotChats
+      }
+    }
+  }
+}
+
+mutation submitAudioTranscription($workspaceId: String!, $blobId: String!, $blob: Upload, $blobs: [Upload!]) {
+  submitAudioTranscription(
+    blob: $blob
+    blobs: $blobs
+    blobId: $blobId
+    workspaceId: $workspaceId
+  ) {
+    id
+    status
+  }
+}
+
+mutation claimAudioTranscription($jobId: String!) {
+  claimAudioTranscription(jobId: $jobId) {
+    id
+    status
+    title
+    summary
+    actions
+    text
+    segments {
+      text
+      startSeconds
+      endSeconds
+      speaker
+    }
+    transcription {
+      speaker
+      start
+      end
+      transcription
+    }
+  }
+}
+
+query getAudioTranscription($workspaceId: String!, $jobId: String, $blobId: String) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      audioTranscription(jobId: $jobId, blobId: $blobId) {
+        id
+        status
+        errorMessage
+        title
+        summary
+        actions
+        text
+        segments {
+          text
+          startSeconds
+          endSeconds
+          speaker
+        }
+        transcription {
+          speaker
+          start
+          end
+          transcription
+        }
+      }
+    }
+  }
+}
+
+mutation retryAudioTranscription($workspaceId: String!, $jobId: String!) {
+  retryAudioTranscription(workspaceId: $workspaceId, jobId: $jobId) {
+    id
+    status
+  }
+}
+
+query getPromptModels($promptName: String!) {
+  currentUser {
+    copilot {
+      models(promptName: $promptName) {
+        defaultModel
+        optionalModels {
+          id
+          name
+          reasoningAvailable
+          supportsVision
+        }
+        proModels {
+          id
+          name
+        }
+      }
+    }
+  }
+}
+
+query copilotQuota {
+  currentUser {
+    copilot {
+      quota {
+        limit
+        used
+      }
+    }
+  }
+}
+
+mutation createCopilotSessionWithHistory($options: CreateChatSessionInput!) {
+  createCopilotSessionWithHistory(options: $options) {
+    ...CopilotChatHistory
+  }
+}
+
+mutation forkCopilotSession($options: ForkChatSessionInput!) {
+  forkCopilotSession(options: $options)
+}
+
+query getCopilotLatestDocSession($workspaceId: String!, $docId: String!) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      chats(
+        pagination: {first: 1}
+        docId: $docId
+        options: {sessionOrder: desc, action: false, fork: false, withMessages: true}
+      ) {
+        ...PaginatedCopilotChats
+      }
+    }
+  }
+}
+
+query getCopilotSession($workspaceId: String!, $sessionId: String!) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      chats(pagination: {first: 1}, options: {sessionId: $sessionId}) {
+        ...PaginatedCopilotChats
+      }
+    }
+  }
+}
+
+query getCopilotRecentSessions($workspaceId: String!, $limit: Int = 10, $offset: Int = 0) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      chats(
+        pagination: {first: $limit, offset: $offset}
+        options: {action: false, fork: false, sessionOrder: desc, withMessages: false}
+      ) {
+        ...PaginatedCopilotChats
+      }
+    }
+  }
+}
+
+mutation updateCopilotSession($options: UpdateChatSessionInput!) {
+  updateCopilotSession(options: $options)
+}
+
+query getCopilotSessions($workspaceId: String!, $pagination: PaginationInput!, $docId: String, $options: QueryChatHistoriesInput) {
+  currentUser {
+    copilot(workspaceId: $workspaceId) {
+      chats(pagination: $pagination, docId: $docId, options: $options) {
+        ...PaginatedCopilotChats
+      }
+    }
+  }
+}
+
+mutation addWorkspaceEmbeddingFiles($workspaceId: String!, $blob: Upload!) {
+  addWorkspaceEmbeddingFiles(workspaceId: $workspaceId, blob: $blob) {
+    fileId
+    fileName
+    blobId
+    mimeType
+    size
+    createdAt
+  }
+}
+
+query getWorkspaceEmbeddingFiles($workspaceId: String!, $pagination: PaginationInput!) {
+  workspace(id: $workspaceId) {
+    embedding {
+      files(pagination: $pagination) {
+        totalCount
+        pageInfo {
+          endCursor
+          hasNextPage
+        }
+        edges {
+          node {
+            fileId
+            fileName
+            blobId
+            mimeType
+            size
+            createdAt
+          }
+        }
+      }
+    }
+  }
+}
+
+mutation removeWorkspaceEmbeddingFiles($workspaceId: String!, $fileId: String!) {
+  removeWorkspaceEmbeddingFiles(workspaceId: $workspaceId, fileId: $fileId)
+}
+
+mutation addWorkspaceEmbeddingIgnoredDocs($workspaceId: String!, $add: [String!]!) {
+  updateWorkspaceEmbeddingIgnoredDocs(workspaceId: $workspaceId, add: $add)
+}
+
+query getAllWorkspaceEmbeddingIgnoredDocs($workspaceId: String!) {
+  workspace(id: $workspaceId) {
+    embedding {
+      allIgnoredDocs {
+        docId
+        createdAt
+      }
+    }
+  }
+}
+
+query getWorkspaceEmbeddingIgnoredDocs($workspaceId: String!, $pagination: PaginationInput!) {
+  workspace(id: $workspaceId) {
+    embedding {
+      ignoredDocs(pagination: $pagination) {
+        totalCount
+        pageInfo {
+          endCursor
+          hasNextPage
+        }
+        edges {
+          node {
+            docId
+            createdAt
+            docCreatedAt
+            docUpdatedAt
+            title
+            createdBy
+            createdByAvatar
+            updatedBy
+          }
+        }
+      }
+    }
+  }
+}
+
+mutation removeWorkspaceEmbeddingIgnoredDocs($workspaceId: String!, $remove: [String!]!) {
+  updateWorkspaceEmbeddingIgnoredDocs(workspaceId: $workspaceId, remove: $remove)
+}

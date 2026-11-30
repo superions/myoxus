@@ -5,6 +5,8 @@ import {
   type PublicTemplateImportSpec,
   ShareHeaderActions,
 } from "@myoxus/core/components/cloud/share-header-actions";
+import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
+import { useActiveVirgultumEditor } from "@myoxus/core/components/hooks/use-virgultum-editor";
 import { MyoxusErrorBoundary } from "@myoxus/core/components/myoxus/myoxus-error-boundary";
 import { PageDetailEditor } from "@myoxus/core/components/page-detail-editor";
 import { AppContainer } from "@myoxus/core/desktop/components/app-container";
@@ -18,6 +20,11 @@ import { type Editor, EditorsService } from "@myoxus/core/modules/editor";
 import { PeekViewManagerModal } from "@myoxus/core/modules/peek-view";
 import { FetchService, ServerService } from "@myoxus/core/modules/server";
 import {
+  ViewIcon,
+  ViewTitle,
+  WorkbenchService,
+} from "@myoxus/core/modules/workbench";
+import {
   type Workspace,
   WorkspacesService,
 } from "@myoxus/core/modules/workspace";
@@ -26,10 +33,12 @@ import { ArrowRightBigIcon } from "@myoxus/icons/react";
 import { FrameworkScope, useLiveData, useService } from "@myoxus/infra";
 import type { WorkerInitOptions } from "@myoxus/storage/worker/client";
 import * as UI from "@myoxus/ui-facade";
-import type { DocMode } from "@virgultum/editor/model";
+import { RefNodeSlotsProvider } from "@virgultum/editor/inlines/reference";
+import { DisposableGroup } from "@virgultum/editor/global/disposable";
+import { type DocMode, DocModes } from "@virgultum/editor/model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
-import { useSearchParams } from "react-router";
+import { useLocation } from "react-router";
 
 import { SharePageBrandingFooter } from "./share-page-branding-footer";
 
@@ -42,6 +51,7 @@ export interface PublicShareViewProps {
     elementIds?: string[];
     refreshKey?: string;
   };
+  isTemplate?: boolean;
   templateImport?: Omit<PublicTemplateImportSpec, "mode">;
 }
 
@@ -58,6 +68,24 @@ type SharedSessionState =
 
 function resolveHeaderMode(rawHeader: string | null | undefined): DocMode {
   return rawHeader === "edgeless" ? "edgeless" : "page";
+}
+
+function splitIdParams(params: URLSearchParams, key: string): string[] {
+  return params
+    .getAll(key)
+    .flatMap((entry) => entry.split(","))
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+function useSyncWorkbenchBasename(workspace: Workspace | null) {
+  const location = useLocation();
+  const basename = location.pathname.match(/\/workspace\/[^/]+/g)?.[0] ?? "/";
+
+  useEffect(() => {
+    if (!workspace) return;
+    workspace.scope.get(WorkbenchService).workbench.updateBasename(basename);
+  }, [basename, workspace]);
 }
 
 function SharedEditorCrashFallback({
@@ -108,21 +136,28 @@ function PublicShareBottomBanner() {
 /** Read-only public document viewer with privacy-safe error collapse and scoped error boundaries. */
 export function PublicShareView({
   docId,
+  isTemplate,
   requestedMode,
   selection,
   templateImport,
   workspaceId,
 }: PublicShareViewProps) {
+  const copy = useI18n();
   const httpFetch = useService(FetchService);
   const serverRecord = useService(ServerService).server;
   const workspacesService = useService(WorkspacesService);
+  const { jumpToPageBlock, openPage } = useNavigateHelper();
 
   const [session, setSession] = useState<SharedSessionState>({
     kind: "loading",
   });
-  const [mountedEditor, setMountedEditor] =
-    useState<MyoxusEditorContainer | null>(null);
+  const [mountedEditor, setActiveEditor] = useActiveVirgultumEditor();
   const viewportScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const activeWorkspace = session.kind === "ready" ? session.workspace : null;
+  const activeDoc = session.kind === "ready" ? session.doc : null;
+  const activeEditor = session.kind === "ready" ? session.editor : null;
+  useSyncWorkbenchBasename(activeWorkspace);
 
   const normalizedSelector = useMemo(
     () =>
@@ -139,16 +174,20 @@ export function PublicShareView({
     const controller = new AbortController();
 
     setSession({ kind: "loading" });
-    setMountedEditor(null);
+    setActiveEditor(null);
 
     const bootstrapSharedSession = async () => {
       try {
-        // Verify public access and read canonical publish-mode header before
-        // opening the read-only storage session. Any missing/unauthorized/unshared
-        // document collapses into a single privacy-safe denied state.
+        // Probe with HEAD and throwOnHttpError=false so we resolve publish-mode
+        // and collapse unauthorized/missing docs without downloading the Yjs
+        // payload twice (StaticCloudDocStorage fetches the binary snapshot).
         const probe = await httpFetch.fetch(
           `/api/workspaces/${encodeURIComponent(workspaceId)}/docs/${encodeURIComponent(docId)}`,
-          { method: "GET", signal: controller.signal },
+          {
+            method: "HEAD",
+            signal: controller.signal,
+            throwOnHttpError: false,
+          },
         );
         if (cancelled) return;
         if (!probe.ok) {
@@ -191,7 +230,7 @@ export function PublicShareView({
         );
         disposeWorkspace = opened.dispose;
 
-        await opened.workspace.engine.doc.waitForDocReady(
+        await opened.workspace.engine.doc.waitForDocLoaded(
           opened.workspace.id,
           controller.signal,
         );
@@ -210,7 +249,16 @@ export function PublicShareView({
           return;
         }
         releaseDocument = docHandle.release;
-        await docHandle.doc.waitForSyncReady(controller.signal);
+
+        // Hydrate and lock the Virgultum store read-only before awaiting sync
+        // or creating the editor so no mutable transactions can occur.
+        docHandle.doc.virgultumDoc.load();
+        docHandle.doc.virgultumDoc.readonly = true;
+
+        await opened.workspace.engine.doc.waitForDocLoaded(
+          docId,
+          controller.signal,
+        );
         if (cancelled) {
           docHandle.release();
           releaseDocument = null;
@@ -219,9 +267,17 @@ export function PublicShareView({
           return;
         }
 
-        const editor = opened.workspace.scope
-          .get(EditorsService)
-          .createEditor();
+        if (!docHandle.doc.virgultumDoc.root) {
+          docHandle.release();
+          releaseDocument = null;
+          opened.dispose();
+          disposeWorkspace = null;
+          setSession({ kind: "denied" });
+          return;
+        }
+
+        // EditorsService lives on DocScope, not WorkspaceScope.
+        const editor = docHandle.doc.scope.get(EditorsService).createEditor();
         editor.setMode(effectiveMode);
         if (normalizedSelector) {
           editor.setSelector(normalizedSelector);
@@ -235,6 +291,10 @@ export function PublicShareView({
           workspace: opened.workspace,
         });
       } catch {
+        releaseDocument?.();
+        releaseDocument = null;
+        disposeWorkspace?.();
+        disposeWorkspace = null;
         if (!cancelled) {
           setSession({ kind: "denied" });
         }
@@ -256,24 +316,55 @@ export function PublicShareView({
     requestedMode,
     serverRecord.baseUrl,
     serverRecord.id,
+    setActiveEditor,
     workspaceId,
     workspacesService,
   ]);
 
-  const activeEditor = session.kind === "ready" ? session.editor : null;
   const observedMode = useLiveData(activeEditor?.mode$);
+  const pageTitle = useLiveData(activeDoc?.title$);
 
   const bindMountedEditor = useCallback(
     (container: MyoxusEditorContainer) => {
-      setMountedEditor(container);
-      if (!activeEditor || !viewportScrollRef.current) return () => {};
-      return activeEditor.bindEditorContainer(
+      setActiveEditor(container);
+      if (!activeEditor) return () => {};
+
+      const unbind = activeEditor.bindEditorContainer(
         container,
         null,
         viewportScrollRef.current,
       );
+      const disposables = new DisposableGroup();
+      const refNodeSlots =
+        container.host?.std.getOptional(RefNodeSlotsProvider);
+      if (refNodeSlots) {
+        disposables.add(
+          refNodeSlots.docLinkClicked.subscribe(
+            ({ pageId, params, workspaceId: targetWorkspaceId }) => {
+              const targetSpace = targetWorkspaceId ?? workspaceId;
+              if (params) {
+                jumpToPageBlock(
+                  targetSpace,
+                  pageId,
+                  params.mode,
+                  params.blockIds,
+                  params.elementIds,
+                );
+                return;
+              }
+              if (activeEditor.doc.id === pageId) return;
+              openPage(targetSpace, pageId);
+            },
+          ),
+        );
+      }
+
+      return () => {
+        disposables.dispose();
+        unbind();
+      };
     },
-    [activeEditor],
+    [activeEditor, jumpToPageBlock, openPage, setActiveEditor, workspaceId],
   );
 
   if (session.kind === "denied") {
@@ -298,13 +389,18 @@ export function PublicShareView({
     <FrameworkScope scope={session.workspace.scope}>
       <FrameworkScope scope={session.doc.scope}>
         <FrameworkScope scope={session.editor.scope}>
+          <ViewIcon icon={resolvedMode === "page" ? "doc" : "edgeless"} />
+          <ViewTitle title={pageTitle ?? copy["unnamed"]()} />
           <UI.PublicSharePageRoot>
+            {/* PublicSharePageMain establishes the position:relative containing block
+                for both EditorOutlineViewer and SharePageBrandingFooter. */}
             <UI.PublicSharePageMain>
               <UI.PublicShareHeaderBar>
                 <EditorModeSwitch />
                 <VirgultumHeaderTitle />
                 <UI.PublicShareHeaderSpacer />
                 <ShareHeaderActions
+                  isTemplate={isTemplate}
                   mode={resolvedMode}
                   templateImport={headerTemplateSpec}
                 />
@@ -326,22 +422,22 @@ export function PublicShareView({
                 </UI.PublicShareEditorViewport>
                 <UI.Scrollable.Scrollbar />
               </UI.Scrollable.Root>
+              <EditorOutlineViewer
+                doc={session.doc.virgultumDoc}
+                editor={mountedEditor?.host ?? null}
+                show={resolvedMode === "page"}
+              />
+              {!BUILD_CONFIG.isElectron ? <SharePageBrandingFooter /> : null}
             </UI.PublicSharePageMain>
-            <EditorOutlineViewer
-              doc={session.doc.virgultumDoc}
-              editor={mountedEditor?.host ?? null}
-              show={resolvedMode === "page"}
-            />
-            {!BUILD_CONFIG.isElectron ? <SharePageBrandingFooter /> : null}
-            <PeekViewManagerModal />
           </UI.PublicSharePageRoot>
+          <PeekViewManagerModal />
         </FrameworkScope>
       </FrameworkScope>
     </FrameworkScope>
   );
 }
 
-/** Route entry for public shared workspace documents with URL query parsing and root error boundary. */
+/** Route entry for public shared workspace documents with memoized URL query parsing. */
 export function SharePage({
   docId,
   workspaceId,
@@ -349,45 +445,49 @@ export function SharePage({
   workspaceId: string;
   docId: string;
 }) {
-  const [queryParams] = useSearchParams();
-  const modeParam = queryParams.get("mode");
-  const requestedMode: DocMode | undefined =
-    modeParam === "page" || modeParam === "edgeless" ? modeParam : undefined;
-  const blockIds = queryParams.getAll("blockIds").filter(Boolean);
-  const elementIds = queryParams.getAll("elementIds").filter(Boolean);
-  const refreshKey = queryParams.get("refreshKey") ?? undefined;
-  const templateEnabled = queryParams.get("isTemplate") === "true";
-  const templateLabel = queryParams.get("templateName") ?? undefined;
-  const templateSnapshot = queryParams.get("snapshotUrl") ?? undefined;
+  const { search } = useLocation();
 
-  const selection = useMemo(
-    () =>
+  const parsedQuery = useMemo(() => {
+    const params = new URLSearchParams(search);
+    const modeParam = params.get("mode");
+    const requestedMode: DocMode | undefined =
+      modeParam && DocModes.includes(modeParam as DocMode)
+        ? (modeParam as DocMode)
+        : undefined;
+    const blockIds = splitIdParams(params, "blockIds");
+    const elementIds = splitIdParams(params, "elementIds");
+    const refreshKey = params.get("refreshKey") ?? undefined;
+    const isTemplate =
+      params.has("isTemplate") && params.get("isTemplate") !== "false";
+    const templateLabel = params.get("templateName") ?? "";
+    const templateSnapshot = params.get("snapshotUrl") ?? "";
+
+    const selection =
       blockIds.length || elementIds.length
         ? {
             blockIds: blockIds.length ? blockIds : undefined,
             elementIds: elementIds.length ? elementIds : undefined,
             refreshKey,
           }
-        : undefined,
-    [blockIds, elementIds, refreshKey],
-  );
+        : undefined;
 
-  const templateImport = useMemo(
-    () =>
-      templateEnabled && templateLabel && templateSnapshot
-        ? { name: templateLabel, snapshotUrl: templateSnapshot }
-        : undefined,
-    [templateEnabled, templateLabel, templateSnapshot],
-  );
+    const templateImport = isTemplate
+      ? { name: templateLabel, snapshotUrl: templateSnapshot }
+      : undefined;
+
+    return { isTemplate, requestedMode, selection, templateImport };
+  }, [search]);
 
   return (
     <AppContainer>
       <MyoxusErrorBoundary height="100vh">
         <PublicShareView
+          key={`${workspaceId}:${docId}`}
           docId={docId}
-          requestedMode={requestedMode}
-          selection={selection}
-          templateImport={templateImport}
+          isTemplate={parsedQuery.isTemplate}
+          requestedMode={parsedQuery.requestedMode}
+          selection={parsedQuery.selection}
+          templateImport={parsedQuery.templateImport}
           workspaceId={workspaceId}
         />
       </MyoxusErrorBoundary>

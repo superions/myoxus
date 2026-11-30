@@ -37,6 +37,8 @@ export function useEditor(
   }>({ doc: null, editor: null });
 
   const selectorKey = selector ? JSON.stringify(selector) : "";
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const selectorRef = useRef(selector);
   selectorRef.current = selector;
 
@@ -60,14 +62,7 @@ export function useEditor(
       releaseDoc = null;
     };
 
-    const attach = () => {
-      if (cancelled) return;
-      const opened = docsService.open(docId);
-      if (!opened) {
-        setState({ doc: null, editor: null });
-        return;
-      }
-
+    const bindLoadedDoc = (opened: { doc: Doc; release: () => void }) => {
       releaseDoc = opened.release;
       const engineDoc = workspaceService.workspace.engine?.doc;
       if (engineDoc && typeof engineDoc.addPriority === "function") {
@@ -77,7 +72,8 @@ export function useEditor(
       const editorsService = opened.doc.scope.get(EditorsService);
       const nextEditor = editorsService.createEditor();
       createdEditor = nextEditor;
-      const targetMode = mode ?? opened.doc.primaryMode$.value ?? "page";
+      const targetMode =
+        modeRef.current ?? opened.doc.primaryMode$.value ?? "page";
       nextEditor.setMode(targetMode);
       if (selectorRef.current) {
         nextEditor.setSelector(selectorRef.current);
@@ -86,9 +82,25 @@ export function useEditor(
       setState({ doc: opened.doc, editor: nextEditor });
     };
 
+    const attach = () => {
+      if (cancelled) return;
+      const opened = docsService.open(docId);
+      if (!opened) {
+        setState({ doc: null, editor: null });
+        return;
+      }
+      bindLoadedDoc(opened);
+    };
+
     let idleHandle: number | null = null;
-    if (typeof requestIdleCallback === "function") {
-      idleHandle = requestIdleCallback(() => attach());
+    const loaded =
+      typeof docsService.loaded === "function"
+        ? docsService.loaded(docId)
+        : null;
+    if (loaded) {
+      bindLoadedDoc(loaded);
+    } else if (typeof requestIdleCallback === "function") {
+      idleHandle = requestIdleCallback(() => attach(), { timeout: 1000 });
     } else {
       attach();
     }
@@ -101,15 +113,7 @@ export function useEditor(
       cleanup();
       setState({ doc: null, editor: null });
     };
-  }, [
-    autoLoad,
-    docId,
-    docsService,
-    mode,
-    record,
-    selectorKey,
-    workspaceService,
-  ]);
+  }, [autoLoad, docId, docsService, record, workspaceService]);
 
   useEffect(() => {
     if (state.editor && mode) {
@@ -118,7 +122,7 @@ export function useEditor(
   }, [mode, state.editor]);
 
   useEffect(() => {
-    if (state.editor && selector) {
+    if (state.editor) {
       state.editor.setSelector(selector);
     }
   }, [selector, selectorKey, state.editor]);

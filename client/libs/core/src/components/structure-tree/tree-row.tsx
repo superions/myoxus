@@ -148,6 +148,41 @@ export function StructureTreeRoot({
   );
 }
 
+function StructureTreeNodeRenameModal({
+  customIcon,
+  name,
+  onIconChange,
+  onNameChange,
+  onOpenChange,
+  renderedIcon,
+}: {
+  customIcon: IconData | undefined;
+  name: string;
+  onIconChange: (next?: IconData) => void;
+  onNameChange: (nextName: string) => void;
+  onOpenChange: (next: boolean) => void;
+  renderedIcon: ReactNode;
+}) {
+  const appSidebar = useServiceOptional(AppSidebarService)?.sidebar;
+  const sidebarWidth = useLiveData(appSidebar?.width$) ?? 260;
+  return (
+    <IconAndNameEditorMenu
+      open
+      onOpenChange={onOpenChange}
+      width={structureTreeRenameMenuWidth(sidebarWidth)}
+      contentOptions={STRUCTURE_TREE_RENAME_MENU_CONTENT_OPTIONS}
+      icon={customIcon}
+      iconPlaceholder={renderedIcon}
+      name={name}
+      onIconChange={onIconChange}
+      onNameChange={onNameChange}
+      inputTestId="rename-modal-input"
+    >
+      <StructureTreeRenameAnchor />
+    </IconAndNameEditorMenu>
+  );
+}
+
 /**
  * Single generic tree row built on @myoxus/ui-facade primitives. Handles
  * indentation, disclosure, custom/emoji icons, inline rename popover, DnD
@@ -188,11 +223,11 @@ export function StructureTreeNode({
   const parentCtx = useContext(StructureTreeContext);
   const [childCount, setChildCount] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [lastInGroup, setLastInGroup] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const expandTimerRef = useRef<number | null>(null);
 
   const iconSvc = useServiceOptional(ExplorerIconService);
-  const appSidebar = useServiceOptional(AppSidebarService)?.sidebar;
-  const sidebarWidth = useLiveData(appSidebar?.width$) ?? 260;
 
   const customIcon = useLiveData(
     useMemo(
@@ -206,13 +241,27 @@ export function StructureTreeNode({
 
   useEffect(() => parentCtx.registerChild(), [parentCtx]);
 
-  useEffect(
-    () => () => {
-      if (expandTimerRef.current !== null)
-        window.clearTimeout(expandTimerRef.current);
-    },
-    [],
-  );
+  useEffect(() => {
+    const node = rootRef.current;
+    const parent = node?.parentElement;
+    if (!node || !parent) return;
+    const sync = () => {
+      setLastInGroup(parent.lastElementChild === node);
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(parent, { childList: true });
+    return () => observer.disconnect();
+  }, []);
+
+  const cancelExpand = useCallback(() => {
+    if (expandTimerRef.current !== null) {
+      window.clearTimeout(expandTimerRef.current);
+      expandTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelExpand, [cancelExpand]);
 
   const scheduleExpand = useCallback(() => {
     if (
@@ -233,12 +282,36 @@ export function StructureTreeNode({
     level: parentCtx.level,
     collapsible,
     collapsed,
+    lastInGroup,
     canAcceptChildDrop,
     reorderable,
     canDrop,
     onDrop,
     onExpandOnHover: scheduleExpand,
+    onCancelExpandOnHover: cancelExpand,
   });
+
+  useEffect(() => {
+    if (
+      dnd.isDraggedOver &&
+      !dnd.isSelfHover &&
+      dnd.treeInstruction?.type === "make-child" &&
+      collapsible &&
+      collapsed
+    ) {
+      scheduleExpand();
+    } else {
+      cancelExpand();
+    }
+  }, [
+    cancelExpand,
+    collapsed,
+    collapsible,
+    dnd.isDraggedOver,
+    dnd.isSelfHover,
+    dnd.treeInstruction?.type,
+    scheduleExpand,
+  ]);
 
   const { emoji, rest } = useMemo(
     () =>
@@ -291,20 +364,26 @@ export function StructureTreeNode({
     [explorerIconConfig, iconSvc, onIconChange],
   );
 
+  const clickForCollapse = !onClick && !to && !disabled && collapsible;
+
   const handleRowActivate = useCallback(
     (ev: MouseEvent<HTMLElement>) => {
       onRowClick?.(ev);
       if (ev.defaultPrevented) return;
       if ((ev.target as HTMLElement | null)?.closest("a, button, input"))
         return;
-      onClick?.();
+      if (onClick) {
+        onClick();
+      } else if (clickForCollapse) {
+        setCollapsed?.(!collapsed);
+      }
     },
-    [onClick, onRowClick],
+    [clickForCollapse, collapsed, onClick, onRowClick, setCollapsed],
   );
 
   const handleRowKeyDown = useCallback(
     (ev: KeyboardEvent<HTMLElement>) => {
-      if (ev.key !== "Enter") return;
+      if (ev.key !== "Enter" && ev.key !== " ") return;
       const target = ev.target as HTMLElement | null;
       if (
         target &&
@@ -312,9 +391,14 @@ export function StructureTreeNode({
         target.closest("a, button, input")
       )
         return;
-      onClick?.();
+      ev.preventDefault();
+      if (onClick) {
+        onClick();
+      } else if (collapsible) {
+        setCollapsed?.(!collapsed);
+      }
     },
-    [onClick],
+    [collapsed, collapsible, onClick, setCollapsed],
   );
 
   const {
@@ -369,7 +453,10 @@ export function StructureTreeNode({
         >
           <StructureTreeActionButton
             data-testid="structure-tree-node-operation-button"
-            onClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
           >
             <MoreHorizontalIcon />
           </StructureTreeActionButton>
@@ -458,21 +545,15 @@ export function StructureTreeNode({
       treeInstruction={treeInstruction}
     >
       {linkedOrPlainRow}
-      {renameable ? (
-        <IconAndNameEditorMenu
-          open={renaming}
-          onOpenChange={(next) => setRenaming?.(next)}
-          width={structureTreeRenameMenuWidth(sidebarWidth)}
-          contentOptions={STRUCTURE_TREE_RENAME_MENU_CONTENT_OPTIONS}
-          icon={customIcon ?? undefined}
-          iconPlaceholder={renderedIcon}
+      {renameable && renaming ? (
+        <StructureTreeNodeRenameModal
+          customIcon={customIcon ?? undefined}
           name={rawName ?? ""}
           onIconChange={handleIconUpdate}
           onNameChange={(nextName) => onRename?.(nextName)}
-          inputTestId="rename-modal-input"
-        >
-          <StructureTreeRenameAnchor />
-        </IconAndNameEditorMenu>
+          onOpenChange={(next) => setRenaming?.(next)}
+          renderedIcon={renderedIcon}
+        />
       ) : null}
       {showDropIndicator && treeInstruction ? (
         <DropIndicator instruction={treeInstruction} />
@@ -488,6 +569,7 @@ export function StructureTreeNode({
 
   return (
     <StructureTreeNodeRoot
+      ref={rootRef}
       {...otherProps}
       level={parentCtx.level}
       open={collapsible ? !collapsed : undefined}

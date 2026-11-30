@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { UserFriendlyError } from "@myoxus/error";
+import { I18n } from "@myoxus/i18n";
 import { Entity, LiveData, Service } from "@myoxus/infra";
 import { notify } from "@myoxus/ui-facade";
 
@@ -204,22 +206,33 @@ export class CMDKQuickSearchService extends Service {
     ) {
       if (payload.type === "doc" && payload.docId)
         workbench.openDoc(payload.docId);
+      else if (payload.type === "collection" && payload.collectionId)
+        workbench.openCollection(payload.collectionId);
+      else if (payload.type === "tag" && payload.tagId)
+        workbench.openTag(payload.tagId);
       else if (payload.route) workbench.open(payload.route);
     } else if (
       (result.source === "databases" || result.source === "database-rows") &&
       payload.route
     ) {
       workbench.open(payload.route);
-    } else if (result.source === "collection" && payload.collectionId) {
+    } else if (
+      (result.source === "collections" || result.source === "collection") &&
+      payload.collectionId
+    ) {
       workbench.openCollection(payload.collectionId);
-    } else if (result.source === "tag" && payload.tagId) {
+    } else if (
+      (result.source === "tags" || result.source === "tag") &&
+      payload.tagId
+    ) {
       workbench.openTag(payload.tagId);
     } else if (result.source === "creation") {
+      const mode = payload.mode === "edgeless" ? "edgeless" : "page";
       const created = this.docsService.createDoc({
-        primaryMode: payload.mode === "edgeless" ? "edgeless" : "page",
+        primaryMode: mode,
         title: payload.title ?? "",
       });
-      workbench.openDoc(created.id);
+      workbench.openDoc({ docId: created.id, mode });
     } else if (
       result.source === "commands" &&
       typeof payload.run === "function"
@@ -228,8 +241,8 @@ export class CMDKQuickSearchService extends Service {
         .then(() => (payload.run as () => void | Promise<void>)())
         .catch((error: unknown) => {
           notify.error({
-            title: result.id,
-            message: error instanceof Error ? error.message : String(error),
+            title: I18n.t("com.myoxus.common.operation-failed"),
+            message: UserFriendlyError.fromAny(error).message,
           });
         });
     }

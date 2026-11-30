@@ -1,0 +1,277 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+mutation generateUserAccessToken($input: GenerateAccessTokenInput!) {
+  generateUserAccessToken(input: $input) {
+    id
+    name
+    token
+    createdAt
+    expiresAt
+  }
+}
+
+query listUserAccessTokens {
+  currentUser {
+    revealedAccessTokens {
+      id
+      name
+      createdAt
+      expiresAt
+      token
+    }
+  }
+}
+
+mutation revokeUserAccessToken($id: String!) {
+  revokeUserAccessToken(id: $id)
+}
+
+mutation changeEmail($token: String!, $email: String!) {
+  changeEmail(token: $token, email: $email) {
+    id
+    email
+  }
+}
+
+mutation changePassword($token: String!, $userId: String!, $newPassword: String!) {
+  changePassword(token: $token, userId: $userId, newPassword: $newPassword)
+}
+
+mutation deleteAccount {
+  deleteAccount {
+    success
+  }
+}
+
+fragment CurrentUserProfile on UserType {
+  id
+  name
+  email
+  avatarUrl
+  emailVerified
+  features
+  preferences {
+    updatedAt
+    values {
+      locale
+      defaultDocumentLanguage
+      timezone
+      dateFormat
+      timeFormat
+      receiveInvitationEmail
+      receiveMentionEmail
+      receiveCommentEmail
+      journalFirstDayOfWeek
+      journalShowCalendarWeeks
+      colorMode
+      showLinkedDocuments
+      imageAntialiasing
+      noisyBackground
+      editorFontFamily
+      editorCustomFontFamily
+      editorFontSize
+      newDocumentMode
+      fullWidthLayout
+      openDocumentMode
+      edgelessDefaultTheme
+      telemetryEnabled
+      aiModelId
+      aiReasoningEnabled
+      documentMetadataHeaderVisibility {
+        workspaceId
+        fields {
+          field
+          visible
+        }
+      }
+    }
+    effectiveValues {
+      locale
+      defaultDocumentLanguage
+      timezone
+      dateFormat
+      timeFormat
+      receiveInvitationEmail
+      receiveMentionEmail
+      receiveCommentEmail
+      journalFirstDayOfWeek
+      journalShowCalendarWeeks
+      colorMode
+      showLinkedDocuments
+      imageAntialiasing
+      noisyBackground
+      editorFontFamily
+      editorCustomFontFamily
+      editorFontSize
+      newDocumentMode
+      fullWidthLayout
+      openDocumentMode
+      edgelessDefaultTheme
+      telemetryEnabled
+      aiModelId
+      aiReasoningEnabled
+      documentMetadataHeaderVisibility {
+        workspaceId
+        fields {
+          field
+          visible
+        }
+      }
+    }
+  }
+  quota {
+    name
+    blobLimit
+    storageQuota
+    historyPeriod
+    memberLimit
+    humanReadable {
+      name
+      blobLimit
+      storageQuota
+      historyPeriod
+      memberLimit
+    }
+  }
+  quotaUsage {
+    storageQuota
+  }
+  copilot {
+    quota {
+      limit
+      used
+    }
+  }
+}
+
+fragment PasswordLimits on PasswordLimitsType {
+  minLength
+  maxLength
+}
+
+query getCurrentUserFeatures {
+  currentUser {
+    id
+    name
+    email
+    emailVerified
+    avatarUrl
+    features
+  }
+}
+
+query getCurrentUserProfile {
+  currentUser {
+    ...CurrentUserProfile
+  }
+}
+
+query oauthProviders {
+  serverConfig {
+    oauthProviders
+  }
+}
+
+query getPageGrantedUsersList($pagination: PaginationInput!, $docId: String!, $workspaceId: String!) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      grantedUsersList(pagination: $pagination) {
+        totalCount
+        pageInfo {
+          endCursor
+          hasNextPage
+        }
+        edges {
+          node {
+            role
+            user {
+              id
+              name
+              email
+              avatarUrl
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+query getPublicUserById($id: String!) {
+  publicUserById(id: $id) {
+    id
+    avatarUrl
+    name
+  }
+}
+
+mutation grantDocUserRoles($input: GrantDocUserRolesInput!) {
+  grantDocUserRoles(input: $input)
+}
+
+mutation mentionUser($input: MentionInput!) {
+  mentionUser(input: $input)
+}
+
+mutation removeAvatar {
+  removeAvatar {
+    success
+  }
+}
+
+mutation revokeDocUserRoles($input: RevokeDocUserRoleInput!) {
+  revokeDocUserRoles(input: $input)
+}
+
+mutation sendChangeEmail($callbackUrl: String!) {
+  sendChangeEmail(callbackUrl: $callbackUrl)
+}
+
+mutation sendChangePasswordEmail($callbackUrl: String!) {
+  sendChangePasswordEmail(callbackUrl: $callbackUrl)
+}
+
+mutation sendSetPasswordEmail($callbackUrl: String!) {
+  sendSetPasswordEmail(callbackUrl: $callbackUrl)
+}
+
+mutation sendVerifyChangeEmail($token: String!, $email: String!, $callbackUrl: String!) {
+  sendVerifyChangeEmail(token: $token, email: $email, callbackUrl: $callbackUrl)
+}
+
+mutation sendVerifyEmail($callbackUrl: String!) {
+  sendVerifyEmail(callbackUrl: $callbackUrl)
+}
+
+mutation updateDocUserRole($input: UpdateDocUserRoleInput!) {
+  updateDocUserRole(input: $input)
+}
+
+mutation updateUserProfile($input: UpdateUserInput!) {
+  updateProfile(input: $input) {
+    id
+    name
+  }
+}
+
+mutation uploadAvatar($avatar: Upload!) {
+  uploadAvatar(avatar: $avatar) {
+    id
+    name
+    avatarUrl
+    email
+  }
+}
+
+mutation verifyEmail($token: String!) {
+  verifyEmail(token: $token)
+}
+
+mutation inviteByEmails($workspaceId: String!, $emails: [String!]!) {
+  inviteMembers(workspaceId: $workspaceId, emails: $emails) {
+    email
+    inviteId
+    sentSuccess
+  }
+}

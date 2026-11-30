@@ -4,10 +4,7 @@
 import { useCreateCollection } from "@myoxus/core/components/hooks/use-create-collection";
 import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
 import { CollectionList } from "@myoxus/core/components/page-list";
-import {
-  type Collection,
-  CollectionService,
-} from "@myoxus/core/modules/collection";
+import { CollectionService } from "@myoxus/core/modules/collection";
 import { GlobalContextService } from "@myoxus/core/modules/global-context";
 import {
   useIsActiveView,
@@ -19,7 +16,7 @@ import {
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { PlusIcon } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Button,
@@ -37,11 +34,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { EmptyCollectionList } from "../workspace-list-empty";
 
 type CollectionCatalogSort = "name-asc" | "name-desc";
-
-function readCollectionTitle(collection: Collection, untitled: string): string {
-  const raw = collection.name$.value?.trim();
-  return raw && raw.length > 0 ? raw : untitled;
-}
 
 /** Header for the `/collection` catalog route with primary create action. */
 export function AllCollectionHeader({
@@ -76,7 +68,21 @@ export function AllCollection() {
   const isActiveView = useIsActiveView();
   const globalContext = useService(GlobalContextService).globalContext;
   const workspace = useService(WorkspaceService).workspace;
-  const collectionMap = useLiveData(useService(CollectionService).collections$);
+  const collectionService = useService(CollectionService);
+  const collectionEntries = useLiveData(
+    useMemo(
+      () =>
+        LiveData.computed((get) =>
+          Array.from(get(collectionService.collections$).values()).map(
+            (collection) => ({
+              collection,
+              name: get(collection.name$)?.trim() ?? "",
+            }),
+          ),
+        ),
+      [collectionService],
+    ),
+  );
   const navigator = useNavigateHelper();
 
   const [query, setQuery] = useState("");
@@ -98,35 +104,32 @@ export function AllCollection() {
   );
   const createCollection = useCreateCollection(openCreatedCollection);
 
-  const allCollections = useMemo(
-    () => Array.from(collectionMap.values()),
-    [collectionMap],
-  );
-
   const untitled = i18n["Untitled"]();
   const visibleCollections = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
+    const resolveName = (entry: (typeof collectionEntries)[number]) =>
+      entry.name || untitled;
     const matched = needle
-      ? allCollections.filter((item) =>
-          readCollectionTitle(item, untitled)
-            .toLocaleLowerCase()
-            .includes(needle),
+      ? collectionEntries.filter((entry) =>
+          resolveName(entry).toLocaleLowerCase().includes(needle),
         )
-      : [...allCollections];
+      : [...collectionEntries];
 
     matched.sort((left, right) => {
-      const leftName = readCollectionTitle(left, untitled);
-      const rightName = readCollectionTitle(right, untitled);
-      const cmp = leftName.localeCompare(rightName, i18n.language, {
-        sensitivity: "base",
-      });
+      const cmp = resolveName(left).localeCompare(
+        resolveName(right),
+        i18n.language,
+        {
+          sensitivity: "base",
+        },
+      );
       if (cmp !== 0) {
         return sortOrder === "name-desc" ? -cmp : cmp;
       }
-      return left.id.localeCompare(right.id);
+      return left.collection.id.localeCompare(right.collection.id);
     });
-    return matched;
-  }, [allCollections, i18n.language, query, sortOrder, untitled]);
+    return matched.map((entry) => entry.collection);
+  }, [collectionEntries, i18n.language, query, sortOrder, untitled]);
 
   const sortOptions = useMemo(
     () => [
@@ -157,8 +160,8 @@ export function AllCollection() {
           spacious
           width="wide"
         >
-          {allCollections.length === 0 ? (
-            <EmptyCollectionList heading={null} />
+          {collectionEntries.length === 0 ? (
+            <EmptyCollectionList heading={null} showAction={false} />
           ) : (
             <>
               <ListViewToolbar

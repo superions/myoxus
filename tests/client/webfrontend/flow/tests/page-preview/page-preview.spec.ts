@@ -31,18 +31,33 @@ let docId: string | undefined;
 let originalLocale: string | null | undefined;
 
 async function displayedSvg(card: Locator) {
-  await expect(card.locator("[data-page-preview]")).toHaveAttribute(
-    "data-page-preview",
-    "ready",
-  );
-  return card
-    .locator('[data-page-preview="ready"] img')
-    .evaluate(async (image: HTMLImageElement) => {
-      await image.decode();
-      if (!image.src.startsWith("blob:"))
-        throw new Error("Expected private image blob");
-      return (await fetch(image.src)).text();
-    });
+  let svg = "";
+  await expect
+    .poll(async () => {
+      const preview = card.locator("[data-page-preview]");
+      if ((await preview.getAttribute("data-page-preview")) !== "ready") {
+        return false;
+      }
+      const img = card.locator('[data-page-preview="ready"] img');
+      const src = await img.getAttribute("src").catch(() => null);
+      if (!src) return false;
+      expect(src.startsWith("blob:")).toBe(true);
+      try {
+        svg = await img.evaluate(async (image: HTMLImageElement) => {
+          await image.decode();
+          if (!image.src.startsWith("blob:"))
+            throw new Error("Expected private image blob");
+          return (await fetch(image.src)).text();
+        });
+        return true;
+      } catch {
+        // ServerPagePreview revokes its blob URL when a concurrent edit or
+        // post-reload doc sync refreshes the card mid-read; retry cleanly.
+        return false;
+      }
+    })
+    .toBe(true);
+  return svg;
 }
 
 test.beforeAll(async ({ request }) => {
@@ -127,6 +142,9 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
   expect(stable.svg).toBe(edited);
   expect(stable.revision).not.toBeNull();
   await page.reload();
+  await waitForWorkspaceReady(page, { allDocs: true });
+  await waitForWorkspaceDocSync(page, docId);
+  const syncedAt = Date.now();
   expect(await displayedSvg(card)).toBe(edited);
   expect((await read()).revision).toBe(stable.revision);
 
@@ -176,6 +194,21 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
     await card.evaluate((element) => element.getBoundingClientRect().bottom),
   );
   expect(scroll.available).toBeGreaterThan(scroll.delta);
+  // DocSync.docState$ and DocFrontend.docState$ each apply a trailing 1s
+  // throttleTime, so ServerPagePreview's post-reload syncing->synced refresh
+  // can flush up to 2s after unthrottled waitForWorkspaceDocSync resolves.
+  // Let that trailing window settle before asserting zero visibility refetches.
+  await expect
+    .poll(async () => {
+      if (Date.now() - syncedAt < 2_100) return false;
+      return (
+        (await card
+          .locator("[data-page-preview]")
+          .getAttribute("data-page-preview")) === "ready"
+      );
+    })
+    .toBe(true);
+  await displayedSvg(card);
   network.clear();
   const mountedSrc = await card
     .locator('[data-page-preview="ready"] img')
@@ -283,7 +316,9 @@ test.afterEach(async ({ page, request }) => {
     await page.getByTestId("doc-list-operation-trash").click();
     await page.getByRole("dialog").getByTestId("confirm-modal-confirm").click();
     await expect(item).toHaveCount(0);
-    await waitForWorkspaceDocSync(page, docId);
+    // Trashing from /all only mutates workspace root metadata; after a fresh
+    // listing navigation the trashed doc itself is not opened in DocSyncPeer.
+    await waitForWorkspaceDocSync(page);
     const unavailable = await page.evaluate(
       async (url) => (await fetch(url)).status,
       `/api/workspaces/${workspaceId}/docs/${docId}/preview`,
