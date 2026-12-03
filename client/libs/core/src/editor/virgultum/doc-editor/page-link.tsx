@@ -13,7 +13,10 @@ import {
   restorePageRange,
   type PageBookmark,
 } from "./plain-page-input";
-import { EditorSelectionToolbar } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
+import {
+  EditorSelectionToolbar,
+  useSelectionToolbarControls,
+} from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import { EditorLinkEditor } from "../../view-extensions/editor-view/editor-chrome/link-editor";
 import { convertLinkToEmbedCard } from "./page-block-actions";
 import { usePageFloatingAnchor } from "./page-floating-anchor";
@@ -110,23 +113,6 @@ export default function LinkMenu({
       });
   };
   const url = normalizeUrl(a.url);
-  if (editing)
-    return (
-      <EditorLinkEditor
-        controls={{
-          editing: true,
-          url,
-          text: a.text,
-          close: dismiss,
-          setAnchor: setPosition,
-          isValidUrl,
-          confirm: (s, text) => {
-            if (isValidUrl(s.trim()))
-              apply("replace", normalizeUrl(s.trim()), text);
-          },
-        }}
-      />
-    );
   const action = (
     id: string,
     label: string,
@@ -217,16 +203,28 @@ export default function LinkMenu({
           },
         ],
   };
-  return (
-    <EditorSelectionToolbar
-      controls={{
-        getSnapshot: () => state,
-        subscribe: () => () => {},
-        setAnchor: setPosition,
-        setFloating,
-        activate: () => {},
-        dismiss,
-      }}
-    />
-  );
+  const toolbarControls = useSelectionToolbarControls(state, {
+    setAnchor: setPosition,
+    setFloating,
+    activate: () => {},
+    dismiss,
+  });
+  if (editing)
+    return (
+      <EditorLinkEditor
+        controls={{
+          editing: true,
+          url,
+          text: a.text,
+          close: dismiss,
+          setAnchor: setPosition,
+          isValidUrl,
+          confirm: (s, text) => {
+            if (isValidUrl(s.trim()))
+              apply("replace", normalizeUrl(s.trim()), text);
+          },
+        }}
+      />
+    );
+  return <EditorSelectionToolbar controls={toolbarControls} />;
 }

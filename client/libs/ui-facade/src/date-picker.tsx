@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+import "@mantine/dates/styles.css";
+import "./date-picker.css";
+import "./dayjs-init";
 import dayjs, { type Dayjs } from "dayjs";
-import localeData from "dayjs/plugin/localeData";
-import localizedFormat from "dayjs/plugin/localizedFormat";
 import {
   type ButtonHTMLAttributes,
   type ReactNode,
@@ -34,10 +35,6 @@ import { ArrowRightSmallIcon, ArrowLeftSmallIcon } from "@myoxus/icons/react";
 import { useI18n } from "@myoxus/i18n";
 import { Button, IconButton } from "./button";
 import { useModalPortalTarget } from "./modal";
-
-dayjs.extend(localeData);
-
-dayjs.extend(localizedFormat);
 
 export interface DateCell {
   date: Dayjs;

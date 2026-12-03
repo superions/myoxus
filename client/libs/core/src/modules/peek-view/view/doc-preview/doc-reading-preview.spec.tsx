@@ -12,6 +12,7 @@ import {
   WorkspaceService,
   WorkspacesService,
 } from "@myoxus/core/modules/workspace";
+import "@myoxus/core/editor/manager/store";
 import { WorkspaceImpl } from "@myoxus/core/modules/workspace/impls/workspace";
 import { toArrayBuffer } from "@myoxus/core/utils/array-buffer";
 import { LiveData } from "@myoxus/infra";

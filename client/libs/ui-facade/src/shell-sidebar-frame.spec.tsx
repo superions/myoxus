@@ -6,7 +6,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   shellPanelSizes,
   ShellSidebarPanel,
-  ShellRightPanel,
   Splitter,
   type SplitterPaneSize,
 } from "./index";
@@ -43,14 +42,14 @@ test("native Splitter handles keep both navigation states fixed and bound detail
         <Splitter.Pane defaultSize={85} min="50%">
           Main
         </Splitter.Pane>
-        <ShellRightPanel
+        <Splitter.Pane
           defaultSize={0}
           min={0}
           max={shellPanelSizes.detailMax}
           collapsible
         >
           Details
-        </ShellRightPanel>
+        </Splitter.Pane>
       </Splitter>
     </MyoxusUIProvider>
   );

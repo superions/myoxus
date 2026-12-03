@@ -1,32 +1,26 @@
 /**
- * @file settings.ts — @myoxus/infra (atom)
+ * @file settings.ts — @myoxus/infra (device settings)
  *
- * Jotai atoms for persisted device settings.
- *
- * The settings are stored under the `myoxus-device-settings` key in `localStorage`
- * via `atomWithStorage`.  On Electron, changes to auto-update settings are
- * automatically synced to the native updater API via a `jotai-effect`.
+ * `LiveData`-backed persisted device settings stored under
+ * `myoxus-device-settings` in `localStorage`. On Electron, changes to
+ * auto-update settings are synced to the native updater API.
  *
  * Account preferences deliberately do not belong here. They are persisted by
  * the server and cached by `UserPreferencesService`.
- *
- * Consumers: settings panels in `client/web` and `client/admin`;
- * `client/apps/electron-renderer` for Electron-specific sync.
  */
 
 import { DebugLogger } from "@myoxus/debug";
 import { getDesktopBridge } from "@myoxus/desktop-api-contract/bridge";
 import { setupGlobal } from "@myoxus/env/global";
-import { atom } from "jotai";
-import { atomWithStorage } from "jotai/utils";
-import { atomEffect } from "jotai-effect";
+
+import { LiveData } from "../livedata";
 
 setupGlobal();
 
 const logger = new DebugLogger("myoxus:settings");
 
 /**
- * The shape of all persisted application settings.
+ * The shape of all persisted device settings.
  *
  * Defaults are applied at initialisation time and may vary by platform
  * (e.g. `clientBorder` defaults to `true` on Electron/macOS).
@@ -59,96 +53,113 @@ export const windowFrameStyleOptions: DeviceSetting["windowFrameStyle"][] = [
 
 export const DEVICE_SETTINGS_STORAGE_KEY = "myoxus-device-settings";
 
-/**
- * Base Jotai atom backed by `localStorage`.  Do not use directly; prefer
- * the public {@link deviceSettingAtom} which exposes merge-update semantics.
- */
-const deviceSettingBaseAtom = atomWithStorage<DeviceSetting>(
-  DEVICE_SETTINGS_STORAGE_KEY,
-  {
+function getDefaultDeviceSettings(): DeviceSetting {
+  return {
     clientBorder: BUILD_CONFIG.isElectron && !environment.isWindows,
     windowFrameStyle: "frameless",
     enableBlurBackground: BUILD_CONFIG.isElectron && environment.isMacOs,
     autoCheckUpdate: true,
     autoDownloadUpdate: true,
-  },
-  undefined,
-  {
-    getOnInit: true,
-  },
-);
+  };
+}
 
-type SetStateAction<Value> = Value | ((prev: Value) => Value);
-
-// todo(@pengx17): use global state instead
-/**
- * Side-effect atom that syncs update-related settings to the Electron updater
- * API whenever they change.  Only active in the Electron build.
- *
- * @internal Consumed by {@link deviceSettingAtom}.
- */
-const deviceSettingEffect = atomEffect((get) => {
-  const settings = get(deviceSettingBaseAtom);
-  // some values in settings should be synced into electron side
-  if (BUILD_CONFIG.isElectron) {
-    logger.debug("sync settings to electron", settings);
-    // `getDesktopBridge()` throws on partial globals (test harnesses, partial
-    // preload scripts). Tolerate that here so a stale or dev-only bridge
-    // surface does not crash the atom-effect when settings are read in
-    // environments that are not the Electron renderer.
-    let bridge: ReturnType<typeof getDesktopBridge> = null;
-    try {
-      bridge = getDesktopBridge();
-    } catch (error) {
-      logger.warn("desktop bridge unavailable, skipping updater sync", error);
+function readStoredDeviceSettings(): DeviceSetting {
+  const defaults = getDefaultDeviceSettings();
+  try {
+    if (typeof localStorage === "undefined") {
+      return defaults;
     }
-    bridge?.apis.updater
-      .setConfig({
-        autoCheckUpdate: settings.autoCheckUpdate,
-        autoDownloadUpdate: settings.autoDownloadUpdate,
-      })
-      .catch((err: Error) => {
-        console.error(err);
-      });
+    const raw = localStorage.getItem(DEVICE_SETTINGS_STORAGE_KEY);
+    if (!raw) {
+      return defaults;
+    }
+    const parsed = JSON.parse(raw) as Partial<DeviceSetting> | null;
+    if (!parsed || typeof parsed !== "object") {
+      return defaults;
+    }
+    return { ...defaults, ...parsed };
+  } catch (error) {
+    logger.warn("failed to read stored device settings, using defaults", error);
+    return defaults;
   }
-});
+}
 
-/**
- * Public Jotai atom for reading and updating application settings.
- *
- * **Read**: returns the current {@link DeviceSetting} (and activates the
- * Electron sync side-effect).
- *
- * **Write**: accepts a partial update object or an updater function that
- * receives the previous settings and returns a partial update.  Changes are
- * merged (not replaced) into the stored settings.
- *
- * @example
- * ```ts
- * // Read
- * const settings = useAtomValue(deviceSettingAtom);
- *
- * // Write (partial update)
- * const setSettings = useSetAtom(deviceSettingAtom);
- * setSettings({ autoCheckUpdate: false });
- *
- * // Write (updater function)
- * setSettings(prev => ({ ...prev, clientBorder: !prev.clientBorder }));
- * ```
- */
-export const deviceSettingAtom = atom<
-  DeviceSetting,
-  [SetStateAction<Partial<DeviceSetting>>],
-  void
->(
-  (get) => {
-    get(deviceSettingEffect);
-    return get(deviceSettingBaseAtom);
-  },
-  (_get, set, apply) => {
-    set(deviceSettingBaseAtom, (prev) => {
-      const next = typeof apply === "function" ? apply(prev) : apply;
-      return { ...prev, ...next };
+function writeStoredDeviceSettings(settings: DeviceSetting): void {
+  try {
+    if (typeof localStorage === "undefined") {
+      return;
+    }
+    localStorage.setItem(DEVICE_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch (error) {
+    logger.warn("failed to persist device settings", error);
+  }
+}
+
+function syncDeviceSettingsToElectron(settings: DeviceSetting): void {
+  if (!BUILD_CONFIG.isElectron) {
+    return;
+  }
+  logger.debug("sync settings to electron", settings);
+  // `getDesktopBridge()` throws on partial globals (test harnesses, partial
+  // preload scripts). Tolerate that here so a stale or dev-only bridge
+  // surface does not crash when settings are read outside Electron renderer.
+  let bridge: ReturnType<typeof getDesktopBridge> = null;
+  try {
+    bridge = getDesktopBridge();
+  } catch (error) {
+    logger.warn("desktop bridge unavailable, skipping updater sync", error);
+  }
+  bridge?.apis?.updater
+    ?.setConfig?.({
+      autoCheckUpdate: settings.autoCheckUpdate,
+      autoDownloadUpdate: settings.autoDownloadUpdate,
+    })
+    ?.catch((err: Error) => {
+      console.error(err);
     });
-  },
+}
+
+let electronSyncedInitially = false;
+
+function ensureInitialElectronSync(settings: DeviceSetting): void {
+  if (electronSyncedInitially || !BUILD_CONFIG.isElectron) {
+    return;
+  }
+  electronSyncedInitially = true;
+  syncDeviceSettingsToElectron(settings);
+}
+
+/** Reactive `LiveData` store for persisted device settings. */
+export const deviceSetting$ = new LiveData<DeviceSetting>(
+  readStoredDeviceSettings(),
 );
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== null && event.key !== DEVICE_SETTINGS_STORAGE_KEY) {
+      return;
+    }
+    deviceSetting$.next(readStoredDeviceSettings());
+  });
+}
+
+/** Reads the current persisted device settings (triggering one-time Electron sync). */
+export function getDeviceSettings(): DeviceSetting {
+  const current = deviceSetting$.value;
+  ensureInitialElectronSync(current);
+  return current;
+}
+
+export type DeviceSettingUpdate =
+  Partial<DeviceSetting> | ((prev: DeviceSetting) => Partial<DeviceSetting>);
+
+/** Merges a partial update into persisted device settings and syncs Electron updater config. */
+export function updateDeviceSettings(apply: DeviceSettingUpdate): void {
+  const prev = deviceSetting$.value;
+  const patch = typeof apply === "function" ? apply(prev) : apply;
+  const next: DeviceSetting = { ...prev, ...patch };
+  writeStoredDeviceSettings(next);
+  deviceSetting$.next(next);
+  electronSyncedInitially = true;
+  syncDeviceSettingsToElectron(next);
+}

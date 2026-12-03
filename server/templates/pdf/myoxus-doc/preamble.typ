@@ -71,7 +71,7 @@
   set raw(theme: none)
   show heading: it => {
     let scale = if it.level == 1 { 0.8 } else if it.level == 2 { 0.7 } else { 0.6 }
-    set text(font: heading-font, size: heading-size * scale, weight: heading-font-weight,
+    set text(font: heading-font, size: myoxus-round-font-size(heading-size * scale), weight: heading-font-weight,
       style: heading-font-style, tracking: heading-tracking, fill: rgb(primary-color))
     set par(leading: heading-leading, justify: false)
     it

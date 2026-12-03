@@ -888,14 +888,6 @@ query databaseSummary($workspaceId: String!, $databaseId: ID!) {
   }
 }
 
-query database($workspaceId: String!, $databaseId: ID!) {
-  workspace(id: $workspaceId) {
-    database(databaseId: $databaseId) {
-      ...DatabaseRecord
-    }
-  }
-}
-
 query databaseSchema($workspaceId: String!, $databaseId: ID!) {
   workspace(id: $workspaceId) {
     database(databaseId: $databaseId) {
@@ -1229,12 +1221,6 @@ mutation createDatabaseFromTemplate($input: CreateDatabaseFromTemplateInput!) {
   }
 }
 
-mutation createProject($input: CreateProjectInput!) {
-  createProject(input: $input) {
-    ...DatabaseRecord
-  }
-}
-
 mutation updateDatabase($input: UpdateDatabaseInput!) {
   updateDatabase(input: $input) {
     ...DatabaseRecord
@@ -1461,12 +1447,6 @@ mutation bulkDeleteDatabaseRows($input: BulkDeleteDatabaseRowsInput!) {
 
 mutation bulkRestoreDatabaseRows($input: BulkRestoreDatabaseRowsInput!) {
   bulkRestoreDatabaseRows(input: $input) {
-    ...DatabaseBulkOperationResult
-  }
-}
-
-mutation bulkUpdateDatabaseRowPositions($input: BulkUpdateDatabaseRowPositionsInput!) {
-  bulkUpdateDatabaseRowPositions(input: $input) {
     ...DatabaseBulkOperationResult
   }
 }
@@ -1722,44 +1702,6 @@ mutation disableWorkspaceAutomation($input: DisableWorkspaceAutomationInput!) {
   }
 }
 
-fragment LegacyDatabaseMigrationPlan on LegacyDatabaseMigrationPlanObjectType {
-  databaseIds
-  blockReferences {
-    sourceDocumentId
-    blockId
-    targetDatabaseId
-    targetViewId
-    alreadyMigrated
-  }
-  fieldCount
-  rowCount
-  cellCount
-  viewCount
-  diagnostics {
-    code
-    severity
-    message
-    context
-  }
-  applyAllowed
-}
-
-query previewLegacyDatabaseMigration($input: LegacyDatabaseMigrationInput!) {
-  previewLegacyDatabaseMigration(input: $input) {
-    ...LegacyDatabaseMigrationPlan
-  }
-}
-
-mutation applyLegacyDatabaseMigration($input: LegacyDatabaseMigrationInput!) {
-  applyLegacyDatabaseMigration(input: $input) {
-    plan {
-      ...LegacyDatabaseMigrationPlan
-    }
-    createdDatabaseIds
-    migratedBlockCount
-  }
-}
-
 fragment DatabaseTaskSummary on DatabaseTaskSummary {
   workspaceId
   databaseId
@@ -1804,7 +1746,6 @@ query databaseTasks($workspaceId: String!, $input: DatabaseTasksInput!, $first: 
     }
   }
 }
-
 
 fragment DatabaseTaskCaptureResult on DatabaseTaskCaptureResult {
   requestId

@@ -157,7 +157,7 @@ describe("DatabaseInventory", () => {
     expect(callbacks.onSortChange).toHaveBeenLastCalledWith("title-asc");
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove from favourites" }),
+      screen.getByRole("button", { name: "Remove from favorites" }),
     );
     expect(callbacks.onToggleFavorite).toHaveBeenLastCalledWith("project-1");
     fireEvent.click(screen.getByTestId("database-open-project-1"));

@@ -34,6 +34,7 @@ const jumpToPageComment = vi.hoisted(() => vi.fn());
 const jumpToPageBlock = vi.hoisted(() => vi.fn());
 const jumpToDatabaseRow = vi.hoisted(() => vi.fn());
 const jumpToPage = vi.hoisted(() => vi.fn());
+const jumpToWorkspaceSettings = vi.hoisted(() => vi.fn());
 const readNotification = vi.hoisted(() => vi.fn(async () => undefined));
 const acceptInvite = vi.hoisted(() => vi.fn(async () => true));
 const waitForRevalidation = vi.hoisted(() => vi.fn(async () => undefined));
@@ -74,7 +75,9 @@ const feed = {
   dispose: vi.fn(),
 };
 const notificationService = {
-  createFeed: vi.fn(() => feed),
+  createFeed: vi.fn(
+    (_options?: { includeRead?: boolean; types?: NotificationType[] }) => feed,
+  ),
   documentTargetExists: vi.fn(async () => true),
 };
 const workspaceListService = {
@@ -138,6 +141,7 @@ vi.mock("../hooks/use-navigate-helper", () => ({
     jumpToPage,
     jumpToPageComment,
     jumpToPageBlock,
+    jumpToWorkspaceSettings,
   }),
 }));
 
@@ -849,5 +853,181 @@ describe("FIX-A2 notification parity and preview panel contract", () => {
       '[data-myoxus-ui-role="notification-panel-entity"][data-inactive="true"]',
     );
     expect(inactiveEntities.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("Access-change, shared-document, and general notifications", () => {
+  afterEach(() => {
+    feed.notifications$.value = [notification];
+    vi.clearAllMocks();
+  });
+
+  test("renders DocumentShared notifications and opens the shared document", async () => {
+    feed.notifications$.value = [
+      {
+        ...notification,
+        type: NotificationType.DocumentShared,
+        body: {
+          workspaceId: "ws-shared",
+          docId: "doc-shared-1",
+          workspace: { id: "ws-shared", name: "Engineering" },
+          createdByUser: { name: "Ada" },
+        },
+      } as unknown as Notification,
+    ];
+
+    render(
+      <MyoxusUIProvider>
+        <NotificationList />
+      </MyoxusUIProvider>,
+    );
+
+    const row = screen.getByText(/shared a document with you in/i);
+    expect(row.textContent).toContain("Ada");
+    expect(row.textContent).toContain("Engineering");
+
+    fireEvent.click(row);
+    await waitFor(() => {
+      expect(jumpToPageBlock).toHaveBeenCalledWith(
+        "ws-shared",
+        "doc-shared-1",
+        "page",
+        undefined,
+        undefined,
+      );
+      expect(readNotification).toHaveBeenCalledWith("notification-1");
+    });
+  });
+
+  test("renders MemberRemoved notifications without unsafe workspace navigation", () => {
+    feed.notifications$.value = [
+      {
+        ...notification,
+        type: NotificationType.MemberRemoved,
+        body: {
+          workspaceId: "ws-removed",
+          workspace: { id: "ws-removed", name: "Archive Space" },
+        },
+      } as unknown as Notification,
+    ];
+
+    render(
+      <MyoxusUIProvider>
+        <NotificationList />
+      </MyoxusUIProvider>,
+    );
+
+    const message = screen.getByText(/You were removed from/i);
+    expect(message.textContent).toContain("Archive Space");
+    fireEvent.click(message);
+    expect(jumpToPage).not.toHaveBeenCalled();
+    expect(jumpToWorkspaceSettings).not.toHaveBeenCalled();
+  });
+
+  test("renders RoleChanged notifications with localized role and links to workspace members", async () => {
+    feed.notifications$.value = [
+      {
+        ...notification,
+        type: NotificationType.RoleChanged,
+        body: {
+          workspaceId: "ws-role",
+          workspace: { id: "ws-role", name: "Product" },
+          role: "Admin",
+        },
+      } as unknown as Notification,
+    ];
+
+    render(
+      <MyoxusUIProvider>
+        <NotificationList />
+      </MyoxusUIProvider>,
+    );
+
+    const message = screen.getByText(/was changed to Admin/i);
+    expect(message.textContent).toContain("Product");
+    fireEvent.click(message);
+    await waitFor(() => {
+      expect(jumpToWorkspaceSettings).toHaveBeenCalledWith(
+        "ws-role",
+        "workspace:members",
+      );
+      expect(readNotification).toHaveBeenCalledWith("notification-1");
+    });
+  });
+
+  test("renders structured General and member_added notifications cleanly", async () => {
+    feed.notifications$.value = [
+      {
+        ...notification,
+        id: "gen-1",
+        type: NotificationType.General,
+        body: {
+          action: "admin_added",
+          notificationType: "member_added",
+          workspaceId: "ws-added",
+          workspace: { id: "ws-added", name: "Operations" },
+          createdByUser: { name: "Grace" },
+        },
+      } as unknown as Notification,
+      {
+        ...notification,
+        id: "gen-2",
+        type: NotificationType.General,
+        body: {
+          title: "Scheduled maintenance",
+          message: "Brief restart at 02:00 UTC.",
+        },
+      } as unknown as Notification,
+    ];
+
+    render(
+      <MyoxusUIProvider>
+        <NotificationList />
+      </MyoxusUIProvider>,
+    );
+
+    const addedMessage = screen.getByText(/added you to/i);
+    expect(addedMessage.textContent).toContain("Grace");
+    expect(addedMessage.textContent).toContain("Operations");
+    expect(screen.getByText(/Scheduled maintenance/)).not.toBeNull();
+    expect(screen.getByText(/Brief restart at 02:00 UTC/)).not.toBeNull();
+    expect(screen.queryByText("Unsupported message")).toBeNull();
+
+    fireEvent.click(addedMessage);
+    await waitFor(() => {
+      expect(jumpToPage).toHaveBeenCalledWith("ws-added", "home");
+      expect(readNotification).toHaveBeenCalledWith("gen-1");
+    });
+  });
+
+  test("DashboardNotificationSection requests full Activity and Reminders feed types", () => {
+    render(
+      <MyoxusUIProvider>
+        <DashboardNotificationSection kind="activity" onOpenInbox={vi.fn()} />
+        <DashboardNotificationSection kind="reminders" onOpenInbox={vi.fn()} />
+      </MyoxusUIProvider>,
+    );
+
+    const activityCall = notificationService.createFeed.mock.calls.find(
+      ([opts]) => opts?.includeRead === false,
+    )?.[0];
+    const remindersCall = notificationService.createFeed.mock.calls.find(
+      ([opts]) => opts?.includeRead === true,
+    )?.[0];
+
+    expect(activityCall?.types).toEqual(
+      expect.arrayContaining([
+        NotificationType.Comment,
+        NotificationType.CommentReply,
+        NotificationType.WorkspaceContentMoved,
+        NotificationType.DocumentShared,
+      ]),
+    );
+    expect(remindersCall?.types).toEqual(
+      expect.arrayContaining([
+        NotificationType.DatabaseRowReminder,
+        NotificationType.CalendarReminder,
+      ]),
+    );
   });
 });

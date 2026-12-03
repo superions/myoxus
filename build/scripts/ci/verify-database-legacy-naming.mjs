@@ -137,7 +137,7 @@ const allowedStorageSnakeSymbols = new Map([
     ]),
   ],
   [
-    "server/crates/infrastructure/src/doc/mod.rs",
+    "server/crates/infrastructure/src/doc/lifecycle.rs",
     new Set(["workspace_database", "workspace_database_rows"]),
   ],
   [
@@ -440,6 +440,10 @@ const allowedStorageSnakeSymbols = new Map([
   // module. Keep this boundary explicit without admitting new product names.
   ["server/crates/api/src/bin/server.rs", new Set(["workspace_database"])],
   [
+    "server/crates/api/src/runtime/workers/notification.rs",
+    new Set(["workspace_database"]),
+  ],
+  [
     "server/crates/infrastructure/src/workspace/mod.rs",
     new Set(["workspace_database"]),
   ],
@@ -523,7 +527,27 @@ const allowedStorageSnakeSymbols = new Map([
     ]),
   ],
   [
-    "server/crates/infrastructure/src/workspace_content_operation.rs",
+    "server/crates/infrastructure/src/workspace_content_operation/copy_publication.rs",
+    new Set(["workspace_database"]),
+  ],
+  [
+    "server/crates/infrastructure/src/workspace_content_operation/extract.rs",
+    new Set(["workspace_database"]),
+  ],
+  [
+    "server/crates/infrastructure/src/workspace_content_operation/graph_source.rs",
+    new Set([
+      "workspace_database",
+      "workspace_database_cell_values",
+      "workspace_database_fields",
+      "workspace_database_row_templates",
+      "workspace_database_rows",
+      "workspace_database_views",
+      "workspace_databases",
+    ]),
+  ],
+  [
+    "server/crates/infrastructure/src/workspace_content_operation/move_publication.rs",
     new Set([
       "workspace_database",
       "workspace_database_cell_values",
@@ -534,6 +558,10 @@ const allowedStorageSnakeSymbols = new Map([
       "workspace_database_views",
       "workspace_databases",
     ]),
+  ],
+  [
+    "server/crates/infrastructure/src/workspace_content_operation/redirect.rs",
+    new Set(["workspace_databases"]),
   ],
 ]);
 

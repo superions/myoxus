@@ -31,7 +31,7 @@ describe("workspace profile contracts", () => {
       "client/libs/core/src/modules/workspace/metadata.ts",
     );
     const workspacesQuery = readRepoFile(
-      "client/libs/graphql/src/graphql/get-workspaces.gql",
+      "client/libs/graphql/src/graphql/operations/mobile-ios.gql",
     );
     const cloud = readRepoFile(
       "client/libs/core/src/modules/workspace-engine/impls/cloud.ts",

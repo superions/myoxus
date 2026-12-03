@@ -520,11 +520,11 @@ describe("Facade Input", () => {
         ".mantine-Input-section[data-position='left']",
       ),
     ).toBeNull();
-    expect(screen.getByTestId("search-hotkey")).toBeTruthy();
+    expect(screen.getByTestId("search-hotkey")).toBeInstanceOf(HTMLElement);
     expect(
       screen.getByRole("button", {
         name: /Clear search|com\.myoxus\.database\.view\.clear-search/,
       }),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLButtonElement);
   });
 });

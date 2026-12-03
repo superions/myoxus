@@ -145,12 +145,6 @@ mutation applyTemplateManualUpdate(
   }
 }
 
-mutation removeTemplateAssignment($assignmentId: ID!) {
-  admin {
-    removeTemplateAssignment(policyId: $assignmentId)
-  }
-}
-
 mutation triggerReconcile($workspaceId: String!) {
   admin {
     triggerReconcile(workspaceId: $workspaceId)
@@ -196,24 +190,6 @@ mutation setTemplateDefaultPolicy(
         templateId: $templateId
         applyToNewWorkspaces: $applyToNewWorkspaces
         selectionMode: $selectionMode
-        provisioningMode: $provisioningMode
-      }
-    )
-  }
-}
-
-mutation setWorkspaceTemplateOverride(
-  $workspaceId: String!
-  $templateId: String!
-  $isEnabled: Boolean!
-  $provisioningMode: ProvisioningModeType
-) {
-  admin {
-    setWorkspaceTemplateOverride(
-      input: {
-        workspaceId: $workspaceId
-        templateId: $templateId
-        isEnabled: $isEnabled
         provisioningMode: $provisioningMode
       }
     )

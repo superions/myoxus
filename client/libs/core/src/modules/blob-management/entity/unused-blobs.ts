@@ -9,7 +9,6 @@ import {
   onStart,
 } from "@myoxus/infra";
 import type { ListedBlobRecord } from "@myoxus/storage";
-import { fileTypeFromBuffer } from "file-type";
 import { switchMap, tap } from "rxjs";
 
 import type { DocsSearchService } from "../../docs-search";
@@ -219,6 +218,7 @@ export class UnusedBlobs extends Entity {
       return null;
     }
 
+    const { fileTypeFromBuffer } = await import("file-type");
     const fileType = await fileTypeFromBuffer(await blob.arrayBuffer());
 
     if (abortSignal?.aborted) {

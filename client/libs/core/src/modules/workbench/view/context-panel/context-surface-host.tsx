@@ -15,6 +15,7 @@ import {
   type DNDData,
   DragHandle,
   DropIndicator,
+  Flex,
   Group,
   IconButton,
   Menu,
@@ -115,6 +116,7 @@ function WorkbenchToolCard({
   const [keyboardOrigin, setKeyboardOrigin] = useState(index);
   const [announcement, setAnnouncement] = useState("");
   const [reorderMenuOpen, setReorderMenuOpen] = useState(false);
+  const [headerActive, setHeaderActive] = useState(false);
   const { dragRef, dragHandleRef, dragging } = useDraggable<ToolDndData>(
     () => ({
       data: { type: "workbench-tool", toolId: surface.id },
@@ -211,14 +213,18 @@ function WorkbenchToolCard({
     }
   }, [lastVisible, surface.id, view]);
 
+  const boundedExpanded = Boolean(surface.boundedBody && !collapsed);
+  const boundedMaxHeight = "calc(100cqh - var(--mantine-spacing-xs) * 2)";
+  const showDragHandle =
+    headerActive || dragging || keyboardDragging || reorderMenuOpen;
+
   return (
-    <Box
+    <Flex
       ref={cardRef}
-      display="flex"
-      style={{
-        flexDirection: "column",
-        flex: surface.boundedBody && !collapsed ? "1 0 auto" : "0 0 auto",
-      }}
+      direction="column"
+      flex={boundedExpanded ? "1 0 auto" : "0 0 auto"}
+      mah={boundedExpanded ? boundedMaxHeight : undefined}
+      mih={boundedExpanded ? 0 : undefined}
       data-myoxus-ui-role="workbench-tool-dnd-target"
     >
       <Card
@@ -226,8 +232,10 @@ function WorkbenchToolCard({
         withBorder
         display="flex"
         flexDirection="column"
+        fullHeight
+        maxHeight={boundedExpanded ? boundedMaxHeight : undefined}
         minHeight={0}
-        style={{ flex: "1 1 auto" }}
+        overflow={boundedExpanded ? "hidden" : undefined}
         data-dragging={dragging || undefined}
         data-testid={`context-surface-${surface.id}`}
         data-myoxus-ui-role="workbench-tool-card"
@@ -237,39 +245,51 @@ function WorkbenchToolCard({
           gap="xs"
           justify="space-between"
           wrap="nowrap"
-          style={{ flexShrink: 0 }}
+          flex="0 0 auto"
+          onPointerEnter={() => setHeaderActive(true)}
+          onPointerLeave={() => setHeaderActive(false)}
+          onFocusCapture={() => setHeaderActive(true)}
+          onBlurCapture={(event) => {
+            if (
+              !event.currentTarget.contains(event.relatedTarget as Node | null)
+            ) {
+              setHeaderActive(false);
+            }
+          }}
         >
           <Group gap="xs" wrap="nowrap">
-            <Menu
-              rootOptions={{
-                open: reorderMenuOpen,
-                onOpenChange: setReorderMenuOpen,
-              }}
-              items={
-                <>
-                  <MenuItem
-                    disabled={index === 0}
-                    onSelect={() => view.moveTool(surface.id, index - 1)}
-                  >
-                    {t["com.myoxus.keyboardShortcuts.moveUp"]()}
-                  </MenuItem>
-                  <MenuItem
-                    disabled={index === layout.visibleToolIds.length - 1}
-                    onSelect={() => view.moveTool(surface.id, index + 1)}
-                  >
-                    {t["com.myoxus.keyboardShortcuts.moveDown"]()}
-                  </MenuItem>
-                </>
-              }
-            >
-              <DragHandle
-                ref={dragHandleRef}
-                dragging={dragging}
-                aria-label={`${t["com.myoxus.workspace-pages.move.confirm"]()} ${surface.label}`}
-                aria-pressed={keyboardDragging}
-                onKeyDown={handleKeyboardReorder}
-              />
-            </Menu>
+            <Box opacity={showDragHandle ? 1 : 0.25}>
+              <Menu
+                rootOptions={{
+                  open: reorderMenuOpen,
+                  onOpenChange: setReorderMenuOpen,
+                }}
+                items={
+                  <>
+                    <MenuItem
+                      disabled={index === 0}
+                      onSelect={() => view.moveTool(surface.id, index - 1)}
+                    >
+                      {t["com.myoxus.keyboardShortcuts.moveUp"]()}
+                    </MenuItem>
+                    <MenuItem
+                      disabled={index === layout.visibleToolIds.length - 1}
+                      onSelect={() => view.moveTool(surface.id, index + 1)}
+                    >
+                      {t["com.myoxus.keyboardShortcuts.moveDown"]()}
+                    </MenuItem>
+                  </>
+                }
+              >
+                <DragHandle
+                  ref={dragHandleRef}
+                  dragging={dragging}
+                  aria-label={`${t["com.myoxus.workspace-pages.move.confirm"]()} ${surface.label}`}
+                  aria-pressed={keyboardDragging}
+                  onKeyDown={handleKeyboardReorder}
+                />
+              </Menu>
+            </Box>
             <ViewContextSurfaceIconTarget
               viewId={viewId}
               surfaceId={surface.id}
@@ -326,6 +346,6 @@ function WorkbenchToolCard({
         )}
         <VisuallyHidden aria-live="polite">{announcement}</VisuallyHidden>
       </Card>
-    </Box>
+    </Flex>
   );
 }

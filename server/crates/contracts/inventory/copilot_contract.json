@@ -61,10 +61,6 @@
       "operation_type": "mutation"
     },
     {
-      "operation_name": "queueWorkspaceEmbedding",
-      "operation_type": "mutation"
-    },
-    {
       "operation_name": "removeContextBlob",
       "operation_type": "mutation"
     },
@@ -101,10 +97,6 @@
       "operation_type": "mutation"
     },
     {
-      "operation_name": "copilotQuota",
-      "operation_type": "query"
-    },
-    {
       "operation_name": "getAllWorkspaceEmbeddingIgnoredDocs",
       "operation_type": "query"
     },
@@ -113,23 +105,11 @@
       "operation_type": "query"
     },
     {
-      "operation_name": "getCopilotDocSessions",
-      "operation_type": "query"
-    },
-    {
       "operation_name": "getCopilotHistories",
       "operation_type": "query"
     },
     {
       "operation_name": "getCopilotHistoryIds",
-      "operation_type": "query"
-    },
-    {
-      "operation_name": "getCopilotLatestDocSession",
-      "operation_type": "query"
-    },
-    {
-      "operation_name": "getCopilotPinnedSessions",
       "operation_type": "query"
     },
     {
@@ -145,19 +125,11 @@
       "operation_type": "query"
     },
     {
-      "operation_name": "getCopilotWorkspaceSessions",
-      "operation_type": "query"
-    },
-    {
       "operation_name": "getPromptModels",
       "operation_type": "query"
     },
     {
       "operation_name": "getWorkspaceEmbeddingFiles",
-      "operation_type": "query"
-    },
-    {
-      "operation_name": "getWorkspaceEmbeddingIgnoredDocs",
       "operation_type": "query"
     },
     {
@@ -174,14 +146,6 @@
     },
     {
       "operation_name": "matchContext",
-      "operation_type": "query"
-    },
-    {
-      "operation_name": "matchFiles",
-      "operation_type": "query"
-    },
-    {
-      "operation_name": "matchWorkspaceDocs",
       "operation_type": "query"
     }
   ],

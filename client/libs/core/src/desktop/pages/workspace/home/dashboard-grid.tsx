@@ -69,7 +69,12 @@ export function DashboardGrid({
   ) => void;
 }) {
   return (
-    <Grid columns={12} grow data-myoxus-ui-role="workspace-home-grid">
+    <Grid
+      align="stretch"
+      columns={12}
+      grow
+      data-myoxus-ui-role="workspace-home-grid"
+    >
       {layout.orderedDashletIds.map((dashletId, index) => (
         <DashboardGridItem
           dashletId={dashletId}
@@ -359,6 +364,7 @@ function DashboardGridItem({
     <Grid.Col span={{ base: 12, md: span }}>
       <Box
         ref={itemRef}
+        h="100%"
         data-dragging={dragging || undefined}
         data-myoxus-ui-role="workspace-home-dashlet"
         data-dashlet-id={dashletId}

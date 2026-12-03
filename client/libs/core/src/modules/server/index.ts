@@ -31,6 +31,7 @@ export {
   type UserPreferenceValues,
   type WorkspaceDashboardDashletId,
   type WorkspaceDashboardDashletSize,
+  type WorkspaceDashboardFavoritesSort,
   type WorkspaceDashboardLayout,
   type WorkspaceDashboardLayoutsProjection,
 } from "./services/user-preferences";

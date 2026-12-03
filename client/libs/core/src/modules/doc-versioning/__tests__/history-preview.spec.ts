@@ -17,6 +17,7 @@ import { Doc as YDoc, encodeStateAsUpdate } from "yjs";
 import { Text } from "@virgultum/editor/store";
 import type { RootBlockModel } from "@virgultum/editor/model";
 import type { DocumentVersion } from "@myoxus/core/modules/doc-versioning/types";
+import "@myoxus/core/editor/manager/store";
 import { WorkspaceImpl } from "@myoxus/core/modules/workspace/impls/workspace";
 import { FetchService, GraphQLService } from "@myoxus/core/modules/server";
 import {

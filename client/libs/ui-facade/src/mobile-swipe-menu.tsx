@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+import "./mobile-swipe-menu.css";
 import { type PropsWithChildren, type HTMLAttributes, forwardRef } from "react";
 import { Box } from "@mantine/core";
 import { joinClassName } from "./helpers/class-name";

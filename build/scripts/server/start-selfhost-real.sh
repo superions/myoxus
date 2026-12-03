@@ -76,6 +76,13 @@ echo "[INFO] api:      http://${PUBLIC_HOST}:${MYOXUS_PUBLIC_PORT}"
 cd "$ROOT_DIR"
 docker compose -f "$COMPOSE_FILE" build api
 MYOXUS_TEMPLATE_VALIDATOR_IMAGE="${MYOXUS_API_IMAGE:-myoxus-api:local}" prepare_myoxus_templates
+# Remove only an orphaned legacy `redis` service container from this compose project
+# so the renamed `valkey` service can bind its port cleanly without touching optional profiles.
+COMPOSE_PROJECT="${COMPOSE_PROJECT_NAME:-$(basename "$ROOT_DIR")}"
+legacy_redis_ids="$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" --filter "label=com.docker.compose.service=redis" 2>/dev/null || true)"
+if [[ -n "$legacy_redis_ids" ]]; then
+  docker rm -f $legacy_redis_ids >/dev/null 2>&1 || true
+fi
 docker compose -f "$COMPOSE_FILE" up -d --no-build
 
 for i in $(seq 1 90); do

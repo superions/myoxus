@@ -10,9 +10,7 @@ import {
   EmailIcon,
   GithubIcon,
 } from "@myoxus/icons/react";
-import { useLiveData, useServices } from "@myoxus/infra";
-import { useAtom } from "jotai";
-import { atomWithStorage } from "jotai/utils";
+import { LiveData, useLiveData, useServices } from "@myoxus/infra";
 import { type ChangeEvent, Suspense, useCallback, useState } from "react";
 
 import {
@@ -38,10 +36,39 @@ const DEFAULT_FEEDBACK_URLS: Record<
   github: `${BUILD_CONFIG.githubUrl}/issues`,
 };
 
-const experimentalDisclaimerAtom = atomWithStorage(
-  "myoxus:experimental-features-disclaimer",
-  false,
+const EXPERIMENTAL_DISCLAIMER_STORAGE_KEY =
+  "myoxus:experimental-features-disclaimer";
+
+function readExperimentalDisclaimer(): boolean {
+  try {
+    return (
+      typeof localStorage !== "undefined" &&
+      JSON.parse(
+        localStorage.getItem(EXPERIMENTAL_DISCLAIMER_STORAGE_KEY) ?? "false",
+      ) === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+const experimentalDisclaimer$ = new LiveData<boolean>(
+  readExperimentalDisclaimer(),
 );
+
+function setExperimentalDisclaimer(accepted: boolean) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(
+        EXPERIMENTAL_DISCLAIMER_STORAGE_KEY,
+        JSON.stringify(accepted),
+      );
+    }
+  } catch {
+    // Ignore storage write failures (private browsing / quota).
+  }
+  experimentalDisclaimer$.next(accepted);
+}
 
 const FeedbackChannelIcon = ({ type }: { type: Flag["feedbackType"] }) => {
   if (type === "email") {
@@ -230,10 +257,10 @@ const ExperimentalFlagsList = () => {
 };
 
 export const ExperimentalFeatures = () => {
-  const [accepted, setAccepted] = useAtom(experimentalDisclaimerAtom);
+  const accepted = useLiveData(experimentalDisclaimer$);
   const handleAccept = useAsyncCallback(async () => {
-    setAccepted(true);
-  }, [setAccepted]);
+    setExperimentalDisclaimer(true);
+  }, []);
 
   if (!accepted) {
     return <ExperimentalDisclaimerGate onAccept={handleAccept} />;

@@ -33,6 +33,7 @@ import {
   DocumentEditorBlankGap,
   PageContentRail,
   IconButton,
+  Stack,
   notify,
 } from "@myoxus/ui-facade";
 import { useI18n } from "@myoxus/i18n";
@@ -853,7 +854,7 @@ export function VirgultumPageEditor(props: PageViewProps) {
             onConfigureWorkspaceDefaults={onConfigureWorkspaceDocumentSettings}
             onOpenGlobalPolicy={onOpenGlobalDocumentPolicy}
           >
-            <DocumentMetadataSummary />
+            <DocumentMetadataSummary contained />
           </DocumentMetadataProvider>
         )
       }
@@ -1589,50 +1590,64 @@ function PageView({
         {!contentOnly && journalDate && (
           <VirgultumEditorJournalDocTitleUI date={journalDate} />
         )}
-        {!contentOnly && !journalDate && (
-          <DocumentTitleRow data-testid="doc-title-row">
-            {editor && <DocIconPicker docId={page.id} readonly={readonly} />}
-            <TextField
-              line={title}
-              snapshotTitle={!editor}
-              title={t.Title()}
-              readonly={readonly}
-              composing={composing}
-              onContextMenu={(event) => {
-                if (readonly || page.readonly) return;
-                if (!templateList?.isTemplate$(page.id).value) return;
-                event.preventDefault();
-                const range = root.current ? readPageRange(root.current) : null;
-                const anchor =
-                  range &&
-                  range.anchor.id === title.model.id &&
-                  range.focus.id === title.model.id
-                    ? {
-                        blockId: title.model.id,
-                        from: Math.min(range.anchor.offset, range.focus.offset),
-                        to: Math.max(range.anchor.offset, range.focus.offset),
-                      }
-                    : {
-                        blockId: title.model.id,
-                        from: title.text.length,
-                        to: title.text.length,
-                      };
-                openTemplateVariablePicker({
-                  i18n: editorI18n,
-                  templateSource: true,
-                  canWrite: () => !props.current.readonly && !page.readonly,
-                  insert: (token) => {
-                    controller.current?.insertTemplateToken(token, anchor);
-                    repaint();
-                  },
-                  onClose: () => controller.current?.restore(),
-                });
-              }}
-            />
-          </DocumentTitleRow>
-        )}
-        {metadata}
-        <PageContentRail width="editor">{bodyStage}</PageContentRail>
+        <PageContentRail width="editor">
+          <Stack>
+            {!contentOnly && !journalDate && (
+              <DocumentTitleRow data-testid="doc-title-row">
+                {editor && (
+                  <DocIconPicker docId={page.id} readonly={readonly} />
+                )}
+                <TextField
+                  line={title}
+                  snapshotTitle={!editor}
+                  title={t.Title()}
+                  readonly={readonly}
+                  composing={composing}
+                  onContextMenu={(event) => {
+                    if (readonly || page.readonly) return;
+                    if (!templateList?.isTemplate$(page.id).value) return;
+                    event.preventDefault();
+                    const range = root.current
+                      ? readPageRange(root.current)
+                      : null;
+                    const anchor =
+                      range &&
+                      range.anchor.id === title.model.id &&
+                      range.focus.id === title.model.id
+                        ? {
+                            blockId: title.model.id,
+                            from: Math.min(
+                              range.anchor.offset,
+                              range.focus.offset,
+                            ),
+                            to: Math.max(
+                              range.anchor.offset,
+                              range.focus.offset,
+                            ),
+                          }
+                        : {
+                            blockId: title.model.id,
+                            from: title.text.length,
+                            to: title.text.length,
+                          };
+                    openTemplateVariablePicker({
+                      i18n: editorI18n,
+                      templateSource: true,
+                      canWrite: () => !props.current.readonly && !page.readonly,
+                      insert: (token) => {
+                        controller.current?.insertTemplateToken(token, anchor);
+                        repaint();
+                      },
+                      onClose: () => controller.current?.restore(),
+                    });
+                  }}
+                />
+              </DocumentTitleRow>
+            )}
+            {metadata}
+            {bodyStage}
+          </Stack>
+        </PageContentRail>
         {!contentOnly && (
           <DocumentEditorBlankGap
             data-testid="page-editor-blank"

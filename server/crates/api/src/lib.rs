@@ -41,6 +41,7 @@ pub mod pdf_export_cleanup;
 pub mod preview;
 pub mod registered_workers;
 pub mod request_id;
+pub mod runtime;
 pub mod search;
 pub mod startup_checks;
 pub mod state;

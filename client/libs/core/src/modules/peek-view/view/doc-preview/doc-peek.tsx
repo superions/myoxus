@@ -5,7 +5,8 @@ import { NavigateContext } from "@myoxus/core/components/hooks/use-navigate-help
 import { MyoxusErrorBoundary } from "@myoxus/core/components/myoxus/myoxus-error-boundary";
 import { PageDetailEditor } from "@myoxus/core/components/page-detail-editor";
 import { PageNotFound } from "@myoxus/core/desktop/pages/404";
-import { type AIChatParams, AIProvider } from "@myoxus/core/editor/ai/engine";
+import { AIProvider } from "@myoxus/core/editor/ai/engine/runtime";
+import type { AIChatParams } from "@myoxus/core/editor/ai/engine/types";
 import { EditorOutlineViewer } from "@myoxus/core/editor/outline-viewer/editor-outline-viewer";
 import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-editor";
 import { DebugLogger } from "@myoxus/debug";

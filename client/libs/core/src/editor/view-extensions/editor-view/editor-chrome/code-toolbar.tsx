@@ -38,9 +38,8 @@ const CODE_HEADER_STYLES = `
   font-family: var(--mantine-font-family);
   font-size: var(--mantine-font-size-xs);
   line-height: var(--mantine-line-height-xs);
-  height: 36px;
-  min-height: 36px;
-  padding: 0 8px 0 10px;
+  min-height: 2.25rem;
+  padding: 0 var(--mantine-spacing-xs);
   background: var(--myoxus-background-secondary-color);
   border-bottom: 1px solid var(--myoxus-border-color);
   border-start-start-radius: calc(var(--mantine-radius-lg) - 1px);
@@ -53,7 +52,7 @@ const CODE_HEADER_STYLES = `
   border: 1px solid var(--myoxus-border-color);
   border-radius: var(--mantine-radius-md);
   box-shadow: var(--mantine-shadow-md);
-  padding: 0 8px;
+  padding: 0 var(--mantine-spacing-xs);
 }
 
 [data-myoxus-ui-role="code-block-header"] [data-code-lang-select="true"] {
@@ -92,6 +91,10 @@ const CODE_HEADER_STYLES = `
   .mantine-SegmentedControl-indicator {
   background: var(--myoxus-background-primary-color);
   box-shadow: var(--mantine-shadow-xs);
+}
+
+[data-myoxus-ui-role="code-block-header"] [data-code-copy-button="true"] {
+  color: var(--myoxus-text-secondary-color) !important;
 }
 
 [data-myoxus-ui-role="code-block-header"] [data-code-copy-button="true"]:hover {
@@ -151,16 +154,6 @@ function CodeHeaderCopyButton({ action }: { action: SelectionAction }) {
           <CopyIcon width={15} height={15} />
         )
       }
-      style={{
-        height: "28px",
-        minHeight: "28px",
-        paddingInline: "8px",
-        fontSize: "var(--mantine-font-size-xs)",
-        fontWeight: 500,
-        color: copied
-          ? "var(--myoxus-success-color)"
-          : "var(--myoxus-text-secondary-color)",
-      }}
       onPointerDown={preserveEditorCommandFocus}
       onClick={(event) => {
         action.run?.(event.currentTarget, event.nativeEvent);
@@ -288,13 +281,8 @@ export function EditorCodeToolbar({
             rightSectionWidth={state.readonly ? 0 : 22}
             styles={{
               input: {
-                height: "28px",
-                minHeight: "28px",
-                minWidth: "72px",
-                paddingInlineStart: "26px",
-                paddingInlineEnd: state.readonly ? "8px" : "22px",
+                minWidth: "4.5rem",
                 fontSize: "var(--mantine-font-size-xs)",
-                lineHeight: "28px",
                 fontWeight: 500,
                 background: "transparent",
                 border: 0,
@@ -386,10 +374,7 @@ export function EditorCodeToolbar({
             <CodeHeaderAction key={action.id} action={action} />
           ))}
           {copyAction || otherPrimary.length > 0 ? (
-            <Divider
-              orientation="vertical"
-              style={{ height: "16px", alignSelf: "center" }}
-            />
+            <Divider orientation="vertical" />
           ) : null}
           <Menu
             noPortal

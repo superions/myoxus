@@ -460,7 +460,18 @@ export function createHTMLTargetConfig(
             mangle: { keep_classnames: true },
           },
         }),
-        new rspack.LightningCssMinimizerRspackPlugin(),
+        new rspack.LightningCssMinimizerRspackPlugin({
+          minimizerOptions: {
+            // Aligned with the ES2022 desktop browser target: native CSS logical
+            // properties and `:dir()` support avoid legacy `:lang(...)` RTL polyfills.
+            targets: [
+              "chrome >= 120",
+              "edge >= 120",
+              "firefox >= 121",
+              "safari >= 17",
+            ],
+          },
+        }),
       ],
       removeEmptyChunks: true,
       providedExports: true,

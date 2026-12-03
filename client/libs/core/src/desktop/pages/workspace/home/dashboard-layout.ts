@@ -3,21 +3,24 @@
 import type {
   WorkspaceDashboardDashletId,
   WorkspaceDashboardDashletSize,
+  WorkspaceDashboardFavoritesSort,
   WorkspaceDashboardLayout,
 } from "@myoxus/core/modules/server";
 
 export const DASHBOARD_DASHLET_IDS = [
   "today",
   "tasks",
+  "favorites",
+  "recently-edited",
   "new-documents",
   "reminders",
-  "recently-edited",
   "activity",
 ] as const satisfies readonly WorkspaceDashboardDashletId[];
 
 export const DASHBOARD_DEFAULT_SIZES = {
   today: "wide",
   tasks: "standard",
+  favorites: "standard",
   "new-documents": "standard",
   reminders: "standard",
   "recently-edited": "standard",
@@ -28,9 +31,13 @@ export const DASHBOARD_DEFAULT_SIZES = {
 >;
 
 export const DASHBOARD_COMPACT_DASHLET_IDS = [
+  "favorites",
   "new-documents",
   "recently-edited",
 ] as const satisfies readonly WorkspaceDashboardDashletId[];
+
+export const DASHBOARD_DEFAULT_FAVORITES_SORT: WorkspaceDashboardFavoritesSort =
+  "newest";
 
 export const DASHBOARD_DOCUMENT_LIMITS = {
   compact: 3,
@@ -43,21 +50,27 @@ export interface ResolvedWorkspaceDashboardLayout {
   readonly dashletSizes: Readonly<
     Record<WorkspaceDashboardDashletId, WorkspaceDashboardDashletSize>
   >;
+  readonly favoritesSort: WorkspaceDashboardFavoritesSort;
 }
+
+const LEGACY_APPEND_DASHLET_IDS: readonly WorkspaceDashboardDashletId[] = [
+  "today",
+  "new-documents",
+  "reminders",
+  "recently-edited",
+  "activity",
+  "tasks",
+  "favorites",
+];
 
 /** Resolve an optional override without materializing defaults on read. */
 export function resolveWorkspaceDashboardLayout(
   override: WorkspaceDashboardLayout | null,
 ): ResolvedWorkspaceDashboardLayout {
   const known = new Set<WorkspaceDashboardDashletId>();
-  // Existing partial overrides first retain their previously resolved five
-  // sections; the new Task section appends unless explicitly ordered by a user.
-  const defaults = override
-    ? [
-        ...DASHBOARD_DASHLET_IDS.filter((id) => id !== "tasks"),
-        "tasks" as const,
-      ]
-    : DASHBOARD_DASHLET_IDS;
+  // Existing partial overrides retain their saved order first, then append
+  // newly introduced dashlets (Tasks, Favorites) without writing defaults back.
+  const defaults = override ? LEGACY_APPEND_DASHLET_IDS : DASHBOARD_DASHLET_IDS;
   const orderedDashletIds = [
     ...(override?.orderedDashletIds ?? []),
     ...defaults,
@@ -72,6 +85,7 @@ export function resolveWorkspaceDashboardLayout(
       ...DASHBOARD_DEFAULT_SIZES,
       ...override?.dashletSizes,
     },
+    favoritesSort: override?.favoritesSort ?? DASHBOARD_DEFAULT_FAVORITES_SORT,
   };
 }
 
@@ -111,6 +125,14 @@ export function resizeDashboardDashlet(
   };
 }
 
+export function setDashboardFavoritesSort(
+  layout: ResolvedWorkspaceDashboardLayout,
+  favoritesSort: WorkspaceDashboardFavoritesSort,
+): ResolvedWorkspaceDashboardLayout {
+  if (layout.favoritesSort === favoritesSort) return layout;
+  return { ...layout, favoritesSort };
+}
+
 /** Keep dashboard preview density aligned with the semantic desktop size. */
 export function getDashboardDocumentLimit(size: WorkspaceDashboardDashletSize) {
   return DASHBOARD_DOCUMENT_LIMITS[size];
@@ -124,5 +146,6 @@ export function toWorkspaceDashboardLayout(
     workspaceId,
     orderedDashletIds: [...layout.orderedDashletIds],
     dashletSizes: { ...layout.dashletSizes },
+    favoritesSort: layout.favoritesSort,
   };
 }

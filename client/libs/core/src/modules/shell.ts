@@ -19,7 +19,6 @@ import {
   configureCommonGlobalStorageImpls,
   configureStorageModule,
 } from "./storage";
-import { configureSystemFontFamilyModule } from "./system-font-family";
 import { configureTelemetryModule } from "./telemetry";
 import { configureAppThemeModule } from "./theme";
 import { configureUrlModule } from "./url";
@@ -39,7 +38,6 @@ export function configureCommonShellModules(framework: Framework) {
   configureServerModule(framework);
   configureNotificationModule(framework);
   configureTelemetryModule(framework);
-  configureSystemFontFamilyModule(framework);
   configureImportTemplateModule(framework);
   configureUrlModule(framework);
   configureAppThemeModule(framework);

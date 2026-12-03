@@ -19,6 +19,7 @@ export function DashboardSection({
   action,
   busy,
   children,
+  headerRight,
   icon,
   scope,
   title,
@@ -27,6 +28,7 @@ export function DashboardSection({
   action?: { label: string; onClick: () => void; ref?: Ref<HTMLButtonElement> };
   busy?: boolean;
   children: ReactNode;
+  headerRight?: ReactNode;
   icon?: ReactNode;
   scope?: ReactNode;
   title: ReactNode;
@@ -36,6 +38,8 @@ export function DashboardSection({
   return (
     <Card
       component="section"
+      display="flex"
+      flexDirection="column"
       fullHeight
       padding="none"
       withBorder
@@ -49,6 +53,7 @@ export function DashboardSection({
             {scope ? <CardDescription>{scope}</CardDescription> : null}
           </Stack>
           {editChrome ??
+            headerRight ??
             (action ? (
               <Button
                 ref={action.ref}

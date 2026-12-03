@@ -18,7 +18,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Subscription root](./subscriptions.md) | 0 |
 | [Objects](./objects.md) | 660 |
 | [Input objects](./inputs.md) | 326 |
-| [Enums](./enums.md) | 208 |
+| [Enums](./enums.md) | 209 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -1157,6 +1157,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkspaceDashboardDashletSize](./enums.md#workspacedashboarddashletsize) | Enums |
 | [WorkspaceDashboardDashletSizeOverrideInput](./inputs.md#workspacedashboarddashletsizeoverrideinput) | Input objects |
 | [WorkspaceDashboardDashletSizeOverrideType](./objects.md#workspacedashboarddashletsizeoverridetype) | Objects |
+| [WorkspaceDashboardFavoritesSort](./enums.md#workspacedashboardfavoritessort) | Enums |
 | [WorkspaceDashboardLayoutInput](./inputs.md#workspacedashboardlayoutinput) | Input objects |
 | [WorkspaceDashboardLayoutType](./objects.md#workspacedashboardlayouttype) | Objects |
 | [WorkspaceDocMeta](./objects.md#workspacedocmeta) | Objects |

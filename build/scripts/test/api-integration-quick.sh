@@ -48,9 +48,9 @@ trap cleanup EXIT INT TERM
 
 if ! docker inspect myoxus-test-postgres --format='{{.State.Health.Status}}' 2>/dev/null |
   grep -qx healthy ||
-  ! docker inspect myoxus-test-redis --format='{{.State.Health.Status}}' 2>/dev/null |
+  ! docker inspect myoxus-test-valkey --format='{{.State.Health.Status}}' 2>/dev/null |
     grep -qx healthy; then
-  echo "==> Starting isolated Postgres/Redis test services"
+  echo "==> Starting isolated Postgres/Valkey test services"
   "$STACK_UP"
   started_test_stack=1
 fi

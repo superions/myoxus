@@ -31,12 +31,6 @@ html[data-theme="dark"] .myoxus-app-container-root {
 }
 
 @media print {
-  [data-myoxus-ui-role="global-loading-overlay"] {
-    display: none;
-  }
-}
-
-@media print {
   [data-myoxus-ui-role="workbench-route-header"] {
     display: none;
   }
@@ -225,29 +219,14 @@ html[data-theme="dark"] .myoxus-app-container-root {
     var(--mantine-spacing-2xs) + var(--mantine-spacing-xs)
   );
 
-  display: grid;
-  grid-template-columns:
-    var(--myoxus-doc-title-icon-inline-size)
-    minmax(0, 1fr);
-  align-items: start;
+  display: flex;
+  align-items: flex-start;
   column-gap: var(--myoxus-doc-title-icon-gap);
   width: 100%;
-  max-width: var(--myoxus-editor-width);
-  margin: 0 auto;
-  padding-inline-start: max(
-    0,
-    calc(
-      var(--myoxus-editor-content-padding-inline) -
-        var(--myoxus-doc-title-icon-inline-size) -
-        var(--myoxus-doc-title-icon-gap)
-    )
-  );
-  padding-inline-end: var(--myoxus-editor-content-padding-inline);
 }
 
 .myoxus-document-title-row .doc-icon-container {
-  grid-column: 1;
-  grid-row: 1;
+  flex: 0 0 auto;
   width: var(--myoxus-doc-title-icon-inline-size);
   margin-block-start: calc(
     (
@@ -267,11 +246,9 @@ html[data-theme="dark"] .myoxus-app-container-root {
   padding: 0;
 }
 
-.myoxus-document-title-row doc-title {
-  grid-column: 2;
-  grid-row: 1;
+.myoxus-document-title-row > :is(doc-title, [data-page-title]) {
+  flex: 1 1 auto;
   display: block;
-  width: 100%;
   min-width: 0;
 }
 
@@ -292,16 +269,7 @@ html[data-theme="dark"] .myoxus-app-container-root {
    queries cannot consume the theme object's JavaScript breakpoint value. */
 @container viewport (width <= 48em) {
   .myoxus-document-title-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: 0 var(--mantine-spacing-lg);
-  }
-
-  .myoxus-document-title-row .doc-icon-container {
-    grid-column: 2;
-  }
-
-  .myoxus-document-title-row doc-title {
-    grid-column: 1;
+    flex-direction: row-reverse;
   }
 }
 
@@ -323,4 +291,9 @@ html[data-theme="dark"] .myoxus-app-container-root {
       var(--myoxus-typography-body-size)
     )
   );
+}
+
+.myoxus-document-editor-root[data-editor-mode="page"] ::selection {
+  background: color-mix(in srgb, var(--myoxus-primary-color) 24%, transparent);
+  color: inherit;
 }

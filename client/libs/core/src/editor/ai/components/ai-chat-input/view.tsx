@@ -8,7 +8,6 @@ import {
   Group,
   IconButton,
   MyoxusText,
-  notify,
   Stack,
   Textarea,
 } from "@myoxus/ui-facade";
@@ -18,7 +17,7 @@ import type {
   MouseEvent,
   ReactNode,
 } from "react";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 
 export interface ChatInputViewProps {
   value: string;
@@ -64,19 +63,18 @@ export function ChatInputView(props: ChatInputViewProps) {
     : t["com.myoxus.ai.chat-panel.send"]();
   const retrievalMessage =
     t["com.myoxus.ai.chat-panel.workspace-search-unavailable"]();
-  useEffect(() => {
-    // Polling may rerender an unavailable index. Notify on the transition only,
-    // so dismissing the native notification keeps the composer clear.
-    if (props.retrievalUnavailable) {
-      notify.warning(
-        { title: retrievalMessage },
-        { id: "chat-workspace-search-unavailable" },
-      );
-    }
-  }, [props.retrievalUnavailable, retrievalMessage]);
   return (
     <Stack gap="xs" data-myoxus-ui-role="chat-composer-input">
       {props.images}
+      {props.retrievalUnavailable ? (
+        <Alert
+          color="myoxusWarning"
+          role="status"
+          data-testid="chat-workspace-search-unavailable"
+        >
+          {retrievalMessage}
+        </Alert>
+      ) : null}
       {props.imageInputUnsupported ? (
         <Alert
           color="myoxusWarning"

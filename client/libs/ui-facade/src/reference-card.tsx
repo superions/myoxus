@@ -9,6 +9,7 @@ import {
   Grid,
   Group,
   Image,
+  Paper,
   Stack,
 } from "@mantine/core";
 import { SurfaceListItem, type SurfaceListItemProps } from "./surface-list";
@@ -60,14 +61,20 @@ export function ReferenceCard({
   "data-testid": testId,
   ...props
 }: ReferenceCardProps) {
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const imageFailed = Boolean(image && failedImage === image);
+  const omitEmptyHorizontalMedia =
+    !contained && size === "preview" && orientation === "horizontal";
   const media =
     preview ??
-    (image || imageFallback ? (
+    (image && !imageFailed ? (
       <ReferenceCardMedia
-        key={image ?? ""}
+        key={image}
         image={image}
-        fallback={imageFallback ?? icon}
+        onError={() => setFailedImage(image)}
       />
+    ) : !omitEmptyHorizontalMedia && (image || imageFallback) ? (
+      <ReferenceCardMedia key={image ?? ""} fallback={imageFallback ?? icon} />
     ) : null);
   const fillContent = fullHeight || (size === "preview" && !!media);
   const stretchPreview =
@@ -248,26 +255,37 @@ export function ReferenceCard({
   );
 }
 
-/** Image failure is presentation state; changing/retrying the source remounts only this slot. */
+/** Theme-framed 2:1 preview media slot; callers own image failure state and omission rules. */
 function ReferenceCardMedia({
   image,
   fallback,
+  onError,
 }: {
   image?: string | null;
   fallback?: ReactNode;
+  onError?: () => void;
 }) {
-  const [failed, setFailed] = useState(false);
+  if (image) {
+    return (
+      <Paper
+        withBorder
+        bdrs="sm"
+        bg="var(--myoxus-background-secondary-color)"
+        data-slot="media-frame"
+      >
+        <AspectRatio ratio={2}>
+          <Image bdrs="sm" src={image} alt="" fit="cover" onError={onError} />
+        </AspectRatio>
+      </Paper>
+    );
+  }
   return (
     <AspectRatio ratio={2}>
-      {image && !failed ? (
-        <Image src={image} alt="" fit="cover" onError={() => setFailed(true)} />
-      ) : (
-        <Center>
-          <Box component="span" display="inline-flex" fz="xl" aria-hidden>
-            {fallback}
-          </Box>
-        </Center>
-      )}
+      <Center>
+        <Box component="span" display="inline-flex" fz="xl" aria-hidden>
+          {fallback}
+        </Box>
+      </Center>
     </AspectRatio>
   );
 }

@@ -39,7 +39,14 @@ async function displayedSvg(card: Locator) {
         return false;
       }
       const img = card.locator('[data-page-preview="ready"] img');
-      const src = await img.getAttribute("src").catch(() => null);
+      if ((await img.count()) === 0) return false;
+      let src: string | null;
+      try {
+        src = await img.getAttribute("src");
+      } catch {
+        // ServerPagePreview may detach the img while refreshing mid-poll.
+        return false;
+      }
       if (!src) return false;
       expect(src.startsWith("blob:")).toBe(true);
       try {

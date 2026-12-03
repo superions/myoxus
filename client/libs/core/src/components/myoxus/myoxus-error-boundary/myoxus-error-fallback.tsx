@@ -1,7 +1,5 @@
 import { useI18n } from "@myoxus/i18n";
-import { getCurrentStore } from "@myoxus/infra";
 import { ExceptionBoundaryViewport } from "@myoxus/ui-facade";
-import { Provider } from "jotai/react";
 import { type FC, useCallback, useMemo } from "react";
 import { useRouteError } from "react-router";
 
@@ -43,9 +41,7 @@ export const MyoxusErrorFallback: FC<MyoxusErrorFallbackProps> = (props) => {
   return (
     <ExceptionBoundaryViewport className={props.className} height={height}>
       <Component error={error} resetError={resetError} />
-      <Provider key="JotaiProvider" store={getCurrentStore()}>
-        <DumpInfo error={error} />
-      </Provider>
+      <DumpInfo error={error} />
     </ExceptionBoundaryViewport>
   );
 };

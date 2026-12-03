@@ -58,11 +58,12 @@ fn external_document_keys_are_never_globally_derived() {
   let graphql_utils = fs::read_to_string(crate_src.join("graphql/utils.rs")).expect("read GraphQL identity boundary");
   assert!(graphql_utils.contains("resolve_document_key(workspace_id, DocSpaceKind::Workspace"));
 
-  let graphql_root = fs::read_to_string(crate_src.join("graphql/mod.rs")).expect("read GraphQL root");
-  let update_default_role = graphql_root
+  let graphql_doc_compat =
+    fs::read_to_string(crate_src.join("graphql/doc_compat.rs")).expect("read GraphQL doc_compat resolvers");
+  let update_default_role = graphql_doc_compat
     .split("async fn update_doc_default_role")
     .nth(1)
-    .and_then(|tail| tail.split("async fn publish_doc").next())
+    .and_then(|tail| tail.split("async fn recover_doc").next())
     .expect("updateDocDefaultRole resolver source");
   assert!(update_default_role.contains("resolve_doc_id(state, workspace_uuid, &external_doc_id)"));
   assert!(!update_default_role.contains("parse_str(&external_doc_id)"));
@@ -100,10 +101,10 @@ fn external_document_keys_are_never_globally_derived() {
   assert!(permission_client.contains("externalDocId: this.docService.doc.id"));
   assert!(!permission_client.contains("docId: this.docService.doc.id"));
 
-  let permission_mutations = graphql_root
+  let permission_mutations = graphql_doc_compat
     .split("async fn grant_doc_user_roles")
     .nth(1)
-    .and_then(|tail| tail.split("async fn publish_doc").next())
+    .and_then(|tail| tail.split("async fn recover_doc").next())
     .expect("permission mutation source");
   assert_eq!(
     permission_mutations

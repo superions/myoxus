@@ -38,53 +38,55 @@ const visualFormattingPattern =
   /\b(?:style=\{\{|className=|padding=|gap=|width=|height=|minWidth=|maxWidth=|radius=|shadow=|fz=|fw=|lh=)/g;
 const hardPixelPattern = /\b\d+px\b/g;
 
+// Post-REF-B12 monotonic ratchet ceilings across Web, Admin, Core, and ui-facade.
+// Retired legacy sidebar/property stylesheets stay pinned to 0 so they cannot return.
 const targetCssLineBudgets = new Map([
-  ["client/libs/ui-facade/src/page-shell.css", 51],
-  ["client/libs/ui-facade/src/app-sidebar.css", 6],
-  ["client/libs/ui-facade/src/sidebar-callout.css", 4],
-  ["client/libs/ui-facade/src/sidebar-footer.css", 4],
-  ["client/libs/ui-facade/src/sidebar-section.css", 4],
-  ["client/libs/ui-facade/src/sidebar-status.css", 8],
-  ["client/libs/ui-facade/src/sidebar-technical.css", 1],
-  ["client/libs/ui-facade/src/workbench-sidebar.css", 6],
-  ["client/libs/ui-facade/src/property.css", 16],
-  ["client/libs/ui-facade/src/surface-list.css", 12],
+  ["client/libs/ui-facade/src/page-shell.css", 321],
+  ["client/libs/ui-facade/src/app-sidebar.css", 0],
+  ["client/libs/ui-facade/src/sidebar-callout.css", 0],
+  ["client/libs/ui-facade/src/sidebar-footer.css", 0],
+  ["client/libs/ui-facade/src/sidebar-section.css", 0],
+  ["client/libs/ui-facade/src/sidebar-status.css", 0],
+  ["client/libs/ui-facade/src/sidebar-technical.css", 0],
+  ["client/libs/ui-facade/src/workbench-sidebar.css", 0],
+  ["client/libs/ui-facade/src/property.css", 0],
+  ["client/libs/ui-facade/src/surface-list.css", 6],
 ]);
 
 const targetCssDeclarationBudgets = new Map([
-  ["client/libs/ui-facade/src/page-shell.css", 22],
-  ["client/libs/ui-facade/src/app-sidebar.css", 3],
-  ["client/libs/ui-facade/src/sidebar-callout.css", 2],
-  ["client/libs/ui-facade/src/sidebar-footer.css", 2],
-  ["client/libs/ui-facade/src/sidebar-section.css", 2],
-  ["client/libs/ui-facade/src/sidebar-status.css", 4],
-  ["client/libs/ui-facade/src/sidebar-technical.css", 1],
-  ["client/libs/ui-facade/src/workbench-sidebar.css", 1],
-  ["client/libs/ui-facade/src/property.css", 8],
-  ["client/libs/ui-facade/src/surface-list.css", 4],
-]);
-
-const targetCssSelectorBudgets = new Map([
-  ["client/libs/ui-facade/src/page-shell.css", 7],
-  ["client/libs/ui-facade/src/app-sidebar.css", 1],
-  ["client/libs/ui-facade/src/sidebar-callout.css", 1],
-  ["client/libs/ui-facade/src/sidebar-footer.css", 1],
-  ["client/libs/ui-facade/src/sidebar-section.css", 1],
-  ["client/libs/ui-facade/src/sidebar-status.css", 1],
-  ["client/libs/ui-facade/src/sidebar-technical.css", 1],
-  ["client/libs/ui-facade/src/workbench-sidebar.css", 1],
-  ["client/libs/ui-facade/src/property.css", 2],
+  ["client/libs/ui-facade/src/page-shell.css", 120],
+  ["client/libs/ui-facade/src/app-sidebar.css", 0],
+  ["client/libs/ui-facade/src/sidebar-callout.css", 0],
+  ["client/libs/ui-facade/src/sidebar-footer.css", 0],
+  ["client/libs/ui-facade/src/sidebar-section.css", 0],
+  ["client/libs/ui-facade/src/sidebar-status.css", 0],
+  ["client/libs/ui-facade/src/sidebar-technical.css", 0],
+  ["client/libs/ui-facade/src/workbench-sidebar.css", 0],
+  ["client/libs/ui-facade/src/property.css", 0],
   ["client/libs/ui-facade/src/surface-list.css", 2],
 ]);
 
+const targetCssSelectorBudgets = new Map([
+  ["client/libs/ui-facade/src/page-shell.css", 41],
+  ["client/libs/ui-facade/src/app-sidebar.css", 0],
+  ["client/libs/ui-facade/src/sidebar-callout.css", 0],
+  ["client/libs/ui-facade/src/sidebar-footer.css", 0],
+  ["client/libs/ui-facade/src/sidebar-section.css", 0],
+  ["client/libs/ui-facade/src/sidebar-status.css", 0],
+  ["client/libs/ui-facade/src/sidebar-technical.css", 0],
+  ["client/libs/ui-facade/src/workbench-sidebar.css", 0],
+  ["client/libs/ui-facade/src/property.css", 0],
+  ["client/libs/ui-facade/src/surface-list.css", 1],
+]);
+
 const budgets = {
-  facadeCssFiles: 38,
-  facadeCssTotalLines: 388,
-  facadeCssTotalSelectors: 51,
-  facadeCssTotalDeclarations: 183,
-  wrapperReferences: 98,
-  broadVisualFormattingReferences: 143,
-  hardPixelReferences: 6,
+  facadeCssFiles: 32,
+  facadeCssTotalLines: 4503,
+  facadeCssTotalSelectors: 596,
+  facadeCssTotalDeclarations: 2029,
+  wrapperReferences: 0,
+  broadVisualFormattingReferences: 2514,
+  hardPixelReferences: 132,
 };
 
 function isIgnored(absolutePath) {

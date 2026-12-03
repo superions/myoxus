@@ -294,9 +294,15 @@ existing export and release owners; the publisher does not repeat it.
 After approval, dispatch `publish` with the approved `expected_plan_sha256`.
 No input URL is needed: the workflow selects that retained candidate and checks
 its bytes without re-preparing or re-downloading them. Missing candidates fail
-without a build/version change. `GITHUB_RELEASE_TOKEN` is a repository-scoped
-fine-grained credential for `superions/myoxus`; the publisher requires Metadata
-read and Contents write. Preparation does not receive it. All payloads remain unchanged.
+without a build/version change. `GITHUB_RELEASE_TOKEN` is supplied by
+`build/scripts/ci/with-github-token.mjs` from either a short-lived,
+repository-scoped GitHub App installation token (`MYOXUS_GITHUB_APP_ID`,
+`MYOXUS_GITHUB_APP_INSTALLATION_ID`, `MYOXUS_GITHUB_APP_PRIVATE_KEY`, revoked
+immediately on exit) or the fallback `MYOXUS_GITHUB_TOKEN` fine-grained PAT for
+`superions/myoxus`; the publisher requests `contents:write` and `actions:write`.
+When using the GitHub App, set the GitHub repository variable
+`MYOXUS_RELEASE_BOT_ACTOR` to `<app-slug>[bot]` so `copy-release-containers.yml`
+accepts dispatches from that App. Preparation does not receive it. All payloads remain unchanged.
 The publisher keeps incomplete uploads as drafts, compares GitHub's stored
 SHA-256 digests and uploads at most three independent assets concurrently.
 Only assets lacking an API digest need a full readback. Wrong existing uploaded

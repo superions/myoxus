@@ -7,15 +7,12 @@ import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import { Box, observeIntersection } from "@myoxus/ui-facade";
 import type { Store as VirgultumStore } from "@virgultum/editor/store";
-import { type Atom, atom, useAtomValue } from "jotai";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { ServerPagePreview } from "./server-page-preview";
 
 const CHAR_LIMIT = 150;
 const BLOCK_LIMIT = 30;
-const EMPTY_ATOM = atom<string>("");
-const cache = new WeakMap<VirgultumStore, Atom<string>>();
 
 /** Extracts a bounded plain-text snippet from a loaded Virgultum document store. */
 export function getPagePreviewText(store: VirgultumStore): string {
@@ -43,25 +40,25 @@ export function getPagePreviewText(store: VirgultumStore): string {
   return parts.join(" ").trim().slice(0, CHAR_LIMIT);
 }
 
-/** Reactive Jotai atom tracking plain-text snippet changes on an open Virgultum store. */
-export function useVirgultumPagePreview(
-  store: VirgultumStore | null,
-): Atom<string> {
-  if (!store) return EMPTY_ATOM;
-  const hit = cache.get(store);
-  if (hit) return hit;
-  const a = atom<string>("");
-  a.onMount = (set) => {
-    const sync = () => set(getPagePreviewText(store));
+/** Reactive hook tracking plain-text snippet changes on an open Virgultum store. */
+export function useVirgultumPagePreview(store: VirgultumStore | null): string {
+  const [preview, setPreview] = useState<string>(() =>
+    store ? getPagePreviewText(store) : "",
+  );
+  useEffect(() => {
+    if (!store) {
+      setPreview("");
+      return;
+    }
+    const sync = () => setPreview(getPagePreviewText(store));
     const subs = [
       store.slots.ready.subscribe(sync),
       store.slots.blockUpdated.subscribe(sync),
     ];
     sync();
     return () => subs.forEach((s) => s.unsubscribe());
-  };
-  cache.set(store, a);
-  return a;
+  }, [store]);
+  return preview;
 }
 
 type PreviewFallbackSlots = {
@@ -115,7 +112,7 @@ function TextPreview(p: PagePreviewProps) {
     setStore(opened.doc.virgultumDoc);
     return () => opened.release();
   }, [docsService, needLocal, pageId]);
-  const localSnippet = useAtomValue(useVirgultumPagePreview(store));
+  const localSnippet = useVirgultumPagePreview(store);
   if (summary === null || summary === undefined) return p.fallback;
   if (primaryMode === "edgeless") return p.edgelessFallback ?? p.emptyFallback;
   return summary === "" ? localSnippet || p.emptyFallback : summary;

@@ -33,6 +33,44 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DocumentHistoryCaptureDialog } from "./capture-dialog";
 import { type DocumentVersion } from "./types";
 
+/**
+ * Formats the automatic edit-capture summary using natural days/hours units
+ * when the configured interval divides evenly, avoiding raw values such as
+ * "1440 minutes".
+ */
+export function formatAutomaticCaptureSummary(
+  t: ReturnType<typeof useI18n>,
+  intervalMs: number,
+  enabled: boolean,
+): string {
+  const state = enabled
+    ? t["com.myoxus.settings.workspace.documents.history.value.enabled"]()
+    : t["com.myoxus.settings.workspace.documents.history.value.disabled"]();
+  const minutes = Math.round(intervalMs / 60_000);
+  if (minutes >= 1440 && minutes % 1440 === 0) {
+    const days = minutes / 1440;
+    return days === 1
+      ? t["com.myoxus.history.automation.summary-daily"]({ state })
+      : t["com.myoxus.history.automation.summary-days"]({
+          interval: String(days),
+          state,
+        });
+  }
+  if (minutes >= 60 && minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return hours === 1
+      ? t["com.myoxus.history.automation.summary-hourly"]({ state })
+      : t["com.myoxus.history.automation.summary-hours"]({
+          interval: String(hours),
+          state,
+        });
+  }
+  return t["com.myoxus.history.automation.summary"]({
+    interval: String(minutes),
+    state,
+  });
+}
+
 export interface DocumentVersionsSidebarProps {
   workspaceId: string;
   docId: string;
@@ -233,18 +271,11 @@ export function DocumentVersionsSidebar({
       {historySettings ? (
         <SettingsNotice>
           {historySettings.runtimeAvailable
-            ? t["com.myoxus.history.automation.summary"]({
-                interval: String(
-                  historySettings.effectiveEditCaptureIntervalMs / 60_000,
-                ),
-                state: historySettings.effectiveEditCaptureEnabled
-                  ? t[
-                      "com.myoxus.settings.workspace.documents.history.value.enabled"
-                    ]()
-                  : t[
-                      "com.myoxus.settings.workspace.documents.history.value.disabled"
-                    ](),
-              })
+            ? formatAutomaticCaptureSummary(
+                t,
+                historySettings.effectiveEditCaptureIntervalMs,
+                historySettings.effectiveEditCaptureEnabled,
+              )
             : t[
                 "com.myoxus.settings.workspace.documents.history.notice.pending"
               ]()}

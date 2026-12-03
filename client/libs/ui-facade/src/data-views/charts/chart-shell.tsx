@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import "./charts.css";
+
 import { Center, Stack, Text, VisuallyHidden } from "@mantine/core";
 import { format as d3Format } from "d3-format";
 import { type ReactNode, type Ref, useId } from "react";

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import "./packet.css";
+
 import { Box, Stack, Text } from "@mantine/core";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { PrimaryScrollArea } from "../primary-scroll-area";

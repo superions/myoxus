@@ -11,7 +11,6 @@ import {
 } from "@testing-library/react";
 import type { UpdaterState } from "@myoxus/desktop-api-contract";
 import { Storage } from "happy-dom";
-import { createStore, Provider } from "jotai";
 import { Suspense, type PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -44,30 +43,18 @@ vi.mock("@myoxus/desktop-api-contract/bridge", () => ({
   }),
 }));
 vi.mock("@myoxus/core/modules/url", () => ({ UrlService: {} }));
-vi.mock("jotai", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("jotai")>();
-  // Version/changelog Suspense belongs to separate consumers. Preserve the
-  // real observable updater atoms and React state while fixing those inputs.
-  const unrelatedAsync = (value: any) =>
-    value.read?.constructor.name === "AsyncFunction";
-  const version = actual.atom("9000.0.0");
-  const changelog = actual.atom(false);
-  return {
-    ...actual,
-    useAtomValue: (value: any, options: any) =>
-      actual.useAtomValue(unrelatedAsync(value) ? version : value, options),
-    useAtom: (value: any, options: any) =>
-      actual.useAtom(unrelatedAsync(value) ? changelog : value, options),
-  };
-});
 vi.mock("@myoxus/infra", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@myoxus/infra")>();
   return {
     ...actual,
-    deviceSettingAtom: (await import("jotai")).atom({
+    deviceSetting$: new actual.LiveData({
+      clientBorder: false,
+      windowFrameStyle: "frameless" as const,
+      enableBlurBackground: false,
       autoCheckUpdate: true,
       autoDownloadUpdate: true,
     }),
+    updateDeviceSettings: vi.fn(),
     useService: () => runtime.urls,
   };
 });
@@ -162,11 +149,8 @@ const idle: UpdaterState = {
   progress: null,
 };
 function wrapper() {
-  const store = createStore();
   return ({ children }: PropsWithChildren) => (
-    <Provider store={store}>
-      <Suspense fallback={null}>{children}</Suspense>
-    </Provider>
+    <Suspense fallback={null}>{children}</Suspense>
   );
 }
 function publish(state: UpdaterState) {

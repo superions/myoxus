@@ -1,25 +1,54 @@
-import { atom } from "jotai";
+import { LiveData } from "@myoxus/infra";
+import { createContext, useContext } from "react";
 
 import type { View } from "../../entities/view";
 
-// global split view ui state
-export const draggingOverViewAtom = atom<{
+export type DraggingOverViewState = {
   view: View;
   index: number;
   edge: "left" | "right";
-} | null>(null);
+} | null;
 
-export const draggingViewAtom = atom<{
+export type DraggingViewState = {
   view: View;
   index: number;
-} | null>(null);
+} | null;
 
-export const resizingViewAtom = atom<{
+export type ResizingViewState = {
   view: View;
   index: number;
-} | null>(null);
+} | null;
 
-export const draggingOverResizeHandleAtom = atom<{
+export type DraggingOverResizeHandleState = {
   viewId: string;
   edge: "left" | "right";
-} | null>(null);
+} | null;
+
+export interface SplitViewState {
+  readonly draggingOverView$: LiveData<DraggingOverViewState>;
+  readonly draggingView$: LiveData<DraggingViewState>;
+  readonly resizingView$: LiveData<ResizingViewState>;
+  readonly draggingOverResizeHandle$: LiveData<DraggingOverResizeHandleState>;
+}
+
+/** Creates scoped transient drag/resize state for a `SplitView` instance. */
+export function createSplitViewState(): SplitViewState {
+  return {
+    draggingOverView$: new LiveData<DraggingOverViewState>(null),
+    draggingView$: new LiveData<DraggingViewState>(null),
+    resizingView$: new LiveData<ResizingViewState>(null),
+    draggingOverResizeHandle$: new LiveData<DraggingOverResizeHandleState>(
+      null,
+    ),
+  };
+}
+
+const fallbackSplitViewState = createSplitViewState();
+
+export const SplitViewStateContext = createContext<SplitViewState>(
+  fallbackSplitViewState,
+);
+
+export function useSplitViewState(): SplitViewState {
+  return useContext(SplitViewStateContext);
+}

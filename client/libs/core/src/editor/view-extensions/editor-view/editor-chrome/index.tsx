@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
-import { EditorCodePreview } from "../../code-block-preview/preview";
 import { EditorEmbeddedUIRoot } from "../embedded-ui-root";
 import { RegisteredTableControl } from "./table-control";
 import { EditorDisclosureToggle } from "./disclosure-toggle";
@@ -29,9 +28,15 @@ import { EditorCanvasDock } from "./canvas-toolbar";
 import { EditorSelectionToolbar } from "./selection-toolbar";
 
 import type { ReadonlySignal } from "@preact/signals-core";
-import { useSyncExternalStore, type ComponentType } from "react";
+import {
+  lazy,
+  Suspense,
+  useSyncExternalStore,
+  type ComponentType,
+} from "react";
 import {
   EditorChromeHostExtension,
+  type EditorCodePreviewControls,
   type EditorOutlineEntryControls,
 } from "@virgultum/editor/shared/services";
 import { EditorSlashMenu } from "./slash-menu";
@@ -66,6 +71,22 @@ function RegisteredStateControl<Controls>({
     () => state.peek(),
   );
   return controls ? <View controls={controls} /> : null;
+}
+
+const LazyEditorCodePreview = lazy(async () => ({
+  default: (await import("../../code-block-preview/preview")).EditorCodePreview,
+}));
+
+function RegisteredCodePreview({
+  controls,
+}: {
+  controls: EditorCodePreviewControls;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <LazyEditorCodePreview controls={controls} />
+    </Suspense>
+  );
 }
 
 function RegisteredOutlineEntry({
@@ -118,7 +139,7 @@ export function patchEditorChromeHost(mountPortal: MountReactPortal) {
     mountAutoComplete: mountStateControl(EditorAutoComplete, true),
     mountCanvasDock: (anchor, controls) =>
       mountPortal(anchor, <EditorCanvasDock controls={controls} />),
-    mountCodePreview: mountControl(EditorCodePreview),
+    mountCodePreview: mountControl(RegisteredCodePreview),
     mountImageFallback: (anchor, state) =>
       mountPortal(anchor, <RegisteredImageFallback state={state} />),
     mountDocumentCard: mountStateControl(EditorDocumentCard),

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 import {
   Button,
+  Divider,
   Group,
   IconButtonGroup,
   IconButton,
@@ -128,14 +129,23 @@ export function SelectionActions({
   afterAction,
   renderControl,
 }: ActionsProps) {
+  const isGroup = (item: SelectionAction | undefined) =>
+    Boolean(item && !item.control && item.actions?.length);
+
   return (
     <>
       {actions.map((action, index) => {
+        const groupDivider =
+          !menu &&
+          index > 0 &&
+          (isGroup(action) || isGroup(actions[index - 1])) ? (
+            <Divider orientation="vertical" />
+          ) : null;
         if (!action.control && action.actions?.length) {
           const ActionsGroup = action.actions.every(
             (item) =>
               item.icon &&
-              !item.control &&
+              (!item.control || item.control.type === "menu") &&
               !item.showLabel &&
               !item.actions?.length,
           )
@@ -143,11 +153,17 @@ export function SelectionActions({
             : Group;
           return (
             <Fragment key={action.id}>
-              {menu && index > 0 ? <MenuSeparator /> : null}
+              {menu && index > 0 ? <MenuSeparator /> : groupDivider}
               {menu ? (
                 <SelectionActions
                   actions={action.actions}
                   menu
+                  afterAction={afterAction}
+                  renderControl={renderControl}
+                />
+              ) : action.actions.length === 1 ? (
+                <SelectionActions
+                  actions={action.actions}
                   afterAction={afterAction}
                   renderControl={renderControl}
                 />
@@ -196,32 +212,35 @@ export function SelectionActions({
               {action.label}
             </MenuSub>
           ) : (
-            <Menu
-              key={action.id}
-              noPortal
-              rootOptions={{
-                onOpen: c.onOpen,
-                // Restore the editing range after the menu's close commit and
-                // before the next input event, even when frames are throttled.
-                onClose: () =>
-                  queueMicrotask(() => (c.onClose ?? afterAction)?.()),
-                returnFocus: !c.onClose && !afterAction,
-                clickOutsideEvents: ["click"],
-              }}
-              items={
-                <>
-                  <MenuSectionLabel>{action.label}</MenuSectionLabel>
-                  {items}
-                </>
-              }
-            >
-              <ActionButton action={action} />
-            </Menu>
+            <Fragment key={action.id}>
+              {groupDivider}
+              <Menu
+                noPortal
+                rootOptions={{
+                  onOpen: c.onOpen,
+                  // Restore the editing range after the menu's close commit and
+                  // before the next input event, even when frames are throttled.
+                  onClose: () =>
+                    queueMicrotask(() => (c.onClose ?? afterAction)?.()),
+                  returnFocus: !c.onClose && !afterAction,
+                  clickOutsideEvents: ["click"],
+                }}
+                items={
+                  <>
+                    <MenuSectionLabel>{action.label}</MenuSectionLabel>
+                    {items}
+                  </>
+                }
+              >
+                <ActionButton action={action} />
+              </Menu>
+            </Fragment>
           );
         }
         if (c)
           return (
             <Fragment key={action.id}>
+              {groupDivider}
               {renderControl(action, menu, afterAction)}
             </Fragment>
           );
@@ -250,7 +269,10 @@ export function SelectionActions({
             {action.label}
           </MenuItem>
         ) : (
-          <ActionButton key={action.id} action={action} />
+          <Fragment key={action.id}>
+            {groupDivider}
+            <ActionButton action={action} />
+          </Fragment>
         );
       })}
     </>

@@ -17,7 +17,7 @@
 #   1 — build failed (container NOT updated, old version still running)
 #   2 — build succeeded but API did not become healthy
 #
-# Prerequisites: postgres and redis containers must already be healthy.
+# Prerequisites: postgres and valkey containers must already be healthy.
 # To start the full stack first: build/scripts/server/stack-up.sh
 
 set -euo pipefail

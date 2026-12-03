@@ -238,7 +238,7 @@ export function ExceptionBoundaryIllustration({
   "data-myoxus-ui-role"?: string;
 }) {
   return (
-    <Box maw="sm" mx="auto" w="100%">
+    <Box maw="15rem" mx="auto" w="100%">
       <ThemedImg
         {...props}
         className={className}
@@ -264,10 +264,14 @@ export function ExceptionBoundaryCopy({
   return (
     <Stack
       {...props}
+      align="center"
       className={className}
       data-myoxus-ui-role={uiRole}
       gap="2xs"
+      maw="36rem"
       miw={0}
+      mx="auto"
+      ta="center"
       w="100%"
       style={style}
     >

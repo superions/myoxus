@@ -3977,7 +3977,7 @@
   "com.myoxus.onboarding.getting-started.step4.todo.invite": "Hívd meg egy csapattagodat e-mailben",
   "com.myoxus.onboarding.getting-started.step4.todo.permissions": "Döntsd el, ki szerkeszthet, kommentálhat vagy csak megtekinthet",
   "com.myoxus.onboarding.getting-started.step4.todo.share": "Ossz meg egyetlen dokumentumot egy linken keresztül",
-  "com.myoxus.onboarding.getting-started.step5.body": "Hozd be a naptárad a munkaterületre, hogy a megbeszélések, határidők és napló­bejegyzések egymás mellett éljenek.",
+  "com.myoxus.onboarding.getting-started.step5.body": "Hozd be a naptárad a munkaterületre, hogy a megbeszélések, határidők és naplóbejegyzések egymás mellett éljenek.",
   "com.myoxus.onboarding.getting-started.step5.bullet.caldav": "Csatlakoztass CalDAV-naptárat (iCloud, Fastmail, Nextcloud és további)",
   "com.myoxus.onboarding.getting-started.step5.bullet.ics": "Vagy importálj egyszerű .ics fájlt bármely naptáralkalmazásból",
   "com.myoxus.onboarding.getting-started.step5.title": "Csatlakoztasd a naptárad",

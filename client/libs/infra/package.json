@@ -19,8 +19,6 @@
     "@myoxus/error": "workspace:*",
     "@preact/signals-core": "^1.14.5",
     "fractional-indexing": "^3.2.0",
-    "jotai": "^2.10.3",
-    "jotai-effect": "^2.0.0",
     "lodash-es": "4.18.1",
     "nanoid": "6.0.1",
     "react": "19.3.1",

@@ -16,9 +16,9 @@ services:
     volumes:
       - myoxus-postgres-data:/var/lib/postgresql/data
 
-  redis:
+  valkey:
     image: valkey/valkey:9
-    container_name: myoxus-redis
+    container_name: myoxus-valkey
     command: ["valkey-server", "--appendonly", "yes", "--save", ""]
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
@@ -26,7 +26,7 @@ services:
       timeout: 3s
       retries: 20
     volumes:
-      - myoxus-redis-data:/data
+      - myoxus-valkey-data:/data
 
   api:
     build:
@@ -36,14 +36,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+      valkey:
         condition: service_healthy
     environment:
       RUN_MODE: development
       MYOXUS__DATABASE__URL: postgres://myoxus:myoxus@postgres:5432/myoxus
       MYOXUS__SERVER__HOST: 0.0.0.0
       MYOXUS__SERVER__PORT: 3001
-      MYOXUS__REDIS__URL: redis://redis:6379
+      MYOXUS__REDIS__URL: redis://valkey:6379
       MYOXUS__STORAGE__ROOT: /opt/myoxus/storage
       MYOXUS__LOGGING__LEVEL: info
       MYOXUS__LOGGING__FILE_PATH: /opt/myoxus/logs/myoxus.log
@@ -57,6 +57,6 @@ services:
 
 volumes:
   myoxus-postgres-data:
-  myoxus-redis-data:
+  myoxus-valkey-data:
   myoxus-storage:
   myoxus-logs:

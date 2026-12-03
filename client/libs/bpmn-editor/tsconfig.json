@@ -5,8 +5,8 @@
   "compilerOptions": {
     "types": ["env", "build-config", "node"],
     "rootDir": "./src",
-    "outDir": "./dist",
-    "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo"
+    "outDir": "./.tsbuild",
+    "tsBuildInfoFile": "./.tsbuild/tsconfig.tsbuildinfo"
   },
   "references": [
     { "path": "../i18n" },

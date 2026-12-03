@@ -8,7 +8,6 @@ import {
 import {
   Loader,
   Box,
-  LoadingOverlay as MantineLoadingOverlay,
   Progress as MantineProgress,
   Skeleton as MantineSkeleton,
   Slider as MantineSlider,
@@ -255,41 +254,3 @@ export function MyoxusLoader({
 }
 
 export const Loading = MyoxusLoader;
-
-export function GlobalLoadingOverlay({
-  children,
-  className,
-  visible = true,
-  "data-myoxus-ui-role": uiRole = "global-loading-overlay",
-  ...props
-}: PropsWithChildren<
-  HTMLAttributes<HTMLDivElement> & {
-    visible?: boolean;
-    "data-myoxus-ui-role"?: string;
-  }
->) {
-  return (
-    <Box
-      {...props}
-      className={className}
-      data-visible={visible ? "true" : "false"}
-      data-myoxus-ui-role={uiRole}
-      hidden={!visible}
-      inset={0}
-      pos="fixed"
-    >
-      <MantineLoadingOverlay
-        loaderProps={{
-          children,
-          color: cssVar("warningColor"),
-        }}
-        overlayProps={{
-          backgroundOpacity: 1,
-          color: cssVar("backgroundOverlayPanelColor"),
-        }}
-        visible={visible}
-        zIndex={cssVar("zIndexModal")}
-      />
-    </Box>
-  );
-}

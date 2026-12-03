@@ -281,7 +281,7 @@ describe("CreationQuickSearchSession", () => {
       registerMyoxusCommand({
         id: "myoxus:new-page",
         icon: null,
-        label: "New page",
+        label: "New doc",
         preconditionStrategy: () => false,
         run: vi.fn(),
       }),

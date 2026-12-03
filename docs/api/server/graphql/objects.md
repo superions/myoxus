@@ -7918,6 +7918,7 @@ Per-workspace calendar configuration (writeback target, default reminder).
 | Field and return type | Arguments and description |
 | --- | --- |
 | `dashletSizes`<br>\[[WorkspaceDashboardDashletSizeOverrideType](./objects.md#workspacedashboarddashletsizeoverridetype)!\]! |  |
+| `favoritesSort`<br>[WorkspaceDashboardFavoritesSort](./enums.md#workspacedashboardfavoritessort) |  |
 | `orderedDashletIds`<br>\[[WorkspaceDashboardDashletId](./enums.md#workspacedashboarddashletid)!\]! |  |
 | `workspaceId`<br>`ID`! |  |
 

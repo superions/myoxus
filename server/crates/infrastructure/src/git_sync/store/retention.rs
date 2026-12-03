@@ -8,7 +8,11 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use sqlx::{Postgres, Transaction};
 
-use super::*;
+use tracing::instrument;
+use uuid::Uuid;
+
+use super::SqlxGitSyncStore;
+use super::types::{GitSyncResult, GitSyncStoreError};
 
 #[derive(Debug, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

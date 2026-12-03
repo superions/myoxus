@@ -4,18 +4,31 @@
   "type": "module",
   "sideEffects": [
     "./src/styles.ts",
+    "./src/dayjs-init.ts",
     "./src/notify.tsx",
     "./src/provider.tsx",
     "./src/annotation.tsx",
+    "./src/authoring-preview.tsx",
+    "./src/code-highlight.tsx",
     "./src/date-picker.tsx",
+    "./src/document-excerpt-preview.tsx",
     "./src/helpers/observe-resize.ts",
+    "./src/mobile-swipe-menu.tsx",
+    "./src/pdf-preview.tsx",
+    "./src/shell/app-tab-strip.tsx",
+    "./src/spotlight.tsx",
     "./src/drag-handle.tsx",
-    "./src/animated-icons.tsx",
     "./src/audio-player.tsx",
     "./src/masonry.tsx",
     "./src/dnd/drop-indicator.tsx",
+    "./src/data-views/calendar.tsx",
+    "./src/data-views/charts/index.ts",
+    "./src/data-views/charts/chart-shell.tsx",
+    "./src/data-views/gantt/gantt-view.tsx",
     "./src/data-views/kanban/kanban-board.tsx",
     "./src/data-views/journey/journey-map.tsx",
+    "./src/data-views/packet/packet-bit-grid.tsx",
+    "./src/data-views/timeline/timeline-view.tsx",
     "**/*.css"
   ],
   "exports": {
@@ -50,7 +63,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-is": "19.3.1",
-    "recharts": "3.11.2"
+    "recharts": "3.11.3"
   },
   "devDependencies": {
     "@types/d3-format": "3.0.4",

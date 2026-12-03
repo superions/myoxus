@@ -35,7 +35,10 @@ import { PeekViewService } from "../../../modules/peek-view";
 import { useNavigateHelper } from "../../../components/hooks/use-navigate-helper";
 import { EditorDocumentCard } from "../../view-extensions/editor-view/editor-chrome/document-card";
 import { EditorEmbedCardEdit } from "../../view-extensions/editor-view/editor-chrome/embed-card-edit";
-import { EditorSelectionToolbar } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
+import {
+  EditorSelectionToolbar,
+  useSelectionToolbarControls,
+} from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import { EmbedTargetPickerModal } from "../../view-extensions/editor-view/embed-target-picker";
 import {
   copyOrCutPageBlock,
@@ -636,6 +639,12 @@ export default function PageDocumentCard({
       },
     ],
   };
+  const toolbarControls = useSelectionToolbarControls(toolbarState, {
+    setAnchor,
+    setFloating,
+    activate: () => cardRef.current?.focus({ preventScroll: true }),
+    dismiss: () => setSelected(false),
+  });
   return (
     <div
       ref={cardRef}
@@ -780,16 +789,7 @@ export default function PageDocumentCard({
         : null}
       {caption.field}
       {selected && !editing && !readonly ? (
-        <EditorSelectionToolbar
-          controls={{
-            getSnapshot: () => toolbarState,
-            subscribe: () => () => {},
-            setAnchor,
-            setFloating,
-            activate: () => cardRef.current?.focus({ preventScroll: true }),
-            dismiss: () => setSelected(false),
-          }}
-        />
+        <EditorSelectionToolbar controls={toolbarControls} />
       ) : null}
       {editing && !synced && !readonly ? (
         <EditorEmbedCardEdit

@@ -32,7 +32,10 @@ import {
 } from "../../attachment-viewer/text/text-preview";
 import { EditorAttachmentCard } from "../../view-extensions/editor-view/editor-chrome/attachment-card";
 import { EditorAttachmentRename } from "../../view-extensions/editor-view/editor-chrome/attachment-rename";
-import { EditorSelectionToolbar } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
+import {
+  EditorSelectionToolbar,
+  useSelectionToolbarControls,
+} from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import { attachmentFileLimit } from "../../view-extensions/editor-view/file-size-limit";
 import { usePageCaption } from "./page-caption";
 import {
@@ -306,6 +309,12 @@ export default function PageAttachment({
       );
     }
   };
+  const toolbarControls = useSelectionToolbarControls(snapshot, {
+    setAnchor,
+    setFloating,
+    dismiss: () => select(false),
+    activate: focus,
+  });
   return (
     <div
       data-page-attachment={model.id}
@@ -411,16 +420,7 @@ export default function PageAttachment({
       )}
       {captionEditor.field}
       {selected && !renaming && !readonly && (
-        <EditorSelectionToolbar
-          controls={{
-            getSnapshot: () => snapshot,
-            subscribe: () => () => {},
-            setAnchor,
-            setFloating,
-            dismiss: () => select(false),
-            activate: focus,
-          }}
-        />
+        <EditorSelectionToolbar controls={toolbarControls} />
       )}
       {renaming && !readonly && (
         <EditorAttachmentRename

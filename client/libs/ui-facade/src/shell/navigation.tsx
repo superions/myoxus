@@ -13,7 +13,6 @@ import {
   type Ref,
   type ForwardedRef,
 } from "react";
-import { type MyoxusUiRoleProp } from "../helpers/ui-role";
 import {
   Box,
   ActionIcon,
@@ -24,116 +23,6 @@ import {
 import { cssVar, cssTypographyVar } from "@myoxus/theme";
 import { renderSizedIconElement } from "../button";
 import { useResponsiveSmQuery } from "../responsive";
-
-type BreadcrumbBarProps = PropsWithChildren<
-  HTMLAttributes<HTMLElement> &
-    MyoxusUiRoleProp & {
-      label?: string;
-    }
->;
-
-type BreadcrumbItemProps = PropsWithChildren<
-  MyoxusUiRoleProp & {
-    active?: boolean;
-    className?: string;
-    component?: ElementType;
-    href?: string;
-    onClick?: MouseEventHandler<HTMLElement>;
-    style?: CSSProperties;
-    title?: string;
-    to?: string;
-    [key: `aria-${string}`]: unknown;
-    [key: `data-${string}`]: unknown;
-  }
->;
-
-type BreadcrumbSeparatorProps = PropsWithChildren<
-  HTMLAttributes<HTMLSpanElement> & MyoxusUiRoleProp
->;
-
-export function BreadcrumbBar({
-  children,
-  label = "Breadcrumb",
-  style,
-  "data-myoxus-ui-role": uiRole = "breadcrumb-bar",
-  ...props
-}: BreadcrumbBarProps) {
-  return (
-    <Box
-      {...props}
-      aria-label={props["aria-label"] ?? label}
-      component="nav"
-      data-myoxus-ui-role={uiRole}
-      style={{
-        alignItems: "center",
-        color: cssVar("textSecondaryColor"),
-        display: "flex",
-        gap: "var(--mantine-spacing-xs)",
-        minWidth: 0,
-        ...style,
-      }}
-    >
-      {children}
-    </Box>
-  );
-}
-
-export function BreadcrumbItem({
-  active = false,
-  children,
-  className,
-  component,
-  style,
-  "data-myoxus-ui-role": uiRole = "breadcrumb-item",
-  ...props
-}: BreadcrumbItemProps) {
-  const Component = component ?? "span";
-  return (
-    <Component
-      {...props}
-      className={className}
-      data-active={active ? "true" : undefined}
-      data-myoxus-ui-role={uiRole}
-      style={{
-        alignItems: "center",
-        color: active ? cssVar("textPrimaryColor") : "inherit",
-        cursor: active ? "default" : "pointer",
-        display: "inline-flex",
-        gap: "var(--mantine-spacing-2xs)",
-        minWidth: 0,
-        textDecoration: "none",
-        ...style,
-      }}
-    >
-      {children}
-    </Component>
-  );
-}
-
-export function BreadcrumbSeparator({
-  children = "/",
-  style,
-  "aria-hidden": ariaHidden = true,
-  "data-myoxus-ui-role": uiRole = "breadcrumb-separator",
-  ...props
-}: BreadcrumbSeparatorProps) {
-  return (
-    <Box
-      {...props}
-      aria-hidden={ariaHidden}
-      component="span"
-      data-myoxus-ui-role={uiRole}
-      style={{
-        color: cssVar("textSecondaryColor"),
-        flex: "0 0 auto",
-        marginInline: "var(--mantine-spacing-xs)",
-        ...style,
-      }}
-    >
-      {children}
-    </Box>
-  );
-}
 
 export function InlineLink({
   href,

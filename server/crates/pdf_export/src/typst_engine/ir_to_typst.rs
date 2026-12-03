@@ -291,6 +291,19 @@ fn typst_number(value: f64) -> String {
   formatted.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
+/// Round PDF typography sizes onto a clean typographic grid:
+/// - sizes `>= 11 pt` always round to whole `pt` (eliminating noisy values such
+///   as `11.025 pt` or `21.375 pt`);
+/// - sizes `< 11 pt` round to `0.5 pt` steps so compact/secondary typography
+///   keeps clean steps (`8 pt`, `8.5 pt`, `10 pt`, `10.5 pt`).
+fn round_pdf_font_size_pt(size_pt: f64) -> f64 {
+  if size_pt >= 11.0 {
+    size_pt.round()
+  } else {
+    (size_pt * 2.0).round() / 2.0
+  }
+}
+
 fn write_typography_role_bindings(
   out: &mut String,
   role: &'static str,
@@ -324,7 +337,7 @@ fn write_typography_role_bindings(
   if !scale.is_finite() || !(0.5..=1.5).contains(&scale) {
     return Err(SourceV2Error::InvalidThemeTypographyRole(role, "font_scale"));
   }
-  let size_pt = style.size_px * 0.75 * scale;
+  let size_pt = round_pdf_font_size_pt(style.size_px * 0.75 * scale);
   let leading_em = style.line_height - 1.0;
   // Typst accepts numeric weights in the CSS-compatible 100..900 range. The
   // theme model intentionally accepts the wider CSS Fonts 4 1..1000 range;
@@ -417,21 +430,131 @@ fn write_theme_typography_bindings(
 /// uploaded bundles can ignore the additive bindings and keep their own style.
 fn write_document_style_bindings(out: &mut String) {
   out.push_str(
-    r#"#let secondary-text-fill = color.mix((rgb(text-color), 68%), (rgb(bg-color), 32%))
+    r#"#let myoxus-round-font-size(size) = {
+  let pt = size.pt()
+  if pt >= 11 {
+    calc.round(pt) * 1pt
+  } else {
+    (calc.round(pt * 2) / 2) * 1pt
+  }
+}
+#let secondary-text-fill = color.mix((rgb(text-color), 68%), (rgb(bg-color), 32%))
 #let neutral-surface-fill = color.mix((rgb(bg-color), 92%), (rgb(rule-color), 8%))
 #let strong-neutral-surface-fill = color.mix((rgb(bg-color), 84%), (rgb(rule-color), 16%))
 #let structural-stroke = rgb(rule-color)
-#let secondary-body-size = body-size * 0.772727
-#let compact-body-size = body-size * 0.727273
-#let body-meta-size = body-size * 0.909091
-#let cover-title-size = heading-size * 1.083333
-#let cover-subtitle-size = body-size * 1.272727
-#let toc-heading-size = heading-size * 0.75
+#let secondary-body-size = myoxus-round-font-size(body-size * 0.772727)
+#let compact-body-size = myoxus-round-font-size(body-size * 0.727273)
+#let body-meta-size = myoxus-round-font-size(body-size * 0.909091)
+#let cover-title-size = myoxus-round-font-size(heading-size * 1.083333)
+#let cover-subtitle-size = myoxus-round-font-size(body-size * 1.272727)
+#let toc-heading-size = myoxus-round-font-size(heading-size * 0.75)
 #let secondary-leading = body-leading * 0.772727
 #let body-paragraph-spacing = 1.2em
 #let body-list-spacing = 0.35em
 #let body-caption-spacing = 0.36em
+#let table-header-weight = "semibold"
 #let myoxus-caption(content) = text(size: secondary-body-size, fill: secondary-text-fill, content)
+#let myoxus-table-segments(parts) = parts.map(p => myoxus-body-string(p)).join(box())
+#let myoxus-table-code(parts) = context {
+  let ratio = if body-size.pt() > 0 { mono-size.pt() / body-size.pt() } else { 0.91 }
+  let code-size = myoxus-round-font-size(calc.max(6pt, text.size * ratio))
+  highlight(
+    fill: rgb(code-background-color),
+    top-edge: "ascender",
+    bottom-edge: "descender",
+    extent: 1pt,
+    radius: 2pt,
+    text(
+      font: mono-font,
+      weight: mono-font-weight,
+      style: mono-font-style,
+      size: code-size,
+      tracking: mono-tracking,
+      hyphenate: false,
+      parts.map(p => [#p]).join(box()),
+    ),
+  )
+}
+#let myoxus-table-columns(avail-width, weights, text-flags) = {
+  let avail-pt = avail-width.pt()
+  let count = weights.len()
+  if count <= 1 or avail-pt <= 0 {
+    return (tracks: weights.map(w => w * 1fr), min-text-share: none)
+  }
+  let total = weights.sum()
+  if total <= 0 {
+    return (tracks: range(count).map(_ => 1fr), min-text-share: 1 / count)
+  }
+  let avg-pt = avail-pt / count
+  let text-floor = calc.min(36, avg-pt * 0.65)
+  let short-floor = calc.min(22, avg-pt * 0.45)
+  let floors = range(count).map(i => if text-flags.at(i) { text-floor } else { short-floor })
+  let shares = weights.map(w => w / total)
+  let needs-floor = range(count).any(i => avail-pt * shares.at(i) < floors.at(i))
+  let effective-pts = if not needs-floor {
+    shares.map(s => avail-pt * s)
+  } else {
+    let locked = range(count).map(i => avail-pt * shares.at(i) < floors.at(i))
+    let locked-sum = range(count).fold(0, (acc, i) => if locked.at(i) { acc + floors.at(i) } else { acc })
+    let flex-weight-sum = range(count).fold(0, (acc, i) => if locked.at(i) { acc } else { acc + weights.at(i) })
+    let remaining = calc.max(0, avail-pt - locked-sum)
+    if flex-weight-sum <= 0 or remaining <= 0 {
+      floors
+    } else {
+      range(count).map(i => {
+        if locked.at(i) {
+          floors.at(i)
+        } else {
+          calc.max(floors.at(i), remaining * (weights.at(i) / flex-weight-sum))
+        }
+      })
+    }
+  }
+  let tracks = if not needs-floor {
+    weights.map(w => w * 1fr)
+  } else {
+    effective-pts.map(w => w * 1fr)
+  }
+  let eff-total = effective-pts.sum()
+  let text-shares = range(count)
+    .filter(i => text-flags.at(i))
+    .map(i => effective-pts.at(i) / eff-total)
+  let min-text-share = if text-shares.len() > 0 { calc.min(..text-shares) } else { none }
+  (tracks: tracks, min-text-share: min-text-share)
+}
+#let myoxus-table-metrics(avail-width, col-count, compact: false, min-weight-share: none) = {
+  let avail-pt = avail-width.pt()
+  let inherited-size = text.size
+  let base-size = if compact { calc.min(inherited-size, compact-body-size) } else { inherited-size }
+  let base-inset = if compact { (x: 0.45em, y: 0.27em) } else { (x: 0.7em, y: 0.45em) }
+  let avg-col = avail-pt / calc.max(1, col-count)
+  let min-col = if min-weight-share == none { none } else { avail-pt * min-weight-share }
+  let ref-em = calc.max(6, inherited-size.pt())
+  let tight-col = if min-col != none and (min-col / ref-em) < 4.75 {
+    calc.min(avg-col, min-col * 1.25)
+  } else {
+    avg-col
+  }
+  let col-em = tight-col / ref-em
+  let (scale, inset, leading) = if col-em >= 9.5 {
+    (1.0, base-inset, calc.max(0.48em, calc.min(body-leading, 0.55em)))
+  } else if col-em >= 7.5 {
+    (0.909091, if compact { base-inset } else { (x: 0.55em, y: 0.38em) }, 0.50em)
+  } else if col-em >= 6.4 {
+    (0.818182, if compact { base-inset } else { (x: 0.45em, y: 0.32em) }, 0.50em)
+  } else if col-em >= 5.5 {
+    (0.772727, (x: 0.40em, y: 0.28em), 0.48em)
+  } else if col-em >= 4.4 {
+    (0.727273, (x: 0.34em, y: 0.25em), 0.48em)
+  } else if col-em >= 3.6 {
+    (0.681818, (x: 0.28em, y: 0.21em), 0.46em)
+  } else {
+    (0.636364, (x: 0.22em, y: 0.18em), 0.45em)
+  }
+  let target = myoxus-round-font-size(calc.max(6.5pt, inherited-size * scale))
+  let final-size = if compact { calc.min(base-size, target) } else { target }
+  (size: final-size, inset: inset, leading: leading)
+}
 "#,
   );
 }
@@ -1329,37 +1452,65 @@ fn write_table(
     TableAppearance::Ruled => "(x: none, y: 0.35pt + rgb(rule-color))",
     TableAppearance::Plain => "none",
   };
-  let inset = match density.unwrap_or(TableDensity::Normal) {
-    TableDensity::Normal => "(x: 0.7em, y: 0.45em)",
-    TableDensity::Compact => "(x: 0.45em, y: 0.27em)",
-  };
-  // Native pixels express the authored proportions; fractional tracks fit the page body.
-  let columns = column_widths
-    .filter(|widths| widths.len() == col_count && widths.iter().all(|w| w.is_finite() && *w > 0.0))
-    .map(|widths| {
-      let largest = widths.iter().copied().fold(0.0, f64::max);
-      let tracks = widths
-        .iter()
-        .map(|width| format!("{}fr", width / largest))
-        .collect::<Vec<_>>()
-        .join(", ");
-      format!("({tracks},)")
-    })
-    .unwrap_or_else(|| col_count.to_string());
-  // Compact native tables retain the theme's readable secondary text size.
-  let text_rule = match density.unwrap_or(TableDensity::Normal) {
-    TableDensity::Compact => "#set text(size: compact-body-size, hyphenate: true)\n",
-    TableDensity::Normal => "",
-  };
-  // Template paragraph justification must not stretch native table labels.
-  // Scope the rule to this object so surrounding document prose is unchanged.
-  let _ = write!(
-    out,
-    "#block[\n#set par(justify: false)\n{text_rule}#table(columns: {columns}, stroke: {stroke}, inset: {inset}, "
-  );
+  let compact = matches!(density.unwrap_or(TableDensity::Normal), TableDensity::Compact);
+  let valid_widths =
+    column_widths.filter(|widths| widths.len() == col_count && widths.iter().all(|w| w.is_finite() && *w > 0.0));
 
+  // Template paragraph justification must not stretch native table labels.
+  // Layout-aware metrics adapt typography and cell padding to the actual
+  // available width per column while enabling hyphenation for all tables.
+  let _ = writeln!(out, "#block[\n#set par(justify: false)\n#layout(avail => {{");
+  let columns_expr = if let Some(widths) = valid_widths {
+    let largest = widths.iter().copied().fold(0.0, f64::max);
+    let weight_items = widths
+      .iter()
+      .map(|width| typst_number(width / largest))
+      .collect::<Vec<_>>()
+      .join(", ");
+    let text_flags = table_column_text_flags(rows, col_count, has_merges)
+      .into_iter()
+      .map(|is_text| if is_text { "true" } else { "false" })
+      .collect::<Vec<_>>()
+      .join(", ");
+    let _ = writeln!(
+      out,
+      "  let col-spec = myoxus-table-columns(avail.width, ({weight_items},), ({text_flags},))"
+    );
+    let _ = writeln!(
+      out,
+      "  let m = myoxus-table-metrics(avail.width, {col_count}, compact: {compact}, min-weight-share: col-spec.min-text-share)"
+    );
+    "col-spec.tracks".to_owned()
+  } else {
+    let _ = writeln!(
+      out,
+      "  let m = myoxus-table-metrics(avail.width, {col_count}, compact: {compact})"
+    );
+    col_count.to_string()
+  };
   // Missing legacy metadata retains the historical first-row treatment.
   let header_rows = header_rows.unwrap_or(1).min(rows.len());
+  let keep_rows_intact = !has_merges
+    && rows.iter().all(|r| {
+      r.cells
+        .iter()
+        .all(|c| inline_plain_text(&c.content).chars().count() <= 400)
+    });
+  let _ = writeln!(out, "  set text(size: m.size, hyphenate: true)");
+  let _ = writeln!(out, "  set par(leading: m.leading)");
+  if keep_rows_intact {
+    let _ = writeln!(out, "  set table.cell(breakable: false)");
+  }
+  if header_rows > 0 {
+    let _ = writeln!(
+      out,
+      "  show table.cell: it => if it.y < {header_rows} {{ set text(weight: table-header-weight); it }} else {{ it }}"
+    );
+  }
+  let _ = write!(
+    out,
+    "  table(columns: {columns_expr}, stroke: {stroke}, inset: m.inset, "
+  );
   let _ = writeln!(
     out,
     "fill: (col, row) => if row < {header_rows} {{ table-header-fill }} else {{ none }},"
@@ -1376,7 +1527,7 @@ fn write_table(
   for row in &rows[header_rows..] {
     write_table_row_cells(out, row, col_count, has_merges, false);
   }
-  let _ = writeln!(out, ")\n]");
+  let _ = writeln!(out, "  )\n}})\n]");
 
   if let Some(cap) = caption {
     let cap_text = render_inline_plain(cap);
@@ -1388,6 +1539,24 @@ fn write_table(
   let _ = writeln!(out);
 }
 
+/// Identifies columns carrying prose or labels (> 4 chars) vs tiny index/flag
+/// columns so extreme authored pixel ratios do not crush readable text columns.
+fn table_column_text_flags(rows: &[TableRow], col_count: usize, has_merges: bool) -> Vec<bool> {
+  if has_merges {
+    return vec![true; col_count];
+  }
+  let mut max_chars = vec![0usize; col_count];
+  for row in rows {
+    for (idx, cell) in row.cells.iter().take(col_count).enumerate() {
+      let len = inline_plain_text(&cell.content).trim().chars().count();
+      if len > max_chars[idx] {
+        max_chars[idx] = len;
+      }
+    }
+  }
+  max_chars.into_iter().map(|len| len > 4).collect()
+}
+
 fn write_table_row_cells(out: &mut String, row: &TableRow, col_count: usize, has_merges: bool, in_header_row: bool) {
   for cell in &row.cells {
     let align = match cell.align.as_deref() {
@@ -1395,7 +1564,7 @@ fn write_table_row_cells(out: &mut String, row: &TableRow, col_count: usize, has
       Some("right") => Some("right"),
       _ => None,
     };
-    let mut content = render_inline(&cell.content);
+    let mut content = render_table_inline(&cell.content);
     // Header rows are styled by template `table.header` rules; only body row-header
     // cells (e.g. `headerColumn`) need explicit strong emphasis here.
     if !in_header_row && cell.is_header && !content.is_empty() {
@@ -1673,12 +1842,62 @@ fn local_note_name(placement: yjs::footnote::FootnotePlacement, number: Option<u
 }
 
 fn render_text_with_marks(text: &str, marks: &TextMarks) -> String {
-  let mut s = if marks.code == Some(true) {
+  let s = if marks.code == Some(true) {
     format!("#raw(\"{}\", block: false)", escape_str(text))
   } else {
     format!("#myoxus-body-string(\"{}\")", escape_str(text))
   };
+  apply_inline_marks(s, marks)
+}
 
+fn render_table_inline(spans: &[InlineSpan]) -> String {
+  spans.iter().map(render_table_span).collect()
+}
+
+fn render_table_span(span: &InlineSpan) -> String {
+  match span {
+    InlineSpan::Text { text, marks } => render_table_text_with_marks(text, marks),
+    InlineSpan::Reference { doc_id, title } => {
+      let label = title.as_deref().unwrap_or(doc_id.as_str());
+      format!("#link(\"{doc_id}\")[{}]", render_table_body_text(label))
+    }
+    InlineSpan::Mention { display_name, user_id } => {
+      let name = format!("@{}", display_name.as_deref().unwrap_or(user_id.as_str()));
+      format!("*{}*", render_table_body_text(&name))
+    }
+    _ => render_span(span),
+  }
+}
+
+fn render_table_text_with_marks(text: &str, marks: &TextMarks) -> String {
+  let s = if marks.code == Some(true) {
+    let parts = split_table_text_segments(text, true);
+    format!("#myoxus-table-code({})", typst_string_array(&parts))
+  } else {
+    render_table_body_text(text)
+  };
+  apply_inline_marks(s, marks)
+}
+
+fn render_table_body_text(text: &str) -> String {
+  let parts = split_table_text_segments(text, false);
+  if parts.len() == 1 {
+    format!("#myoxus-body-string(\"{}\")", escape_str(&parts[0]))
+  } else {
+    format!("#myoxus-table-segments({})", typst_string_array(&parts))
+  }
+}
+
+fn typst_string_array(items: &[String]) -> String {
+  let entries = items
+    .iter()
+    .map(|item| format!("\"{}\"", escape_str(item)))
+    .collect::<Vec<_>>()
+    .join(", ");
+  format!("({entries},)")
+}
+
+fn apply_inline_marks(mut s: String, marks: &TextMarks) -> String {
   // Apply marks from innermost to outermost so nesting is correct.
   if let Some(color) = &marks.color {
     s = format!("#text(fill: document-color(\"{color}\"))[{s}]");
@@ -1702,6 +1921,128 @@ fn render_text_with_marks(text: &str, marks: &TextMarks) -> String {
     s = format!("#link(\"{}\")[{s}]", escape_str(href));
   }
   s
+}
+
+fn is_short_numeric_or_date_token(token: &str) -> bool {
+  let len = token.chars().count();
+  len <= 12
+    && token.chars().any(|c| c.is_ascii_digit())
+    && token
+      .chars()
+      .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+' | '%' | '€' | '$' | '£' | '¥'))
+}
+
+fn is_table_break_delimiter(ch: char, is_code: bool) -> bool {
+  matches!(
+    ch,
+    '_' | '/' | '\\' | ':' | '.' | '?' | '&' | '=' | '@' | ';' | '+' | '~' | ',' | '|' | '(' | '[' | '{'
+  ) || (is_code && ch == '-')
+}
+
+fn push_opaque_chunks(segment: &str, max_len: usize, chunk_len: usize, out: &mut Vec<String>) {
+  let chars: Vec<char> = segment.chars().collect();
+  if chars.len() < max_len {
+    out.push(segment.to_owned());
+    return;
+  }
+  for chunk in chars.chunks(chunk_len) {
+    out.push(chunk.iter().collect());
+  }
+}
+
+fn split_table_token(token: &str, is_code: bool) -> Vec<String> {
+  let char_count = token.chars().count();
+  if (!is_code && char_count <= 6) || (!is_code && is_short_numeric_or_date_token(token)) {
+    return vec![token.to_owned()];
+  }
+
+  let chars: Vec<char> = token.chars().collect();
+  let mut raw_segments: Vec<String> = Vec::new();
+  let mut current = String::new();
+
+  for (idx, &ch) in chars.iter().enumerate() {
+    if (is_code || char_count >= 10) && current.chars().last().is_some_and(char::is_lowercase) && ch.is_uppercase() {
+      raw_segments.push(std::mem::take(&mut current));
+    }
+    current.push(ch);
+
+    if is_table_break_delimiter(ch, is_code) {
+      let next_is_delimiter = chars
+        .get(idx + 1)
+        .is_some_and(|next| is_table_break_delimiter(*next, is_code));
+      if !next_is_delimiter && idx + 1 < chars.len() {
+        raw_segments.push(std::mem::take(&mut current));
+      }
+    }
+  }
+  if !current.is_empty() {
+    raw_segments.push(current);
+  }
+
+  let mut out = Vec::with_capacity(raw_segments.len());
+  for seg in raw_segments {
+    let seg_len = seg.chars().count();
+    let opaque_mixed = !seg.chars().all(char::is_alphabetic);
+    if is_code && seg_len >= 14 {
+      push_opaque_chunks(&seg, 14, 8, &mut out);
+    } else if !is_code && seg_len >= 12 && opaque_mixed {
+      push_opaque_chunks(&seg, 12, 6, &mut out);
+    } else {
+      out.push(seg);
+    }
+  }
+  out
+}
+
+/// Insert zero-width Typst break opportunities inside technical tokens (URLs,
+/// paths, `snake_case`, `camelCase`, hashes, inline code) while keeping regular
+/// prose words intact for native Typst hyphenation.
+fn split_table_text_segments(text: &str, is_code: bool) -> Vec<String> {
+  if text.is_empty() {
+    return vec![String::new()];
+  }
+  let mut segments: Vec<String> = Vec::new();
+  let mut pending = String::new();
+  let mut idx = 0;
+
+  while idx < text.len() {
+    let ch = text[idx..].chars().next().unwrap();
+    if ch.is_whitespace() {
+      let start = idx;
+      while idx < text.len() {
+        let c = text[idx..].chars().next().unwrap();
+        if !c.is_whitespace() {
+          break;
+        }
+        idx += c.len_utf8();
+      }
+      pending.push_str(&text[start..idx]);
+    } else {
+      let start = idx;
+      while idx < text.len() {
+        let c = text[idx..].chars().next().unwrap();
+        if c.is_whitespace() {
+          break;
+        }
+        idx += c.len_utf8();
+      }
+      let parts = split_table_token(&text[start..idx], is_code);
+      if parts.len() == 1 {
+        pending.push_str(&parts[0]);
+      } else {
+        pending.push_str(&parts[0]);
+        segments.push(std::mem::take(&mut pending));
+        for part in &parts[1..parts.len() - 1] {
+          segments.push(part.clone());
+        }
+        pending.push_str(&parts[parts.len() - 1]);
+      }
+    }
+  }
+  if !pending.is_empty() || segments.is_empty() {
+    segments.push(pending);
+  }
+  segments
 }
 
 // ─── Escape helpers ──────────────────────────────────────────────────────────
@@ -1819,6 +2160,47 @@ mod callout_tests {
       assert!(!state.out.contains("#text(font: symbol-font"));
       assert!(state.out.contains("Visible note body"));
     }
+  }
+
+  #[test]
+  fn rounds_pdf_font_sizes_to_whole_pt_above_eleven_and_half_pt_below() {
+    assert_eq!(round_pdf_font_size_pt(14.0 * 0.75 * 1.05), 11.0);
+    assert_eq!(round_pdf_font_size_pt(30.0 * 0.75 * 0.95), 21.0);
+    assert_eq!(round_pdf_font_size_pt(32.0 * 0.75 * 0.95), 23.0);
+    assert_eq!(round_pdf_font_size_pt(14.6667 * 0.75 * 1.05), 12.0);
+    assert_eq!(round_pdf_font_size_pt(13.0 * 0.75 * 1.05), 10.0);
+    assert_eq!(round_pdf_font_size_pt(12.0 * 0.75 * 1.05), 9.5);
+    assert_eq!(round_pdf_font_size_pt(14.0 * 0.75 * 1.0), 10.5);
+  }
+
+  #[test]
+  fn table_text_segmentation_preserves_prose_and_splits_technical_tokens() {
+    assert_eq!(split_table_text_segments("Score #1", false), vec!["Score #1"]);
+    assert_eq!(
+      split_table_text_segments("Verantwortlichkeit", false),
+      vec!["Verantwortlichkeit"]
+    );
+    assert_eq!(split_table_text_segments("02.12.2026", false), vec!["02.12.2026"]);
+    assert_eq!(
+      split_table_text_segments("pdf_export.body_font_scale", false),
+      vec!["pdf_", "export.", "body_", "font_", "scale"]
+    );
+    assert_eq!(
+      split_table_text_segments("https://docs.example.com/ops/pdf-export", false),
+      vec!["https://", "docs.", "example.", "com/", "ops/", "pdf-export"]
+    );
+    assert_eq!(
+      split_table_text_segments("TableColumnWidth", false),
+      vec!["Table", "Column", "Width"]
+    );
+    assert_eq!(
+      split_table_text_segments("9f86d081884c7d659a2feaa0c55ad015", false),
+      vec!["9f86d0", "81884c", "7d659a", "2feaa0", "c55ad0", "15"]
+    );
+    assert_eq!(
+      split_table_text_segments("MYOXUS__PDF_EXPORT__VERAPDF_URL", true),
+      vec!["MYOXUS__", "PDF_", "EXPORT__", "VERAPDF_", "URL"]
+    );
   }
 }
 

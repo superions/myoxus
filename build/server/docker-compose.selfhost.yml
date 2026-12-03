@@ -34,8 +34,8 @@ services:
     logging: *default-logging
     restart: unless-stopped
 
-  redis:
-    image: ${REDIS_IMAGE:-valkey/valkey:${REDIS_IMAGE_TAG:-9}}
+  valkey:
+    image: ${VALKEY_IMAGE:-${REDIS_IMAGE:-valkey/valkey:${VALKEY_IMAGE_TAG:-${REDIS_IMAGE_TAG:-9}}}}
     command: ["--appendonly", "yes", "--save", ""]
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli ping 2>/dev/null || redis-cli ping"]
@@ -43,11 +43,16 @@ services:
       timeout: 5s
       retries: 20
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "${VALKEY_PORT:-${REDIS_PORT:-6379}}:6379"
     volumes:
-      - ${REDIS_DATA_VOLUME:-myoxus-redis-data}:/data
-    mem_limit: ${REDIS_MEMORY_LIMIT:-2g}
-    memswap_limit: ${REDIS_MEMORY_SWAP_LIMIT:-3g}
+      # Retained volume name preserves existing runtime-profile and deployed selfhost data mounts.
+      - ${VALKEY_DATA_VOLUME:-${REDIS_DATA_VOLUME:-myoxus-redis-data}}:/data
+    networks:
+      default:
+        aliases:
+          - redis
+    mem_limit: ${VALKEY_MEMORY_LIMIT:-${REDIS_MEMORY_LIMIT:-2g}}
+    memswap_limit: ${VALKEY_MEMORY_SWAP_LIMIT:-${REDIS_MEMORY_SWAP_LIMIT:-3g}}
     stop_grace_period: 30s
     logging: *default-logging
     restart: unless-stopped
@@ -100,7 +105,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+      valkey:
         condition: service_healthy
       pdf-fonts-init:
         condition: service_completed_successfully
@@ -115,7 +120,7 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       MYOXUS__DATABASE__URL_FILE: /run/myoxus/database-url
       MYOXUS__CRYPTO__PRIVATE_KEY_FILE: /run/secrets/crypto_private_key
-      MYOXUS__REDIS__URL: redis://redis:6379
+      MYOXUS__REDIS__URL: redis://valkey:6379
       MYOXUS__STORAGE__ROOT: ${MYOXUS_STORAGE_ROOT:-/opt/myoxus/data/storage}
       MYOXUS__LOGGING__FILE_PATH: ${MYOXUS_LOG_FILE_PATH:-/opt/myoxus/data/logs/myoxus.log}
       MYOXUS__GIT_SYNC__REPO_BASE_DIR: ${MYOXUS_GIT_SYNC_REPO_BASE_DIR:-/opt/myoxus/data/git-sync}

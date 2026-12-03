@@ -14,12 +14,15 @@ import {
 } from "@myoxus/ui-facade";
 import type {
   EditorSelectionControls,
+  EditorSelectionState,
   SelectionAction,
 } from "@virgultum/editor/shared/services";
 import {
   type PointerEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useSyncExternalStore,
 } from "react";
@@ -49,8 +52,20 @@ function clampToolbarWithinEditorBoundary(
     anchor.ownerDocument.querySelector<HTMLElement>(EDITOR_BOUNDARY_SELECTOR);
   if (!boundaryEl) return;
   const boundary = boundaryEl.getBoundingClientRect();
+  if (boundary.width <= 0) return;
+
+  // Defensive cap for narrow Split-View panes so the toolbar stays inside the editor boundary.
+  const maxWidth = Math.max(
+    0,
+    boundary.width - 2 * TOOLBAR_VIEWPORT_PADDING_PX,
+  );
+  const nextMaxWidth = `${Math.floor(maxWidth)}px`;
+  if (dropdown.style.maxWidth !== nextMaxWidth) {
+    dropdown.style.maxWidth = nextMaxWidth;
+  }
+
   const rect = dropdown.getBoundingClientRect();
-  if (boundary.width <= 0 || rect.width <= 0) return;
+  if (rect.width <= 0) return;
 
   const minLeft = boundary.left + TOOLBAR_VIEWPORT_PADDING_PX;
   const maxRight = boundary.right - TOOLBAR_VIEWPORT_PADDING_PX;
@@ -83,6 +98,47 @@ export function renderControl(
     />
   );
 }
+/**
+ * Adapts a React-owned `EditorSelectionState` into stable `EditorSelectionControls`
+ * for `EditorSelectionToolbar`'s `useSyncExternalStore`, preventing React #185
+ * snapshot-identity loops and avoiding re-subscription churn across re-renders.
+ */
+export function useSelectionToolbarControls(
+  snapshot: EditorSelectionState,
+  handlers: Pick<
+    EditorSelectionControls,
+    "setAnchor" | "setFloating" | "activate" | "dismiss"
+  >,
+): EditorSelectionControls {
+  const snapshotRef = useRef(snapshot);
+  const handlersRef = useRef(handlers);
+  const listenersRef = useRef(new Set<() => void>());
+  handlersRef.current = handlers;
+
+  useLayoutEffect(() => {
+    if (Object.is(snapshotRef.current, snapshot)) return;
+    snapshotRef.current = snapshot;
+    for (const listener of listenersRef.current) listener();
+  }, [snapshot]);
+
+  return useMemo<EditorSelectionControls>(
+    () => ({
+      getSnapshot: () => snapshotRef.current,
+      subscribe: (listener) => {
+        listenersRef.current.add(listener);
+        return () => {
+          listenersRef.current.delete(listener);
+        };
+      },
+      setAnchor: (node) => handlersRef.current.setAnchor(node),
+      setFloating: (node) => handlersRef.current.setFloating(node),
+      activate: () => handlersRef.current.activate(),
+      dismiss: () => handlersRef.current.dismiss(),
+    }),
+    [],
+  );
+}
+
 /** One portal under the owning editor tree; selection geometry stays in Virgultum. */
 export function EditorSelectionToolbar({
   controls,

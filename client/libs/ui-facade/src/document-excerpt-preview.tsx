@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import "./document-excerpt-preview.css";
+
 import { Box } from "@mantine/core";
 import { memo } from "react";
 

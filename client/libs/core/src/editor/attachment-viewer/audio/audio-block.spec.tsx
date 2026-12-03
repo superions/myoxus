@@ -11,7 +11,7 @@ import {
   ServerFeature,
 } from "@myoxus/graphql";
 import { FrameworkRoot, LiveData } from "@myoxus/infra";
-import { MyoxusSettingsMantineProvider } from "@myoxus/ui-facade/provider";
+import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { signal } from "@preact/signals-core";
 import {
   cleanup,
@@ -135,13 +135,13 @@ function harness(readonly = false) {
   } as unknown as AudioAttachmentService);
   function view() {
     return render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <FrameworkRoot framework={h.framework.provider()}>
           <div onKeyDown={editorKey} onClick={editorClick}>
             <AudioBlockEmbedded model={model} />
           </div>
         </FrameworkRoot>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
   }
   return { ...h, block, job, play, view, readonly$, editorKey, editorClick };

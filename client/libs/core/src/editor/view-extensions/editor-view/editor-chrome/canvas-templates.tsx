@@ -484,7 +484,10 @@ export function EditorCanvasTemplatesTool({
   };
 
   return (
-    <Box style={isDragging ? { opacity: 0, pointerEvents: "none" } : undefined}>
+    <Box
+      display="inline-flex"
+      style={isDragging ? { opacity: 0, pointerEvents: "none" } : undefined}
+    >
       <EditorCanvasPopover controls={popoverControls} withinPortal={false} />
     </Box>
   );

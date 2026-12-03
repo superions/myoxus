@@ -1,8 +1,4 @@
 import { FeatureFlagService } from "@myoxus/core/modules/feature-flag";
-import { BpmnEditorService } from "../bpmn-editor/session";
-import { DocsService } from "../doc";
-import { GuardService } from "../permissions";
-import { WorkspaceDialogService } from "../dialogs";
 
 export type { WorkspaceProfileInfo } from "./entities/profile";
 export { Workspace } from "./entities/workspace";
@@ -79,12 +75,6 @@ export function configureWorkspaceModule(framework: Framework) {
     ])
     .scope(WorkspaceScope)
     .service(WorkspaceService)
-    .service(BpmnEditorService, [
-      WorkspaceService,
-      DocsService,
-      GuardService,
-      WorkspaceDialogService,
-    ])
     .entity(Workspace, [
       WorkspaceScope,
       FeatureFlagService,

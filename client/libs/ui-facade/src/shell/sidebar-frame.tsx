@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 import { type RoleBoxProps, type MyoxusUiRoleProp } from "../helpers/ui-role";
-import {
-  Box,
-  Group,
-  Splitter as MantineSplitter,
-  Stack,
-  Splitter,
-} from "@mantine/core";
+import { Box, Group, Stack, Splitter } from "@mantine/core";
 import {
   type ReactNode,
   type HTMLAttributes,
@@ -24,7 +18,6 @@ import {
   BrandAssetImage,
   type BrandAssetImageProps,
 } from "../brand-asset-image";
-import { useResponsiveSmQuery } from "../responsive";
 
 /** Persistent navigation frame and server-owned brand presentation. */
 
@@ -59,23 +52,6 @@ export const ShellSidebarPanel = forwardRef<
     />
   );
 });
-
-/**
- * Viewport slot for shell chrome that should exist only in narrow layouts.
- * Route modules declare the slot; the Facade owns the Mantine breakpoint read.
- */
-export function ShellMobileViewportSlot({ children }: PropsWithChildren) {
-  return useResponsiveSmQuery() ? children : null;
-}
-
-/**
- * Counterpart to `ShellMobileViewportSlot` for resizable desktop shell panels.
- * Keeping this boundary here prevents product shells from carrying local
- * `matchMedia` hooks or hard-coded breakpoints.
- */
-export function ShellDesktopViewportSlot({ children }: PropsWithChildren) {
-  return useResponsiveSmQuery() ? null : children;
-}
 
 export function ShellSidebarInner({
   children,
@@ -316,29 +292,6 @@ export function ShellSidebarToggle({
 }: PropsWithChildren<MyoxusIconButtonProps & { collapsed?: boolean }>) {
   return <IconButton {...props}>{children}</IconButton>;
 }
-
-export const ShellRightPanel = forwardRef<
-  HTMLDivElement,
-  ComponentProps<typeof MantineSplitter.Pane>
->(function ShellRightPanel({ style, ...props }, ref) {
-  return (
-    <MantineSplitter.Pane
-      {...props}
-      ref={ref}
-      data-myoxus-ui-role="shell-right-panel"
-      style={{
-        background: cssVar("backgroundPrimaryColor"),
-        borderLeft: `calc(var(--mantine-scale) * 1px) solid ${cssVar(
-          "borderColor",
-        )}`,
-        // Splitter min/max constrain resize actions, not controlled render
-        // values. This cap also bounds opening/reopening the detail pane.
-        maxWidth: shellPanelSizes.detailMax,
-        ...style,
-      }}
-    />
-  );
-});
 
 export function ShellPanelScroll({
   children,

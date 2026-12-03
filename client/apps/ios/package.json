@@ -37,7 +37,7 @@
     "idb": "^8.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-router": "7.18.4",
+    "react-router": "7.18.7",
     "yjs": "patch:yjs@npm%3A13.6.33#~/.yarn/patches/yjs-npm-13.6.33-uint53.patch"
   },
   "devDependencies": {

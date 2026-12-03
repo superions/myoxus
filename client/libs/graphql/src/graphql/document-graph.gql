@@ -101,15 +101,6 @@ query documentLinks($workspaceId: String!, $input: DocumentLinksInput!) {
   }
 }
 
-query documentGraphIndexStatus($workspaceId: String!, $docId: ID) {
-  workspace(id: $workspaceId) {
-    id
-    documentGraphIndexStatus(docId: $docId) {
-      ...DocumentGraphIndexStatusFields
-    }
-  }
-}
-
 query outgoingNavigation($workspaceId: String!, $input: DocumentLinksInput!) {
   workspace(id: $workspaceId) {
     documentLinks(input: $input) {

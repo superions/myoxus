@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Start the isolated test infrastructure (Postgres + Redis on separate ports).
+# Start the isolated test infrastructure (Postgres + Valkey on separate ports).
 #
-# Dev stack: Postgres :5432, Redis :6379
-# Test stack: Postgres :5434, Redis :6380
+# Dev stack: Postgres :5432, Valkey :6379
+# Test stack: Postgres :5434, Valkey :6380
 #
 # Usage:
 #   build/scripts/test/stack-up.sh
@@ -31,7 +31,7 @@ Usage: build/scripts/test/stack-up.sh [--with-minio] [--with-transcription]
 
 Starts the isolated test infrastructure on non-dev ports:
   Postgres :5434
-  Redis    :6380
+  Valkey   :6380
   MinIO    :9000 (only with --with-minio)
   Speech   :8091 (only with --with-transcription; pinned CPU fixture)
 EOF
@@ -88,18 +88,22 @@ start_transcription_fixture() {
 }
 
 cd "$COMPOSE_DIR"
+# Clean up any leftover legacy myoxus-test-redis container so port 6380 is free for myoxus-test-valkey.
+if docker ps -aq --filter "name=^/myoxus-test-redis$" 2>/dev/null | grep -q .; then
+  docker rm -f myoxus-test-redis >/dev/null 2>&1 || true
+fi
 if [ "$WITH_MINIO" -eq 1 ]; then
   docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.test.yml --profile minio up -d \
-    postgres-test redis-test minio-test
+    postgres-test valkey-test minio-test
 else
-  docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.test.yml up -d postgres-test redis-test
+  docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.test.yml up -d postgres-test valkey-test
 fi
 
 echo ""
 echo "Waiting for test infrastructure..."
 for i in $(seq 1 30); do
   PG=$(docker inspect myoxus-test-postgres --format='{{.State.Health.Status}}' 2>/dev/null || echo "starting")
-  RD=$(docker inspect myoxus-test-redis --format='{{.State.Health.Status}}' 2>/dev/null || echo "starting")
+  RD=$(docker inspect myoxus-test-valkey --format='{{.State.Health.Status}}' 2>/dev/null || echo "starting")
   MN="healthy"
   if [ "$WITH_MINIO" -eq 1 ]; then
     MN=$(docker inspect myoxus-test-minio --format='{{.State.Health.Status}}' 2>/dev/null || echo "starting")

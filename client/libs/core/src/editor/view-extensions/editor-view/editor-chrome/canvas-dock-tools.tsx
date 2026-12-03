@@ -365,17 +365,23 @@ function NotePaperArtwork({
 
   const isDark = appTheme === "dark";
   const borderColor = isDark
-    ? "var(--myoxus-divider-color)"
+    ? "color-mix(in srgb, var(--myoxus-text-secondary-color) 42%, var(--myoxus-border-color))"
     : "var(--myoxus-border-color)";
+  const resolvedPaperBg = isDark
+    ? `color-mix(in srgb, var(--myoxus-background-tertiary-color) 45%, ${paperBg})`
+    : paperBg;
   const foreignColor = isDark
-    ? "var(--myoxus-border-color)"
+    ? "color-mix(in srgb, var(--myoxus-text-secondary-color) 55%, var(--myoxus-border-color))"
     : "var(--myoxus-divider-color)";
   const paperShadow = isDark
     ? "var(--myoxus-shadow-2)"
     : "var(--myoxus-shadow-1)";
   const iconCardBg = isDark
-    ? "var(--myoxus-background-overlay-panel-color)"
+    ? "var(--myoxus-background-secondary-color)"
     : "var(--myoxus-background-primary-color)";
+  const iconCardColor = isDark
+    ? "var(--myoxus-icon-color)"
+    : "var(--myoxus-icon-secondary)";
   const iconCardShadow = paperShadow;
 
   const iconCardBase: React.CSSProperties = {
@@ -383,10 +389,11 @@ function NotePaperArtwork({
     width: 26,
     height: 26,
     borderRadius: 2,
+    border: `0.0625rem solid ${borderColor}`,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    color: "var(--myoxus-icon-secondary)",
+    color: iconCardColor,
     background: iconCardBg,
     boxShadow: iconCardShadow,
     bottom: 12,
@@ -412,8 +419,8 @@ function NotePaperArtwork({
         style={{
           width: 60,
           height: 72,
-          background: paperBg,
-          border: `1px solid ${borderColor}`,
+          background: resolvedPaperBg,
+          border: `0.0625rem solid ${borderColor}`,
           position: "absolute",
           transform: hovered
             ? "translateY(15px) rotate(4.42deg)"

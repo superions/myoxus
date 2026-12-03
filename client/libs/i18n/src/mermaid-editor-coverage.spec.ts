@@ -6,21 +6,80 @@ import { globSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { parseSync } from "@swc/core";
-
-import {
-  MERMAID_I18N_KEYS,
-  MERMAID_SHARED_I18N_KEYS,
-} from "@virgultum/block-mermaid";
 import { describe, expect, test } from "vitest";
 
 import de from "./resources/de.json";
 import en from "./resources/en.json";
 
 const PREFIX = "com.myoxus.editor.mermaid.";
+const MERMAID_I18N_SOURCE = readFileSync(
+  new URL(
+    "../../../../virgultum/editor/blocks/mermaid/src/i18n.ts",
+    import.meta.url,
+  ),
+  "utf8",
+);
+const MERMAID_I18N_AST = parseSync(MERMAID_I18N_SOURCE, {
+  syntax: "typescript",
+});
+
+/**
+ * Extracts string-literal object values from a top-level (exported or local)
+ * `const` registry in `virgultum/editor/blocks/mermaid/src/i18n.ts` without
+ * importing the full `@virgultum/block-mermaid` package graph into `@myoxus/i18n`.
+ */
+function extractStringRegistryValues(constName: string): string[] {
+  for (const node of MERMAID_I18N_AST.body) {
+    const varDecl =
+      node.type === "ExportDeclaration" &&
+      node.declaration.type === "VariableDeclaration"
+        ? node.declaration
+        : node.type === "VariableDeclaration"
+          ? node
+          : null;
+    if (!varDecl) continue;
+    const declaration = varDecl.declarations.find(
+      (item) => item.id.type === "Identifier" && item.id.value === constName,
+    );
+    if (!declaration?.init) continue;
+    let expr = declaration.init;
+    while (
+      expr.type === "TsSatisfiesExpression" ||
+      expr.type === "TsConstAssertion" ||
+      expr.type === "TsAsExpression"
+    ) {
+      expr = expr.expression;
+    }
+    if (expr.type !== "ObjectExpression") {
+      throw new Error(`Unsupported Mermaid registry shape for ${constName}`);
+    }
+    const values: string[] = [];
+    for (const property of expr.properties) {
+      if (
+        property.type !== "KeyValueProperty" ||
+        property.value.type !== "StringLiteral"
+      ) {
+        throw new Error(
+          `Mermaid registry ${constName} entries must remain string literals`,
+        );
+      }
+      values.push(property.value.value);
+    }
+    return values;
+  }
+  throw new Error(`Missing Mermaid registry ${constName}`);
+}
+
+const MERMAID_I18N_KEY_VALUES =
+  extractStringRegistryValues("MERMAID_I18N_KEYS");
+const MERMAID_SHARED_I18N_KEY_VALUES = extractStringRegistryValues(
+  "MERMAID_SHARED_I18N_KEYS",
+);
+
 const enDict = en as Record<string, string>;
 const deDict = de as Record<string, string>;
 const mermaidKeys = Object.keys(enDict).filter((key) => key.startsWith(PREFIX));
-const mermaidBlockKeys = Object.values(MERMAID_I18N_KEYS).map(
+const mermaidBlockKeys = MERMAID_I18N_KEY_VALUES.map(
   (key) => `${PREFIX}${key}`,
 );
 const mainLocalizedLocaleCodes = ["de", "fr", "es"] as const;
@@ -178,37 +237,10 @@ function consumedMermaidKeys(): Set<string> {
     ))
       keys.add(match[1]);
   }
-  const source = readFileSync(
-    new URL(
-      "../../../../virgultum/editor/blocks/mermaid/src/i18n.ts",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  const ast = parseSync(source, { syntax: "typescript" });
-  for (const node of ast.body) {
-    if (node.type !== "VariableDeclaration") continue;
-    const declaration = node.declarations.find(
-      (item) =>
-        item.id.type === "Identifier" &&
-        item.id.value === "MERMAID_DIAGRAM_TYPE_I18N_SUFFIX",
-    );
-    if (!declaration) continue;
-    const initializer = declaration.init;
-    if (
-      initializer?.type !== "TsSatisfiesExpression" ||
-      initializer.expression.type !== "TsConstAssertion" ||
-      initializer.expression.expression.type !== "ObjectExpression"
-    )
-      throw new Error("Unsupported Mermaid diagram type registry");
-    for (const property of initializer.expression.expression.properties) {
-      if (
-        property.type !== "KeyValueProperty" ||
-        property.value.type !== "StringLiteral"
-      )
-        throw new Error("Mermaid diagram type suffix must remain a literal");
-      keys.add(PREFIX + "diagram-type-" + property.value.value);
-    }
+  for (const suffix of extractStringRegistryValues(
+    "MERMAID_DIAGRAM_TYPE_I18N_SUFFIX",
+  )) {
+    keys.add(PREFIX + "diagram-type-" + suffix);
   }
   return keys;
 }
@@ -248,7 +280,7 @@ describe("INV-MERMAID-I18N-1: central Mermaid editor i18n coverage", () => {
       const dict = loadLocale(code);
       const missing = [
         ...mermaidKeys,
-        ...Object.values(MERMAID_SHARED_I18N_KEYS),
+        ...MERMAID_SHARED_I18N_KEY_VALUES,
       ].filter((key) => !(key in dict));
 
       expect(

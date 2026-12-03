@@ -10,11 +10,13 @@ import {
   CodeHighlightAdapterProvider,
   CopyButton,
   createShikiAdapter,
+  Divider,
   Group,
   MediaPreviewImage,
   MyoxusText,
   MyoxusTitle,
   Paper,
+  ThemeIcon,
   Typography,
 } from "@myoxus/ui-facade";
 import {
@@ -133,40 +135,33 @@ export function HighlightedCode({
         withBorder
         radius="lg"
         my="xs"
+        bg="var(--myoxus-background-code-block)"
         data-myoxus-ui-role="ai-code-block"
-        style={{
-          overflow: "hidden",
-          background: "var(--myoxus-background-code-block)",
-        }}
       >
         <Group
           justify="space-between"
           align="center"
           wrap="nowrap"
+          px="sm"
+          py="2xs"
+          bg="var(--myoxus-background-secondary-color)"
+          bdrs="var(--mantine-radius-lg) var(--mantine-radius-lg) 0 0"
           data-myoxus-ui-role="code-block-header"
-          style={{
-            height: "36px",
-            minHeight: "36px",
-            padding: "0 8px 0 12px",
-            background: "var(--myoxus-background-secondary-color)",
-            borderBottom: "1px solid var(--myoxus-border-color)",
-          }}
         >
           <Group gap="xs" align="center" wrap="nowrap" miw={0}>
-            <CodeIcon
-              width={14}
-              height={14}
-              style={{
-                flexShrink: 0,
-                color: "var(--myoxus-icon-secondary)",
-              }}
-            />
+            <ThemeIcon
+              variant="transparent"
+              size="xs"
+              c="var(--myoxus-icon-secondary)"
+              aria-hidden="true"
+            >
+              <CodeIcon width={14} height={14} />
+            </ThemeIcon>
             <MyoxusText
               component="span"
-              typographySlot="body-small"
+              typographySlot="dense-label"
               tone="secondary"
               truncate
-              style={{ fontWeight: 500 }}
             >
               {headerLanguage}
             </MyoxusText>
@@ -184,23 +179,20 @@ export function HighlightedCode({
                     <CopyIcon width={15} height={15} />
                   )
                 }
-                style={{
-                  height: "28px",
-                  minHeight: "28px",
-                  paddingInline: "8px",
-                  fontSize: "var(--mantine-font-size-xs)",
-                  fontWeight: 500,
-                  color: copied
-                    ? "var(--myoxus-success-color)"
-                    : "var(--myoxus-text-secondary-color)",
-                }}
                 onClick={copy}
               >
-                {t["Copy"]()}
+                <MyoxusText
+                  component="span"
+                  typographySlot="body-small"
+                  tone={copied ? "success" : "secondary"}
+                >
+                  {t["Copy"]()}
+                </MyoxusText>
               </Button>
             )}
           </CopyButton>
         </Group>
+        <Divider space="none" />
         <CodeHighlight
           code={source}
           language={resolvedLanguage}
@@ -209,6 +201,7 @@ export function HighlightedCode({
           }
           withBorder={false}
           radius={0}
+          bdrs="0 0 var(--mantine-radius-lg) var(--mantine-radius-lg)"
           withCopyButton={false}
           withLineNumbers={showLineNumbers}
         />

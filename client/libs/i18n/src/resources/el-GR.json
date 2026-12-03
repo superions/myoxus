@@ -645,7 +645,7 @@
   "admin.config.mailer.fallbackSMTP.sender.desc": "Αποστολέας όλων των μηνυμάτων ηλεκτρονικού ταχυδρομείου (π.χ. Myoxus Self Hosted <noreply@example.com>)",
   "admin.config.mailer.fallbackSMTP.username.desc": "Όνομα χρήστη που χρησιμοποιείται για τον έλεγχο ταυτότητας του διακομιστή email",
   "admin.config.mcp.enabled.desc": "Ενεργοποιήστε τα τελικά σημεία και λειτουργίες διαχείρισης κλειδιών MCP API.",
-  "admin.config.metrics.cardinalityLimitPerMetric.desc": "Σκληρό άνω φράγμα σε διακριτούς συνδυασμούς ετικετών ανά μετρικό όνομα. Τα δείγματα πέρα ​​από το όριο απορρίπτονται και υπολογίζονται σε myoxus_metrics_cardinality_drops_total (INV-MET-06).",
+  "admin.config.metrics.cardinalityLimitPerMetric.desc": "Σκληρό άνω φράγμα σε διακριτούς συνδυασμούς ετικετών ανά μετρικό όνομα. Τα δείγματα πέρα από το όριο απορρίπτονται και υπολογίζονται σε myoxus_metrics_cardinality_drops_total (INV-MET-06).",
   "admin.config.metrics.cardinalityLimitPerMetric.label": "Cardinality limit",
   "admin.config.metrics.categories.desc": "Ενεργοποίηση ανά κατηγορία για auth, workspace, doc, collab, ai. Το σέρβις αγκιστρώνεται σε μια κατηγορία με ειδικές ανάγκες βραχυκυκλώνεται πριν αγγίξει τη συσκευή εγγραφής (INV-MET-01).",
   "admin.config.metrics.enabled.desc": "Κύριος διακόπτης για συλλογή επιχειρησιακών μετρήσεων. Όταν είναι απενεργοποιημένα, τα άγκιστρα του επιπέδου σέρβις δεν λειτουργούν και το flush worker είναι σε αδράνεια. Οι μετρητές επιπέδου διεργασίας /μετρικά/προμηθέας συνεχίζουν να ξύνονται.",

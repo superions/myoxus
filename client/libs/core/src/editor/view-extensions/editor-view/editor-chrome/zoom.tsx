@@ -3,7 +3,7 @@
 
 import { useI18n } from "@myoxus/i18n";
 import { MinusIcon, PlusIcon, ViewBarIcon } from "@myoxus/icons/react";
-import { Button, Group, IconButton, Tooltip } from "@myoxus/ui-facade";
+import { Button, IconButton, ToolbarSurface, Tooltip } from "@myoxus/ui-facade";
 import type { EditorZoomControls } from "@virgultum/editor/shared/services";
 import { useSyncExternalStore } from "react";
 
@@ -19,7 +19,9 @@ export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
     maximumFractionDigits: 0,
   }).format(zoom);
   return (
-    <Group
+    <ToolbarSurface
+      compact
+      justify="center"
       role="group"
       onPointerDown={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
@@ -38,6 +40,7 @@ export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
       />
       <Tooltip content={t["com.myoxus.keyboardShortcuts.zoomTo100"]()}>
         <Button
+          variant="plain"
           aria-label={t["com.myoxus.keyboardShortcuts.zoomTo100"]()}
           disabled={locked}
           onClick={() => controls.setZoom(1)}
@@ -51,6 +54,6 @@ export function EditorZoom({ controls }: { controls: EditorZoomControls }) {
         disabled={locked}
         onClick={() => controls.step(1)}
       />
-    </Group>
+    </ToolbarSurface>
   );
 }

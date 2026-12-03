@@ -406,42 +406,42 @@ fn table_typst_distinguishes_legacy_and_explicit_header_rows() {
 
 #[test]
 fn table_appearance_and_density_map_to_valid_typst_geometry() {
-  for (appearance, density, expected_stroke, expected_inset) in [
+  for (appearance, density, expected_stroke, expected_compact) in [
     (
       TableAppearance::Grid,
       TableDensity::Normal,
       "stroke: 0.35pt + rgb(rule-color)",
-      "inset: (x: 0.7em, y: 0.45em)",
+      "compact: false",
     ),
     (
       TableAppearance::Grid,
       TableDensity::Compact,
       "stroke: 0.35pt + rgb(rule-color)",
-      "inset: (x: 0.45em, y: 0.27em)",
+      "compact: true",
     ),
     (
       TableAppearance::Ruled,
       TableDensity::Normal,
       "stroke: (x: none, y: 0.35pt + rgb(rule-color))",
-      "inset: (x: 0.7em, y: 0.45em)",
+      "compact: false",
     ),
     (
       TableAppearance::Ruled,
       TableDensity::Compact,
       "stroke: (x: none, y: 0.35pt + rgb(rule-color))",
-      "inset: (x: 0.45em, y: 0.27em)",
+      "compact: true",
     ),
     (
       TableAppearance::Plain,
       TableDensity::Normal,
       "stroke: none",
-      "inset: (x: 0.7em, y: 0.45em)",
+      "compact: false",
     ),
     (
       TableAppearance::Plain,
       TableDensity::Compact,
       "stroke: none",
-      "inset: (x: 0.45em, y: 0.27em)",
+      "compact: true",
     ),
   ] {
     let mut document = doc("Table presentation");
@@ -457,7 +457,7 @@ fn table_appearance_and_density_map_to_valid_typst_geometry() {
     };
     let source = ir_to_typst_source_v2(&document, bundle()).expect("Typst source");
     assert!(source.source.contains(expected_stroke));
-    assert!(source.source.contains(expected_inset));
+    assert!(source.source.contains(expected_compact));
     let rendered = render_to_pdf_v2(&document, bundle(), &[], usize::MAX).expect("table PDF");
     assert!(rendered.pdf_bytes.starts_with(b"%PDF-"));
   }
@@ -485,7 +485,11 @@ fn native_table_paint_survives_color_and_monochrome_rendering() {
   };
   let source = ir_to_typst_source_v2(&document, bundle()).expect("paint source");
   assert!(source.source.contains("#block[\n#set par(justify: false)\n"));
-  assert!(source.source.contains("#table(columns: (1fr, 0.5fr, 0.25fr,)"));
+  assert!(
+    source
+      .source
+      .contains("myoxus-table-columns(avail.width, (1, 0.5, 0.25,),")
+  );
   assert!(
     source
       .source
@@ -819,8 +823,8 @@ fn presentation_titles_and_page_numbers_honor_export_settings() {
         } else {
           let normal = normal_title_size.expect("baseline title size");
           assert!(
-            (title_size - 1.5 * normal).abs() < 0.1,
-            "{slug}: heading scale must increase title size by 50% ({normal} -> {title_size})"
+            (title_size - 1.5 * normal).abs() < 1.5,
+            "{slug}: heading scale must increase title size by ~50% within whole-pt rounding ({normal} -> {title_size})"
           );
         }
       }
@@ -1038,7 +1042,7 @@ fn inv_v2_rendered_pdf_keeps_table_special_chars_and_no_structural_canvas_placeh
 
   let generated = ir_to_typst_source_v2(&doc, bundle()).expect("source generation");
   assert!(
-    generated.source.contains("#table(columns: 2"),
+    generated.source.contains("table(columns: 2"),
     "table block must emit a Typst table, source:\n{}",
     generated.source
   );
@@ -1412,7 +1416,9 @@ fn inv_v2_report_template_renders_complex_10_page_pdf_with_toc_and_tables() {
       && generated.source.contains("font: body-font,")
       && generated.source.contains("font: heading-font,")
       && generated.source.contains("weight: body-font-weight,")
-      && generated.source.contains("size: heading-size * scale,"),
+      && generated
+        .source
+        .contains("size: myoxus-round-font-size(heading-size * scale),"),
     "report template must receive and use distinct heading/body typography roles:\n{}",
     generated.source
   );
@@ -1893,11 +1899,11 @@ fn inv_v2_source_uses_global_theme_font_roles_and_safe_symbols() {
   assert!(generated.source.contains("#let symbol-font = \"Inter\""));
   for expected in [
     "#let heading-font-weight = 600",
-    "#let heading-size = 22.8pt",
+    "#let heading-size = 23pt",
     "#let heading-leading = 0.2em",
     "#let heading-tracking = -0.005em",
     "#let body-font-weight = 400",
-    "#let body-size = 11.025pt",
+    "#let body-size = 11pt",
     "#let body-leading = 0.55em",
   ] {
     assert!(
@@ -2585,4 +2591,368 @@ async fn authored_paragraph_list_and_code_presentation_reaches_the_pdf() {
     rendered.page_count, plain.page_count,
     "line numbers retain native code line spacing and pagination"
   );
+}
+
+fn pdf_font_sizes_and_text_x_bounds(bytes: &[u8]) -> (Vec<f32>, f32, f32) {
+  let pdf = lopdf::Document::load_mem(bytes).expect("parse rendered PDF");
+  let mut sizes = Vec::new();
+  let mut min_x = f32::INFINITY;
+  let mut max_x = f32::NEG_INFINITY;
+
+  let mul = |a: [f32; 6], b: [f32; 6]| -> [f32; 6] {
+    [
+      a[0] * b[0] + a[2] * b[1],
+      a[1] * b[0] + a[3] * b[1],
+      a[0] * b[2] + a[2] * b[3],
+      a[1] * b[2] + a[3] * b[3],
+      a[0] * b[4] + a[2] * b[5] + a[4],
+      a[1] * b[4] + a[3] * b[5] + a[5],
+    ]
+  };
+  let num = |obj: &lopdf::Object| -> f32 {
+    match obj {
+      lopdf::Object::Real(v) => *v,
+      lopdf::Object::Integer(v) => *v as f32,
+      other => panic!("expected numeric PDF operand, got {other:?}"),
+    }
+  };
+
+  for &page_id in pdf.get_pages().values() {
+    let content = pdf.get_page_content(page_id).expect("page content stream");
+    let ops = lopdf::content::Content::decode(&content).expect("decode content ops");
+    let mut stack: Vec<[f32; 6]> = vec![[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]];
+    let mut tm = [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let mut line_m = tm;
+
+    for op in ops.operations {
+      match op.operator.as_str() {
+        "q" => {
+          let top = *stack.last().unwrap();
+          stack.push(top);
+        }
+        "Q" => {
+          if stack.len() > 1 {
+            stack.pop();
+          }
+        }
+        "cm" if op.operands.len() == 6 => {
+          let m = [
+            num(&op.operands[0]),
+            num(&op.operands[1]),
+            num(&op.operands[2]),
+            num(&op.operands[3]),
+            num(&op.operands[4]),
+            num(&op.operands[5]),
+          ];
+          let top = stack.last_mut().unwrap();
+          *top = mul(*top, m);
+        }
+        "BT" => {
+          tm = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+          line_m = tm;
+        }
+        "Tm" if op.operands.len() == 6 => {
+          tm = [
+            num(&op.operands[0]),
+            num(&op.operands[1]),
+            num(&op.operands[2]),
+            num(&op.operands[3]),
+            num(&op.operands[4]),
+            num(&op.operands[5]),
+          ];
+          line_m = tm;
+        }
+        "Td" | "TD" if op.operands.len() == 2 => {
+          let tx = num(&op.operands[0]);
+          let ty = num(&op.operands[1]);
+          line_m = mul(line_m, [1.0, 0.0, 0.0, 1.0, tx, ty]);
+          tm = line_m;
+        }
+        "Tf" if op.operands.len() == 2 => {
+          let ctm = *stack.last().unwrap();
+          let scale = (ctm[0] * ctm[0] + ctm[1] * ctm[1]).sqrt();
+          let raw = num(&op.operands[1]).abs();
+          if raw > 0.0 {
+            sizes.push(raw * scale);
+          }
+        }
+        "Tj" | "TJ" => {
+          let ctm = *stack.last().unwrap();
+          let world = mul(ctm, tm);
+          let x = world[4];
+          if x < min_x {
+            min_x = x;
+          }
+          if x > max_x {
+            max_x = x;
+          }
+        }
+        _ => {}
+      }
+    }
+  }
+  (sizes, min_x, max_x)
+}
+
+#[test]
+fn default_template_rounds_font_sizes_and_keeps_wide_tables_within_bounds() {
+  let mut document = doc("Tabellen- und Typografieprüfung");
+  document.options.locale = "de-DE".into();
+  document.options.paper_size = "A4".into();
+  document.options.orientation = "portrait".into();
+  document.options.heading_font_scale = DEFAULT_HEADING_FONT_SCALE;
+  document.options.body_font_scale = DEFAULT_BODY_FONT_SCALE;
+  document.options.theme_fonts = ThemeFontSelection {
+    heading: Some("Inter".into()),
+    body: Some("Inter".into()),
+    mono: Some("JetBrains Mono".into()),
+    symbol: Some("JetBrains Mono".into()),
+    eyebrow: Some("Inter".into()),
+  };
+  document.options.theme_typography = ThemeTypographySelection {
+    heading: Some(typography_style(600, 30.0, 1.2, 0.0)),
+    body: Some(typography_style(400, 14.0, 1.5, 0.0)),
+    mono: Some(typography_style(400, 13.0, 1.55, 0.0)),
+    symbol: Some(typography_style(400, 13.0, 1.55, 0.0)),
+    eyebrow: Some(typography_style(400, 12.0, 1.5, 0.0)),
+  };
+
+  let code_cell = |value: &str| TableCell {
+    content: vec![InlineSpan::Text {
+      text: value.to_owned(),
+      marks: TextMarks {
+        code: Some(true),
+        ..Default::default()
+      },
+    }],
+    is_header: false,
+    col_span: 1,
+    row_span: 1,
+    align: None,
+    fill: None,
+    foreground: None,
+  };
+
+  let wide_auto_table = Block::Table {
+    rows: vec![
+      TableRow {
+        cells: [
+          "Nr",
+          "Komponente",
+          "Verantwortlichkeit",
+          "Implementierungsstatus",
+          "Konfigurationsschlüssel",
+          "Dokumentation",
+          "Prüfsumme",
+          "Schnittstellenbeschreibung",
+        ]
+        .into_iter()
+        .map(|h| table_cell(h, true, None))
+        .collect(),
+      },
+      TableRow {
+        cells: vec![
+          table_cell("1", false, Some("right")),
+          table_cell("PDF-Renderer", false, None),
+          table_cell("Qualitätssicherung und Abnahme", false, None),
+          table_cell("Implementierungsstatus geprüft", false, None),
+          code_cell("pdf_export.body_font_scale"),
+          table_cell("https://docs.myoxus.example.com/ops/pdf-export/templates", false, None),
+          table_cell("9f86d081884c7d659a2feaa0c55ad015", false, None),
+          table_cell("TableColumnWidthManager steuert Breiten", false, None),
+        ],
+      },
+      TableRow {
+        cells: vec![
+          table_cell("2", false, Some("right")),
+          table_cell("Validierung", false, None),
+          table_cell("Betriebsverantwortlichkeit", false, None),
+          table_cell("Freigegeben am 02.12.2026", false, None),
+          code_cell("MYOXUS__PDF_EXPORT__VERAPDF_VALIDATOR_URL"),
+          code_cell("server/templates/pdf/default/preamble.typ"),
+          table_cell("a0b1c2d3e4f5061728394a5b6c7d8e9f", false, None),
+          table_cell("Datenbankkonfiguration und Überlaufprüfung", false, None),
+        ],
+      },
+    ],
+    caption: Some(vec![text("Breite 8-Spalten-Tabelle ohne explizite Spaltenbreiten")]),
+    column_widths: None,
+    header_rows: Some(1),
+    appearance: Some(TableAppearance::Grid),
+    density: Some(TableDensity::Normal),
+  };
+
+  let wide_imbalanced_table = Block::Table {
+    rows: vec![
+      TableRow {
+        cells: [
+          "Bereich",
+          "Anforderung",
+          "Verantwortlichkeit",
+          "Konfigurationsschlüssel",
+          "Referenzpfad",
+          "Zieltermin",
+          "Prüfstatus",
+        ]
+        .into_iter()
+        .map(|h| table_cell(h, true, None))
+        .collect(),
+      },
+      TableRow {
+        cells: vec![
+          table_cell("Standardvorlage", false, None),
+          table_cell("Sauberer Umbruch bei schmalen Spalten", false, None),
+          table_cell("Entwicklungsteam", false, None),
+          code_cell("pdf_export.heading_font_scale"),
+          code_cell("server/crates/pdf_export/src/typst_engine/ir_to_typst.rs"),
+          table_cell("02.12.2026", false, Some("center")),
+          table_cell("Freigegeben", false, Some("center")),
+        ],
+      },
+    ],
+    caption: Some(vec![text("7-Spalten-Tabelle mit extremer Spaltenbreiten-Verteilung")]),
+    column_widths: Some(vec![240.0, 240.0, 240.0, 240.0, 240.0, 240.0, 60.0]),
+    header_rows: Some(1),
+    appearance: Some(TableAppearance::Grid),
+    density: Some(TableDensity::Normal),
+  };
+
+  let mut multipage_rows = vec![TableRow {
+    cells: [
+      "Pos",
+      "Arbeitspaket",
+      "Verantwortlichkeit",
+      "Parameter",
+      "Prüfkriterium",
+      "Status",
+    ]
+    .into_iter()
+    .map(|h| table_cell(h, true, None))
+    .collect(),
+  }];
+  for i in 1..=30 {
+    multipage_rows.push(TableRow {
+      cells: vec![
+        table_cell(&i.to_string(), false, Some("right")),
+        table_cell(&format!("Tabellenzeile Nummer {i}"), false, None),
+        table_cell("Qualitätssicherung", false, None),
+        code_cell(&format!("myoxus.table_case_{i:02}")),
+        table_cell(
+          "Kein Überlauf über Spaltengrenzen bei mehrseitigem Umbruch",
+          false,
+          None,
+        ),
+        table_cell("Geprüft", false, Some("center")),
+      ],
+    });
+  }
+  let multipage_table = Block::Table {
+    rows: multipage_rows,
+    caption: Some(vec![text("Mehrseitige 6-Spalten-Tabelle")]),
+    column_widths: None,
+    header_rows: Some(1),
+    appearance: Some(TableAppearance::Ruled),
+    density: Some(TableDensity::Normal),
+  };
+
+  document.root = Block::Page {
+    title: vec![text("Tabellen- und Typografieprüfung")],
+    children: vec![
+      Block::Heading {
+        level: HeadingLevel::H1,
+        content: vec![text("Überschrift Ebene 1")],
+        children: vec![],
+      },
+      Block::Heading {
+        level: HeadingLevel::H2,
+        content: vec![text("Überschrift Ebene 2")],
+        children: vec![],
+      },
+      Block::Heading {
+        level: HeadingLevel::H3,
+        content: vec![text("Überschrift Ebene 3")],
+        children: vec![],
+      },
+      Block::Paragraph {
+        content: vec![
+          text("Fließtext mit "),
+          InlineSpan::Text {
+            text: "pdf_export.body_font_scale".into(),
+            marks: TextMarks {
+              code: Some(true),
+              ..Default::default()
+            },
+          },
+          text(" in der Standardvorlage."),
+        ],
+        children: vec![],
+        alignment: None,
+        eyebrow: false,
+      },
+      wide_auto_table,
+      wide_imbalanced_table,
+      multipage_table,
+    ],
+  };
+
+  let generated = ir_to_typst_source_v2(&document, bundle()).expect("wide table Typst source");
+  assert!(generated.source.contains("#let body-size = 11pt"));
+  assert!(generated.source.contains("#let heading-size = 21pt"));
+  assert!(generated.source.contains("#let mono-size = 10pt"));
+
+  let rendered = render_to_pdf_v2(&document, bundle(), &[fonts_dir()], usize::MAX).expect("wide table PDF");
+  assert!(rendered.pdf_bytes.starts_with(b"%PDF-"));
+  assert!(
+    rendered.page_count >= 2,
+    "30-row wide table inside layout() must break across pages, got {} page(s)",
+    rendered.page_count
+  );
+
+  if let Ok(dir) = std::env::var("MYOXUS_PDF_EXPORT_ARTIFACT_DIR") {
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).expect("create wide table artifact dir");
+    std::fs::write(dir.join("default-wide-tables-review.pdf"), &rendered.pdf_bytes).expect("write wide table PDF");
+    std::fs::write(dir.join("default-wide-tables-review.typ"), &generated.source).expect("write wide table Typst");
+  }
+
+  let (sizes, min_x, max_x) = pdf_font_sizes_and_text_x_bounds(&rendered.pdf_bytes);
+  for size in &sizes {
+    if *size >= 11.0 - 0.01 {
+      assert!(
+        (*size - size.round()).abs() < 0.01,
+        "rendered PDF font size >= 11pt must be rounded to whole pt, got {size}pt (all sizes: {sizes:?})"
+      );
+    }
+  }
+  for expected in [11.0_f32, 13.0, 15.0, 17.0, 21.0] {
+    assert!(
+      sizes.iter().any(|s| (*s - expected).abs() < 0.01),
+      "expected rounded font size {expected}pt in rendered PDF, got {sizes:?}"
+    );
+  }
+  // A4 portrait width = 595.28pt, margin x = 22mm = 62.36pt → usable [62.36, 532.91].
+  assert!(
+    min_x >= 60.0 && max_x <= 534.5,
+    "rendered text x-positions [{min_x:.2}, {max_x:.2}] must stay inside A4 portrait content box [62.36, 532.91]"
+  );
+
+  let extracted = pdf_extract::extract_text_from_mem(&rendered.pdf_bytes).expect("extract wide table PDF text");
+  assert!(
+    !extracted.contains('\u{200B}'),
+    "PDF text extraction must not contain zero-width space pollution"
+  );
+  let compact: String = extracted.chars().filter(|c| !c.is_whitespace()).collect();
+  for expected in [
+    "PDF-Renderer",
+    "pdf_export.body_font_scale",
+    "MYOXUS__PDF_EXPORT__VERAPDF_VALIDATOR_URL",
+    "9f86d081884c7d659a2feaa0c55ad015",
+    "Freigegeben",
+    "TabellenzeileNummer30",
+  ] {
+    assert!(
+      compact.contains(expected),
+      "rendered wide-table PDF must preserve `{expected}`, extracted:\n{extracted}"
+    );
+  }
 }

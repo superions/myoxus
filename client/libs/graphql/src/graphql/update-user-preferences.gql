@@ -49,6 +49,7 @@ mutation updateUserPreferences($input: UpdateUserPreferencesInput!) {
           dashletId
           size
         }
+        favoritesSort
       }
     }
     effectiveValues {
@@ -97,6 +98,7 @@ mutation updateUserPreferences($input: UpdateUserPreferencesInput!) {
           dashletId
           size
         }
+        favoritesSort
       }
     }
   }

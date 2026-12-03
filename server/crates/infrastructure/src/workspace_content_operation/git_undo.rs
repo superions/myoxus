@@ -1,8 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Receipt-owned inverse of Extract's Git scope, on the existing counter-Move.
 
-use super::*;
-use myoxus_application::workspace_content_operation::WorkspaceContentGitSyncUndo;
+use std::collections::{BTreeMap, BTreeSet};
+
+use sqlx::{PgPool, Postgres, Row, Transaction};
+use uuid::Uuid;
+
+use myoxus_application::auth::{AuthError, AuthResult};
+use myoxus_application::workspace_content_operation::preflight::WorkspaceContentGraphInput;
+use myoxus_application::workspace_content_operation::{
+  WorkspaceContentGitSyncCapturePort, WorkspaceContentGitSyncChoice, WorkspaceContentGitSyncPlan,
+  WorkspaceContentGitSyncUndo, WorkspaceContentOperationRequest,
+};
+use myoxus_domain::workspace_content_operation::{
+  WorkspaceContentErrorCode, WorkspaceContentIdMapping, WorkspaceContentOperationKind, WorkspaceContentOperationRecord,
+  WorkspaceContentResourceKind,
+};
+
+use crate::git_sync::SqlxGitSyncStore;
+
+use super::git_handoff;
+use super::operation_control::{PgWorkspaceContentOperationRepository, make_resource};
 
 fn denied(code: WorkspaceContentErrorCode) -> AuthError {
   AuthError::InvalidInput(code.as_str().into())

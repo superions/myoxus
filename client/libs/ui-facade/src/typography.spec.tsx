@@ -9,11 +9,11 @@ import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { MyoxusText, MyoxusTitle, MyoxusTypography } from "./index";
+import { MyoxusText, MyoxusTitle } from "./index";
 import {
   myoxusMantineCssVariablesResolver,
   myoxusMantineTheme,
-  MyoxusSettingsMantineProvider,
+  MyoxusUIProvider,
 } from "./provider";
 
 afterEach(() => cleanup());
@@ -21,9 +21,7 @@ afterEach(() => cleanup());
 const mergedTheme = mergeMantineTheme(DEFAULT_THEME, myoxusMantineTheme);
 
 function renderWithProvider(ui: ReactNode) {
-  return render(
-    <MyoxusSettingsMantineProvider>{ui}</MyoxusSettingsMantineProvider>,
-  );
+  return render(<MyoxusUIProvider>{ui}</MyoxusUIProvider>);
 }
 
 describe("Myoxus Mantine typography projection", () => {
@@ -173,21 +171,5 @@ describe("Myoxus Mantine typography projection", () => {
       "--title-fz: var(--mantine-font-size-section-title",
     );
     expect(title.className).toContain("mantine-Title-root");
-  });
-
-  test("wraps rich content in Mantine Typography without local body-copy helpers", () => {
-    renderWithProvider(
-      <MyoxusTypography>
-        <p>Rich document copy</p>
-      </MyoxusTypography>,
-    );
-
-    const paragraph = screen.getByText("Rich document copy");
-    const richBoundary = paragraph.closest(
-      '[data-myoxus-ui-role="typography:rich-content"]',
-    );
-
-    expect(richBoundary).not.toBeNull();
-    expect(richBoundary?.className).toContain("mantine-Typography-root");
   });
 });

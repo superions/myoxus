@@ -24,7 +24,7 @@
     "@virgultum/content": "workspace:*",
     "@virgultum/core": "workspace:*",
     "@virgultum/embeds": "workspace:*",
-    "@zip.js/zip.js": "2.25.0",
+    "@zip.js/zip.js": "2.25.1",
     "dompurify": "3.5.0",
     "html2canvas": "^1.4.1",
     "lodash-es": "4.18.1",

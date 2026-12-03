@@ -44,28 +44,30 @@ describe("Electron onboarding", () => {
   test("renders through shared onboarding facade roles", () => {
     renderOnboarding();
 
-    expect(screen.getByText("Workspace-first knowledge work")).toBeTruthy();
+    expect(screen.getByText("Workspace-first knowledge work")).toBeInstanceOf(
+      HTMLElement,
+    );
     expect(
       screen.getByText("Bring your workspace material together"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
     expect(
       document.querySelector('[data-myoxus-ui-role="onboarding-main"]'),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(
       document.querySelector(
         '[data-myoxus-ui-role="onboarding-shell:default"]',
       ),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(
       document.querySelector(
         '[data-myoxus-ui-role="onboarding-progress-list"]',
       ),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(
       document.querySelector(
         '[data-myoxus-ui-role="electron-onboarding-step"]',
       ),
-    ).toBeTruthy();
+    ).not.toBeNull();
   });
 
   test("uses facade actions for the tour flow and final open action", () => {
@@ -76,17 +78,19 @@ describe("Electron onboarding", () => {
       screen.getByText(
         "Move from writing to structure without switching products",
       ),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(
       screen.getByText("Bring your workspace material together"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByRole("button", { name: "Open Myoxus" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Myoxus" })).toBeInstanceOf(
+      HTMLButtonElement,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Open Myoxus" }));
     expect(onOpenApp).toHaveBeenCalledTimes(1);

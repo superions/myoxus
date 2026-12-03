@@ -50,7 +50,10 @@ import { EditorEmbedCardEdit } from "../../view-extensions/editor-view/editor-ch
 import { EditorFigmaCard } from "../../view-extensions/editor-view/editor-chrome/figma-card";
 import { EditorGithubCard } from "../../view-extensions/editor-view/editor-chrome/github-card";
 import { EditorLoomCard } from "../../view-extensions/editor-view/editor-chrome/loom-card";
-import { EditorSelectionToolbar } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
+import {
+  EditorSelectionToolbar,
+  useSelectionToolbarControls,
+} from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import { EditorYoutubeCard } from "../../view-extensions/editor-view/editor-chrome/youtube-card";
 import {
   convertCardBlockToInlineLink,
@@ -170,6 +173,12 @@ export function HtmlCard({ model, readonly }: Props<EmbedHtmlModel>) {
       },
     ],
   };
+  const toolbarControls = useSelectionToolbarControls(toolbarState, {
+    setAnchor,
+    setFloating,
+    activate: () => blockRef.current?.focus({ preventScroll: true }),
+    dismiss: () => setSelected(false),
+  });
   return (
     <div
       ref={blockRef}
@@ -241,16 +250,7 @@ export function HtmlCard({ model, readonly }: Props<EmbedHtmlModel>) {
       </div>
       {caption.field}
       {selected && !readonly ? (
-        <EditorSelectionToolbar
-          controls={{
-            getSnapshot: () => toolbarState,
-            subscribe: () => () => {},
-            setAnchor,
-            setFloating,
-            activate: () => blockRef.current?.focus({ preventScroll: true }),
-            dismiss: () => setSelected(false),
-          }}
-        />
+        <EditorSelectionToolbar controls={toolbarControls} />
       ) : null}
     </div>
   );
@@ -373,6 +373,85 @@ export function ForgeCard({ model, readonly }: Props<EmbedGithubModel>) {
     const u = normalizeUrl(value);
     if (u && isValidUrl(u)) window.open(u, "_blank", "noopener,noreferrer");
   };
+  const toolbarState: EditorSelectionState = {
+    open: true,
+    key: model.id,
+    placement: "top",
+    primary: [
+      {
+        id: "open-url",
+        label: url,
+        icon: "LinkIcon",
+        showLabel: true,
+        disabled: false,
+        run: () => opened(url),
+      },
+      {
+        id: "copy-link",
+        label: t["com.myoxus.editor.toolbar.copy-link"](),
+        icon: "CopyIcon",
+        disabled: false,
+        run: () => {
+          void copyTextToClipboard(url);
+          notifyCopied(t["Copied to clipboard"]());
+          setSelected(false);
+        },
+      },
+      {
+        id: "edit",
+        label: t["com.myoxus.editor.toolbar.edit-description"](),
+        icon: "EditIcon",
+        disabled: false,
+        run: () => setEditing(true),
+      },
+      {
+        id: "caption",
+        label: t["com.myoxus.editor.toolbar.caption"](),
+        icon: "CaptionIcon",
+        disabled: false,
+        run: caption.show,
+      },
+    ],
+    more: [
+      {
+        id: "inline",
+        label: t["com.myoxus.editor.toolbar.inline-view"](),
+        icon: "LinkIcon",
+        disabled: false,
+        run: () => {
+          convertCardBlockToInlineLink(model, url, content.title);
+          setSelected(false);
+        },
+      },
+      {
+        id: "duplicate",
+        label: t["com.myoxus.editor.keyboard.duplicate"](),
+        icon: "DuplicateIcon",
+        disabled: false,
+        run: () => {
+          duplicatePageBlock(model);
+          setSelected(false);
+        },
+      },
+      {
+        id: "delete",
+        label: t["Delete"](),
+        icon: "DeleteIcon",
+        variant: "destructive",
+        disabled: false,
+        run: () => {
+          deletePageBlock(model);
+          setSelected(false);
+        },
+      },
+    ] satisfies SelectionAction[],
+  };
+  const toolbarControls = useSelectionToolbarControls(toolbarState, {
+    setAnchor,
+    setFloating,
+    activate: () => blockRef.current?.focus({ preventScroll: true }),
+    dismiss: () => setSelected(false),
+  });
   return (
     <div
       ref={blockRef}
@@ -461,88 +540,7 @@ export function ForgeCard({ model, readonly }: Props<EmbedGithubModel>) {
       />
       {caption.field}
       {selected && !editing && !readonly ? (
-        <EditorSelectionToolbar
-          controls={{
-            getSnapshot: (): EditorSelectionState => ({
-              open: true,
-              key: model.id,
-              placement: "top",
-              primary: [
-                {
-                  id: "open-url",
-                  label: url,
-                  icon: "LinkIcon",
-                  showLabel: true,
-                  disabled: false,
-                  run: () => opened(url),
-                },
-                {
-                  id: "copy-link",
-                  label: t["com.myoxus.editor.toolbar.copy-link"](),
-                  icon: "CopyIcon",
-                  disabled: false,
-                  run: () => {
-                    void copyTextToClipboard(url);
-                    notifyCopied(t["Copied to clipboard"]());
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "edit",
-                  label: t["com.myoxus.editor.toolbar.edit-description"](),
-                  icon: "EditIcon",
-                  disabled: false,
-                  run: () => setEditing(true),
-                },
-                {
-                  id: "caption",
-                  label: t["com.myoxus.editor.toolbar.caption"](),
-                  icon: "CaptionIcon",
-                  disabled: false,
-                  run: caption.show,
-                },
-              ],
-              more: [
-                {
-                  id: "inline",
-                  label: t["com.myoxus.editor.toolbar.inline-view"](),
-                  icon: "LinkIcon",
-                  disabled: false,
-                  run: () => {
-                    convertCardBlockToInlineLink(model, url, content.title);
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "duplicate",
-                  label: t["com.myoxus.editor.keyboard.duplicate"](),
-                  icon: "DuplicateIcon",
-                  disabled: false,
-                  run: () => {
-                    duplicatePageBlock(model);
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "delete",
-                  label: t["Delete"](),
-                  icon: "DeleteIcon",
-                  variant: "destructive",
-                  disabled: false,
-                  run: () => {
-                    deletePageBlock(model);
-                    setSelected(false);
-                  },
-                },
-              ] satisfies SelectionAction[],
-            }),
-            subscribe: () => () => {},
-            setAnchor,
-            setFloating,
-            activate: () => blockRef.current?.focus({ preventScroll: true }),
-            dismiss: () => setSelected(false),
-          }}
-        />
+        <EditorSelectionToolbar controls={toolbarControls} />
       ) : null}
       {editing && !readonly ? (
         <EditorEmbedCardEdit
@@ -676,6 +674,103 @@ export function PageIframe({
       setSelected(true);
     }
   };
+  const toolbarState: EditorSelectionState = {
+    open: true,
+    key: model.id,
+    placement: "top",
+    primary: [
+      ...(url
+        ? [
+            {
+              id: "open-url",
+              label: url,
+              icon: "LinkIcon" as const,
+              showLabel: true,
+              disabled: false,
+              run: () => {
+                const link = normalizeUrl(url);
+                if (isValidUrl(link))
+                  window.open(link, "_blank", "noopener,noreferrer");
+              },
+            },
+          ]
+        : []),
+      {
+        id: "edit-url",
+        label: t["com.myoxus.editor.toolbar.edit-description"](),
+        icon: "EditIcon",
+        disabled: false,
+        run: () => setEditingUrl(true),
+      },
+      {
+        id: "interact",
+        label: t["com.myoxus.editor.toolbar.preview"](),
+        icon: "PresentationIcon",
+        disabled: !usable,
+        active: interactive,
+        run: () => {
+          setInteractive((prev) => !prev);
+          setSelected(false);
+        },
+      },
+      {
+        id: "caption",
+        label: t["com.myoxus.editor.toolbar.caption"](),
+        icon: "CaptionIcon",
+        disabled: false,
+        run: caption.show,
+      },
+    ],
+    more: [
+      {
+        id: "reload",
+        label: t["com.myoxus.editor.toolbar.reload"](),
+        icon: "ResetIcon",
+        disabled: !url,
+        run: () => setRetry((n) => n + 1),
+      },
+      {
+        id: "copy",
+        label: t["Copy"](),
+        icon: "CopyIcon",
+        disabled: false,
+        run: () => {
+          const abort = new AbortController();
+          void copyOrCutPageBlock(model, "copy", framework, abort.signal)
+            .then(() => notifyCopied(t["Copied to clipboard"]()))
+            .catch(console.error);
+          setSelected(false);
+        },
+      },
+      {
+        id: "duplicate",
+        label: t["com.myoxus.editor.keyboard.duplicate"](),
+        icon: "DuplicateIcon",
+        disabled: false,
+        run: () => {
+          duplicatePageBlock(model);
+          setSelected(false);
+        },
+      },
+      {
+        id: "delete",
+        label: t["Delete"](),
+        icon: "DeleteIcon",
+        variant: "destructive",
+        disabled: false,
+        run: () => {
+          deletePageBlock(model);
+          setSelected(false);
+        },
+      },
+    ],
+  };
+  const toolbarControls = useSelectionToolbarControls(toolbarState, {
+    setAnchor,
+    setFloating,
+    activate: () => blockRef.current?.focus({ preventScroll: true }),
+    dismiss: () => setSelected(false),
+  });
   return (
     <div
       ref={blockRef}
@@ -767,111 +862,7 @@ export function PageIframe({
       </div>
       {caption.field}
       {selected && !editingUrl && !readonly ? (
-        <EditorSelectionToolbar
-          controls={{
-            getSnapshot: (): EditorSelectionState => ({
-              open: true,
-              key: model.id,
-              placement: "top",
-              primary: [
-                ...(url
-                  ? [
-                      {
-                        id: "open-url",
-                        label: url,
-                        icon: "LinkIcon" as const,
-                        showLabel: true,
-                        disabled: false,
-                        run: () => {
-                          const link = normalizeUrl(url);
-                          if (isValidUrl(link))
-                            window.open(link, "_blank", "noopener,noreferrer");
-                        },
-                      },
-                    ]
-                  : []),
-                {
-                  id: "edit-url",
-                  label: t["com.myoxus.editor.toolbar.edit-description"](),
-                  icon: "EditIcon",
-                  disabled: false,
-                  run: () => setEditingUrl(true),
-                },
-                {
-                  id: "interact",
-                  label: t["com.myoxus.editor.toolbar.preview"](),
-                  icon: "PresentationIcon",
-                  disabled: !usable,
-                  active: interactive,
-                  run: () => {
-                    setInteractive((prev) => !prev);
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "caption",
-                  label: t["com.myoxus.editor.toolbar.caption"](),
-                  icon: "CaptionIcon",
-                  disabled: false,
-                  run: caption.show,
-                },
-              ],
-              more: [
-                {
-                  id: "reload",
-                  label: t["com.myoxus.editor.toolbar.reload"](),
-                  icon: "ResetIcon",
-                  disabled: !url,
-                  run: () => setRetry((n) => n + 1),
-                },
-                {
-                  id: "copy",
-                  label: t["Copy"](),
-                  icon: "CopyIcon",
-                  disabled: false,
-                  run: () => {
-                    const abort = new AbortController();
-                    void copyOrCutPageBlock(
-                      model,
-                      "copy",
-                      framework,
-                      abort.signal,
-                    )
-                      .then(() => notifyCopied(t["Copied to clipboard"]()))
-                      .catch(console.error);
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "duplicate",
-                  label: t["com.myoxus.editor.keyboard.duplicate"](),
-                  icon: "DuplicateIcon",
-                  disabled: false,
-                  run: () => {
-                    duplicatePageBlock(model);
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "delete",
-                  label: t["Delete"](),
-                  icon: "DeleteIcon",
-                  variant: "destructive",
-                  disabled: false,
-                  run: () => {
-                    deletePageBlock(model);
-                    setSelected(false);
-                  },
-                },
-              ],
-            }),
-            subscribe: () => () => {},
-            setAnchor,
-            setFloating,
-            activate: () => blockRef.current?.focus({ preventScroll: true }),
-            dismiss: () => setSelected(false),
-          }}
-        />
+        <EditorSelectionToolbar controls={toolbarControls} />
       ) : null}
       {editingUrl && !readonly ? (
         <EditorIframeLinkEditor
@@ -1047,6 +1038,96 @@ export default function PageProviderPlayer({
       current?.data?.image ?? (video && stored ? model.props.image : null),
     ),
   };
+  const toolbarState: EditorSelectionState = {
+    open: true,
+    key: model.id,
+    placement: "top",
+    primary: [
+      {
+        id: "open-url",
+        label: url,
+        icon: "LinkIcon",
+        showLabel: true,
+        disabled: false,
+        run: common.open,
+      },
+      {
+        id: "copy-link",
+        label: t["com.myoxus.editor.toolbar.copy-link"](),
+        icon: "CopyIcon",
+        disabled: false,
+        run: () => {
+          void copyTextToClipboard(normalizeUrl(url));
+          notifyCopied(t["Copied to clipboard"]());
+          setSelected(false);
+        },
+      },
+      {
+        id: "edit",
+        label: t["com.myoxus.editor.toolbar.edit-description"](),
+        icon: "EditIcon",
+        disabled: false,
+        run: () => setEditing(true),
+      },
+      {
+        id: "interact",
+        label: t["com.myoxus.editor.toolbar.preview"](),
+        icon: "PresentationIcon",
+        disabled: false,
+        active: reading,
+        run: () => {
+          setReading((prev) => !prev);
+          setSelected(false);
+        },
+      },
+      {
+        id: "caption",
+        label: t["com.myoxus.editor.toolbar.caption"](),
+        icon: "CaptionIcon",
+        disabled: false,
+        run: caption.show,
+      },
+    ],
+    more: [
+      {
+        id: "inline",
+        label: t["com.myoxus.editor.toolbar.inline-view"](),
+        icon: "LinkIcon",
+        disabled: false,
+        run: () => {
+          convertCardBlockToInlineLink(model, url, title);
+          setSelected(false);
+        },
+      },
+      {
+        id: "duplicate",
+        label: t["com.myoxus.editor.keyboard.duplicate"](),
+        icon: "DuplicateIcon",
+        disabled: false,
+        run: () => {
+          duplicatePageBlock(model);
+          setSelected(false);
+        },
+      },
+      {
+        id: "delete",
+        label: t["Delete"](),
+        icon: "DeleteIcon",
+        variant: "destructive",
+        disabled: false,
+        run: () => {
+          deletePageBlock(model);
+          setSelected(false);
+        },
+      },
+    ],
+  };
+  const toolbarControls = useSelectionToolbarControls(toolbarState, {
+    setAnchor,
+    setFloating,
+    activate: () => blockRef.current?.focus({ preventScroll: true }),
+    dismiss: () => setSelected(false),
+  });
   return (
     <div
       ref={blockRef}
@@ -1127,99 +1208,7 @@ export default function PageProviderPlayer({
       </div>
       {caption.field}
       {selected && !editing && !readonly ? (
-        <EditorSelectionToolbar
-          controls={{
-            getSnapshot: (): EditorSelectionState => ({
-              open: true,
-              key: model.id,
-              placement: "top",
-              primary: [
-                {
-                  id: "open-url",
-                  label: url,
-                  icon: "LinkIcon",
-                  showLabel: true,
-                  disabled: false,
-                  run: common.open,
-                },
-                {
-                  id: "copy-link",
-                  label: t["com.myoxus.editor.toolbar.copy-link"](),
-                  icon: "CopyIcon",
-                  disabled: false,
-                  run: () => {
-                    void copyTextToClipboard(normalizeUrl(url));
-                    notifyCopied(t["Copied to clipboard"]());
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "edit",
-                  label: t["com.myoxus.editor.toolbar.edit-description"](),
-                  icon: "EditIcon",
-                  disabled: false,
-                  run: () => setEditing(true),
-                },
-                {
-                  id: "interact",
-                  label: t["com.myoxus.editor.toolbar.preview"](),
-                  icon: "PresentationIcon",
-                  disabled: false,
-                  active: reading,
-                  run: () => {
-                    setReading((prev) => !prev);
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "caption",
-                  label: t["com.myoxus.editor.toolbar.caption"](),
-                  icon: "CaptionIcon",
-                  disabled: false,
-                  run: caption.show,
-                },
-              ],
-              more: [
-                {
-                  id: "inline",
-                  label: t["com.myoxus.editor.toolbar.inline-view"](),
-                  icon: "LinkIcon",
-                  disabled: false,
-                  run: () => {
-                    convertCardBlockToInlineLink(model, url, title);
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "duplicate",
-                  label: t["com.myoxus.editor.keyboard.duplicate"](),
-                  icon: "DuplicateIcon",
-                  disabled: false,
-                  run: () => {
-                    duplicatePageBlock(model);
-                    setSelected(false);
-                  },
-                },
-                {
-                  id: "delete",
-                  label: t["Delete"](),
-                  icon: "DeleteIcon",
-                  variant: "destructive",
-                  disabled: false,
-                  run: () => {
-                    deletePageBlock(model);
-                    setSelected(false);
-                  },
-                },
-              ],
-            }),
-            subscribe: () => () => {},
-            setAnchor,
-            setFloating,
-            activate: () => blockRef.current?.focus({ preventScroll: true }),
-            dismiss: () => setSelected(false),
-          }}
-        />
+        <EditorSelectionToolbar controls={toolbarControls} />
       ) : null}
       {editing && !readonly ? (
         <EditorEmbedCardEdit

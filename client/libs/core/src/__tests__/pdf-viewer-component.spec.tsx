@@ -137,19 +137,6 @@ vi.mock("@myoxus/ui-facade", () => ({
       <span className="page-count">{total}</span>
     </span>
   ),
-  PdfPreviewSearchField: ({
-    onChange,
-    preFix: _preFix,
-    ...props
-  }: {
-    onChange?: (value: string) => void;
-    preFix?: ReactNode;
-  }) => (
-    <input
-      {...props}
-      onChange={(event) => onChange?.(event.currentTarget.value)}
-    />
-  ),
   PdfPreviewShell: forwardRef<
     HTMLDivElement,
     HTMLAttributes<HTMLDivElement> & { variant?: string }
@@ -413,7 +400,7 @@ describe("PDFViewer component states", () => {
     mocks.viewerState = { status: PDFStatus.Opening };
     const model = { props: { sourceId$: {} } };
     render(<PDFViewer model={model as never} />);
-    expect(screen.getByTestId("pdf-loading-svg")).toBeTruthy();
+    expect(screen.getByTestId("pdf-loading-svg")).toBeInstanceOf(HTMLElement);
 
     cleanup();
     mocks.viewerState = {
@@ -421,18 +408,20 @@ describe("PDFViewer component states", () => {
       error: new Error("broken pdf"),
     };
     render(<PDFViewer model={model as never} />);
-    expect(screen.getByTestId("pdf-viewer-status-wrapper")).toBeTruthy();
-    expect(screen.getByText("broken pdf")).toBeTruthy();
-    expect(screen.getByTestId("pdf-viewer-reload")).toBeTruthy();
+    expect(screen.getByTestId("pdf-viewer-status-wrapper")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(screen.getByText("broken pdf")).toBeInstanceOf(HTMLElement);
+    expect(screen.getByTestId("pdf-viewer-reload")).toBeInstanceOf(HTMLElement);
   });
 
   test("renders opened document pages and thumbnails", () => {
     render(<PDFViewerInner pdf={fakePdf() as never} meta={meta} />);
-    expect(screen.getByTestId("pdf-viewer")).toBeTruthy();
+    expect(screen.getByTestId("pdf-viewer")).toBeInstanceOf(HTMLElement);
     expect(screen.getAllByTestId("pdf-page")).toHaveLength(3);
     expect(screen.getAllByTestId("pdf-thumbnail-page")).toHaveLength(3);
-    expect(screen.getByText("1")).toBeTruthy();
-    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("1").className).toBe("page-cursor");
+    expect(screen.getByText("3").className).toBe("page-count");
   });
 
   test("supports find indexing, next/previous navigation and case sensitivity", async () => {
@@ -448,12 +437,12 @@ describe("PDFViewer component states", () => {
     await waitFor(() =>
       expect(
         screen.getByText((_, element) => element?.textContent === "1/2"),
-      ).toBeTruthy(),
+      ).toBeInstanceOf(HTMLElement),
     );
     fireEvent.click(screen.getByRole("button", { name: "Next match" }));
     expect(
       screen.getByText((_, element) => element?.textContent === "2/2"),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
     expect(mocks.scrollToIndex).toHaveBeenCalledWith(
       expect.objectContaining({ index: 1 }),
     );
@@ -464,7 +453,7 @@ describe("PDFViewer component states", () => {
     await waitFor(() =>
       expect(
         screen.getByText((_, element) => element?.textContent === "1/1"),
-      ).toBeTruthy(),
+      ).toBeInstanceOf(HTMLElement),
     );
   });
 
@@ -473,7 +462,7 @@ describe("PDFViewer component states", () => {
     expect(screen.getAllByText("Fit").length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect(screen.getByText("125%")).toBeTruthy();
+    expect(screen.getByText("125%")).toBeInstanceOf(HTMLElement);
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
     expect(screen.getAllByText("Fit").length).toBeGreaterThanOrEqual(1);

@@ -3533,6 +3533,7 @@ Input for the \`updateWorkspace\` mutation.
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `dashletSizes` | \[[WorkspaceDashboardDashletSizeOverrideInput](./inputs.md#workspacedashboarddashletsizeoverrideinput)!\]! |  |  |
+| `favoritesSort` | [WorkspaceDashboardFavoritesSort](./enums.md#workspacedashboardfavoritessort) |  |  |
 | `orderedDashletIds` | \[[WorkspaceDashboardDashletId](./enums.md#workspacedashboarddashletid)!\]! |  |  |
 | `workspaceId` | `ID`! |  |  |
 

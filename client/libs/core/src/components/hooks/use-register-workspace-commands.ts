@@ -13,7 +13,6 @@ import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { useService, useServiceOptional, useServices } from "@myoxus/infra";
 import { useMyoxusTheme } from "@myoxus/ui-facade/provider";
-import { useStore } from "jotai";
 import { useEffect } from "react";
 
 import {
@@ -50,7 +49,6 @@ function registerCMDKCommand(service: CMDKQuickSearchService) {
 }
 
 export function useRegisterWorkspaceCommands() {
-  const store = useStore();
   const t = useI18n();
   const theme = useMyoxusTheme();
   const currentWorkspace = useService(WorkspaceService).workspace;
@@ -98,7 +96,6 @@ export function useRegisterWorkspaceCommands() {
     }
 
     const unsub = registerMyoxusUpdatesCommands({
-      store,
       t,
       quitAndInstall,
     });
@@ -106,7 +103,7 @@ export function useRegisterWorkspaceCommands() {
     return () => {
       unsub();
     };
-  }, [quitAndInstall, store, t]);
+  }, [quitAndInstall, t]);
 
   // Register Myoxus navigation commands.
   useEffect(() => {
@@ -122,7 +119,6 @@ export function useRegisterWorkspaceCommands() {
       unsub();
     };
   }, [
-    store,
     t,
     currentWorkspace.docCollection,
     navigationHelper,
@@ -134,7 +130,6 @@ export function useRegisterWorkspaceCommands() {
   // Register Myoxus settings commands.
   useEffect(() => {
     const unsub = registerMyoxusSettingsCommands({
-      store,
       t,
       theme,
       editorSettingService,
@@ -144,7 +139,7 @@ export function useRegisterWorkspaceCommands() {
     return () => {
       unsub();
     };
-  }, [editorSettingService, store, t, theme, userPreferencesService]);
+  }, [editorSettingService, t, theme, userPreferencesService]);
 
   useEffect(() => {
     const unsub = registerMyoxusLanguageCommands({
@@ -165,7 +160,7 @@ export function useRegisterWorkspaceCommands() {
     return () => {
       unsub();
     };
-  }, [appSidebarService, store, t]);
+  }, [appSidebarService, t]);
 
   // Register Myoxus creation commands.
   useEffect(() => {
@@ -204,7 +199,6 @@ export function useRegisterWorkspaceCommands() {
     navigationHelper.jumpToPage,
     openToday,
     pageHelper,
-    store,
     t,
     workbenchService,
   ]);

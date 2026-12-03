@@ -353,6 +353,7 @@
       "server/crates/infrastructure/src/workspace_database/**",
       "server/crates/infrastructure/tests/database_row_reminders_test.rs",
       "server/crates/api/tests/db/workspaces/graphql_database_test.rs",
+      "server/crates/api/tests/db/workspaces/graphql_database_test/**",
       "server/crates/worker/src/**",
       "server/crates/cli/src/**",
       "client/admin/workspaces/admin/src/**",
@@ -2801,7 +2802,7 @@
       "server/crates/api/src/graphql/document_version.rs",
       "server/crates/api/src/handlers/workspace_doc.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 1800,
     "parallelism_rule": "serial targets and tests; shared bounded Cargo profile",
@@ -2888,8 +2889,11 @@
     "changed_path_selectors": [
       "server/crates/application/src/git_sync/backend.rs",
       "server/crates/api/src/bin/server.rs",
+      "server/crates/api/src/runtime/**",
       "server/crates/api/src/config.rs",
+      "server/crates/api/src/config/**",
       "server/crates/api/src/graphql/mod.rs",
+      "server/crates/api/src/graphql/**",
       "server/crates/infrastructure/src/git_sync/git2_adapter.rs",
       "server/crates/infrastructure/tests/git_sync_integration_test.rs",
       "server/crates/infrastructure/tests/support/git_https_fixture.rs"
@@ -3076,11 +3080,11 @@
       "server/crates/api/tests/realtime/connection_admission_test.rs",
       "server/crates/api/tests/auth/socketio_auth_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 600,
     "parallelism_rule": "serial exact filters; selected tests share DB/global config state",
-    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Redis services or starts and removes its own test stack including volumes; never uses the dev database",
+    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Valkey services or starts and removes its own test stack including volumes; never uses the dev database",
     "quality_budget": {
       "new_skip": 0,
       "rust_cleanup_ok_new": 0
@@ -3105,11 +3109,11 @@
     "changed_path_selectors": [
       "server/crates/api/tests/db/storage/blob_upload_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 600,
     "parallelism_rule": "serial exact filters; selected tests share DB/global config state",
-    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Redis services or starts and removes its own test stack including volumes; never uses the dev database",
+    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Valkey services or starts and removes its own test stack including volumes; never uses the dev database",
     "quality_budget": {
       "new_skip": 0,
       "rust_cleanup_ok_new": 0
@@ -3137,6 +3141,7 @@
       "server/crates/api/tests/contract/graphql/graphql_workspace_template_context_test.rs",
       "server/crates/api/tests/db/workspaces/graphql_workspace_tags_test.rs",
       "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test.rs",
+      "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test/**",
       "server/crates/api/tests/db/documents/page_lifecycle_test.rs",
       "server/crates/api/tests/db/documents/graphql_doc_test.rs",
       "server/crates/api/tests/db/workspaces/workspace_docs_rest_compat.rs",
@@ -3147,11 +3152,11 @@
       "server/crates/api/tests/mcp/mcp_document_template_test.rs",
       "server/crates/api/tests/db/documents/sync_doc_id_roundtrip_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 600,
     "parallelism_rule": "serial exact filters; selected tests share DB/global config state",
-    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Redis services or starts and removes its own test stack including volumes; never uses the dev database",
+    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Valkey services or starts and removes its own test stack including volumes; never uses the dev database",
     "quality_budget": {
       "new_skip": 0,
       "rust_cleanup_ok_new": 0
@@ -3181,11 +3186,11 @@
       "server/crates/api/tests/contract/graphql/graphql_organization_import_export_test.rs",
       "server/crates/api/tests/contract/graphql/graphql_workspace_member_permission_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 600,
     "parallelism_rule": "serial exact filters; selected tests share DB/global config state",
-    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Redis services or starts and removes its own test stack including volumes; never uses the dev database",
+    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Valkey services or starts and removes its own test stack including volumes; never uses the dev database",
     "quality_budget": {
       "new_skip": 0,
       "rust_cleanup_ok_new": 0
@@ -3223,11 +3228,11 @@
       "server/crates/api/tests/integrations/git_sync/git_sync_rebase_test.rs",
       "server/crates/api/tests/integrations/git_sync/git_sync_runner_harness_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 600,
     "parallelism_rule": "serial exact filters; selected tests share DB/global config state",
-    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Redis services or starts and removes its own test stack including volumes; never uses the dev database",
+    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Valkey services or starts and removes its own test stack including volumes; never uses the dev database",
     "quality_budget": {
       "new_skip": 0,
       "rust_cleanup_ok_new": 0
@@ -3261,11 +3266,11 @@
       "server/crates/api/tests/contract/graphql/graphql_calendar.rs",
       "server/crates/api/tests/contract/graphql/graphql_calendar_native_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 600,
     "parallelism_rule": "serial exact filters; selected tests share DB/global config state",
-    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Redis services or starts and removes its own test stack including volumes; never uses the dev database",
+    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Valkey services or starts and removes its own test stack including volumes; never uses the dev database",
     "quality_budget": {
       "new_skip": 0,
       "rust_cleanup_ok_new": 0
@@ -3293,11 +3298,11 @@
       "server/crates/api/tests/ops/config/inv_config_import_test.rs",
       "server/crates/api/tests/ops/config/inv_config_setup_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 600,
     "parallelism_rule": "serial exact filters; selected tests share DB/global config state",
-    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Redis services or starts and removes its own test stack including volumes; never uses the dev database",
+    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Valkey services or starts and removes its own test stack including volumes; never uses the dev database",
     "quality_budget": {
       "new_skip": 0,
       "rust_cleanup_ok_new": 0
@@ -3325,11 +3330,11 @@
       "server/crates/api/tests/contract/graphql/graphql_admin_user_test.rs",
       "server/crates/api/tests/auth/auth_password_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 600,
     "parallelism_rule": "serial exact filters; selected tests share DB/global config state",
-    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Redis services or starts and removes its own test stack including volumes; never uses the dev database",
+    "cleanup_isolation_rule": "reuses healthy isolated Postgres/Valkey services or starts and removes its own test stack including volumes; never uses the dev database",
     "quality_budget": {
       "new_skip": 0,
       "rust_cleanup_ok_new": 0
@@ -3368,7 +3373,7 @@
       "server/crates/api/tests/ops/misc/security_regression_test.rs",
       "server/crates/api/tests/contract/source_scan/lint_doc_id_parsing.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -3398,11 +3403,12 @@
     "changed_path_selectors": [
       "server/crates/mcp/src/tools/organization.rs",
       "server/crates/mcp/src/tool_registry.rs",
+      "server/crates/mcp/src/tool_registry/**",
       "server/crates/api/tests/mcp/mcp_organization_unit_lifecycle_e2e_test.rs",
       "server/crates/application/src/organization/**",
       "server/crates/infrastructure/src/organization/**"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 900,
     "parallelism_rule": "serial; mutates organization lifecycle fixtures",
@@ -3428,11 +3434,12 @@
     "changed_path_selectors": [
       "server/crates/mcp/src/tools/calendar.rs",
       "server/crates/mcp/src/tool_registry.rs",
+      "server/crates/mcp/src/tool_registry/**",
       "server/crates/api/tests/mcp/mcp_calendar_test.rs",
       "server/crates/application/src/calendar/native.rs",
       "server/crates/infrastructure/src/calendar/**"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 900,
     "parallelism_rule": "serial; mutates isolated calendar and API-key fixtures",
@@ -3459,7 +3466,7 @@
       "server/crates/mcp/src/tools/database.rs",
       "server/crates/api/tests/mcp/mcp_database_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 900,
     "parallelism_rule": "serial; mutates isolated Database and API-key fixtures",
@@ -3487,12 +3494,13 @@
       "server/crates/infrastructure/src/mcp_idempotency.rs",
       "server/crates/mcp/src/idempotency.rs",
       "server/crates/mcp/src/tools.rs",
+      "server/crates/mcp/src/tools/**",
       "server/crates/mcp/src/tools/document.rs",
       "server/crates/api/tests/mcp/mcp_document_metadata_test.rs",
       "server/crates/api/tests/mcp/mcp_document_version_test.rs",
       "server/crates/api/tests/mcp/mcp_create_page_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 900,
     "parallelism_rule": "serial; document metadata, version and idempotency fixtures share the isolated test database",
@@ -3554,7 +3562,7 @@
       "server/crates/mcp/src/router.rs",
       "server/crates/api/tests/mcp/mcp_create_page_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 900,
     "parallelism_rule": "serial; the two document journeys mutate isolated fixtures",
@@ -3583,9 +3591,10 @@
       "server/crates/api/tests/sync_load_protocol.rs",
       "server/crates/application/src/doc/**",
       "server/crates/infrastructure/src/doc/**",
-      "server/crates/yjs/src/lib.rs"
+      "server/crates/yjs/src/lib.rs",
+      "server/crates/yjs/src/**"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 600,
     "parallelism_rule": "serial; one socket lifecycle owns synthetic workspace rows",
@@ -3612,10 +3621,12 @@
     "changed_path_selectors": [
       "server/crates/workspace_import/**",
       "server/crates/yjs/src/lib.rs",
+      "server/crates/yjs/src/**",
       "server/crates/application/src/workspace_import/**",
       "server/crates/application/src/database/import_export/legacy_migration.rs",
       "server/crates/application/src/template_registry/bundle.rs",
       "server/crates/api/src/config.rs",
+      "server/crates/api/src/config/**",
       "server/crates/api/src/config_reload.rs",
       "server/crates/api/src/graphql/admin_config.rs",
       "server/crates/api/src/graphql/config.rs"
@@ -3684,7 +3695,7 @@
       "server/crates/pdf_export/**",
       "server/crates/pdf_export_templates/**"
     ],
-    "required_services": ["postgres-test", "redis-test", "minio-test"],
+    "required_services": ["postgres-test", "valkey-test", "minio-test"],
     "expected_artifacts": [],
     "timeout_seconds": 1200,
     "parallelism_rule": "strictly serial because the product command locks and validates the complete active administrator-template set",
@@ -3708,7 +3719,7 @@
     "cheaper_layer_candidate": "server.rust.check for compile-only changes",
     "removal_or_quarantine_candidate": "keep as targeted service-backed CLI gate",
     "changed_path_selectors": ["server/crates/cli/**"],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 1200,
     "parallelism_rule": "serial service-backed CLI tests",
@@ -3732,7 +3743,7 @@
     "cheaper_layer_candidate": "server.rust.check for compile-only changes",
     "removal_or_quarantine_candidate": "keep as targeted Redis-backed worker gate",
     "changed_path_selectors": ["server/crates/worker/**"],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 1200,
     "parallelism_rule": "serial Redis-backed worker tests",
@@ -3790,7 +3801,11 @@
       "build/server/docker-compose.test.yml",
       ".forgejo/workflows/server-integration.yml"
     ],
-    "required_services": ["postgres-test", "redis-test", "minio-test optional"],
+    "required_services": [
+      "postgres-test",
+      "valkey-test",
+      "minio-test optional"
+    ],
     "expected_artifacts": [],
     "timeout_seconds": 9000,
     "parallelism_rule": "serial service-backed composite",
@@ -4797,7 +4812,7 @@
       "server/crates/api/tests/contract/graphql/graphql_auth.rs",
       "server/crates/api/tests/ops/misc/invite_link_hash_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -4845,7 +4860,7 @@
       "server/crates/api/tests/contract/graphql/graphql_compat_config.rs",
       "server/crates/api/tests/ops/http/setup_endpoints.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -4880,7 +4895,7 @@
       "server/crates/api/tests/contract/graphql/graphql_admin_compat.rs",
       "server/crates/api/tests/contract/graphql/graphql_admin_dashboard_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -4920,7 +4935,7 @@
       "server/crates/api/tests/worker/worker_queue_redis_test.rs",
       "server/crates/api/tests/ops/misc/inv_outbox_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -4956,7 +4971,7 @@
       "server/crates/api/tests/ops/misc/log_rotation_test.rs",
       "server/crates/api/tests/ops/misc/logging_tail_rotation_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -4995,7 +5010,7 @@
       "server/crates/api/tests/copilot/inv_copilot_schema_test.rs",
       "server/crates/api/tests/copilot/inv_copilot_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5026,7 +5041,7 @@
       "server/crates/api/tests/admin/theme_branding_api_test.rs",
       "server/crates/api/tests/ops/http/font_endpoints_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5069,7 +5084,7 @@
       "server/crates/api/tests/ops/cache/multi_instance_redis_failure_test.rs",
       "server/crates/api/tests/ops/cache/multi_instance_session_isolation_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5125,13 +5140,14 @@
       "server/crates/api/tests/contract/graphql/graphql_comments.rs",
       "server/crates/api/tests/contract/graphql/graphql_document_graph_identity_test.rs",
       "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test.rs",
+      "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test/**",
       "server/crates/domain/src/database/import_export/workspace_content.rs",
       "server/crates/application/src/database/import_export/workspace_content.rs",
       "server/crates/infrastructure/src/workspace_database/import_export/workspace_content.rs",
       "server/crates/api/tests/ops/misc/inv_ignored_docs_shape_test.rs",
       "server/crates/api/tests/ops/misc/inv_userspace_view_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5172,6 +5188,7 @@
       "server/crates/api/src/graphql/auth/database/projections/**",
       "server/crates/api/tests/db/workspaces/database_socketio_collaboration_test.rs",
       "server/crates/api/tests/db/workspaces/graphql_database_test.rs",
+      "server/crates/api/tests/db/workspaces/graphql_database_test/**",
       "server/crates/api/tests/db/workspaces/pdb29b_realtime_emission_test.rs",
       "server/crates/infrastructure/tests/database_row_reminders_test.rs",
       "server/crates/application/src/database/definition/**",
@@ -5185,7 +5202,7 @@
       "server/crates/infrastructure/src/workspace_automation/task_events.rs",
       "server/templates/databases/**"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5224,7 +5241,7 @@
       "server/crates/api/tests/ops/misc/indexer_job_payload_test.rs",
       "server/crates/api/tests/ops/misc/search_content_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial API search and existing SQL target, sharing the bounded Cargo cache/profile",
@@ -5266,7 +5283,7 @@
       "server/crates/api/tests/db/workspaces/nightly_cleanup_test.rs",
       "server/crates/api/tests/db/workspaces/workspace_preview_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5303,7 +5320,7 @@
       "server/crates/api/tests/db/storage/quota_enforcement_test.rs",
       "server/crates/api/tests/db/storage/storage_complex_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5352,7 +5369,7 @@
       "server/crates/api/tests/calendar/inv_calendar_webhook_test.rs",
       "server/crates/api/tests/calendar/inv_calendar_writeback_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5394,7 +5411,7 @@
       "server/crates/api/tests/integrations/git_sync/git_sync_webhook_test.rs",
       "server/crates/api/tests/integrations/git_sync/inv_git_sync_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5433,7 +5450,7 @@
       "server/crates/api/tests/contract/graphql/graphql_workspace_member_permission_test.rs",
       "server/crates/api/tests/contract/graphql/organization_source_gate_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5466,7 +5483,7 @@
       "server/crates/api/tests/ops/misc/notification_mail_e2e_test.rs",
       "server/crates/api/tests/ops/misc/notification_mail_pipeline_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5500,7 +5517,7 @@
       "server/crates/api/tests/templates/template_builtin_bridge_invariants.rs",
       "server/crates/api/tests/templates/template_registry_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5538,7 +5555,7 @@
       "server/crates/api/tests/mcp/mcp_scope_enforcement_test.rs",
       "server/crates/api/tests/mcp/mcp_workspace_tag_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5585,7 +5602,7 @@
       "server/crates/api/tests/pdf/pdf_workspace_admin_test.rs",
       "server/crates/api/tests/pdf/pdf_workspace_readonly_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5615,7 +5632,7 @@
     "changed_path_selectors": [
       "server/crates/api/tests/public_publishing/public_publishing_routes_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",
@@ -5650,7 +5667,7 @@
       "server/crates/api/tests/realtime/sync_permission_test.rs",
       "server/crates/api/tests/realtime/websocket_protocol_test.rs"
     ],
-    "required_services": ["postgres-test", "redis-test"],
+    "required_services": ["postgres-test", "valkey-test"],
     "expected_artifacts": [],
     "timeout_seconds": 7200,
     "parallelism_rule": "serial when mutating global state; single Cargo target preserves link cost",

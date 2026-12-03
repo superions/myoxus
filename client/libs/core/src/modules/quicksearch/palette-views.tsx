@@ -18,6 +18,7 @@ import {
   Kbd,
   MyoxusLoader,
   MyoxusText,
+  Scrollable,
   SearchInput,
   SpotlightAction,
   SpotlightActionsGroup,
@@ -177,7 +178,7 @@ function PaletteItemContent({
         </Stack>
       </Group>
       {formattedTime ? (
-        <Box style={{ flexShrink: 0 }}>
+        <Box flex="0 0 auto">
           <MyoxusText typographySlot="caption" tone="secondary">
             {formattedTime}
           </MyoxusText>
@@ -529,16 +530,18 @@ function PaletteSections({
                   aria-disabled={item.disabled || undefined}
                   data-selected={isSelected ? "true" : undefined}
                   disabled={item.disabled}
-                  style={
+                  bg={
                     isSelected
-                      ? {
-                          backgroundColor: danger
-                            ? cssVar("backgroundErrorColor")
-                            : "var(--mantine-primary-color-light)",
-                          color: danger
-                            ? cssVar("errorColor")
-                            : cssVar("textPrimaryColor"),
-                        }
+                      ? danger
+                        ? cssVar("backgroundErrorColor")
+                        : "var(--mantine-primary-color-light)"
+                      : undefined
+                  }
+                  c={
+                    isSelected
+                      ? danger
+                        ? cssVar("errorColor")
+                        : cssVar("textPrimaryColor")
                       : undefined
                   }
                   onMouseEnter={() => onHover(item)}
@@ -561,16 +564,18 @@ function PaletteSections({
                   disabled={item.disabled}
                   aria-selected={isSelected}
                   data-selected={isSelected ? "true" : undefined}
-                  style={
+                  bg={
                     isSelected
-                      ? {
-                          backgroundColor: danger
-                            ? cssVar("backgroundErrorColor")
-                            : "var(--mantine-primary-color-light)",
-                          color: danger
-                            ? cssVar("errorColor")
-                            : cssVar("textPrimaryColor"),
-                        }
+                      ? danger
+                        ? cssVar("backgroundErrorColor")
+                        : "var(--mantine-primary-color-light)"
+                      : undefined
+                  }
+                  c={
+                    isSelected
+                      ? danger
+                        ? cssVar("errorColor")
+                        : cssVar("textPrimaryColor")
                       : undefined
                   }
                   onMouseEnter={() => onHover(item)}
@@ -698,7 +703,7 @@ export function CMDK({
               <MyoxusText typographySlot="body-small">{errorText}</MyoxusText>
             </Alert>
           ) : null}
-          <Box ref={listRef} mah="50vh" style={{ overflowY: "auto" }}>
+          <Scrollable.Viewport ref={listRef} autosize maxHeight="50vh">
             <Box
               id={listId}
               role="listbox"
@@ -718,7 +723,7 @@ export function CMDK({
                 />
               </Stack>
             </Box>
-          </Box>
+          </Scrollable.Viewport>
           {children}
           {onOpenPage && query.trim() ? (
             <>
@@ -853,25 +858,17 @@ export function QuickSearchContainer() {
       open={open}
       onOpenChange={(nextOpen) => !nextOpen && quickSearch.hide()}
     >
-      <Box
+      <Stack
         data-testid="cmdk-quick-search"
         role="combobox"
         aria-controls={listId}
         aria-expanded="true"
         aria-haspopup="listbox"
+        gap={0}
+        mah="70vh"
         onKeyDown={handleKeyDown}
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          maxHeight: "70vh",
-          overflow: "hidden",
-        }}
       >
-        <Box
-          px="sm"
-          py="xs"
-          style={{ borderBottom: `1px solid ${cssVar("borderColor")}` }}
-        >
+        <Box px="sm" py="xs">
           <Input
             data-autofocus
             variant="unstyled"
@@ -892,6 +889,7 @@ export function QuickSearchContainer() {
             }}
           />
         </Box>
+        <Divider space="none" />
         {labelText ? (
           <Box px="md" pt="xs">
             <MyoxusText typographySlot="label-compact" tone="secondary">
@@ -913,7 +911,8 @@ export function QuickSearchContainer() {
           id={listId}
           role="listbox"
           aria-label={labelText || placeholderText}
-          style={{ flex: 1, minHeight: 0 }}
+          flex={1}
+          mih={0}
         >
           <PaletteSections
             mode="spotlight"
@@ -934,7 +933,7 @@ export function QuickSearchContainer() {
             />
           </SpotlightFooter>
         ) : null}
-      </Box>
+      </Stack>
     </QuickSearchModal>
   );
 }

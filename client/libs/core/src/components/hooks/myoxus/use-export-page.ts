@@ -9,16 +9,10 @@ import {
   WorkspaceServerService,
 } from "@myoxus/core/modules/server";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
-import {
-  pushGlobalLoadingEventAtom,
-  resolveGlobalLoadingEventAtom,
-} from "@myoxus/global-loading";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import { notify } from "@myoxus/ui-facade";
-import { useSetAtom } from "jotai";
-import { nanoid } from "nanoid";
 import { useAsyncCallback } from "../myoxus-async-hooks";
 import type { ExportType } from "./page-export-actions";
 /** Map a server error_class string to an i18n key. */
@@ -74,8 +68,6 @@ export const useExportPage = (
   const pageOrigin = useLiveData(editor.nativeOrigin$);
   const editorMode = useLiveData(editor.mode$);
   const virgultumDoc = editor.doc.virgultumDoc;
-  const pushGlobalLoadingEvent = useSetAtom(pushGlobalLoadingEventAtom);
-  const resolveGlobalLoadingEvent = useSetAtom(resolveGlobalLoadingEventAtom);
   const t = useI18n();
 
   const onClickHandler = useAsyncCallback(
@@ -118,12 +110,6 @@ export const useExportPage = (
             // HTMLDivElement (B-03).
             editorContainer.origin;
 
-      const globalLoadingID = type === "pdf-export" ? null : nanoid();
-      if (globalLoadingID) {
-        pushGlobalLoadingEvent({
-          key: globalLoadingID,
-        });
-      }
       let actions: typeof import("./page-export-actions") | undefined;
       try {
         actions = await import("./page-export-actions");
@@ -255,10 +241,6 @@ export const useExportPage = (
             message: t["com.myoxus.export.error.message"](),
           });
         }
-      } finally {
-        if (globalLoadingID) {
-          resolveGlobalLoadingEvent(globalLoadingID);
-        }
       }
     },
     [
@@ -267,8 +249,6 @@ export const useExportPage = (
       editorContainer,
       pageOrigin,
       editorMode,
-      pushGlobalLoadingEvent,
-      resolveGlobalLoadingEvent,
       graphqlService,
       workspaceService.workspace,
       workspaceDialogService,

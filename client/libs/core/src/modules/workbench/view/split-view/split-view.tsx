@@ -10,12 +10,12 @@ import {
   SplitViewRoot,
   useDndMonitor,
 } from "@myoxus/ui-facade";
-import { useSetAtom } from "jotai";
 import { nanoid } from "nanoid";
 import {
   type HTMLAttributes,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -23,7 +23,7 @@ import {
 import type { View } from "../../entities/view";
 import { WorkbenchService } from "../../services/workbench";
 import { SplitViewPanel } from "./panel";
-import { draggingOverResizeHandleAtom } from "./state";
+import { createSplitViewState, SplitViewStateContext } from "./state";
 import { allowedSplitViewEntityTypes, inferToFromEntity } from "./types";
 
 export interface SplitViewProps extends HTMLAttributes<HTMLDivElement> {
@@ -93,7 +93,15 @@ export const SplitView = ({
 
   const [draggingEntity, setDraggingEntity] = useState(false);
 
-  const setDraggingOverResizeHandle = useSetAtom(draggingOverResizeHandleAtom);
+  const splitViewState = useMemo(() => createSplitViewState(), []);
+  const setDraggingOverResizeHandle = useCallback(
+    (
+      next: Parameters<typeof splitViewState.draggingOverResizeHandle$.next>[0],
+    ) => {
+      splitViewState.draggingOverResizeHandle$.next(next);
+    },
+    [splitViewState],
+  );
 
   const t = useI18n();
   const hideFolderWarningRef = useRef(false);
@@ -234,28 +242,30 @@ export const SplitView = ({
   }, []);
 
   return (
-    <SplitViewRoot
-      ref={rootRef}
-      className={className}
-      clientBorder={!BUILD_CONFIG.isElectron && deviceSettings.clientBorder}
-      orientation={orientation}
-      {...attrs}
-    >
-      {localViewsState.map((view) => {
-        const order = views.indexOf(view);
-        return (
-          <SplitViewPanel
-            view={view}
-            index={order}
-            key={view.id}
-            onMove={handleOnMove}
-            onResizing={(dxy) => onResizing(order, dxy)}
-            draggingEntity={draggingEntity}
-          >
-            {renderer(view)}
-          </SplitViewPanel>
-        );
-      })}
-    </SplitViewRoot>
+    <SplitViewStateContext.Provider value={splitViewState}>
+      <SplitViewRoot
+        ref={rootRef}
+        className={className}
+        clientBorder={!BUILD_CONFIG.isElectron && deviceSettings.clientBorder}
+        orientation={orientation}
+        {...attrs}
+      >
+        {localViewsState.map((view) => {
+          const order = views.indexOf(view);
+          return (
+            <SplitViewPanel
+              view={view}
+              index={order}
+              key={view.id}
+              onMove={handleOnMove}
+              onResizing={(dxy) => onResizing(order, dxy)}
+              draggingEntity={draggingEntity}
+            >
+              {renderer(view)}
+            </SplitViewPanel>
+          );
+        })}
+      </SplitViewRoot>
+    </SplitViewStateContext.Provider>
   );
 };

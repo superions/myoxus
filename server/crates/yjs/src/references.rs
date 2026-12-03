@@ -1,0 +1,1050 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Flavour resolution, block extraction, portable asset references, and native document reference rewriting.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use tracing::{debug, instrument, warn};
+use uuid::Uuid;
+use yrs::types::Attrs;
+use yrs::types::text::YChange;
+use yrs::updates::decoder::Decode;
+use yrs::{Any, Array, Doc, Map, ReadTxn, StateVector, Text, Transact, Update};
+
+use super::annotation;
+use super::legacy_database::{
+  PortableAssetReference, block_children, block_prop_json, block_prop_string, block_string, yjs_any_to_json,
+  yjs_any_to_string, yjs_out_to_json,
+};
+use super::markdown::extract_formatted_text;
+use super::portable_snapshot::json_to_yjs_any;
+
+/// Normalises a block flavour string for server-side import/read boundaries.
+///
+/// True one-to-one legacy `affine:*` aliases map to their canonical
+/// `myoxus:*` names. Semantic exceptions such as `affine:heading` project to
+/// the active storage flavour (`myoxus:paragraph`) and must be interpreted from
+/// their props by the caller. The function returns canonical or unknown names
+/// unchanged.
+pub fn resolve_flavour(flavour: &str) -> &str {
+  match flavour {
+    "affine:page" => "myoxus:page",
+    "affine:note" => "myoxus:note",
+    "affine:paragraph" => "myoxus:paragraph",
+    // There is no active `myoxus:heading` storage schema. Legacy headings are
+    // projected onto the active paragraph storage flavour and rendered by
+    // their level/type props in reader code.
+    "affine:heading" => "myoxus:paragraph",
+    "affine:list" => "myoxus:list",
+    "affine:code" => "myoxus:code",
+    "affine:divider" => "myoxus:divider",
+    "affine:callout" => "myoxus:callout",
+    "affine:image" => "myoxus:image",
+    "affine:attachment" => "myoxus:attachment",
+    "affine:bookmark" => "myoxus:bookmark",
+    "affine:database" => "myoxus:database",
+    "affine:table" => "myoxus:table",
+    "affine:latex" => "myoxus:latex",
+    "affine:frame" => "myoxus:frame",
+    "affine:surface-ref" => "myoxus:surface-ref",
+    "affine:edgeless-text" => "myoxus:edgeless-text",
+    "affine:surface" => "myoxus:surface",
+    "affine:embed-iframe" => "myoxus:embed-iframe",
+    "affine:embed-figma" => "myoxus:embed-figma",
+    "affine:embed-github" => "myoxus:embed-github",
+    "affine:embed-youtube" => "myoxus:embed-youtube",
+    "affine:embed-loom" => "myoxus:embed-loom",
+    "affine:embed-html" => "myoxus:embed-html",
+    "affine:embed-linked-doc" => "myoxus:embed-linked-doc",
+    "affine:embed-synced-doc" => "myoxus:embed-synced-doc",
+    other => other,
+  }
+}
+
+/// Minimal, stable block projection for server-side document-version diffs.
+///
+/// The projection intentionally keeps only fields that are meaningful for a
+/// user-visible diff: canonical block flavour, rendered text content and child
+/// references. Rich renderer-only properties stay out of this contract so the
+/// diff remains stable across unrelated export/presentation changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YjsBlockInfo {
+  pub id: String,
+  pub flavour: String,
+  /// Deployed named-version summary, including native rich-text formatting.
+  pub text: String,
+  /// Authored prose only; presentation and embeds are reported separately.
+  pub plain_text: String,
+  pub children_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YjsBlockExtractResult {
+  pub blocks: Vec<YjsBlockInfo>,
+  pub extraction_partial: bool,
+}
+
+/// Neutral document-reference kind extracted from a Yjs document snapshot.
+///
+/// This type deliberately lives in the `yjs` crate, not in the domain crate: it
+/// describes only what the CRDT snapshot contains. The application layer maps
+/// it to the Document Graph domain model and performs workspace/document
+/// existence checks, ACL redaction and persistence decisions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentReferenceLinkKind {
+  InlineReference,
+  EmbedLinkedDoc,
+  EmbedSyncedDoc,
+  SurfaceRef,
+  DatabaseCellReference,
+}
+
+impl DocumentReferenceLinkKind {
+  pub fn as_str(self) -> &'static str {
+    match self {
+      Self::InlineReference => "inline_reference",
+      Self::EmbedLinkedDoc => "embed_linked_doc",
+      Self::EmbedSyncedDoc => "embed_synced_doc",
+      Self::SurfaceRef => "surface_ref",
+      Self::DatabaseCellReference => "database_cell_reference",
+    }
+  }
+}
+
+/// Exact native location, independent of application resource identities or policy.
+/// Text offsets use the document's UTF-16 coordinate space; ordinary string
+/// properties, block IDs and local footnote definition IDs are never selectors.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NativeReferencePosition {
+  BlockProperty {
+    block_id: String,
+    property: String,
+  },
+  TextAttribute {
+    block_id: String,
+    property: String,
+    start: u32,
+    length: u32,
+    attribute: String,
+    path: Vec<String>,
+  },
+}
+
+/// A caller-admitted change at one extracted native occurrence. IDs here are
+/// codec values: workspace/kind resolution and keep/remap/omit policy belong
+/// to application, whose qualified resource addresses remain authoritative.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NativeReferenceRewrite {
+  pub position: NativeReferencePosition,
+  pub expected_id: String,
+  pub expected_workspace_id: Option<String>,
+  /// None omits only a reference annotation/atom or reference-only block.
+  pub replacement: Option<NativeReferenceReplacement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NativeReferenceReplacement {
+  pub id: String,
+  pub workspace_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeReferenceRewriteResult {
+  pub full_state: Vec<u8>,
+  pub incremental_update: Vec<u8>,
+}
+
+/// One raw document-reference occurrence found inside a Yjs snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentReferenceOccurrence {
+  pub source_block_id: String,
+  pub source_parent_block_id: Option<String>,
+  pub source_parent_flavour: Option<String>,
+  pub raw_target_doc_id: String,
+  /// Absence is legacy containing-workspace meaning. A present malformed value
+  /// must not be converted to absence by application resolution.
+  pub target_workspace_id: Option<String>,
+  pub position: NativeReferencePosition,
+  pub link_kind: DocumentReferenceLinkKind,
+  pub params_json: serde_json::Value,
+  pub markdown_preview: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentReferenceExtraction {
+  pub occurrences: Vec<DocumentReferenceOccurrence>,
+  /// Reachable blocks in the tree reader's document order. Other graph
+  /// consumers also retain references in detached or non-navigation blocks.
+  pub navigation_order: HashMap<String, usize>,
+  pub extraction_partial: bool,
+}
+
+/// Extract blob-backed references from portable block flavours without
+/// interpreting URLs as workspace assets. The workspace decoder uses this to
+/// reject incomplete SQLite inputs before any product write is planned.
+#[instrument(skip(update))]
+pub fn extract_portable_asset_references(update: &[u8]) -> Result<Vec<PortableAssetReference>, String> {
+  extract_asset_references(update)
+}
+
+/// Cleanup requires a complete materialization; unlike an import inventory,
+/// an unresolved CRDT dependency cannot be interpreted as an empty key set.
+pub fn document_blob_keys(workspace: Uuid, update: &[u8]) -> Result<Vec<String>, String> {
+  let doc = Doc::new();
+  let blocks = doc.get_or_insert_map("blocks");
+  let mut txn = doc.transact_mut();
+  txn
+    .apply_update(Update::decode_v1(update).map_err(|e| e.to_string())?)
+    .map_err(|e| e.to_string())?;
+  if txn.store().pending_update().is_some() || txn.store().pending_ds().is_some() {
+    return Err("incomplete document asset projection".into());
+  }
+  let mut keys = BTreeSet::new();
+  for (_, block) in blocks.iter(&txn) {
+    let yrs::Out::YMap(_) = &block else {
+      return Err("invalid block in document asset projection".into());
+    };
+    collect_blob_properties(workspace, workspace, "", block, &txn, &mut keys);
+  }
+  Ok(keys.into_iter().collect())
+}
+
+// Rendering uses the physical workspace; native export can also resolve a
+// qualified workspace. Protect both, including nested previews and citations.
+pub(crate) fn collect_blob_properties<T: ReadTxn>(
+  local: Uuid,
+  scope: Uuid,
+  field: &str,
+  value: yrs::Out,
+  txn: &T,
+  keys: &mut BTreeSet<String>,
+) {
+  let subfield = |name: &str| name.rsplit([':', '.']).next().unwrap_or("").to_owned();
+  match value {
+    yrs::Out::YMap(map) => {
+      let scope = native_block_workspace(&map, txn)
+        .and_then(|s| Uuid::parse_str(&s).ok())
+        .unwrap_or(scope);
+      for (field, value) in map.iter(txn) {
+        collect_blob_properties(local, scope, &subfield(field), value, txn, keys);
+      }
+    }
+    yrs::Out::Any(Any::Map(map)) => {
+      let scope = map
+        .get("workspaceId")
+        .and_then(yjs_any_to_string)
+        .and_then(|s| Uuid::parse_str(&s).ok())
+        .unwrap_or(scope);
+      for (field, value) in map.iter() {
+        collect_blob_properties(local, scope, &subfield(field), value.clone().into(), txn, keys);
+      }
+    }
+    yrs::Out::YArray(arr) => {
+      for value in arr.iter(txn) {
+        collect_blob_properties(local, scope, field, value, txn, keys);
+      }
+    }
+    yrs::Out::Any(Any::Array(arr)) => {
+      for value in arr.iter() {
+        collect_blob_properties(local, scope, field, value.clone().into(), txn, keys);
+      }
+    }
+    yrs::Out::YText(text) => {
+      for chunk in text.diff(txn, YChange::identity) {
+        if let Some(attrs) = chunk.attributes {
+          for (name, value) in *attrs {
+            collect_blob_properties(local, scope, &name, value.into(), txn, keys);
+          }
+        }
+      }
+    }
+    yrs::Out::Any(Any::String(key)) if matches!(field, "sourceId" | "blobId" | "blobKey") => {
+      let key = key.trim().trim_start_matches('/');
+      if !key.is_empty() {
+        for owner in [local, scope] {
+          keys.insert(format!("{owner}/{key}"));
+        }
+      }
+    }
+    _ => {}
+  }
+}
+
+pub(crate) fn extract_asset_references(update: &[u8]) -> Result<Vec<PortableAssetReference>, String> {
+  if update.is_empty() {
+    return Ok(Vec::new());
+  }
+  let doc = Doc::new();
+  let blocks = doc.get_or_insert_map("blocks");
+  {
+    let mut txn = doc.transact_mut();
+    let update = Update::decode_v1(update).map_err(|error| format!("portable asset decode failed: {error}"))?;
+    txn
+      .apply_update(update)
+      .map_err(|error| format!("portable asset apply failed: {error}"))?;
+  }
+  let txn = doc.transact();
+  let mut references = Vec::new();
+  for (block_id, value) in blocks.iter(&txn) {
+    let yrs::Out::YMap(block) = value else {
+      continue;
+    };
+    let raw_flavour = block_string(&block, &txn, "flavour").unwrap_or_default();
+    let flavour = resolve_flavour(&raw_flavour);
+    if matches!(flavour, "myoxus:image" | "myoxus:attachment" | "myoxus:bookmark")
+      && let Some(source_key) = block_prop_string(&block, &txn, "sourceId")
+      && portable_asset_key(&source_key)
+    {
+      references.push(PortableAssetReference {
+        block_id: block_id.into(),
+        source_key: source_key.trim().trim_start_matches('/').into(),
+        raw_source_key: source_key.clone(),
+        workspace_id: native_block_workspace(&block, &txn),
+        position: NativeReferencePosition::BlockProperty {
+          block_id: block_id.into(),
+          property: native_block_property(&block, &txn, "sourceId"),
+        },
+      });
+    }
+    for (property, value) in block.iter(&txn) {
+      let yrs::Out::YText(text) = value else {
+        continue;
+      };
+      let mut offset = 0;
+      for chunk in text.diff(&txn, YChange::identity) {
+        let start = offset;
+        let length = match &chunk.insert {
+          yrs::Out::Any(Any::String(value)) => value.encode_utf16().count() as u32,
+          _ => 1,
+        };
+        offset += length;
+        if annotation::annotation_id(chunk.attributes.as_deref()).is_some() {
+          continue;
+        }
+        let Some(Any::Map(footnote)) = chunk.attributes.as_deref().and_then(|attrs| attrs.get("footnote")) else {
+          continue;
+        };
+        let Some(Any::Map(reference)) = footnote.get("reference") else {
+          continue;
+        };
+        if reference.get("type").and_then(yjs_any_to_string).as_deref() != Some("attachment") {
+          continue;
+        }
+        let Some(source_key) = reference
+          .get("blobId")
+          .and_then(yjs_any_to_string)
+          .filter(|key| portable_asset_key(key))
+        else {
+          continue;
+        };
+        references.push(PortableAssetReference {
+          block_id: block_id.into(),
+          raw_source_key: source_key.clone(),
+          source_key,
+          workspace_id: native_workspace_qualification(reference.get("workspaceId")),
+          position: NativeReferencePosition::TextAttribute {
+            block_id: block_id.into(),
+            property: property.into(),
+            start,
+            length,
+            attribute: "footnote".into(),
+            path: vec!["reference".into(), "blobId".into()],
+          },
+        });
+      }
+    }
+  }
+  references.sort_by(|left, right| {
+    left
+      .block_id
+      .cmp(&right.block_id)
+      .then_with(|| left.source_key.cmp(&right.source_key))
+  });
+  Ok(references)
+}
+
+pub(crate) fn portable_asset_key(value: &str) -> bool {
+  let key = value.trim().trim_start_matches('/');
+  !key.is_empty()
+    && !["http://", "https://", "data:", "blob:"]
+      .iter()
+      .any(|scheme| key.starts_with(scheme))
+}
+
+pub(crate) fn native_workspace_qualification(value: Option<&Any>) -> Option<String> {
+  value.map(|value| yjs_any_to_string(value).unwrap_or_else(|| yjs_any_to_json(value).to_string()))
+}
+
+pub(crate) fn native_block_property<T: ReadTxn>(block: &yrs::MapRef, txn: &T, property: &str) -> String {
+  let qualified = format!("prop:{property}");
+  if block.get(txn, property).is_some() && block.get(txn, &qualified).is_none() {
+    property.into()
+  } else {
+    qualified
+  }
+}
+
+pub(crate) fn native_block_workspace<T: ReadTxn>(block: &yrs::MapRef, txn: &T) -> Option<String> {
+  block
+    .get(txn, "prop:workspaceId")
+    .or_else(|| block.get(txn, "workspaceId"))
+    .map(|value| match value {
+      yrs::Out::Any(value) => native_workspace_qualification(Some(&value)).unwrap(),
+      value => yjs_out_to_json(value, txn).to_string(),
+    })
+}
+
+pub(crate) fn truncate_preview(value: &str) -> String {
+  const PREVIEW_MAX_CHARS: usize = 256;
+  let trimmed = value.trim();
+  trimmed.chars().take(PREVIEW_MAX_CHARS).collect()
+}
+
+pub(crate) fn reference_params_json(payload: &HashMap<String, Any>) -> serde_json::Value {
+  let mut params = serde_json::Map::new();
+  for (key, value) in payload {
+    if key.as_str() == "type" || key.as_str() == "pageId" || key.as_str() == "docId" || key.as_str() == "workspaceId" {
+      continue;
+    }
+    params.insert(key.to_string(), yjs_any_to_json(value));
+  }
+  serde_json::Value::Object(params)
+}
+
+pub(crate) fn extract_ytext_document_references<T: ReadTxn>(
+  text: &yrs::TextRef,
+  txn: &T,
+  source_block_id: &str,
+  property: &str,
+  source_parent_block_id: Option<String>,
+  source_parent_flavour: Option<String>,
+  link_kind: DocumentReferenceLinkKind,
+  occurrences: &mut Vec<DocumentReferenceOccurrence>,
+) {
+  let mut offset = 0;
+  for chunk in text.diff(txn, YChange::identity) {
+    let start = offset;
+    let length = match &chunk.insert {
+      yrs::Out::Any(Any::String(value)) => value.encode_utf16().count() as u32,
+      _ => 1,
+    };
+    offset += length;
+    // Native annotation text is literal even when adjacent Yjs formatting
+    // deltas retain reference attributes. Match the Markdown/read projection.
+    if annotation::annotation_id(chunk.attributes.as_deref()).is_some() {
+      continue;
+    }
+    let preview = match &chunk.insert {
+      yrs::Out::Any(Any::String(value)) => truncate_preview(value),
+      _ => String::new(),
+    };
+    let Some(attrs) = chunk.attributes.as_ref() else {
+      continue;
+    };
+    let linked = attrs.get("reference").and_then(|value| match value {
+      Any::Map(reference) if reference.get("type").and_then(yjs_any_to_string).as_deref() == Some("LinkedPage") => {
+        Some(reference.as_ref())
+      }
+      _ => None,
+    });
+    let citation = attrs
+      .get("footnote")
+      .and_then(|value| match value {
+        Any::Map(footnote) => footnote.get("reference"),
+        _ => None,
+      })
+      .and_then(|value| match value {
+        Any::Map(reference) if reference.get("type").and_then(yjs_any_to_string).as_deref() == Some("doc") => {
+          Some(reference.as_ref())
+        }
+        _ => None,
+      });
+    for (reference, attribute, prefix) in linked
+      .into_iter()
+      .map(|reference| (reference, "reference", Vec::<String>::new()))
+      .chain(
+        citation
+          .into_iter()
+          .map(|reference| (reference, "footnote", vec!["reference".into()])),
+      )
+    {
+      let key = if reference.contains_key("pageId") {
+        "pageId"
+      } else {
+        "docId"
+      };
+      // Recognized malformed targets remain typed occurrences. Do not coerce
+      // numeric IDs into unrelated valid routes; the bound writer omits them.
+      let raw_target_doc_id = reference
+        .get(key)
+        .and_then(|value| match value {
+          Any::String(value) => Some(value.to_string()),
+          _ => None,
+        })
+        .unwrap_or_default();
+      let mut path = prefix;
+      path.push(key.into());
+      occurrences.push(DocumentReferenceOccurrence {
+        source_block_id: source_block_id.to_string(),
+        source_parent_block_id: source_parent_block_id.clone(),
+        source_parent_flavour: source_parent_flavour.clone(),
+        raw_target_doc_id,
+        target_workspace_id: native_workspace_qualification(reference.get("workspaceId")),
+        position: NativeReferencePosition::TextAttribute {
+          block_id: source_block_id.into(),
+          property: property.into(),
+          start,
+          length,
+          attribute: attribute.into(),
+          path,
+        },
+        link_kind,
+        params_json: reference_params_json(reference),
+        markdown_preview: preview.clone(),
+      });
+    }
+  }
+}
+
+/// Extract internal document references from a Virgultum Yjs v1 snapshot.
+///
+/// The extractor is intentionally narrow: it reads explicit internal document
+/// references and document citations only. External links, attachments, local
+/// footnote definitions, Mermaid edges,
+/// database row/document ownership and sync provenance stay out of P5 so the
+/// Document Graph cannot accidentally become a catch-all provenance graph.
+#[instrument(skip(update))]
+pub fn extract_document_references_from_yjs(update: &[u8]) -> Result<DocumentReferenceExtraction, String> {
+  if update.is_empty() {
+    return Ok(DocumentReferenceExtraction {
+      occurrences: Vec::new(),
+      navigation_order: HashMap::new(),
+      extraction_partial: false,
+    });
+  }
+
+  let doc = Doc::new();
+  let blocks_map = doc.get_or_insert_map("blocks");
+  {
+    let mut txn = doc.transact_mut();
+    let update = Update::decode_v1(update).map_err(|error| format!("document reference decode failed: {error}"))?;
+    txn
+      .apply_update(update)
+      .map_err(|error| format!("document reference apply failed: {error}"))?;
+  }
+
+  let txn = doc.transact();
+  let mut occurrences = Vec::new();
+  let mut extraction_partial = false;
+  let mut parent_by_child: HashMap<String, (String, String)> = HashMap::new();
+  let mut block_maps: Vec<(String, yrs::MapRef)> = Vec::new();
+
+  for (block_id, value) in blocks_map.iter(&txn) {
+    let yrs::Out::YMap(block_map) = value else {
+      extraction_partial = true;
+      continue;
+    };
+    let raw_flavour = block_string(&block_map, &txn, "flavour").unwrap_or_default();
+    let flavour = resolve_flavour(&raw_flavour).to_string();
+    for child_id in block_children(&block_map, &txn) {
+      parent_by_child.insert(child_id, (block_id.to_string(), flavour.clone()));
+    }
+    block_maps.push((block_id.to_string(), block_map));
+  }
+
+  block_maps.sort_by(|a, b| a.0.cmp(&b.0));
+  for (block_id, block_map) in block_maps {
+    let raw_flavour = block_string(&block_map, &txn, "flavour").unwrap_or_default();
+    let flavour = resolve_flavour(&raw_flavour).to_string();
+    if flavour == "myoxus:annotation" {
+      continue;
+    }
+    let parent = parent_by_child.get(&block_id).cloned();
+
+    match flavour.as_str() {
+      "myoxus:embed-linked-doc" | "myoxus:embed-synced-doc" | "myoxus:surface-ref" => {
+        let property = native_block_property(&block_map, &txn, "pageId");
+        let target = block_map.get(&txn, &property);
+        // Surface references without a document target can represent local
+        // canvas geometry. Linked/synced blocks are document-only references.
+        if target.is_some() || flavour != "myoxus:surface-ref" {
+          let raw_target_doc_id = match target {
+            Some(yrs::Out::Any(Any::String(value))) => value.to_string(),
+            _ => String::new(),
+          };
+          let link_kind = match flavour.as_str() {
+            "myoxus:embed-linked-doc" => DocumentReferenceLinkKind::EmbedLinkedDoc,
+            "myoxus:embed-synced-doc" => DocumentReferenceLinkKind::EmbedSyncedDoc,
+            _ => DocumentReferenceLinkKind::SurfaceRef,
+          };
+          occurrences.push(DocumentReferenceOccurrence {
+            source_block_id: block_id.clone(),
+            source_parent_block_id: parent.as_ref().map(|(id, _)| id.clone()),
+            source_parent_flavour: parent.as_ref().map(|(_, flavour)| flavour.clone()),
+            raw_target_doc_id,
+            target_workspace_id: native_block_workspace(&block_map, &txn),
+            position: NativeReferencePosition::BlockProperty {
+              block_id: block_id.clone(),
+              property: native_block_property(&block_map, &txn, "pageId"),
+            },
+            link_kind,
+            params_json: block_prop_json(&block_map, &txn, "params")
+              .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new())),
+            markdown_preview: String::new(),
+          });
+        }
+      }
+      _ => {}
+    }
+
+    for (key, value) in block_map.iter(&txn) {
+      let yrs::Out::YText(text) = value else {
+        continue;
+      };
+      let is_database_cell = flavour == "myoxus:database" && key.starts_with("prop:cells.") && key.ends_with(".text");
+      let is_regular_text = key == "prop:text" || key == "text" || key == "prop:title";
+      if !is_database_cell && !is_regular_text {
+        continue;
+      }
+      let link_kind = if is_database_cell {
+        DocumentReferenceLinkKind::DatabaseCellReference
+      } else {
+        DocumentReferenceLinkKind::InlineReference
+      };
+      extract_ytext_document_references(
+        &text,
+        &txn,
+        &block_id,
+        &key,
+        parent.as_ref().map(|(id, _)| id.clone()),
+        parent.as_ref().map(|(_, flavour)| flavour.clone()),
+        link_kind,
+        &mut occurrences,
+      );
+    }
+  }
+
+  let mut navigation_order = HashMap::new();
+  if !occurrences.is_empty() {
+    let roots = blocks_map
+      .iter(&txn)
+      .filter_map(|(id, value)| {
+        let yrs::Out::YMap(block) = value else { return None };
+        block_string(&block, &txn, "flavour")
+          .filter(|kind| resolve_flavour(kind) == "myoxus:page")
+          .map(|_| id.to_string())
+      })
+      .take(2)
+      .collect::<Vec<_>>();
+    if let [root] = roots.as_slice() {
+      let mut stack = vec![root.clone()];
+      let mut visited = HashSet::new();
+      while let Some(id) = stack.pop() {
+        if !visited.insert(id.clone()) {
+          continue;
+        }
+        let Some(yrs::Out::YMap(block)) = blocks_map.get(&txn, &id) else {
+          continue;
+        };
+        stack.extend(block_children(&block, &txn).into_iter().rev());
+        if block_string(&block, &txn, "flavour").is_some_and(|kind| {
+          matches!(
+            resolve_flavour(&kind),
+            "myoxus:paragraph"
+              | "myoxus:list"
+              | "myoxus:code"
+              | "myoxus:embed-linked-doc"
+              | "myoxus:embed-synced-doc"
+              | "myoxus:database"
+          )
+        }) {
+          navigation_order.insert(id, navigation_order.len());
+        }
+      }
+    }
+  }
+  debug!(
+    occurrence_count = occurrences.len(),
+    extraction_partial, "document reference extraction complete"
+  );
+  Ok(DocumentReferenceExtraction {
+    occurrences,
+    navigation_order,
+    extraction_partial,
+  })
+}
+
+/// Write exact native occurrences while preserving native CRDT identities.
+/// Selectors are bound by the caller's immutable snapshot/manifest. No arbitrary
+/// string property, caption, URL, element ID or local definition ID is searched.
+pub fn rewrite_native_references(
+  update: &[u8],
+  rewrites: &[NativeReferenceRewrite],
+  client_id: u64,
+) -> Result<NativeReferenceRewriteResult, String> {
+  // A typed selector must be a canonical occurrence of this snapshot, not
+  // merely an arbitrary property/range that happens to contain the same text.
+  let positions = extract_document_references_from_yjs(update)?
+    .occurrences
+    .into_iter()
+    .map(|item| (item.position, (item.raw_target_doc_id, item.target_workspace_id)))
+    .chain(
+      extract_portable_asset_references(update)?
+        .into_iter()
+        .map(|item| (item.position, (item.raw_source_key, item.workspace_id))),
+    )
+    .collect::<std::collections::BTreeMap<_, _>>();
+  // Historical numeric block selectors are checked against the exact scalar
+  // below. They must not turn an arbitrary property or text range into a target.
+  if rewrites.iter().any(|rewrite| {
+    !positions.get(&rewrite.position).is_some_and(|(id, workspace)| {
+      workspace == &rewrite.expected_workspace_id
+        && (id == &rewrite.expected_id
+          || (id.is_empty()
+            && !rewrite.expected_id.is_empty()
+            && matches!(rewrite.position, NativeReferencePosition::BlockProperty { .. })))
+    })
+  }) {
+    return Err("native reference selector is not a canonical occurrence".into());
+  }
+  let mut options = yrs::Options::with_client_id(yrs::ClientID::new(client_id));
+  options.offset_kind = yrs::OffsetKind::Utf16;
+  let doc = Doc::with_options(options);
+  let blocks = doc.get_or_insert_map("blocks");
+  {
+    let mut txn = doc.transact_mut();
+    txn
+      .apply_update(Update::decode_v1(update).map_err(|_| "native reference decode failed")?)
+      .map_err(|_| "native reference apply failed")?;
+  }
+  let before = doc.transact().state_vector();
+  if before.contains_client(&yrs::ClientID::new(client_id)) {
+    return Err("native reference writer client collides with source".into());
+  }
+  let mut ordered = rewrites.iter().collect::<Vec<_>>();
+  ordered.sort_by(|left, right| right.position.cmp(&left.position));
+  if ordered.windows(2).any(|pair| pair[0].position == pair[1].position) {
+    return Err("native reference selectors are not unique".into());
+  }
+  let mut txn = doc.transact_mut();
+  for rewrite in ordered {
+    match &rewrite.position {
+      NativeReferencePosition::BlockProperty { block_id, property } => {
+        let Some(yrs::Out::YMap(block)) = blocks.get(&txn, block_id) else {
+          return Err("native reference block is missing".into());
+        };
+        let actual = block
+          .get(&txn, property)
+          .and_then(|value| match value {
+            yrs::Out::Any(Any::String(value)) => Some(value.to_string()),
+            // Committed version-2 block selectors admitted numeric IDs. Keep
+            // that exact binding for historical readers; new document captures use an
+            // empty malformed ID and omit it. The value check still rejects
+            // stale or arbitrary selectors before any mutation.
+            yrs::Out::Any(value @ (Any::Number(_) | Any::BigInt(_))) if !rewrite.expected_id.is_empty() => {
+              yjs_any_to_string(&value)
+            }
+            _ => None,
+          })
+          .unwrap_or_default();
+        if actual != rewrite.expected_id || native_block_workspace(&block, &txn) != rewrite.expected_workspace_id {
+          return Err("native reference selector is stale".into());
+        }
+        if let Some(target) = &rewrite.replacement {
+          block.insert(&mut txn, property.as_str(), target.id.as_str());
+          let scope_property = native_block_property(&block, &txn, "workspaceId");
+          if let Some(workspace_id) = &target.workspace_id {
+            block.insert(&mut txn, scope_property.as_str(), workspace_id.as_str());
+          } else {
+            block.remove(&mut txn, &scope_property);
+          }
+        } else {
+          let flavour = block_string(&block, &txn, "flavour").unwrap_or_default();
+          // Unknown historical attachment provenance makes the asset
+          // unavailable without dropping its block, caption or child content.
+          if matches!(
+            resolve_flavour(&flavour),
+            "myoxus:image" | "myoxus:attachment" | "myoxus:bookmark"
+          ) && property == &native_block_property(&block, &txn, "sourceId")
+          {
+            block.remove(&mut txn, property);
+            let scope = native_block_property(&block, &txn, "workspaceId");
+            block.remove(&mut txn, &scope);
+            continue;
+          }
+          if !matches!(
+            resolve_flavour(&flavour),
+            "myoxus:embed-linked-doc" | "myoxus:embed-synced-doc" | "myoxus:surface-ref"
+          ) {
+            return Err("native omission requires a reference-only block".into());
+          }
+          let children = block_children(&block, &txn);
+          let parents = blocks
+            .iter(&txn)
+            .filter_map(|(_, value)| match value {
+              yrs::Out::YMap(parent) => Some(parent),
+              _ => None,
+            })
+            .collect::<Vec<_>>();
+          for parent in parents {
+            let children_property = if parent.get(&txn, "sys:children").is_some() {
+              "sys:children"
+            } else {
+              "children"
+            };
+            let edges = match parent.get(&txn, children_property) {
+              Some(yrs::Out::YArray(edges)) => edges,
+              Some(yrs::Out::Any(Any::Array(edges))) => {
+                let mut next = Vec::new();
+                for edge in edges.iter() {
+                  if matches!(edge, Any::String(value) if value.as_ref() == block_id) {
+                    next.extend(children.iter().map(|id| Any::String(id.clone().into())));
+                  } else {
+                    next.push(edge.clone());
+                  }
+                }
+                parent.insert(&mut txn, children_property, Any::Array(next.into()));
+                continue;
+              }
+              _ => continue,
+            };
+            let matches = edges
+              .iter(&txn)
+              .enumerate()
+              .filter_map(|(index, value)| match value {
+                yrs::Out::Any(Any::String(value)) if value.as_ref() == block_id => Some(index as u32),
+                _ => None,
+              })
+              .collect::<Vec<_>>();
+            for index in matches.into_iter().rev() {
+              edges.remove_range(&mut txn, index, 1);
+              edges.insert_range(&mut txn, index, children.iter().map(String::as_str));
+            }
+          }
+          blocks.remove(&mut txn, block_id);
+        }
+      }
+      NativeReferencePosition::TextAttribute {
+        block_id,
+        property,
+        start,
+        length,
+        attribute,
+        path,
+      } => {
+        let Some(yrs::Out::YMap(block)) = blocks.get(&txn, block_id) else {
+          return Err("native reference block is missing".into());
+        };
+        let Some(yrs::Out::YText(text)) = block.get(&txn, property) else {
+          return Err("native reference text is missing".into());
+        };
+        let mut offset = 0;
+        let (chunk_start, chunk) = text
+          .diff(&txn, YChange::identity)
+          .into_iter()
+          .filter_map(|chunk| {
+            let begin = offset;
+            offset += match &chunk.insert {
+              yrs::Out::Any(Any::String(value)) => value.encode_utf16().count() as u32,
+              _ => 1,
+            };
+            (begin <= *start && offset >= start.saturating_add(*length)).then_some((begin, chunk))
+          })
+          .next()
+          .ok_or("native reference text selector is stale")?;
+        let value = chunk
+          .attributes
+          .as_deref()
+          .and_then(|attrs| attrs.get(attribute.as_str()))
+          .ok_or("native reference annotation is missing")?;
+        let mut value = yjs_any_to_json(value);
+        let mut container = &mut value;
+        let (key, parents) = path.split_last().ok_or("native reference path is empty")?;
+        for parent in parents {
+          container = container.get_mut(parent).ok_or("native reference path is stale")?;
+        }
+        if container
+          .get(key)
+          .and_then(serde_json::Value::as_str)
+          .unwrap_or_default()
+          != rewrite.expected_id
+          || container
+            .get("workspaceId")
+            .map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string()))
+            != rewrite.expected_workspace_id
+        {
+          return Err("native reference annotation selector is stale".into());
+        }
+        if let Some(target) = &rewrite.replacement {
+          let object = container
+            .as_object_mut()
+            .ok_or("native reference annotation is malformed")?;
+          object.insert(key.clone(), serde_json::Value::String(target.id.clone()));
+          if let Some(workspace_id) = &target.workspace_id {
+            object.insert("workspaceId".into(), serde_json::Value::String(workspace_id.clone()));
+          } else {
+            object.remove("workspaceId");
+          }
+          text.format(
+            &mut txn,
+            *start,
+            *length,
+            Attrs::from([(attribute.clone().into(), json_to_yjs_any(&value)?)]),
+          );
+        } else {
+          let atom = match &chunk.insert {
+            yrs::Out::Any(Any::String(value)) => {
+              let units = value
+                .encode_utf16()
+                .skip((*start - chunk_start) as usize)
+                .take(*length as usize)
+                .collect::<Vec<_>>();
+              // Native ReferenceNode uses exactly one annotated space. Ordinary
+              // annotated text, including longer whitespace, keeps its content.
+              units.as_slice() == [0x20] || units.iter().all(|unit| matches!(unit, 0xfffc | 0x200b))
+            }
+            _ => true,
+          };
+          if atom {
+            text.remove_range(&mut txn, *start, *length);
+          } else {
+            text.format(
+              &mut txn,
+              *start,
+              *length,
+              Attrs::from([(attribute.clone().into(), Any::Null)]),
+            );
+          }
+        }
+      }
+    }
+  }
+  Ok(NativeReferenceRewriteResult {
+    full_state: txn.encode_state_as_update_v1(&StateVector::default()),
+    incremental_update: txn.encode_state_as_update_v1(&before),
+  })
+}
+
+/// Extract a deterministic block projection from a Yjs v1 snapshot.
+///
+/// Supports the currently emitted `sys:*`/`prop:*` keys and the older
+/// unprefixed block fields in older snapshots.
+#[instrument(skip(data))]
+pub fn extract_blocks_from_yjs(data: &[u8]) -> Result<YjsBlockExtractResult, String> {
+  if data.is_empty() {
+    return Ok(YjsBlockExtractResult {
+      blocks: Vec::new(),
+      extraction_partial: false,
+    });
+  }
+
+  let doc = Doc::new();
+  let blocks_map = doc.get_or_insert_map("blocks");
+  {
+    let mut tx = doc.transact_mut();
+    let update = Update::decode_v1(data).map_err(|e| e.to_string())?;
+    tx.apply_update(update).map_err(|e| e.to_string())?;
+  }
+
+  fn get_block_string(block_map: &yrs::MapRef, txn: &yrs::TransactionMut<'_>, key: &str) -> Option<String> {
+    let prefixed = format!("sys:{key}");
+    block_map
+      .get(txn, &prefixed)
+      .or_else(|| block_map.get(txn, key))
+      .and_then(|v| match v {
+        yrs::Out::Any(yrs::Any::String(s)) => Some(s.to_string()),
+        _ => None,
+      })
+  }
+
+  fn get_text(block_map: &yrs::MapRef, txn: &yrs::TransactionMut<'_>, flavour: &str, partial: &mut bool) -> String {
+    // The native page title is authored prose too, not a renderer property.
+    let (prefixed, legacy) = if flavour == "myoxus:page" {
+      ("prop:title", "title")
+    } else {
+      ("prop:text", "text")
+    };
+    let value = block_map.get(txn, prefixed).or_else(|| block_map.get(txn, legacy));
+    match value {
+      Some(yrs::Out::YText(text)) => {
+        // Plain runs cannot establish equality of native embeds or attributes.
+        // Retain useful prose, while reporting what this reading projection omits.
+        *partial |= text.diff(txn, YChange::identity).iter().any(|run| {
+          !matches!(&run.insert, yrs::Out::Any(Any::String(_)))
+            || run.attributes.as_ref().is_some_and(|attributes| !attributes.is_empty())
+        });
+        text
+          .diff(txn, YChange::identity)
+          .iter()
+          .filter_map(|run| match &run.insert {
+            yrs::Out::Any(Any::String(text)) => Some(text.as_ref()),
+            _ => None,
+          })
+          .collect()
+      }
+      // Older native blocks store plain text directly. Reading a complete
+      // string loses no text attributes and must not reject canonical imports.
+      Some(yrs::Out::Any(Any::String(text))) => text.to_string(),
+      Some(_) => {
+        *partial = true;
+        String::new()
+      }
+      None => String::new(),
+    }
+  }
+
+  let txn = doc.transact_mut();
+  let mut blocks = Vec::new();
+  // Nonempty CRDT state without native blocks is outside this prose projection.
+  let mut partial = blocks_map.len(&txn) == 0 && !txn.state_vector().is_empty();
+
+  for (id, value) in blocks_map.iter(&txn) {
+    let yrs::Out::YMap(block_map) = value else {
+      partial = true;
+      continue;
+    };
+
+    let raw_flavour = get_block_string(&block_map, &txn, "flavour").unwrap_or_default();
+    if raw_flavour.is_empty() {
+      partial = true;
+    }
+    let children = block_map
+      .get(&txn, "sys:children")
+      .or_else(|| block_map.get(&txn, "children"));
+    let children_ids = match children {
+      Some(yrs::Out::YArray(children)) => children
+        .iter(&txn)
+        .filter_map(|child| match child {
+          yrs::Out::Any(Any::String(id)) => Some(id.to_string()),
+          _ => {
+            partial = true;
+            None
+          }
+        })
+        .collect(),
+      Some(_) => {
+        partial = true;
+        Vec::new()
+      }
+      None => Vec::new(),
+    };
+
+    blocks.push(YjsBlockInfo {
+      id: id.to_string(),
+      flavour: resolve_flavour(&raw_flavour).to_string(),
+      text: match block_map.get(&txn, "prop:text").or_else(|| block_map.get(&txn, "text")) {
+        Some(yrs::Out::YText(text)) => extract_formatted_text(&text, &txn),
+        _ => String::new(),
+      },
+      plain_text: get_text(&block_map, &txn, resolve_flavour(&raw_flavour), &mut partial),
+      children_ids,
+    });
+  }
+
+  blocks.sort_by(|a, b| a.id.cmp(&b.id));
+  debug!(block_count = blocks.len(), partial, "yjs block extraction complete");
+  Ok(YjsBlockExtractResult {
+    blocks,
+    extraction_partial: partial,
+  })
+}

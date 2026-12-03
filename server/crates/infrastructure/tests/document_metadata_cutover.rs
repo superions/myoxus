@@ -700,14 +700,24 @@ fn inv_docmeta_source02_docs_insert_paths_are_explicitly_inventoried() {
   actual.sort();
 
   let mut expected = vec![
+    "crates/cli/src/import_file.rs",
+    "crates/cli/src/import_file.rs",
+    "crates/infrastructure/src/doc/lifecycle.rs",
+    "crates/infrastructure/src/doc/metadata.rs",
+    "crates/infrastructure/src/doc/metadata.rs",
+    "crates/infrastructure/src/doc/metadata.rs",
+    "crates/infrastructure/src/doc/metadata.rs",
+    "crates/infrastructure/src/doc/updates.rs",
+    "crates/infrastructure/src/doc/updates.rs",
     "crates/infrastructure/src/document_metadata/initial_sync_audit.rs",
-    "crates/infrastructure/src/doc/mod.rs",
-    "crates/infrastructure/src/doc/mod.rs",
-    "crates/infrastructure/src/doc/mod.rs",
-    "crates/infrastructure/src/doc/mod.rs",
     "crates/infrastructure/src/workspace/mod.rs",
     "crates/infrastructure/src/workspace/mod.rs",
-    "crates/infrastructure/src/team/mod.rs",
+    "crates/infrastructure/src/workspace/mod.rs",
+    "crates/infrastructure/src/workspace/mod.rs",
+    "crates/infrastructure/src/workspace/starter.rs",
+    "crates/infrastructure/src/workspace_content_operation/copy_publication.rs",
+    "crates/infrastructure/src/workspace_content_operation/extract.rs",
+    "crates/infrastructure/src/workspace_content_operation/operation_control.rs",
   ];
   expected.sort();
 

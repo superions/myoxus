@@ -34,28 +34,6 @@ query workspaceTags($workspaceId: String!, $includeArchived: Boolean) {
   }
 }
 
-query workspaceTag($workspaceId: String!, $tagId: ID!) {
-  workspace(id: $workspaceId) {
-    workspaceTag(tagId: $tagId) {
-      ...WorkspaceTagFields
-    }
-  }
-}
-
-query resolveWorkspaceTags($workspaceId: String!, $tagIds: [ID!]!) {
-  workspace(id: $workspaceId) {
-    resolveWorkspaceTags(tagIds: $tagIds) {
-      ...WorkspaceTagFields
-    }
-  }
-}
-
-query documentWorkspaceTagIds($workspaceId: String!, $docId: ID!) {
-  workspace(id: $workspaceId) {
-    documentWorkspaceTagIds(docId: $docId)
-  }
-}
-
 query workspaceTagDatabaseRowUsages(
   $workspaceId: String!
   $tagId: ID!
@@ -121,27 +99,6 @@ mutation deleteWorkspaceTagPermanently($input: WorkspaceTagLifecycleInput!) {
 
 mutation setDocumentWorkspaceTags($input: SetDocumentWorkspaceTagsInput!) {
   setDocumentWorkspaceTags(input: $input)
-}
-
-mutation bootstrapWorkspaceTags($input: BootstrapWorkspaceTagsInput!) {
-  bootstrapWorkspaceTags(input: $input) {
-    tags {
-      ...WorkspaceTagFields
-    }
-    legacyIdMappings {
-      legacyId
-      tagId
-    }
-    colorNormalizations {
-      legacyId
-      sourceColor
-      colorRole
-      normalized
-    }
-    importedTags
-    reusedTags
-    importedAssignments
-  }
 }
 
 query documentWorkspaceTagAssignments($workspaceId: String!, $externalIds: [ID!]!) {

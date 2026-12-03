@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:best-practices"],
+  "extends": ["config:recommended", "abandonments:recommended"],
   "configMigration": true,
   "automerge": false,
   "minimumReleaseAge": "3 days",
@@ -10,7 +10,8 @@
   "dependencyDashboardOSVVulnerabilitySummary": "all",
   "prHourlyLimit": 4,
   "prConcurrentLimit": 10,
-  "rangeStrategy": "bump",
+  "pinDigests": false,
+  "rangeStrategy": "update-lockfile",
   "dependencyDashboard": true,
   "lockFileMaintenance": {
     "enabled": true,
@@ -19,10 +20,17 @@
   "vulnerabilityAlerts": {
     "enabled": true,
     "labels": ["security"],
-    "schedule": ["at any time"]
+    "schedule": ["at any time"],
+    "dependencyDashboardApproval": false
   },
   "baseBranchPatterns": ["wip"],
   "packageRules": [
+    {
+      "description": "Require Dependency Dashboard approval for root Yarn resolutions so scoped deduplication overrides are not rewritten into duplicate aliases; vulnerability alerts bypass this",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["resolutions"],
+      "dependencyDashboardApproval": true
+    },
     {
       "description": "Review Electron patch and minor updates every day",
       "matchPackageNames": ["electron", "electron-*", "@electron/*"],

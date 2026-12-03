@@ -64,12 +64,6 @@ export {
   type WorkbenchRouteSurfaceProps,
 } from "./workbench-frame";
 export {
-  AnimatedCollectionsIcon,
-  type AnimatedCollectionsIconProps,
-  AnimatedTranscribeIcon,
-  type AnimatedTranscribeIconProps,
-} from "./animated-icons";
-export {
   AudioPlayer,
   type AudioPlayerProps,
   MiniAudioPlayer,
@@ -112,8 +106,6 @@ export {
   type MyoxusTextTone,
   MyoxusTitle,
   type MyoxusTitleProps,
-  MyoxusTypography,
-  type MyoxusTypographyProps,
   type MyoxusTypographySlot,
   type SettingsHeadingLevel,
   Typography,
@@ -129,8 +121,6 @@ export * from "./shell/app-shell";
 export {
   shellPanelSizes,
   ShellSidebarPanel,
-  ShellMobileViewportSlot,
-  ShellDesktopViewportSlot,
   ShellSidebarInner,
   ShellSidebarBrand,
   ShellBrandInline,
@@ -301,7 +291,6 @@ export {
   PdfPreviewMeta,
   PdfPreviewNotice,
   PdfPreviewPageCounter,
-  PdfPreviewSearchField,
   PdfPreviewShell,
   PdfPreviewSkeleton,
   PdfPreviewThumbnailRail,
@@ -356,7 +345,6 @@ export {
   type MyoxusNotificationTheme,
   MyoxusLoader,
   Loading,
-  GlobalLoadingOverlay,
 } from "./feedback";
 export {
   type CardProps,
@@ -390,9 +378,6 @@ export {
   type SurfaceListItemTone,
   type SurfaceListItemProps,
   SurfaceListItem,
-  HorizontalPanelRail,
-  HorizontalPanelRailItem,
-  HorizontalPanelRailAction,
   SurfaceListItemFrame,
   SurfaceListDragHandle,
   SurfaceListSelectionSlot,
@@ -435,9 +420,6 @@ export {
   FilterChipTrigger,
 } from "./filter-bar";
 export {
-  BreadcrumbBar,
-  BreadcrumbItem,
-  BreadcrumbSeparator,
   InlineLink,
   type IconLinkProps,
   IconLink,
@@ -473,10 +455,6 @@ export {
   type PeekViewModalResponsiveSize,
   type PeekViewControlsProps,
   PeekViewControls,
-  type PeekViewModalOverlayProps,
-  PeekViewModalOverlay,
-  type PeekViewModalFrameProps,
-  PeekViewModalFrame,
 } from "./peek-view";
 export {
   type EditorPreviewSize,
@@ -596,7 +574,6 @@ export {
   type SidebarDateStepperProps,
   SidebarDateStepper,
   ShellSidebarToggle,
-  ShellRightPanel,
   ShellPanelScroll,
   SidebarHeaderControls,
   SidebarHeaderMainSlot,
@@ -672,7 +649,6 @@ export {
   MenuSectionLabel,
   MenuDetailRow,
   MenuInlineText,
-  MenuFontPreviewItem,
   MenuOptionGroup,
   MenuOptionButton,
   Menu,
@@ -722,13 +698,7 @@ export {
   OverflowTabsList,
   TabsContent,
 } from "./tabs";
-export {
-  type DrawerProps,
-  Drawer,
-  Sheet,
-  type DetailPeekProps,
-  DetailPeek,
-} from "./drawer";
+export { type DrawerProps, Drawer, Sheet } from "./drawer";
 export { Popover, PopoverTarget, PopoverContent } from "./popover";
 export {
   Badge,
@@ -790,17 +760,12 @@ export {
   ExceptionBoundaryInlineLink,
 } from "./exception-boundary";
 export {
-  ChartSurface,
-  type ChartConfig,
-  ChartContainer,
   DashboardChartFrame,
   DashboardChartAxis,
   DashboardSignalBar,
   DashboardSignalLabels,
   DashboardSkeletonHero,
   DashboardSkeletonCard,
-  ChartTooltip,
-  ChartTooltipContent,
 } from "./chart";
 export {
   DiffGrid,
@@ -814,7 +779,6 @@ export {
   JsonPrimitiveValue,
 } from "./diff";
 export {
-  SplitPane,
   type SplitViewOrientation,
   type SplitViewRootProps,
   SplitViewRoot,
@@ -945,20 +909,9 @@ export {
   NotificationPanelHeaderTitle,
   NotificationPanelScrollRoot,
   NotificationPanelViewport,
-  NotificationPanelList,
-  NotificationPanelGroupTitle,
   NotificationPanelEmpty,
-  NotificationPanelError,
-  type NotificationPanelItemProps,
-  NotificationPanelItem,
-  NotificationPanelLeadingIcon,
-  NotificationPanelItemMain,
-  NotificationPanelItemMessage,
-  NotificationPanelItemDate,
   NotificationPanelEntity,
   NotificationPanelEntityIcon,
-  NotificationPanelDeleteAction,
-  NotificationPanelReadAction,
   NotificationPanelLoadMoreIndicator,
   NotificationPanelItemSkeleton,
 } from "./notification-panel";
@@ -1067,7 +1020,7 @@ export {
   type CodeHighlightTabsProps,
   type InlineCodeHighlightProps,
   type JsonViewerProps,
-} from "@mantine/code-highlight";
+} from "./code-highlight";
 export {
   Dropzone,
   DropzoneAccept,
@@ -1159,4 +1112,4 @@ export {
   type SpotlightSearchProps,
   type SpotlightState,
   type SpotlightStore,
-} from "@mantine/spotlight";
+} from "./spotlight";

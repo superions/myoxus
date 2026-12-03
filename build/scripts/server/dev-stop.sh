@@ -80,8 +80,8 @@ for pattern in \
 done
 
 if [[ "$STOP_INFRA" == true ]]; then
-  echo "[INFO] stopping Docker data services postgres/redis"
-  (cd "$REPO_ROOT/build/server" && docker compose -f "$COMPOSE_FILE" stop postgres redis >/dev/null)
+  echo "[INFO] stopping Docker data services postgres/valkey"
+  (cd "$REPO_ROOT/build/server" && docker compose -f "$COMPOSE_FILE" stop postgres valkey >/dev/null)
 fi
 
 echo "[PASS] dev processes stopped"

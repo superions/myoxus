@@ -22,8 +22,8 @@
   },
   "scripts": {
     "artifacts": "napi artifacts",
-    "build": "napi build -p myoxus-local-store-native --platform --release --no-js --dts src/binding.d.ts",
-    "build:debug": "napi build -p myoxus-local-store-native --platform --no-js --dts src/binding.d.ts",
+    "build": "napi build -p myoxus-local-store-native --platform --release --no-js",
+    "build:debug": "napi build -p myoxus-local-store-native --platform --no-js",
     "universal": "napi universal",
     "version": "napi version"
   },

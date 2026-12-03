@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::{
-  MarkdownDiagnosticCode, MarkdownDocumentReference, MarkdownResolvedReference, extract_text_from_yjs,
-  extract_text_from_yjs_with_references, markdown_to_yjs, markdown_to_yjs_with_link_resolver,
+  MarkdownDiagnosticCode, MarkdownDocumentReference, MarkdownResolvedReference, extract_formatted_text,
+  extract_text_from_yjs, extract_text_from_yjs_with_references, markdown_to_yjs, markdown_to_yjs_with_link_resolver,
   markdown_to_yjs_with_references,
 };
+use crate::legacy_database::block_prop_string;
 use crate::*;
-use yrs::{GetString, Text};
+use yrs::{GetString, StateVector, Text};
 
 fn footnote_native_state(update: &[u8]) -> (Vec<(String, String, Vec<String>)>, Vec<serde_json::Value>) {
   let doc = Doc::new();

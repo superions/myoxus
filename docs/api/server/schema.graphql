@@ -15045,6 +15045,7 @@ enum WorkspaceCreationStatus {
 
 enum WorkspaceDashboardDashletId {
   Activity
+  Favorites
   NewDocuments
   RecentlyEdited
   Reminders
@@ -15068,14 +15069,23 @@ type WorkspaceDashboardDashletSizeOverrideType {
   size: WorkspaceDashboardDashletSize!
 }
 
+enum WorkspaceDashboardFavoritesSort {
+  Newest
+  Oldest
+  TitleAsc
+  TitleDesc
+}
+
 input WorkspaceDashboardLayoutInput {
   dashletSizes: [WorkspaceDashboardDashletSizeOverrideInput!]!
+  favoritesSort: WorkspaceDashboardFavoritesSort
   orderedDashletIds: [WorkspaceDashboardDashletId!]!
   workspaceId: ID!
 }
 
 type WorkspaceDashboardLayoutType {
   dashletSizes: [WorkspaceDashboardDashletSizeOverrideType!]!
+  favoritesSort: WorkspaceDashboardFavoritesSort
   orderedDashletIds: [WorkspaceDashboardDashletId!]!
   workspaceId: ID!
 }

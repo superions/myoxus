@@ -6,7 +6,7 @@
 #   build/scripts/server/stack-down.sh [--volumes]
 #
 # Options:
-#   --volumes   Also delete persistent data volumes (postgres + redis data).
+#   --volumes   Also delete persistent data volumes (postgres + valkey data).
 #               WARNING: this destroys all data. Use only for clean-slate resets.
 
 set -euo pipefail
@@ -25,8 +25,8 @@ for arg in "$@"; do
 done
 
 if [[ ${#EXTRA_ARGS[@]} -gt 0 ]]; then
-  docker compose -f "$COMPOSE_FILE" down "${EXTRA_ARGS[@]}"
+  docker compose -f "$COMPOSE_FILE" down --remove-orphans "${EXTRA_ARGS[@]}"
 else
-  docker compose -f "$COMPOSE_FILE" down
+  docker compose -f "$COMPOSE_FILE" down --remove-orphans
 fi
 echo "[INFO] stack stopped"

@@ -140,18 +140,17 @@ describe("workspace page header facade contract", () => {
     }
   });
 
-  test("desktop tag detail uses shared document and database usage", () => {
-    const usageOwner = readRepoFile(
-      "client/libs/core/src/modules/tag/view/tag-usage-list.tsx",
-    );
-    expect(usageOwner).toContain("tagList.databaseUsageState$(tagId)");
-    expect(usageOwner).toContain("tagList.documentUsageState$(tagId)");
-    expect(usageOwner).toContain("CollectionRulesService");
+  test("desktop tag detail uses the shared Explorer and server usage", () => {
     const route =
       "client/libs/core/src/desktop/pages/workspace/tag/tag-detail-page.tsx";
     const source = readRepoFile(route);
-    expect(source).toContain("@myoxus/core/modules/tag/view/tag-usage-list");
-    expect(source).toContain("<TagUsageList");
+    expect(source).toContain("tagList.databaseUsageState$(tagId)");
+    expect(source).toContain("tagList.documentUsageState$(tagId)");
+    expect(source).toContain("CollectionRulesService");
+    expect(source).toContain('useAllDocsOptions("tagDetail")');
+    expect(source).toContain("<EXP.DocsExplorer");
+    expect(source).toContain("<TagDatabaseRowList");
+    expect(source).not.toContain("TagUsageList");
     expect(
       existsSync(
         join(

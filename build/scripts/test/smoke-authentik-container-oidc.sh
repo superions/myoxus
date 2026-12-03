@@ -76,7 +76,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-  redis:
+  valkey:
     image: docker.io/valkey/valkey:9-alpine
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
@@ -88,7 +88,7 @@ services:
     command: server
     environment:
       AUTHENTIK_SECRET_KEY: myoxus-authentik-secret-key-test-only-20260624
-      AUTHENTIK_REDIS__HOST: redis
+      AUTHENTIK_REDIS__HOST: valkey
       AUTHENTIK_POSTGRESQL__HOST: postgresql
       AUTHENTIK_POSTGRESQL__USER: authentik
       AUTHENTIK_POSTGRESQL__NAME: authentik
@@ -101,7 +101,7 @@ services:
     depends_on:
       postgresql:
         condition: service_healthy
-      redis:
+      valkey:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "ak healthcheck || exit 1"]
@@ -113,7 +113,7 @@ services:
     command: worker
     environment:
       AUTHENTIK_SECRET_KEY: myoxus-authentik-secret-key-test-only-20260624
-      AUTHENTIK_REDIS__HOST: redis
+      AUTHENTIK_REDIS__HOST: valkey
       AUTHENTIK_POSTGRESQL__HOST: postgresql
       AUTHENTIK_POSTGRESQL__USER: authentik
       AUTHENTIK_POSTGRESQL__NAME: authentik
@@ -121,7 +121,7 @@ services:
     depends_on:
       postgresql:
         condition: service_healthy
-      redis:
+      valkey:
         condition: service_healthy
 YAML
 

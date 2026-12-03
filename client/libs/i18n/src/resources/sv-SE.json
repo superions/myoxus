@@ -590,7 +590,7 @@
   "admin.config.gitSync.mimeBlocklistAdmin.desc": "Blockerade MIME-typer (tar prioritet över godkännandelistan).",
   "admin.config.gitSync.mimeValidationMode.desc": "Valideringsläge: 'strict' (avvisa blockerade filer) eller 'warn' (tillåt med varning).",
   "admin.config.gitSync.minFreeDiskMb.desc": "Minsta lediga diskutrymme i MB krävs innan synkroniseringsåtgärder tillåts.",
-  "admin.config.gitSync.networkTimeoutSecs.desc": "Timeout i sekunder för nätverksgit-operationer (klona, ​​hämta, push).",
+  "admin.config.gitSync.networkTimeoutSecs.desc": "Timeout i sekunder för nätverksgit-operationer (klona, hämta, push).",
   "admin.config.gitSync.parallelConversionThreshold.desc": "Antal dokument över vilka konvertering sker parallellt.",
   "admin.config.gitSync.pushMaxRetries.desc": "Maximalt antal försök igen för push-operationer.",
   "admin.config.gitSync.repoBaseDir.desc": "Lokal filsystemsökväg där git-sync repository speglar lagras. Måste vara skrivbart.",

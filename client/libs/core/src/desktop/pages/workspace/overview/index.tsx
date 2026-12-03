@@ -31,8 +31,6 @@ import { useLiveData, useServices } from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Badge,
-  BadgeList,
-  BadgeListItem,
   Button,
   Divider,
   EmptyState,
@@ -334,11 +332,16 @@ export const WorkspaceOverview = () => {
           data-testid="workspace-overview"
         >
           <Stack>
-            <BadgeList
-              data-testid="workspace-overview-metadata-header"
-              justify="center"
-            >
-              <BadgeListItem>
+            <Stack>
+              <Group
+                align="center"
+                data-testid="workspace-overview-metadata-header"
+              >
+                <MyoxusText typographySlot="caption" tone="secondary">
+                  {page?.folder
+                    ? t["com.myoxus.sidebar.hierarchy.folders"]()
+                    : t["com.myoxus.settings.workspace"]()}
+                </MyoxusText>
                 <Badge
                   tone={
                     publiclyAccessible === true && !loading && error === null
@@ -348,14 +351,7 @@ export const WorkspaceOverview = () => {
                 >
                   {status}
                 </Badge>
-              </BadgeListItem>
-            </BadgeList>
-            <Stack>
-              <MyoxusText typographySlot="caption" tone="secondary">
-                {page?.folder
-                  ? t["com.myoxus.sidebar.hierarchy.folders"]()
-                  : t["com.myoxus.settings.workspace"]()}
-              </MyoxusText>
+              </Group>
               <MyoxusTitle order={1}>
                 {page?.folder?.name || name || workspace.meta.name}
               </MyoxusTitle>

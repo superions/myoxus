@@ -18,6 +18,8 @@ describe("Workspace Home product boundary", () => {
       "dashboard-grid.tsx",
       "dashboard-layout.ts",
       "document-sections.tsx",
+      "favorites-section.tsx",
+      "favorites-views.ts",
       "today-section.tsx",
       "notification-views.tsx",
     ].map((file) => read(`${homeRoot}/${file}`));

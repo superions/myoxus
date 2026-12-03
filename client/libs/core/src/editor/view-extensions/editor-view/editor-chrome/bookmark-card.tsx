@@ -119,11 +119,34 @@ export function EditorBookmarkCard({
   );
 }
 
-/** Loading unmounts the resource, so retrying the same URI must get a fresh image attempt. */
+/**
+ * Session-scoped set of bookmark favicon proxy URLs that already failed to
+ * load, avoiding repeated HTTP 400/404 browser console errors across remounts
+ * or sibling cards until an explicit bookmark reload clears the entry.
+ */
+const failedBookmarkIconUrls = new Set<string>();
+
+export function hasFailedBookmarkIconUrl(url: string | null | undefined) {
+  return Boolean(url && failedBookmarkIconUrls.has(url));
+}
+
+export function resetFailedBookmarkIconUrl(url: string | null | undefined) {
+  if (url) failedBookmarkIconUrls.delete(url);
+}
+
 function BookmarkIcon({ src }: { src: string | null }) {
-  const [failed, setFailed] = useState(false);
-  return src && !failed ? (
-    <Image alt="" h="1em" w="1em" src={src} onError={() => setFailed(true)} />
+  const [failed, setFailed] = useState(() => hasFailedBookmarkIconUrl(src));
+  return src && !failed && !hasFailedBookmarkIconUrl(src) ? (
+    <Image
+      alt=""
+      h="1em"
+      w="1em"
+      src={src}
+      onError={() => {
+        failedBookmarkIconUrls.add(src);
+        setFailed(true);
+      }}
+    />
   ) : (
     <WebIcon />
   );

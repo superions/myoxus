@@ -854,8 +854,10 @@ test("native template states stay out of ordinary inventories and introductions 
   const visit = async (route: "home" | "all") => {
     const index = page.waitForResponse(
       (response) =>
+        page.url().includes(`/workspace/${workspaceId}/${route}`) &&
         response.request().postData()?.includes("documentMetadataIndex") ===
-          true && response.status() === 200,
+          true &&
+        response.status() === 200,
     );
     await page.goto(`${FRONTEND}/workspace/${workspaceId}/${route}`, {
       waitUntil: "load",

@@ -4,7 +4,7 @@ import { useFramework, useServiceOptional } from "@myoxus/infra";
 import { notify } from "@myoxus/ui-facade";
 import {
   DefaultEditorI18nService,
-  type EditorSelectionControls,
+  type EditorSelectionState,
   type SelectionAction,
 } from "@virgultum/core/services";
 import type { BlockModel, Store } from "@virgultum/core/store";
@@ -25,7 +25,10 @@ import { ViewService, WorkbenchService } from "../../../modules/workbench";
 import { AIProvider } from "../../ai/engine";
 import { TASK_CAPTURE_TEXT_LIMIT } from "../../view-extensions/editor-config/toolbar/task-capture-selection";
 import { EditorLinkEditor } from "../../view-extensions/editor-view/editor-chrome/link-editor";
-import { EditorSelectionToolbar } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
+import {
+  EditorSelectionToolbar,
+  useSelectionToolbarControls,
+} from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import { configureEditorI18n } from "../editor-i18n";
 import type {
   PageBlockConversionTarget,
@@ -75,68 +78,41 @@ export function PageFormatting({
     changed();
   };
 
-  if (editingLink) {
-    const selectedText = controller.selectedText();
-    return (
-      <EditorLinkEditor
-        controls={{
-          editing: false,
-          url: "",
-          text: selectedText,
-          close: () => {
-            setEditingLink(false);
-            controller.restore();
-            dismiss();
-          },
-          setAnchor: (el) => {
-            if (el)
-              Object.assign(el.style, {
-                pointerEvents: "none",
-                position: "fixed",
-                top: `${rect.top}px`,
-                left: `${rect.left}px`,
-                width: `${rect.width}px`,
-                height: `${rect.height}px`,
-              });
-          },
-          isValidUrl,
-          confirm: (url, text) => {
-            controller.applyLink(url, text);
-            setEditingLink(false);
-            changed();
-            dismiss();
-          },
-        }}
-      />
-    );
-  }
-
-  const primary: SelectionAction[] = (
-    [
-      ["bold", "BoldIcon", t["Bold"]()],
-      ["italic", "ItalicIcon", t["com.myoxus.keyboardShortcuts.italic"]()],
+  const formats: SelectionAction[] = [
+    ...(
       [
-        "underline",
-        "UnderLineIcon",
-        t["com.myoxus.keyboardShortcuts.underline"](),
-      ],
-      [
-        "strike",
-        "StrikeThroughIcon",
-        t["com.myoxus.keyboardShortcuts.strikethrough"](),
-      ],
-      ["code", "CodeIcon", t["com.myoxus.editor.keyboard.code"]()],
-    ] as const
-  ).map(([id, icon, label]) => ({
-    id,
-    icon,
-    label,
-    disabled: false,
-    active: controller.markActive(id),
-    run: run(id),
-  }));
+        ["bold", "BoldIcon", t["Bold"]()],
+        ["italic", "ItalicIcon", t["com.myoxus.keyboardShortcuts.italic"]()],
+        [
+          "underline",
+          "UnderLineIcon",
+          t["com.myoxus.keyboardShortcuts.underline"](),
+        ],
+        [
+          "strike",
+          "StrikeThroughIcon",
+          t["com.myoxus.keyboardShortcuts.strikethrough"](),
+        ],
+        ["code", "CodeIcon", t["com.myoxus.editor.keyboard.code"]()],
+      ] as const
+    ).map(([id, icon, label]) => ({
+      id,
+      icon,
+      label,
+      disabled: false,
+      active: controller.markActive(id),
+      run: run(id),
+    })),
+    {
+      id: "link",
+      label: t["com.myoxus.editor.keyboard.link"](),
+      icon: "LinkIcon",
+      disabled: false,
+      run: () => setEditingLink(true),
+    },
+  ];
 
-  primary.push(
+  const colorActions: SelectionAction[] = [
     {
       id: "color",
       icon: "TextColorIcon",
@@ -201,7 +177,7 @@ export function PageFormatting({
         ],
       },
     },
-  );
+  ];
 
   const convertItem = (
     target: PageBlockConversionTarget,
@@ -218,140 +194,200 @@ export function PageFormatting({
     },
   });
 
-  const formats = primary.splice(0, 5);
-  formats.push({
-    id: "link",
-    label: t["com.myoxus.editor.keyboard.link"](),
-    icon: "LinkIcon",
-    disabled: false,
-    run: () => setEditingLink(true),
-  });
-
-  primary.unshift(
+  const primary: SelectionAction[] = [
+    ...(enableAI
+      ? [
+          {
+            id: "group.ai",
+            label: "",
+            disabled: false,
+            actions: [
+              {
+                id: "A.ai",
+                label: t["com.myoxus.editor.toolbar.ask-ai"](),
+                icon: "AiIcon" as const,
+                disabled: false,
+                run: () => {
+                  const quoted = controller.selectedText().trim();
+                  view?.showTool("chat");
+                  AIProvider.slots.requestOpenWithChat.next({
+                    host: null,
+                    docId: page.id,
+                    mode: "page",
+                    autoSelect: true,
+                    ...(quoted
+                      ? {
+                          input: quoted,
+                          context: { quote: quoted, markdown: quoted },
+                        }
+                      : {}),
+                  });
+                  dismiss();
+                },
+              },
+            ],
+          },
+        ]
+      : []),
     {
-      id: "a.conversions",
-      label: t["com.myoxus.editor.toolbar.conversions"](),
-      icon: "TextIcon",
+      id: "group.conversions",
+      label: "",
       disabled: false,
+      actions: [
+        {
+          id: "a.conversions",
+          label: t["com.myoxus.editor.toolbar.conversions"](),
+          icon: "TextIcon",
+          disabled: false,
+          control: {
+            type: "menu",
+            onClose: () => controller.restore(),
+            items: [
+              convertItem("text", t["Text"](), "TextIcon"),
+              convertItem("h1", t["Heading"]({ number: "1" }), "Heading1Icon"),
+              convertItem("h2", t["Heading"]({ number: "2" }), "Heading2Icon"),
+              convertItem("h3", t["Heading"]({ number: "3" }), "Heading3Icon"),
+              convertItem("h4", t["Heading"]({ number: "4" }), "Heading4Icon"),
+              convertItem("h5", t["Heading"]({ number: "5" }), "Heading5Icon"),
+              convertItem("h6", t["Heading"]({ number: "6" }), "Heading6Icon"),
+              convertItem(
+                "bulleted",
+                t["com.myoxus.editor.slash.bulleted-list"](),
+                "BulletedListIcon",
+              ),
+              convertItem(
+                "numbered",
+                t["com.myoxus.editor.slash.numbered-list"](),
+                "NumberedListIcon",
+              ),
+              convertItem(
+                "todo",
+                t["com.myoxus.editor.slash.todo-list"](),
+                "CheckBoxCheckLinearIcon",
+              ),
+              convertItem(
+                "quote",
+                t["com.myoxus.editor.keyboard.quote"](),
+                "QuoteIcon",
+              ),
+              convertItem(
+                "code",
+                t["com.myoxus.editor.slash.code-block"](),
+                "CodeBlockIcon",
+              ),
+              convertItem(
+                "callout",
+                t["com.myoxus.editor.slash.callout"](),
+                "FontIcon",
+              ),
+            ],
+          },
+        },
+      ],
+    },
+    { id: "b.inline-text", label: "", disabled: false, actions: formats },
+    { id: "c.colors", label: "", disabled: false, actions: colorActions },
+    ...(canComment && docCommentManager
+      ? [
+          {
+            id: "group.comment",
+            label: "",
+            disabled: false,
+            actions: [
+              {
+                id: "g.comment",
+                label: t["com.myoxus.editor.toolbar.comment"](),
+                icon: "CommentIcon" as const,
+                disabled: false,
+                run: () => {
+                  const selection = controller.selectedTextSelection();
+                  if (!selection) return;
+                  const preview = controller
+                    .selectedText()
+                    .trim()
+                    .slice(0, 200);
+                  workbench?.activeView$.value?.showTool("comment");
+                  const ref = docCommentManager.get(page);
+                  void ref.obj
+                    .addComment([selection], preview || "New comment")
+                    .finally(() => {
+                      ref.release();
+                    });
+                  dismiss();
+                },
+              },
+            ],
+          },
+        ]
+      : []),
+  ];
+
+  const secondaryFormatting: SelectionAction[] = [
+    {
+      id: "b.align",
+      label: t["com.myoxus.editor.toolbar.alignment"](),
+      icon:
+        alignment === "center"
+          ? "TextAlignCenterIcon"
+          : alignment === "right"
+            ? "TextAlignRightIcon"
+            : "TextAlignLeftIcon",
+      disabled: !alignment,
       control: {
         type: "menu",
         onClose: () => controller.restore(),
         items: [
-          convertItem("text", t["Text"](), "TextIcon"),
-          convertItem("h1", t["Heading"]({ number: "1" }), "Heading1Icon"),
-          convertItem("h2", t["Heading"]({ number: "2" }), "Heading2Icon"),
-          convertItem("h3", t["Heading"]({ number: "3" }), "Heading3Icon"),
-          convertItem("h4", t["Heading"]({ number: "4" }), "Heading4Icon"),
-          convertItem("h5", t["Heading"]({ number: "5" }), "Heading5Icon"),
-          convertItem("h6", t["Heading"]({ number: "6" }), "Heading6Icon"),
-          convertItem(
-            "bulleted",
-            t["com.myoxus.editor.slash.bulleted-list"](),
-            "BulletedListIcon",
-          ),
-          convertItem(
-            "numbered",
-            t["com.myoxus.editor.slash.numbered-list"](),
-            "NumberedListIcon",
-          ),
-          convertItem(
-            "todo",
-            t["com.myoxus.editor.slash.todo-list"](),
-            "CheckBoxCheckLinearIcon",
-          ),
-          convertItem(
-            "quote",
-            t["com.myoxus.editor.keyboard.quote"](),
-            "QuoteIcon",
-          ),
-          convertItem(
-            "code",
-            t["com.myoxus.editor.slash.code-block"](),
-            "CodeBlockIcon",
-          ),
-          convertItem(
-            "callout",
-            t["com.myoxus.editor.slash.callout"](),
-            "FontIcon",
-          ),
-        ],
-      },
-    },
-    {
-      id: "b.align",
-      label: t["com.myoxus.editor.toolbar.alignment"](),
-      disabled: !alignment,
-      control: {
-        type: "choice",
-        presentation: "icons",
-        value: alignment ?? null,
-        options: [
           {
-            value: "left",
+            id: "b.align.left",
             icon: "TextAlignLeftIcon",
             label: t["com.myoxus.editor.toolbar.align-left"](),
+            active: alignment === "left",
+            disabled: !alignment,
+            run: () => {
+              controller.align("left");
+              changed();
+            },
           },
           {
-            value: "center",
+            id: "b.align.center",
             icon: "TextAlignCenterIcon",
             label: t["com.myoxus.editor.toolbar.align-center"](),
+            active: alignment === "center",
+            disabled: !alignment,
+            run: () => {
+              controller.align("center");
+              changed();
+            },
           },
           {
-            value: "right",
+            id: "b.align.right",
             icon: "TextAlignRightIcon",
             label: t["com.myoxus.editor.toolbar.align-right"](),
+            active: alignment === "right",
+            disabled: !alignment,
+            run: () => {
+              controller.align("right");
+              changed();
+            },
           },
         ],
-        change: (value) => {
-          controller.align(value);
-          changed();
-        },
       },
     },
-    { id: "b.inline-text", label: "", disabled: false, actions: formats },
-  );
-
-  if (enableAI) {
-    primary.unshift({
-      id: "A.ai",
-      label: t["com.myoxus.editor.toolbar.ask-ai"](),
-      icon: "AiIcon",
-      disabled: false,
-      run: () => {
-        const quoted = controller.selectedText().trim();
-        view?.showTool("chat");
-        AIProvider.slots.requestOpenWithChat.next({
-          host: null,
-          docId: page.id,
-          mode: "page",
-          autoSelect: true,
-          ...(quoted
-            ? {
-                input: quoted,
-                context: { quote: quoted, markdown: quoted },
-              }
-            : {}),
-        });
-        dismiss();
-      },
-    });
-  }
-
-  if (eyebrow !== undefined) {
-    primary.push({
-      id: "b.eyebrow",
-      icon: "TextTypeIcon",
-      label: t["com.myoxus.editor.paragraph.eyebrow"](),
-      disabled: false,
-      active: eyebrow,
-      run: () => {
-        controller.toggleEyebrow();
-        changed();
-      },
-    });
-  }
-
-  primary.push(
+    ...(eyebrow !== undefined
+      ? [
+          {
+            id: "b.eyebrow",
+            icon: "TextTypeIcon" as const,
+            label: t["com.myoxus.editor.paragraph.eyebrow"](),
+            disabled: false,
+            active: eyebrow,
+            run: () => {
+              controller.toggleEyebrow();
+              changed();
+            },
+          },
+        ]
+      : []),
     {
       id: "c.label-tone",
       label: `${t["com.myoxus.editor.label-tone.label"]()}: ${t[`com.myoxus.editor.label-tone.${isMyoxusLabelTone(tone) || tone === "mixed" ? tone : "clear"}`]()}`,
@@ -406,45 +442,24 @@ export function PageFormatting({
         });
       },
     },
-  );
-
-  if (docsService) {
-    primary.push({
-      id: "f.convert-to-linked-doc",
-      label: t["com.myoxus.editor.toolbar.create-linked-doc"](),
-      icon: "LinkedPageIcon",
-      disabled: false,
-      run: () => {
-        const title = controller.selectedText().trim().slice(0, 120);
-        const created = docsService.createDoc({ title });
-        controller.replaceSelectionWithLinkedDoc(created.id);
-        changed();
-        dismiss();
-      },
-    });
-  }
-
-  if (canComment && docCommentManager) {
-    primary.push({
-      id: "g.comment",
-      label: t["com.myoxus.editor.toolbar.comment"](),
-      icon: "CommentIcon",
-      disabled: false,
-      run: () => {
-        const selection = controller.selectedTextSelection();
-        if (!selection) return;
-        const preview = controller.selectedText().trim().slice(0, 200);
-        workbench?.activeView$.value?.showTool("comment");
-        const ref = docCommentManager.get(page);
-        void ref.obj
-          .addComment([selection], preview || "New comment")
-          .finally(() => {
-            ref.release();
-          });
-        dismiss();
-      },
-    });
-  }
+    ...(docsService
+      ? [
+          {
+            id: "f.convert-to-linked-doc",
+            label: t["com.myoxus.editor.toolbar.create-linked-doc"](),
+            icon: "LinkedPageIcon" as const,
+            disabled: false,
+            run: () => {
+              const title = controller.selectedText().trim().slice(0, 120);
+              const created = docsService.createDoc({ title });
+              controller.replaceSelectionWithLinkedDoc(created.id);
+              changed();
+              dismiss();
+            },
+          },
+        ]
+      : []),
+  ];
 
   const captureSource = (() => {
     const selection = controller.selectedTextSelection();
@@ -639,75 +654,93 @@ export function PageFormatting({
   };
 
   const more: SelectionAction[] = [
+    {
+      id: "group.more-format",
+      label: "",
+      disabled: false,
+      actions: secondaryFormatting,
+    },
     ...(captureSource
       ? [
           {
-            id: "capture-as-task",
-            label: t["com.myoxus.database.tasks.capture"](),
-            icon: "CopyIcon" as const,
+            id: "group.more-tasks",
+            label: "",
             disabled: false,
-            run: () => {
-              dismiss();
-              void openNativeTaskCapture("capture");
-            },
-          },
-          {
-            id: "insert-existing-task",
-            label: t["com.myoxus.database.tasks.insert-existing"](),
-            icon: "CopyIcon" as const,
-            disabled: false,
-            run: () => {
-              dismiss();
-              void openNativeTaskCapture("insert");
-            },
+            actions: [
+              {
+                id: "capture-as-task",
+                label: t["com.myoxus.database.tasks.capture"](),
+                icon: "CopyIcon" as const,
+                disabled: false,
+                run: () => {
+                  dismiss();
+                  void openNativeTaskCapture("capture");
+                },
+              },
+              {
+                id: "insert-existing-task",
+                label: t["com.myoxus.database.tasks.insert-existing"](),
+                icon: "CopyIcon" as const,
+                disabled: false,
+                run: () => {
+                  dismiss();
+                  void openNativeTaskCapture("insert");
+                },
+              },
+            ],
           },
         ]
       : []),
     {
-      id: "a.copy",
-      label: t["Copy"](),
-      icon: "CopyIcon",
+      id: "group.more-block",
+      label: "",
       disabled: false,
-      run: () => {
-        controller.copySelectedBlocks();
-        dismiss();
-      },
-    },
-    {
-      id: "b.duplicate",
-      label: t["com.myoxus.header.option.duplicate"](),
-      icon: "DuplicateIcon",
-      disabled: false,
-      run: () => {
-        controller.duplicateSelectedBlocks();
-        changed();
-        dismiss();
-      },
-    },
-    {
-      id: "c.delete",
-      label: t.Delete(),
-      icon: "DeleteIcon",
-      variant: "destructive",
-      disabled: false,
-      run: () => {
-        controller.deleteSelectedBlocks();
-        changed();
-        dismiss();
-      },
+      actions: [
+        {
+          id: "a.copy",
+          label: t["Copy"](),
+          icon: "CopyIcon",
+          disabled: false,
+          run: () => {
+            controller.copySelectedBlocks();
+            dismiss();
+          },
+        },
+        {
+          id: "b.duplicate",
+          label: t["com.myoxus.header.option.duplicate"](),
+          icon: "DuplicateIcon",
+          disabled: false,
+          run: () => {
+            controller.duplicateSelectedBlocks();
+            changed();
+            dismiss();
+          },
+        },
+        {
+          id: "c.delete",
+          label: t.Delete(),
+          icon: "DeleteIcon",
+          variant: "destructive",
+          disabled: false,
+          run: () => {
+            controller.deleteSelectedBlocks();
+            changed();
+            dismiss();
+          },
+        },
+      ],
     },
   ];
 
-  const snapshot = {
-    open: true,
+  const snapshot: EditorSelectionState = {
+    open: !editingLink,
     key: "page",
-    placement: "top" as const,
+    placement: "top",
     primary,
     more,
   };
-  const controls: EditorSelectionControls = {
-    getSnapshot: () => snapshot,
-    subscribe: () => () => {},
+  const controls = useSelectionToolbarControls(snapshot, {
     dismiss,
     activate: () => controller.restore(),
     setFloating: () => {},
@@ -722,7 +755,44 @@ export function PageFormatting({
           height: `${rect.height}px`,
         });
     },
-  };
+  });
+
+  if (editingLink) {
+    const selectedText = controller.selectedText();
+    return (
+      <EditorLinkEditor
+        controls={{
+          editing: false,
+          url: "",
+          text: selectedText,
+          close: () => {
+            setEditingLink(false);
+            controller.restore();
+            dismiss();
+          },
+          setAnchor: (el) => {
+            if (el)
+              Object.assign(el.style, {
+                pointerEvents: "none",
+                position: "fixed",
+                top: `${rect.top}px`,
+                left: `${rect.left}px`,
+                width: `${rect.width}px`,
+                height: `${rect.height}px`,
+              });
+          },
+          isValidUrl,
+          confirm: (url, text) => {
+            controller.applyLink(url, text);
+            setEditingLink(false);
+            changed();
+            dismiss();
+          },
+        }}
+      />
+    );
+  }
+
   return (
     <>
       <EditorSelectionToolbar controls={controls} />

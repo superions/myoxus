@@ -459,10 +459,13 @@ The PDF-export settings panel does own two global technical conversion factors:
 `pdf_export.heading_font_scale` and `pdf_export.body_font_scale` (both bounded
 to `0.5..=1.5`). They scale Web CSS typography after the standard px→pt
 conversion and deliberately have no workspace override. The defaults are `0.95`
-for headings and `1.05` for body/mono/symbol text. Thus the standard theme's
-14 px body role becomes `14 × 0.75 × 1.05 = 11.025 pt`; heading sizes continue
-to derive from the selected theme and the template's semantic heading levels
-rather than from a second set of absolute PDF point sizes. Paper size, colour
+for headings and `1.05` for body/mono/symbol text. Computed PDF point sizes are
+rounded onto whole points at and above `11 pt` (and `0.5 pt` steps below
+`11 pt`), so the standard theme's 14 px body role (`14 × 0.75 × 1.05 = 11.025 pt`)
+renders at `11 pt` and its 30 px heading role (`21.375 pt`) renders at `21 pt`;
+heading sizes continue to derive from the selected theme and the template's
+semantic heading levels rather than from a second set of absolute PDF point
+sizes. Paper size, colour
 profile and image quality use global defaults (`A4`, `sRGB`, `high`) plus the
 existing workspace overrides. Locale falls back to the main Web locale
 (`i18n.default_locale`); orientation is selected per export and defaults to

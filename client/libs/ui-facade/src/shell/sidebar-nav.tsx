@@ -25,6 +25,7 @@ import {
   Group,
   Stack,
   Divider as MantineDivider,
+  UnstyledButton,
 } from "@mantine/core";
 import { ChevronRightIcon, ChevronDownIcon } from "@myoxus/icons/react";
 import { joinClassName } from "../helpers/class-name";
@@ -448,7 +449,46 @@ export function SidebarNavSectionLabel({ children }: PropsWithChildren) {
 export function SidebarNavSectionHeading({
   action,
   children,
-}: PropsWithChildren<{ action?: ReactNode }>) {
+  expanded,
+  onToggle,
+}: PropsWithChildren<{
+  action?: ReactNode;
+  expanded?: boolean;
+  onToggle?: () => void;
+}>) {
+  const label = (
+    <MyoxusText component="span" tone="secondary" typographySlot="body-small">
+      {children}
+    </MyoxusText>
+  );
+
+  if (onToggle) {
+    const isExpanded = expanded ?? true;
+    return (
+      <Group
+        align="center"
+        justify="space-between"
+        wrap="nowrap"
+        data-myoxus-ui-role="sidebar-nav-section-heading"
+      >
+        <UnstyledButton
+          aria-expanded={isExpanded}
+          onClick={onToggle}
+          type="button"
+          w="100%"
+        >
+          <Group align="center" justify="space-between" wrap="nowrap">
+            {label}
+            <MyoxusText component="span" display="inline-flex" tone="secondary">
+              <SidebarDisclosureIcon collapsed={!isExpanded} />
+            </MyoxusText>
+          </Group>
+        </UnstyledButton>
+        {action}
+      </Group>
+    );
+  }
+
   return (
     <Group
       align="center"
@@ -456,9 +496,7 @@ export function SidebarNavSectionHeading({
       wrap="nowrap"
       data-myoxus-ui-role="sidebar-nav-section-heading"
     >
-      <MyoxusText component="span" tone="secondary" typographySlot="body-small">
-        {children}
-      </MyoxusText>
+      {label}
       {action}
     </Group>
   );

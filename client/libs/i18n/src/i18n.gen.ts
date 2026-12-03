@@ -1033,7 +1033,7 @@ export interface MyoxusI18nFunctions {
   ["Create"](): string;
   /** Created */
   ["Created"](): string;
-  /** Customise */
+  /** Customize */
   ["Customize"](): string;
   /** Database file already loaded */
   ["DB_FILE_ALREADY_LOADED"](): string;
@@ -1089,11 +1089,11 @@ export interface MyoxusI18nFunctions {
   ["Export to Snapshot"](): string;
   /** File already exists */
   ["FILE_ALREADY_EXISTS"](): string;
-  /** Favourite */
+  /** Favorite */
   ["Favorite"](): string;
-  /** Favourited */
+  /** Favorited */
   ["Favorited"](): string;
-  /** Favourites */
+  /** Favorites */
   ["Favorites"](): string;
   /** Feedback */
   ["Feedback"](): string;
@@ -8955,9 +8955,9 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.appearanceSettings.clientBorder.description"](): string;
   /** Client border style */
   ["com.myoxus.appearanceSettings.clientBorder.title"](): string;
-  /** Choose your colour mode */
+  /** Choose your color mode */
   ["com.myoxus.appearanceSettings.color.description"](): string;
-  /** Colour mode */
+  /** Color mode */
   ["com.myoxus.appearanceSettings.color.title"](): string;
   /** Edit all Myoxus theme variables here */
   ["com.myoxus.appearanceSettings.customize-theme.description"](): string;
@@ -9303,7 +9303,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.cmdk.category.results"](): string;
   /** Change client border style to */
   ["com.myoxus.cmdk.client-border-style.to"](): string;
-  /** Change colour mode to */
+  /** Change color mode to */
   ["com.myoxus.cmdk.color-mode.to"](): string;
   /** Contact us */
   ["com.myoxus.cmdk.contact-us"](): string;
@@ -9311,7 +9311,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.cmdk.create-new-doc-and-insert"](options: { readonly ["keyWord"]: string; }): string;
   /** New "{{keyWord}}" edgeless */
   ["com.myoxus.cmdk.create-new-edgeless-as"](options: { readonly ["keyWord"]: string; }): string;
-  /** New "{{keyWord}}" page */
+  /** New "{{keyWord}}" doc */
   ["com.myoxus.cmdk.create-new-page-as"](options: { readonly ["keyWord"]: string; }): string;
   /** Change current page width to full width */
   ["com.myoxus.cmdk.current-page-width-layout.full-width"](): string;
@@ -9323,11 +9323,11 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.cmdk.default-page-width-layout.standard"](): string;
   /** Change display language to */
   ["com.myoxus.cmdk.display-language.to"](): string;
-  /** Add to favourites */
+  /** Add to favorites */
   ["com.myoxus.cmdk.editor.add-to-favourites"](): string;
   /** Start presentation */
   ["com.myoxus.cmdk.editor.edgeless.presentation-start"](): string;
-  /** Remove from favourites */
+  /** Remove from favorites */
   ["com.myoxus.cmdk.editor.remove-from-favourites"](): string;
   /** Restore from trash */
   ["com.myoxus.cmdk.editor.restore-from-trash"](): string;
@@ -9363,7 +9363,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.cmdk.navigation.open-settings"](): string;
   /** New edgeless */
   ["com.myoxus.cmdk.new-edgeless-page"](): string;
-  /** New page */
+  /** New doc */
   ["com.myoxus.cmdk.new-page"](): string;
   /** New workspace */
   ["com.myoxus.cmdk.new-workspace"](): string;
@@ -9473,6 +9473,36 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.common.calendar.week-days"](): string;
   /** Open menu */
   ["com.myoxus.common.open-menu"](): string;
+  /** Created {{time}} */
+  ["com.myoxus.common.created"](options: { readonly ["time"]: string; }): string;
+  /** Dismiss */
+  ["com.myoxus.common.dismiss"](): string;
+  /** Edited {{time}} */
+  ["com.myoxus.common.edited"](options: { readonly ["time"]: string; }): string;
+  /** Collection */
+  ["com.myoxus.common.kind.collection"](): string;
+  /** Database */
+  ["com.myoxus.common.kind.database"](): string;
+  /** Document */
+  ["com.myoxus.common.kind.document"](): string;
+  /** Folder */
+  ["com.myoxus.common.kind.folder"](): string;
+  /** Tag */
+  ["com.myoxus.common.kind.tag"](): string;
+  /** Show all ({{count}}) */
+  ["com.myoxus.common.show-all-count"](options: { readonly ["count"]: string; }): string;
+  /** Show less */
+  ["com.myoxus.common.show-less"](): string;
+  /** Sort */
+  ["com.myoxus.common.sort"](): string;
+  /** Newest first */
+  ["com.myoxus.common.sort.newest"](): string;
+  /** Oldest first */
+  ["com.myoxus.common.sort.oldest"](): string;
+  /** A–Z */
+  ["com.myoxus.common.sort.title-asc"](): string;
+  /** Z–A */
+  ["com.myoxus.common.sort.title-desc"](): string;
   /** Operation failed */
   ["com.myoxus.common.operation-failed"](): string;
   /** The system could not open the link. Check your default browser and try again. */
@@ -11767,9 +11797,9 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.fail-to-join-workspace.title"](): string;
   /** Request failed to send */
   ["com.myoxus.failed-to-send-request.title"](): string;
-  /** Add to favourites */
+  /** Add to favorites */
   ["com.myoxus.favoritePageOperation.add"](): string;
-  /** Remove from favourites */
+  /** Remove from favorites */
   ["com.myoxus.favoritePageOperation.remove"](): string;
   /** Filter */
   ["com.myoxus.filter"](): string;
@@ -11801,7 +11831,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.filter.is empty"](): string;
   /** is not empty */
   ["com.myoxus.filter.is not empty"](): string;
-  /** Favourited */
+  /** Favorited */
   ["com.myoxus.filter.is-favourited"](): string;
   /** Shared */
   ["com.myoxus.filter.is-public"](): string;
@@ -11869,6 +11899,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.history.action.automation-settings"](): string;
   /** Automatic edit capture is {{state}} every {{interval}} minutes. */
   ["com.myoxus.history.automation.summary"](options: { readonly ["state"]: string; readonly ["interval"]: string; }): string;
+  /** Automatic edit capture is {{state}} every hour. */
+  ["com.myoxus.history.automation.summary-hourly"](options: { readonly ["state"]: string; }): string;
+  /** Automatic edit capture is {{state}} every {{interval}} hours. */
+  ["com.myoxus.history.automation.summary-hours"](options: { readonly ["state"]: string; readonly ["interval"]: string; }): string;
+  /** Automatic edit capture is {{state}} daily. */
+  ["com.myoxus.history.automation.summary-daily"](options: { readonly ["state"]: string; }): string;
+  /** Automatic edit capture is {{state}} every {{interval}} days. */
+  ["com.myoxus.history.automation.summary-days"](options: { readonly ["state"]: string; readonly ["interval"]: string; }): string;
   /** All states */
   ["com.myoxus.history.filter.all"](): string;
   /** History filter */
@@ -13301,6 +13339,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.notification.database-task-changed"](options: { readonly ["title"]: string; }): string;
   /** You were assigned to the row “{{title}}”. */
   ["com.myoxus.notification.database-row-assigned.row"](options: { readonly ["title"]: string; }): string;
+  /** A document was shared with you */
+  ["com.myoxus.notification.document-shared-generic"](): string;
   /** Safe to reorganize */
   ["com.myoxus.onboarding.folders.closing.title"](): string;
   /** Workspace guides */
@@ -13571,7 +13611,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.page.display.display-properties.body-notes"](): string;
   /** Grouping */
   ["com.myoxus.page.display.grouping"](): string;
-  /** Favourites */
+  /** Favorites */
   ["com.myoxus.page.display.grouping.group-by-favourites"](): string;
   /** Tag */
   ["com.myoxus.page.display.grouping.group-by-tag"](): string;
@@ -13583,9 +13623,9 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.page.display.list-option"](): string;
   /** Clear selection */
   ["com.myoxus.common.clear-selection"](): string;
-  /** Favourited */
+  /** Favorited */
   ["com.myoxus.page.group-header.favourited"](): string;
-  /** Not favourited */
+  /** Not favorited */
   ["com.myoxus.page.group-header.not-favourited"](): string;
   /** Select all */
   ["com.myoxus.page.group-header.select-all"](): string;
@@ -15827,7 +15867,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.toastMessage.pageMode"](): string;
   /** Permanently deleted */
   ["com.myoxus.toastMessage.permanentlyDeleted"](): string;
-  /** Removed from favourites */
+  /** Removed from favorites */
   ["com.myoxus.toastMessage.removedFavorites"](): string;
   /** Successfully renamed */
   ["com.myoxus.toastMessage.rename"](): string;
@@ -17975,7 +18015,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.notification.filter.type"](): string;
   /** Keep up with document changes, mentions, comments, invitations and reminders. */
   ["com.myoxus.notification.inbox.description"](): string;
-  /** Overview */
+  /** Home */
   ["com.myoxus.workspace-home.title"](): string;
   /** The essentials from {{workspace}} in one place. */
   ["com.myoxus.workspace-home.description"](options: { readonly ["workspace"]: string; }): string;
@@ -20983,6 +21023,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-home.guided.capture"](): string;
   /** Create your own content or choose an entry from the Library. Nothing is added until you choose it. */
   ["com.myoxus.workspace-home.guided.local"](): string;
+  /** Get started in {{workspace}} */
+  ["com.myoxus.workspace-home.starter.title"](options: { readonly ["workspace"]: string; }): string;
+  /** Create your first document or database, browse templates, or import existing content. */
+  ["com.myoxus.workspace-home.starter.description"](): string;
+  /** No favorites yet */
+  ["com.myoxus.workspace-home.favorites.empty"](): string;
+  /** Star documents, databases, or collections to keep them here. */
+  ["com.myoxus.workspace-home.favorites.empty-description"](): string;
   /** This workspace was deleted. Dismiss this saved result before starting a new workspace. The deleted request will never create a replacement. */
   ["com.myoxus.create-workspace.gone"](): string;
   /** Dismiss deleted workspace result */
@@ -22695,6 +22743,76 @@ export interface MyoxusTypedTransComponents {
   ["com.myoxus.notification.mention"]: ComponentType<
     TypedTransProps<
       { readonly ["username"]: string; readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; readonly ["2"]: JSX.Element; }
+    >
+  >;
+  /** <1>{{username}}</1> shared <2>{{docTitle}}</2> with you */
+  ["com.myoxus.notification.document-shared"]: ComponentType<
+    TypedTransProps<
+      { readonly ["username"]: string; readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; readonly ["2"]: JSX.Element; }
+    >
+  >;
+  /** <1>{{docTitle}}</1> was shared with you */
+  ["com.myoxus.notification.document-shared-system"]: ComponentType<
+    TypedTransProps<
+      { readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** <1>{{username}}</1> shared a document with you in <2>{{workspaceName}}</2> */
+  ["com.myoxus.notification.document-shared-workspace-by"]: ComponentType<
+    TypedTransProps<
+      { readonly ["username"]: string; readonly ["workspaceName"]: string; },
+      { readonly ["1"]: JSX.Element; readonly ["2"]: JSX.Element; }
+    >
+  >;
+  /** A document was shared with you in <1>{{workspaceName}}</1> */
+  ["com.myoxus.notification.document-shared-workspace"]: ComponentType<
+    TypedTransProps<
+      { readonly ["workspaceName"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** You were removed from <1>{{workspaceName}}</1> */
+  ["com.myoxus.notification.member-removed"]: ComponentType<
+    TypedTransProps<
+      { readonly ["workspaceName"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** <1>{{username}}</1> removed you from <2>{{workspaceName}}</2> */
+  ["com.myoxus.notification.member-removed-by"]: ComponentType<
+    TypedTransProps<
+      { readonly ["username"]: string; readonly ["workspaceName"]: string; },
+      { readonly ["1"]: JSX.Element; readonly ["2"]: JSX.Element; }
+    >
+  >;
+  /** Your role in <1>{{workspaceName}}</1> was changed to {{role}} */
+  ["com.myoxus.notification.role-changed"]: ComponentType<
+    TypedTransProps<
+      { readonly ["workspaceName"]: string; readonly ["role"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** Your role in <1>{{workspaceName}}</1> was updated */
+  ["com.myoxus.notification.role-changed-generic"]: ComponentType<
+    TypedTransProps<
+      { readonly ["workspaceName"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** You were added to <1>{{workspaceName}}</1> */
+  ["com.myoxus.notification.member-added"]: ComponentType<
+    TypedTransProps<
+      { readonly ["workspaceName"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** <1>{{username}}</1> added you to <2>{{workspaceName}}</2> */
+  ["com.myoxus.notification.member-added-by"]: ComponentType<
+    TypedTransProps<
+      { readonly ["username"]: string; readonly ["workspaceName"]: string; },
       { readonly ["1"]: JSX.Element; readonly ["2"]: JSX.Element; }
     >
   >;

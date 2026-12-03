@@ -21,6 +21,7 @@ import { FeatureFlagService } from "../../feature-flag";
 import { GuardService } from "../../permissions";
 import { WorkbenchService } from "../../workbench/services/workbench";
 import { WorkspaceService, WorkspacesService } from "../../workspace";
+import "@myoxus/core/editor/manager/store";
 import { WorkspaceImpl } from "../../workspace/impls/workspace";
 import { BuildingBlockPreview } from "./building-block-preview";
 import { TemplateDocService } from "../services/template-doc";

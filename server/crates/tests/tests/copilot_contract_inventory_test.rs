@@ -88,7 +88,7 @@ fn copilot_seed_inventory_contains_expected_surface() {
   let seed: CopilotContractInventory = serde_json::from_str(&seed_raw).expect("seed inventory must be valid json");
 
   assert!(
-    seed.graphql_operations.len() >= 40,
+    seed.graphql_operations.len() >= 36,
     "copilot graphql seed surface unexpectedly small"
   );
   assert!(

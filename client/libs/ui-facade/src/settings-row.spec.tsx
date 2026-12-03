@@ -8,14 +8,14 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { SettingsRow, Slider } from "./index";
-import { MyoxusSettingsMantineProvider } from "./provider";
+import { MyoxusUIProvider } from "./provider";
 
 describe("SettingsRow", () => {
   afterEach(() => cleanup());
 
   test("keeps the label/control layout and implicit control name in native Mantine roles", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsRow
           name="Base font size"
           desc="Choose a comfortable default reading size."
@@ -23,7 +23,7 @@ describe("SettingsRow", () => {
         >
           <Slider min={12} max={24} value={16} />
         </SettingsRow>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     const row = screen.getByTestId("font-size-row");
@@ -48,7 +48,7 @@ describe("SettingsRow", () => {
     const onClick = vi.fn();
 
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsRow
           name="Release notes"
           desc="Read what changed in the most recent update."
@@ -57,7 +57,7 @@ describe("SettingsRow", () => {
         >
           →
         </SettingsRow>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     const row = screen.getByRole("button", { name: /release notes/i });

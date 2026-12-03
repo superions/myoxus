@@ -153,12 +153,12 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
   return (
     <Stack
       ref={rootRef}
-      h="100%"
+      flex="1 1 auto"
       mih={0}
       gap={0}
       data-myoxus-ui-role="sidebar-chat-host"
     >
-      <Group justify="flex-end" p="xs">
+      <Group justify="flex-end" p="xs" flex="0 0 auto">
         <ConversationHostToolbar
           bundle={bundle}
           onExpand={expandToWorkspaceChat}

@@ -9,6 +9,7 @@
 #let callout-tip-fill = bg-color
 #let callout-tip-stroke = accent
 #let table-header-fill = strong-neutral-surface-fill
+#let table-header-weight = body-font-weight
 #let table-caption-fill = secondary-text-fill
 #let blockquote-stroke = structural-stroke
 #let embed-card-stroke = structural-stroke
@@ -17,5 +18,5 @@
 #let aichat-fill = neutral-surface-fill
 #let snapshot-placeholder-fill = strong-neutral-surface-fill
 #let documentation-secondary-size = secondary-body-size
-#let documentation-title-size = heading-size * 1.2
-#let documentation-subtitle-size = body-size * 1.3
+#let documentation-title-size = myoxus-round-font-size(heading-size * 1.2)
+#let documentation-subtitle-size = myoxus-round-font-size(body-size * 1.3)

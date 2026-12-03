@@ -1032,13 +1032,313 @@ function renderMemberApproved(
   };
 }
 
+function localizeWorkspaceRole(
+  rawRole: string,
+  i18n: ReturnType<typeof useI18n>,
+): string {
+  switch (rawRole) {
+    case "Admin":
+      return i18n["Admin"]();
+    case "Collaborator":
+      return i18n["Collaborator"]();
+    case "Commenter":
+      return i18n["Commenter"]();
+    case "Manager":
+      return i18n["Manager"]();
+    case "Owner":
+      return i18n["Owner"]();
+    case "Reader":
+      return i18n["Reader"]();
+    default:
+      return rawRole;
+  }
+}
+
+function renderDocumentShared(
+  notification: Notification,
+  ctx: NotificationRenderContext,
+): RenderedNotificationDescriptor {
+  const body = asRecord(notification.body);
+  const actor = extractActor(body);
+  const hasActor = Boolean(actor.name);
+  const workspace = extractWorkspaceInfo(body);
+  const hasWorkspace = Boolean(workspace.name);
+  const doc = asRecord(body?.doc);
+  const docId = nonEmptyString(doc?.id) ?? nonEmptyString(body?.docId);
+  const docTitle = nonEmptyString(doc?.title) ?? nonEmptyString(body?.docTitle);
+  const mode: DocModeValue = isDocMode(doc?.mode) ? doc.mode : "page";
+
+  let message: ReactNode;
+  if (docTitle && hasActor) {
+    message = (
+      <Trans
+        components={{
+          1: <ActorEntity />,
+          2: <InlineDocumentTitle mode={mode} />,
+        }}
+        i18nKey="com.myoxus.notification.document-shared"
+        values={{ docTitle, username: actor.name! }}
+      />
+    );
+  } else if (docTitle) {
+    message = (
+      <Trans
+        components={{
+          1: <InlineDocumentTitle mode={mode} />,
+        }}
+        i18nKey="com.myoxus.notification.document-shared-system"
+        values={{ docTitle }}
+      />
+    );
+  } else if (hasActor && hasWorkspace) {
+    message = (
+      <Trans
+        components={{
+          1: <ActorEntity />,
+          2: <WorkspaceEntity />,
+        }}
+        i18nKey="com.myoxus.notification.document-shared-workspace-by"
+        values={{ username: actor.name!, workspaceName: workspace.name! }}
+      />
+    );
+  } else if (hasWorkspace) {
+    message = (
+      <Trans
+        components={{
+          1: <WorkspaceEntity />,
+        }}
+        i18nKey="com.myoxus.notification.document-shared-workspace"
+        values={{ workspaceName: workspace.name! }}
+      />
+    );
+  } else {
+    message = ctx.i18n["com.myoxus.notification.document-shared-generic"]();
+  }
+
+  const onActivate =
+    workspace.id && docId
+      ? () =>
+          verifyAndOpenDocument(
+            notification,
+            {
+              docId,
+              docTitle: docTitle ?? ctx.i18n["Untitled"](),
+              mode,
+              workspaceId: workspace.id!,
+            },
+            ctx,
+          )
+      : workspace.id
+        ? async () => {
+            track.$.sidebar.notifications.clickNotification({
+              item: "read",
+              type: notification.type,
+            });
+            ctx.navigate.jumpToPage(workspace.id!, "home");
+            void ctx.markRead(notification.id);
+            return null;
+          }
+        : undefined;
+
+  return {
+    leading: hasActor ? (
+      <ActorAvatar body={body} />
+    ) : (
+      <SystemGlyphBadge icon={<PageIcon />} />
+    ),
+    message,
+    onActivate,
+    timestamp: relativeTimestamp(notification),
+  };
+}
+
+function renderMemberRemoved(
+  notification: Notification,
+  ctx: NotificationRenderContext,
+): RenderedNotificationDescriptor {
+  const body = asRecord(notification.body);
+  const actor = extractActor(body);
+  const hasActor = Boolean(actor.name);
+  const workspace = extractWorkspaceInfo(body);
+  const hasWorkspace = Boolean(workspace.name);
+  const workspaceName =
+    workspace.name ?? ctx.i18n["com.myoxus.inactive-workspace"]();
+
+  return {
+    leading: hasActor ? (
+      <ActorAvatar body={body} />
+    ) : (
+      <SystemGlyphBadge icon={<CollaborationIcon />} />
+    ),
+    message: hasActor ? (
+      <Trans
+        components={{
+          1: <ActorEntity />,
+          2: <WorkspaceEntity inactive={!hasWorkspace} />,
+        }}
+        i18nKey="com.myoxus.notification.member-removed-by"
+        values={{ username: actor.name!, workspaceName }}
+      />
+    ) : (
+      <Trans
+        components={{
+          1: <WorkspaceEntity inactive={!hasWorkspace} />,
+        }}
+        i18nKey="com.myoxus.notification.member-removed"
+        values={{ workspaceName }}
+      />
+    ),
+    timestamp: relativeTimestamp(notification),
+  };
+}
+
+function renderRoleChanged(
+  notification: Notification,
+  ctx: NotificationRenderContext,
+): RenderedNotificationDescriptor {
+  const body = asRecord(notification.body);
+  const actor = extractActor(body);
+  const hasActor = Boolean(actor.name);
+  const workspace = extractWorkspaceInfo(body);
+  const hasWorkspace = Boolean(workspace.name);
+  const workspaceName =
+    workspace.name ?? ctx.i18n["com.myoxus.inactive-workspace"]();
+  const rawRole = nonEmptyString(body?.role);
+
+  return renderWorkspaceMembersLink(notification, ctx, {
+    leading: hasActor ? (
+      <ActorAvatar body={body} />
+    ) : (
+      <SystemGlyphBadge icon={<CollaborationIcon />} />
+    ),
+    message: rawRole ? (
+      <Trans
+        components={{
+          1: <WorkspaceEntity inactive={!hasWorkspace} />,
+        }}
+        i18nKey="com.myoxus.notification.role-changed"
+        values={{
+          role: localizeWorkspaceRole(rawRole, ctx.i18n),
+          workspaceName,
+        }}
+      />
+    ) : (
+      <Trans
+        components={{
+          1: <WorkspaceEntity inactive={!hasWorkspace} />,
+        }}
+        i18nKey="com.myoxus.notification.role-changed-generic"
+        values={{ workspaceName }}
+      />
+    ),
+    workspaceId: workspace.id,
+  });
+}
+
+function renderGeneral(
+  notification: Notification,
+  ctx: NotificationRenderContext,
+): RenderedNotificationDescriptor {
+  const body = asRecord(notification.body);
+  const actor = extractActor(body);
+  const hasActor = Boolean(actor.name);
+  const workspace = extractWorkspaceInfo(body);
+
+  // Server outbox maps `admin_added` -> `member_added`, which GraphQL projects
+  // as `NotificationType.General`.
+  if (
+    body?.notificationType === "member_added" ||
+    body?.action === "admin_added"
+  ) {
+    const hasWorkspace = Boolean(workspace.name);
+    const workspaceName =
+      workspace.name ?? ctx.i18n["com.myoxus.inactive-workspace"]();
+    return {
+      leading: hasActor ? (
+        <ActorAvatar body={body} />
+      ) : (
+        <SystemGlyphBadge icon={<CollaborationIcon />} />
+      ),
+      message: hasActor ? (
+        <Trans
+          components={{
+            1: <ActorEntity />,
+            2: <WorkspaceEntity inactive={!hasWorkspace} />,
+          }}
+          i18nKey="com.myoxus.notification.member-added-by"
+          values={{ username: actor.name!, workspaceName }}
+        />
+      ) : (
+        <Trans
+          components={{
+            1: <WorkspaceEntity inactive={!hasWorkspace} />,
+          }}
+          i18nKey="com.myoxus.notification.member-added"
+          values={{ workspaceName }}
+        />
+      ),
+      onActivate: workspace.id
+        ? async () => {
+            track.$.sidebar.notifications.clickNotification({
+              item: "read",
+              type: notification.type,
+            });
+            ctx.navigate.jumpToPage(workspace.id!, "home");
+            void ctx.markRead(notification.id);
+            return null;
+          }
+        : undefined,
+      timestamp: relativeTimestamp(notification),
+    };
+  }
+
+  const title = nonEmptyString(body?.title) ?? nonEmptyString(body?.subject);
+  const detail =
+    nonEmptyString(body?.message) ??
+    nonEmptyString(body?.description) ??
+    nonEmptyString(body?.summary) ??
+    nonEmptyString(body?.text);
+
+  if (title || detail) {
+    return {
+      leading: hasActor ? (
+        <ActorAvatar body={body} />
+      ) : (
+        <SystemGlyphBadge icon={<NotificationIcon />} />
+      ),
+      message:
+        title && detail && title !== detail ? (
+          <>
+            <strong>{title}</strong> — {detail}
+          </>
+        ) : (
+          (title ?? detail)
+        ),
+      onActivate: workspace.id
+        ? async () => {
+            track.$.sidebar.notifications.clickNotification({
+              item: "read",
+              type: notification.type,
+            });
+            ctx.navigate.jumpToPage(workspace.id!, "home");
+            void ctx.markRead(notification.id);
+            return null;
+          }
+        : undefined,
+      timestamp: relativeTimestamp(notification),
+    };
+  }
+
+  // Never infer specialized notification intents from unrecognized General bodies.
+  return unavailableDescriptor(notification, ctx);
+}
+
 const renderUnsupported: NotificationRenderer = (notification, ctx) =>
   unavailableDescriptor(notification, ctx);
 
 /**
  * Exhaustive declarative renderer registry covering all 20 server
- * `NotificationType` values (16 dedicated handlers + 4 explicit unavailable
- * fallbacks).
+ * `NotificationType` values.
  */
 export const NOTIFICATION_RENDERERS: Record<
   NotificationType,
@@ -1058,17 +1358,17 @@ export const NOTIFICATION_RENDERERS: Record<
   [NotificationType.DatabaseRowReminder]: renderDatabaseRowReminder,
   [NotificationType.DatabaseTaskChanged]: renderDatabaseTaskChanged,
   [NotificationType.DocumentChanged]: renderDocumentChanged,
-  [NotificationType.DocumentShared]: renderUnsupported,
-  [NotificationType.General]: renderUnsupported,
+  [NotificationType.DocumentShared]: renderDocumentShared,
+  [NotificationType.General]: renderGeneral,
   [NotificationType.Invitation]: renderInvitation,
   [NotificationType.InvitationAccepted]: renderInvitationAccepted,
   [NotificationType.InvitationBlocked]: renderInvitationBlocked,
   [NotificationType.MemberApproval]: renderMemberApproval,
   [NotificationType.MemberApprovalDeclined]: renderMemberApprovalDeclined,
   [NotificationType.MemberApproved]: renderMemberApproved,
-  [NotificationType.MemberRemoved]: renderUnsupported,
+  [NotificationType.MemberRemoved]: renderMemberRemoved,
   [NotificationType.Mention]: renderMention,
-  [NotificationType.RoleChanged]: renderUnsupported,
+  [NotificationType.RoleChanged]: renderRoleChanged,
   [NotificationType.WorkspaceContentMoved]: renderWorkspaceContentMoved,
 };
 

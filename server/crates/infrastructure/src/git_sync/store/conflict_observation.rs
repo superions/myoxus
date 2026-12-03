@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! One insert/reuse rule for normal finalization and direct observations.
 
-use super::*;
+use sqlx::Row;
+use uuid::Uuid;
+
+use myoxus_domain::git_sync::{ConflictResolution, GitSyncConflict, GitSyncFileConflict};
+
+use super::SqlxGitSyncStore;
+use super::types::{GitSyncResult, GitSyncStoreError};
+
 use sqlx::{Postgres, Transaction};
 
 async fn lock_profile(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> GitSyncResult<()> {

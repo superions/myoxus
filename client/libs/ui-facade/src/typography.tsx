@@ -16,7 +16,6 @@ import {
   Title,
   type TitleProps as MantineTitleProps,
   Typography as MantineTypography,
-  type TypographyProps as MantineTypographyProps,
 } from "@mantine/core";
 import type {
   ComponentProps,
@@ -304,11 +303,6 @@ export function MyoxusTitle({
   );
 }
 
-export type MyoxusTypographyProps = MantineTypographyProps &
-  PropsWithChildren<{
-    "data-myoxus-ui-role"?: string;
-  }>;
-
 export const Typography = MantineTypography;
 export type CollapseProps = ComponentProps<typeof MantineCollapse>;
 export const Collapse = MantineCollapse;
@@ -316,15 +310,3 @@ export const Collapse = MantineCollapse;
 // Direct Mantine layout primitive for technical split panes. Product code uses
 // this thin Facade export instead of recreating a visual wrapper API.
 export const Flex = MantineFlex;
-
-export function MyoxusTypography({
-  children,
-  "data-myoxus-ui-role": uiRole = "typography:rich-content",
-  ...props
-}: MyoxusTypographyProps) {
-  return (
-    <MantineTypography {...props} data-myoxus-ui-role={uiRole}>
-      {children}
-    </MantineTypography>
-  );
-}

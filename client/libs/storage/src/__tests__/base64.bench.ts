@@ -1,4 +1,4 @@
-import { bench, describe } from "vitest";
+import { describe, test } from "vitest";
 
 import { base64ToUint8Array, uint8ArrayToBase64 } from "../impls/cloud/socket";
 
@@ -13,11 +13,15 @@ await uint8ArrayToBase64(data).then((result) => {
 });
 
 describe("base64 helpers", () => {
-  bench("encode Uint8Array to base64", async () => {
-    await uint8ArrayToBase64(data);
+  test("encode Uint8Array to base64", async ({ bench }) => {
+    await bench("encode Uint8Array to base64", async () => {
+      await uint8ArrayToBase64(data);
+    }).run();
   });
 
-  bench("decode base64 to Uint8Array", () => {
-    base64ToUint8Array(encoded);
+  test("decode base64 to Uint8Array", async ({ bench }) => {
+    await bench("decode base64 to Uint8Array", () => {
+      base64ToUint8Array(encoded);
+    }).run();
   });
 });

@@ -17,7 +17,6 @@ import {
   Stack,
   Box,
   Card as MantineCard,
-  ScrollArea,
   Group,
   UnstyledButton as MantineUnstyledButton,
 } from "@mantine/core";
@@ -602,69 +601,6 @@ export const SurfaceListItem = forwardRef<HTMLElement, SurfaceListItemProps>(
     );
   },
 );
-
-const HORIZONTAL_PANEL_RAIL_ITEM_WIDTH = "calc(var(--mantine-spacing-2xl) * 8)";
-
-/**
- * Horizontally scrollable panel collection for boards and comparable dense
- * work surfaces. Items retain a theme-derived readable width instead of
- * shrinking to fit every panel into a compact viewport.
- */
-export function HorizontalPanelRail({
-  children,
-  "data-myoxus-ui-role": uiRole = "horizontal-panel-rail",
-  ...props
-}: PropsWithChildren<
-  HTMLAttributes<HTMLDivElement> & { "data-myoxus-ui-role"?: string }
->) {
-  return (
-    <ScrollArea
-      {...props}
-      data-myoxus-ui-role={uiRole}
-      offsetScrollbars={false}
-      scrollbars="x"
-      type="auto"
-      w="100%"
-    >
-      <Group align="stretch" gap="md" wrap="nowrap" w="max-content">
-        {children}
-      </Group>
-    </ScrollArea>
-  );
-}
-
-export function HorizontalPanelRailItem({
-  children,
-  "data-myoxus-ui-role": uiRole = "horizontal-panel-rail-item",
-  ...props
-}: PropsWithChildren<
-  HTMLAttributes<HTMLDivElement> & { "data-myoxus-ui-role"?: string }
->) {
-  return (
-    <Box
-      {...props}
-      data-myoxus-ui-role={uiRole}
-      flex="0 0 auto"
-      w={HORIZONTAL_PANEL_RAIL_ITEM_WIDTH}
-    >
-      {children}
-    </Box>
-  );
-}
-
-export function HorizontalPanelRailAction({
-  children,
-  "data-myoxus-ui-role": uiRole = "horizontal-panel-rail-action",
-  ...props
-}: PropsWithChildren<
-  HTMLAttributes<HTMLDivElement> & { "data-myoxus-ui-role"?: string }
->) {
-  return (
-    <Box {...props} data-myoxus-ui-role={uiRole} flex="0 0 auto">
-      {children}
-    </Box>
-  );
-}
 
 type SurfaceListItemFrameProps = PropsWithChildren<
   HTMLAttributes<HTMLElement> & {

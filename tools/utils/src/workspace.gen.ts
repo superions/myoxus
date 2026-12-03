@@ -130,7 +130,6 @@ export const PackageList = [
       "client/libs/desktop-api-contract",
       "client/libs/env",
       "client/libs/error",
-      "client/libs/global-loading",
       "client/libs/graphql",
       "client/libs/i18n",
       "client/libs/icons",
@@ -171,11 +170,6 @@ export const PackageList = [
   {
     "location": "client/libs/error",
     "name": "@myoxus/error",
-    "workspaceDependencies": []
-  },
-  {
-    "location": "client/libs/global-loading",
-    "name": "@myoxus/global-loading",
     "workspaceDependencies": []
   },
   {
@@ -466,7 +460,6 @@ export type PackageName =
   | "@myoxus/desktop-api-contract"
   | "@myoxus/env"
   | "@myoxus/error"
-  | "@myoxus/global-loading"
   | "@myoxus/graphql"
   | "@myoxus/i18n"
   | "@myoxus/icons"

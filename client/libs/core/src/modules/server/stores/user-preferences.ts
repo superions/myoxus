@@ -17,6 +17,7 @@ import {
   type WorkbenchViewFamily as GraphQLWorkbenchViewFamily,
   type WorkspaceDashboardDashletId as GraphQLWorkspaceDashboardDashletId,
   type WorkspaceDashboardDashletSize as GraphQLWorkspaceDashboardDashletSize,
+  type WorkspaceDashboardFavoritesSort as GraphQLWorkspaceDashboardFavoritesSort,
   type WorkspaceDashboardLayoutInput,
 } from "@myoxus/graphql";
 import { Store } from "@myoxus/infra";
@@ -73,6 +74,7 @@ export interface WorkbenchToolLayoutsProjection {
 export type WorkspaceDashboardDashletId =
   | "today"
   | "tasks"
+  | "favorites"
   | "new-documents"
   | "reminders"
   | "recently-edited"
@@ -80,12 +82,16 @@ export type WorkspaceDashboardDashletId =
 
 export type WorkspaceDashboardDashletSize = "compact" | "standard" | "wide";
 
+export type WorkspaceDashboardFavoritesSort =
+  "title-asc" | "title-desc" | "newest" | "oldest";
+
 export interface WorkspaceDashboardLayout {
   readonly workspaceId: string;
   readonly orderedDashletIds: readonly WorkspaceDashboardDashletId[];
   readonly dashletSizes: Readonly<
     Partial<Record<WorkspaceDashboardDashletId, WorkspaceDashboardDashletSize>>
   >;
+  readonly favoritesSort?: WorkspaceDashboardFavoritesSort | null;
 }
 
 export interface WorkspaceDashboardLayoutsProjection {
@@ -191,6 +197,7 @@ const dashboardDashletIdFromGraphQL: Record<
 > = {
   Today: "today",
   Tasks: "tasks",
+  Favorites: "favorites",
   NewDocuments: "new-documents",
   Reminders: "reminders",
   RecentlyEdited: "recently-edited",
@@ -203,6 +210,7 @@ const dashboardDashletIdToGraphQL: Record<
 > = {
   today: "Today" as GraphQLWorkspaceDashboardDashletId,
   tasks: "Tasks" as GraphQLWorkspaceDashboardDashletId,
+  favorites: "Favorites" as GraphQLWorkspaceDashboardDashletId,
   "new-documents": "NewDocuments" as GraphQLWorkspaceDashboardDashletId,
   reminders: "Reminders" as GraphQLWorkspaceDashboardDashletId,
   "recently-edited": "RecentlyEdited" as GraphQLWorkspaceDashboardDashletId,
@@ -227,12 +235,36 @@ const dashboardSizeToGraphQL: Record<
   wide: "Wide" as GraphQLWorkspaceDashboardDashletSize,
 };
 
+const dashboardFavoritesSortFromGraphQL: Record<
+  GraphQLWorkspaceDashboardFavoritesSort,
+  WorkspaceDashboardFavoritesSort
+> = {
+  TitleAsc: "title-asc",
+  TitleDesc: "title-desc",
+  Newest: "newest",
+  Oldest: "oldest",
+};
+
+const dashboardFavoritesSortToGraphQL: Record<
+  WorkspaceDashboardFavoritesSort,
+  GraphQLWorkspaceDashboardFavoritesSort
+> = {
+  "title-asc": "TitleAsc" as GraphQLWorkspaceDashboardFavoritesSort,
+  "title-desc": "TitleDesc" as GraphQLWorkspaceDashboardFavoritesSort,
+  newest: "Newest" as GraphQLWorkspaceDashboardFavoritesSort,
+  oldest: "Oldest" as GraphQLWorkspaceDashboardFavoritesSort,
+};
+
 type GraphQLWorkspaceDashboardLayout = NonNullable<
   UserPreferenceValues["workspaceDashboardLayouts"]
 >[number];
 
 export const fromGraphQLWorkspaceDashboardLayouts = (
-  layouts: readonly GraphQLWorkspaceDashboardLayout[] | null,
+  layouts:
+    | readonly (
+        GraphQLWorkspaceDashboardLayout | WorkspaceDashboardLayoutInput
+      )[]
+    | null,
 ): WorkspaceDashboardLayout[] | null =>
   layouts?.map((layout) => ({
     workspaceId: layout.workspaceId,
@@ -245,6 +277,12 @@ export const fromGraphQLWorkspaceDashboardLayouts = (
         dashboardSizeFromGraphQL[size],
       ]),
     ),
+    ...(layout.favoritesSort
+      ? {
+          favoritesSort:
+            dashboardFavoritesSortFromGraphQL[layout.favoritesSort],
+        }
+      : {}),
   })) ?? null;
 
 export const toGraphQLWorkspaceDashboardLayouts = (
@@ -274,6 +312,12 @@ export const toGraphQLWorkspaceDashboardLayouts = (
               ]
             : [],
       ),
+      ...(layout.favoritesSort
+        ? {
+            favoritesSort:
+              dashboardFavoritesSortToGraphQL[layout.favoritesSort],
+          }
+        : {}),
     };
   });
 

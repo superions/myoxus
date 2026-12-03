@@ -55,8 +55,6 @@ path = [
   "libs/core/src/commands/registry/command.ts",
   "libs/core/src/commands/registry/index.ts",
   "libs/core/src/commands/registry/registry.ts",
-  "libs/core/src/components/atoms/index.ts",
-  "libs/core/src/components/atoms/trash-modal.ts",
   "libs/core/src/components/context/index.tsx",
   "libs/core/src/components/guard/guard.tsx",
   "libs/core/src/components/guard/index.ts",
@@ -661,9 +659,6 @@ path = [
   "libs/core/src/modules/storage/providers/store.ts",
   "libs/core/src/modules/storage/services/global.ts",
   "libs/core/src/modules/structure-tree/services/structure-tree-state.ts",
-  "libs/core/src/modules/system-font-family/entities/system-font-family.ts",
-  "libs/core/src/modules/system-font-family/index.ts",
-  "libs/core/src/modules/system-font-family/services/system-font-family.ts",
   "libs/core/src/modules/tag/entities/tag-list.ts",
   "libs/core/src/modules/tag/entities/tag.ts",
   "libs/core/src/modules/tag/index.ts",
@@ -849,7 +844,6 @@ path = [
   "libs/i18n/tsconfig.json",
   "libs/infra/src/app-config-storage.ts",
   "libs/infra/src/atom/index.ts",
-  "libs/infra/src/atom/root-store.ts",
   "libs/infra/src/atom/settings.ts",
   "libs/infra/src/framework/__tests__/framework.spec.ts",
   "libs/infra/src/framework/core/components/component.ts",
@@ -1167,7 +1161,6 @@ path = [
   "libs/desktop-api-contract/package.json",
   "libs/env/package.json",
   "libs/error/package.json",
-  "libs/global-loading/package.json",
   "libs/graphql/package.json",
   "libs/i18n/package.json",
   "libs/infra/package.json",
@@ -1346,7 +1339,6 @@ path = [
   "libs/desktop-api-contract/src/server-routing.ts",
   "libs/graphql/codegen.mjs",
   "libs/graphql/src/graphql/document-versioning.gql",
-  "libs/graphql/src/graphql/workspace-template-context.gql",
   "libs/theme/src/browser-runtime.ts",
   "libs/ui-facade/src/data-views/charts/data-tree.tsx",
   "libs/ui-facade/src/data-views/charts/sankey-chart.tsx",
@@ -2219,8 +2211,6 @@ path = [
   "libs/doc-indexer/src/parser.rs",
   "libs/doc-indexer/src/types.rs",
   "libs/doc-indexer/tests/fixtures/yrs-0.23.5-sequential-indexer.json",
-  "libs/global-loading/src/index.spec.ts",
-  "libs/global-loading/src/index.ts",
   "libs/graphql/schema-loader.cjs",
   "libs/graphql/src/__tests__/admin-flush-mutations.spec.ts",
   "libs/graphql/src/__tests__/codegen-reproducibility.spec.ts",
@@ -2274,7 +2264,6 @@ path = [
   "libs/graphql/src/graphql/admin/cache-flush.gql",
   "libs/graphql/src/graphql/admin/cache-tuning-history.gql",
   "libs/graphql/src/graphql/admin/cache-tuning-status.gql",
-  "libs/graphql/src/graphql/admin/config-changelog.gql",
   "libs/graphql/src/graphql/admin/config-schema.gql",
   "libs/graphql/src/graphql/admin/config-update.gql",
   "libs/graphql/src/graphql/admin/config-values.gql",
@@ -2304,34 +2293,26 @@ path = [
   "libs/graphql/src/graphql/admin/theme-branding.gql",
   "libs/graphql/src/graphql/admin/users-set-admin.gql",
   "libs/graphql/src/graphql/admin/workspace-delete.gql",
-  "libs/graphql/src/graphql/admin/workspace-features.gql",
   "libs/graphql/src/graphql/api-key/create-mcp-api-key.gql",
   "libs/graphql/src/graphql/api-key/list-mcp-api-keys.gql",
   "libs/graphql/src/graphql/api-key/revoke-mcp-api-key.gql",
   "libs/graphql/src/graphql/calendar/calendar-event-tags.gql",
   "libs/graphql/src/graphql/calendar/calendar-event.gql",
-  "libs/graphql/src/graphql/calendar/calendar-free-busy.gql",
   "libs/graphql/src/graphql/calendar/create-event-tag.gql",
   "libs/graphql/src/graphql/calendar/create-workspace-event.gql",
-  "libs/graphql/src/graphql/calendar/delete-calendar-event.gql",
   "libs/graphql/src/graphql/calendar/delete-event-tag.gql",
   "libs/graphql/src/graphql/calendar/delete-workspace-event.gql",
   "libs/graphql/src/graphql/calendar/export-workspace-calendar-ics.gql",
   "libs/graphql/src/graphql/calendar/import-workspace-calendar-ics.gql",
-  "libs/graphql/src/graphql/calendar/update-calendar-event-rsvp.gql",
-  "libs/graphql/src/graphql/calendar/update-calendar-reminder-status.gql",
   "libs/graphql/src/graphql/calendar/update-event-tag.gql",
   "libs/graphql/src/graphql/calendar/update-workspace-calendar-settings.gql",
   "libs/graphql/src/graphql/calendar/update-workspace-event.gql",
-  "libs/graphql/src/graphql/calendar/upsert-calendar-event.gql",
   "libs/graphql/src/graphql/calendar/workspace-calendar-settings.gql",
   "libs/graphql/src/graphql/can-create-organization-project.gql",
   "libs/graphql/src/graphql/can-create-workspace-in-organization-unit.gql",
-  "libs/graphql/src/graphql/cancel-organization-project-request.gql",
   "libs/graphql/src/graphql/create-organization-project.gql",
   "libs/graphql/src/graphql/create-workspace-in-organization-unit.gql",
   "libs/graphql/src/graphql/database.gql",
-  "libs/graphql/src/graphql/delete-document-permanently.gql",
   "libs/graphql/src/graphql/delete-documents-permanently.gql",
   "libs/graphql/src/graphql/document-graph.gql",
   "libs/graphql/src/graphql/unused-blobs.gql",
@@ -2484,8 +2465,6 @@ path = [
   "libs/theme/src/v2/themes/zuerich.ts",
   "libs/ui-facade/package.json",
   "libs/ui-facade/src/admin-app.css",
-  "libs/ui-facade/src/animated-icons.css",
-  "libs/ui-facade/src/animated-icons.tsx",
   "libs/ui-facade/src/app-shell.spec.tsx",
   "libs/ui-facade/src/app-tab-strip.css",
   "libs/ui-facade/src/app-tab-strip.spec.tsx",
@@ -5823,4 +5802,62 @@ path = [
   "libs/graphql/src/graphql/operations/workspaces-and-server.gql",
   "libs/graphql/src/schema.ts",
   "libs/graphql/src/transport.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin         = "M0"
+path                    = ["libs/i18n/src/json-modules.d.ts"]
+
+[[annotations]]
+SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin         = "M0"
+path                    = ["libs/graphql/src/__tests__/graphql-hygiene.spec.ts"]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/ui-facade/src/code-highlight.tsx",
+  "libs/ui-facade/src/dayjs-init.ts",
+  "libs/ui-facade/src/spotlight.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/components/app-container/fallback.tsx",
+  "libs/core/src/modules/workspace/impls/store-extensions.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/virgultum/doc-editor/page-provider-player.spec.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/components/system-property-types/folder-path.tsx",
+  "libs/core/src/modules/tag/view/tag-database-row-list.tsx",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/pages/workspace/home/favorites-section.tsx",
+  "libs/core/src/desktop/pages/workspace/home/favorites-views.spec.ts",
+  "libs/core/src/desktop/pages/workspace/home/favorites-views.ts",
 ]

@@ -30,7 +30,7 @@ export type Language =
   | "hr"
   | "sr";
 
-export type LanguageResource = typeof en;
+export type LanguageResource = Record<string, string>;
 type LazyLanguageResource = () => Promise<{
   default: Partial<LanguageResource>;
 }>;

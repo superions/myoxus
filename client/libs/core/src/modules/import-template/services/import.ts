@@ -1,7 +1,6 @@
 import { toArrayBuffer } from "@myoxus/core/utils/array-buffer";
 import { Service } from "@myoxus/infra";
 import type { DocMode } from "@virgultum/editor/model";
-import { ZipTransformer } from "@virgultum/editor/interchange";
 
 import { DocsService } from "../../doc";
 import {
@@ -9,6 +8,7 @@ import {
   type WorkspaceMetadata,
   type WorkspacesService,
 } from "../../workspace";
+import { loadWorkspaceFeatures } from "../../workspace-feature-loader";
 
 export class ImportTemplateService extends Service {
   constructor(private readonly workspacesService: WorkspacesService) {
@@ -25,6 +25,10 @@ export class ImportTemplateService extends Service {
         metadata: workspaceMetadata,
       });
     await workspace.engine.doc.waitForDocReady(workspace.id); // wait for root doc ready
+    const [, { ZipTransformer }] = await Promise.all([
+      loadWorkspaceFeatures(),
+      import("@virgultum/editor/interchange"),
+    ]);
     const [importedDoc] = await ZipTransformer.importDocs(
       workspace.docCollection,
       getMyoxusWorkspaceSchema(),

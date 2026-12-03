@@ -163,7 +163,7 @@
     font: heading-font,
     weight: heading-font-weight,
     style: heading-font-style,
-    size: heading-size * scale,
+    size: myoxus-round-font-size(heading-size * scale),
     tracking: heading-tracking,
     fill: rgb(primary-color),
   )
@@ -171,14 +171,14 @@
   it
 }
 #show raw: it => {
-  set text(
-    font: mono-font,
-    weight: mono-font-weight,
-    style: mono-font-style,
-    size: mono-size,
-    tracking: mono-tracking,
-  )
   if it.block {
+    set text(
+      font: mono-font,
+      weight: mono-font-weight,
+      style: mono-font-style,
+      size: mono-size,
+      tracking: mono-tracking,
+    )
     set par(leading: mono-leading)
     block(
       width: 100%,
@@ -188,12 +188,25 @@
       it,
     )
   } else {
-    box(
-      fill: rgb(code-background-color),
-      inset: (x: 2pt, y: 0.5pt),
-      radius: 2pt,
-      it,
-    )
+    context {
+      let ratio = if body-size.pt() > 0 { mono-size.pt() / body-size.pt() } else { 0.91 }
+      let inline-mono-size = myoxus-round-font-size(calc.max(6pt, text.size * ratio))
+      set text(
+        font: mono-font,
+        weight: mono-font-weight,
+        style: mono-font-style,
+        size: inline-mono-size,
+        tracking: mono-tracking,
+      )
+      highlight(
+        fill: rgb(code-background-color),
+        top-edge: "ascender",
+        bottom-edge: "descender",
+        extent: 1.5pt,
+        radius: 2pt,
+        it,
+      )
+    }
   }
 }
 #show link: it => {

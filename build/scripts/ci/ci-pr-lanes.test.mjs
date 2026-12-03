@@ -83,12 +83,15 @@ test("one PR source lane and no automatic branch-push verification", () => {
     "windows-release-contract",
     "runner-smoke",
     "repository-preflight",
-    "dependency-health",
   ]) {
     assert.deepEqual(Object.keys(workflows[`${name}.yml`].on), [
       "workflow_dispatch",
     ]);
   }
+  assert.deepEqual(Object.keys(workflows["dependency-health.yml"].on), [
+    "workflow_dispatch",
+    "schedule",
+  ]);
   assert.deepEqual(
     Object.entries(workflows)
       .filter(([, workflow]) => workflow.on?.push)

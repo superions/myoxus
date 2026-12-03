@@ -9,8 +9,7 @@ import {
   useRef,
   useEffect,
 } from "react";
-import { Drawer as MantineDrawer, Box, Group } from "@mantine/core";
-import { useResponsiveMdQuery } from "./responsive";
+import { Drawer as MantineDrawer, Box } from "@mantine/core";
 import { MyoxusText } from "./typography";
 
 export type DrawerProps = RoleBoxProps & {
@@ -116,52 +115,3 @@ export function Drawer({
 }
 
 export const Sheet = Drawer;
-
-export type DetailPeekProps = Omit<
-  DrawerProps,
-  | "lockScroll"
-  | "position"
-  | "returnFocus"
-  | "size"
-  | "trapFocus"
-  | "withOverlay"
-> & {
-  actions?: ReactNode;
-};
-
-/**
- * Product-neutral, non-destructive detail surface. Desktop keeps the source
- * work area interactive; compact viewports use native Mantine modal behavior
- * and a full-width sheet. The responsive decision stays inside the Facade.
- */
-export function DetailPeek({ actions, title, ...props }: DetailPeekProps) {
-  const compact = useResponsiveMdQuery();
-  return (
-    <Drawer
-      {...props}
-      position="right"
-      size={compact ? "100%" : "lg"}
-      withOverlay={compact}
-      trapFocus={compact}
-      lockScroll={compact}
-      returnFocus={false}
-      title={
-        actions ? (
-          <Group justify="space-between" gap="xs" wrap="nowrap" w="100%">
-            <MyoxusText
-              component="span"
-              lineClamp={2}
-              typographySlot="card-title"
-            >
-              {title}
-            </MyoxusText>
-            {actions}
-          </Group>
-        ) : (
-          title
-        )
-      }
-      data-myoxus-ui-role="detail-peek"
-    />
-  );
-}

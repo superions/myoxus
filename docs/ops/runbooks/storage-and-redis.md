@@ -130,14 +130,14 @@ valkey-cli --host localhost --port 6379 ping # or: redis-cli --host localhost --
 
 # Check from inside the Docker network
 docker compose -f build/server/docker-compose.selfhost.yml exec api \
-  curl -v telnet://redis:6379
+  curl -v telnet://valkey:6379
 ```
 
 Redis (Valkey 9 by default in containers; Valkey 8+ or Redis 8+ supported) is a hard dependency — the server will refuse to start if it is unreachable. Ensure the service is running and `redis.url` is correctly configured.
 
 ### Valkey 9 fails to start on an existing Redis 7.4+ / 8 volume
 
-Valkey 9 cannot load RDB or AOF persistence files produced by Redis 7.4+ or Redis 8 (for example `Can't handle RDB format version 12`). Because Redis/Valkey holds only non-authoritative cache, session, lock and queue state, stop the API and `redis` container, clear the old persistence files in `myoxus-redis-data` (or `$MYOXUS_SWARM_STATE_ROOT/redis`), and start Valkey 9 and the API again.
+Valkey 9 cannot load RDB or AOF persistence files produced by Redis 7.4+ or Redis 8 (for example `Can't handle RDB format version 12`). Because Redis/Valkey holds only non-authoritative cache, session, lock and queue state, stop the API and `valkey` (formerly `redis`) container, clear the old persistence files in `myoxus-redis-data` (or `$MYOXUS_SWARM_STATE_ROOT/redis`), and start Valkey 9 and the API again.
 
 ### Redis roles misconfigured
 

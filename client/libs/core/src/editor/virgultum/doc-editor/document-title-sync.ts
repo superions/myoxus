@@ -8,7 +8,7 @@ import type {
 import type { Store } from "@virgultum/core/store";
 import { debounce } from "lodash-es";
 import type { Text as YText, Transaction, YTextEvent } from "yjs";
-import { DIAGRAM_DOC_KIND } from "../../../modules/mermaid-diagrams";
+import { DIAGRAM_DOC_KIND } from "../../../modules/mermaid-diagrams/constants";
 
 export interface DocumentTitleSyncOwner {
   beginDocTitleIntent(docId: string, title: string): number;

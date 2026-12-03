@@ -39,11 +39,7 @@ afterEach(() => {
 
 import {
   adminDocumentMetadataFieldDefinitionsQuery,
-  documentMetadataAudienceFieldsFragment,
-  documentMetadataFieldsFragment,
-  documentMetadataFieldValueFieldsFragment,
   documentMetadataQuery,
-  documentMetadataValidationFieldsFragment,
   documentMetadataValidationQuery,
   setDocumentMetadataMutation,
 } from "../graphql";
@@ -124,7 +120,7 @@ describe("codegen reproducibility (P95-FE-28)", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
-  it("retains exported operation and fragment names for ASCII GraphQL identifiers", () => {
+  it("emits phantom-typed operations and internal fragment composition for ASCII GraphQL identifiers", () => {
     const root = mkdtempSync(join(tmpdir(), "myoxus-gql-names-"));
     const output = join(root, "operations.ts");
     const schema = buildSchema(
@@ -139,21 +135,20 @@ describe("codegen reproducibility (P95-FE-28)", () => {
         { output },
       );
       const generated = readFileSync(output, "utf8");
-      for (const name of [
-        "uRLValueQuery",
-        "existingQuery",
-        "_privateQuery",
-        "saveValueMutation",
-        "valueFieldsFragment",
-      ])
-        expect(generated).toContain(`export const ${name} =`);
-      for (const name of [
-        "URLValueQuery",
-        "ExistingQuery",
-        "_privateQuery",
-        "SaveValueMutation",
-      ])
-        expect(unions).toContain(`${name}Variables`);
+      expect(unions).toBe("");
+      for (const [name, typePrefix] of [
+        ["uRLValueQuery", "URLValueQuery"],
+        ["existingQuery", "ExistingQuery"],
+        ["_privateQuery", "_privateQuery"],
+        ["saveValueMutation", "SaveValueMutation"],
+      ]) {
+        expect(generated).toContain(
+          `export const ${name}: GraphQLQuery<Ops.${typePrefix}, Ops.${typePrefix}Variables> =`,
+        );
+      }
+      expect(generated).toContain("const _f_ValueFields = `");
+      expect(generated).toContain("${_f_ValueFields}");
+      expect(generated).not.toContain("export const valueFieldsFragment");
       expect(generated).not.toContain("existingQueryQuery");
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -215,9 +210,9 @@ describe("codegen reproducibility (P95-FE-28)", () => {
     expect(documentMetadataQuery.query).toContain(
       "fragment DocumentMetadataReferenceValueFields",
     );
-    expect(documentMetadataFieldsFragment).toContain("projectionVersion");
-    expect(documentMetadataFieldsFragment).toContain("metadataRevision");
-    expect(documentMetadataFieldsFragment).toContain("metadataUpdatedAt");
+    expect(documentMetadataQuery.query).toContain("projectionVersion");
+    expect(documentMetadataQuery.query).toContain("metadataRevision");
+    expect(documentMetadataQuery.query).toContain("metadataUpdatedAt");
 
     expect(setDocumentMetadataMutation.id).toBe("setDocumentMetadataMutation");
     expect(setDocumentMetadataMutation.op).toBe("setDocumentMetadata");
@@ -240,17 +235,6 @@ describe("codegen reproducibility (P95-FE-28)", () => {
     expect(documentMetadataValidationQuery.query).toContain(
       "fragment DocumentMetadataValidationFields",
     );
-    expect(documentMetadataValidationFieldsFragment).toContain(
-      "blockedActions",
-    );
-
-    for (const fragment of [
-      documentMetadataFieldsFragment,
-      documentMetadataFieldValueFieldsFragment,
-      documentMetadataAudienceFieldsFragment,
-    ]) {
-      expect(fragment).toContain("fragment DocumentMetadata");
-      expect(fragment).not.toContain("undefined");
-    }
+    expect(documentMetadataValidationQuery.query).toContain("blockedActions");
   });
 });

@@ -27,6 +27,14 @@ export class FolderTree extends Entity {
     );
   }
 
+  /** All folder placements of one document; see the store for ordering. */
+  folderPathNamesListForLinkedDoc$(docId: string) {
+    return LiveData.from<string[][]>(
+      this.folderStore.watchFolderPathNamesListForLinkedTarget("doc", docId),
+      [],
+    );
+  }
+
   folderPathForLinkedTarget(
     type: FolderLinkType,
     targetId: string,

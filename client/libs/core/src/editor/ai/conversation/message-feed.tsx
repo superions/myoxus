@@ -631,7 +631,7 @@ export function ConversationFeed({
             {showScrollDown ? (
               <ChatScrollToLatest onClick={scrollToBottom} />
             ) : null}
-            <Stack gap="xs" p="sm">
+            <Stack gap="xs" p="sm" flex="0 0 auto">
               {composer}
               <ChatDisclaimer>
                 {t["com.myoxus.ai.chat-panel.disclaimer"]()}

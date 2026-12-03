@@ -18,7 +18,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   ConfirmModal,
   ConfirmModalProvider,
-  DetailPeek,
   Modal,
   ModalStack,
   Select,
@@ -74,29 +73,6 @@ function TransientOpenerModal() {
       >
         Export options
       </Modal>
-    </MyoxusUIProvider>
-  );
-}
-
-function InteractiveDetailPeek() {
-  const [open, setOpen] = useState(true);
-  const durableTriggerRef = useRef<HTMLButtonElement>(null);
-
-  return (
-    <MyoxusUIProvider>
-      <button ref={durableTriggerRef} type="button">
-        Task card
-      </button>
-      <DetailPeek
-        open={open}
-        onOpenChange={setOpen}
-        returnFocusRef={durableTriggerRef}
-        title="Task details"
-        closeButtonLabel="Close"
-        data-testid="detail-peek"
-      >
-        Editable properties
-      </DetailPeek>
     </MyoxusUIProvider>
   );
 }
@@ -593,36 +569,5 @@ describe("Modal", () => {
     );
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     errorSpy.mockRestore();
-  });
-});
-
-describe("DetailPeek", () => {
-  test("keeps desktop source content interactive and returns focus on close", async () => {
-    const user = userEvent.setup();
-    render(<InteractiveDetailPeek />);
-
-    const peek = screen.getByTestId("detail-peek");
-    expect(peek.dataset.myoxusUiRole).toBe("detail-peek");
-    expect(document.querySelector(".mantine-Drawer-overlay")).toBeNull();
-    expect(screen.getByText("Editable properties")).toBeInstanceOf(HTMLElement);
-
-    await user.click(within(peek).getByRole("button", { name: "Close" }));
-    await waitFor(() => {
-      expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: "Task card" }),
-      );
-    });
-  });
-
-  test("uses Mantine modal behavior at the theme medium breakpoint", () => {
-    setViewportMatch(true);
-    render(<InteractiveDetailPeek />);
-
-    const peek = screen.getAllByTestId("detail-peek").at(-1)!;
-    expect(peek.querySelector(".mantine-Drawer-overlay")).not.toBeNull();
-    expect(peek.style.getPropertyValue("--drawer-size")).toBe("100%");
-    expect(
-      peek.querySelector('[role="dialog"]')?.getAttribute("aria-modal"),
-    ).toBe("true");
   });
 });

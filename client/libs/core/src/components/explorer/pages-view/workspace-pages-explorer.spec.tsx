@@ -4,7 +4,7 @@
  */
 
 import { LiveData } from "@myoxus/infra";
-import { MyoxusSettingsMantineProvider } from "@myoxus/ui-facade/provider";
+import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -131,7 +131,7 @@ describe("WorkspacePagesExplorer inventory states", () => {
   ) {
     const explorerContext = createDocExplorerContext();
     return render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <DocExplorerContext.Provider value={explorerContext}>
           <WorkspacePagesExplorer
             databases={[]}
@@ -142,7 +142,7 @@ describe("WorkspacePagesExplorer inventory states", () => {
             workspaceId="workspace-1"
           />
         </DocExplorerContext.Provider>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
   }
 

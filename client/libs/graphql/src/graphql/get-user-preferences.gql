@@ -50,6 +50,7 @@ query getUserPreferences {
             dashletId
             size
           }
+          favoritesSort
         }
       }
       effectiveValues {
@@ -98,6 +99,7 @@ query getUserPreferences {
             dashletId
             size
           }
+          favoritesSort
         }
       }
     }

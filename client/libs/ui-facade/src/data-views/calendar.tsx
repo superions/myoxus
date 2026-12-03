@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+import "@mantine/dates/styles.css";
+import "@mantine/schedule/styles.css";
 import { type DayOfWeek } from "@mantine/dates";
 import {
   type ScheduleLabelsOverride,

@@ -8,16 +8,16 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { SettingsSwitchRow, Switch } from "./index";
-import { MyoxusSettingsMantineProvider } from "./provider";
+import { MyoxusUIProvider } from "./provider";
 
 describe("SettingsSwitchRow", () => {
   afterEach(() => cleanup());
 
   test("preserves native checked semantics for standalone switches", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <Switch checked={true} testId="standalone-switch" />
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     const switchInput = screen.getByTestId("standalone-switch");
@@ -29,14 +29,14 @@ describe("SettingsSwitchRow", () => {
     const onCheckedChange = vi.fn();
 
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsSwitchRow
           checked={true}
           label="Show type icon"
           onCheckedChange={onCheckedChange}
           testId="show-type-icon-switch"
         />
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     const row = screen
@@ -55,14 +55,14 @@ describe("SettingsSwitchRow", () => {
 
   test("renders optional description with shared settings typography roles", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsSwitchRow
           checked={false}
           label="Public"
           description="Allow public access to workspace pages"
           testId="public-switch"
         />
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     expect(screen.getByText("Public").dataset.myoxusUiRole).toBe(
@@ -77,14 +77,14 @@ describe("SettingsSwitchRow", () => {
 
   test("uses native Stack, Group and Divider structure for an optional separator", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsSwitchRow
           checked={true}
           label="Require version check"
           rowTestId="version-check-row"
           separated
         />
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     const row = screen.getByTestId("version-check-row");

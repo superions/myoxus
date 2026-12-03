@@ -253,7 +253,8 @@ export function ChatConversationLayout({
     // Messages and composer own their spacing; the frame only distributes the viewport.
     <Stack
       gap={0}
-      h="100%"
+      flex="1 1 auto"
+      h={independent ? "100%" : undefined}
       w="100%"
       mih={0}
       inert={!independent && open}
@@ -266,7 +267,7 @@ export function ChatConversationLayout({
   );
   if (!independent) {
     return (
-      <Box pos="relative" h="100%" w="100%" mih={0}>
+      <Box pos="relative" display="flex" flex="1 1 auto" w="100%" mih={0}>
         {main}
         {open ? (
           <Box pos="absolute" inset={0}>

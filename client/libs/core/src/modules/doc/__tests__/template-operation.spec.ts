@@ -11,6 +11,7 @@ import {
 } from "../../template-doc/services/source-metadata";
 import { readNativeTemplateBundle } from "../../template-doc/services/native-bundle";
 
+import "@myoxus/core/editor/manager/store";
 import { Framework, LiveData } from "@myoxus/infra";
 import {
   DatabaseBlockSchemaExtension,

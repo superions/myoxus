@@ -6,9 +6,16 @@ import * as typescriptOperationsPlugin from "@graphql-codegen/typescript-operati
 import * as typescriptPlugin from "@graphql-codegen/typescript";
 import {
   buildASTSchema,
+  getNamedType,
+  isInterfaceType,
+  isObjectType,
+  isUnionType,
+  Kind,
   lexicographicSortSchema,
   parse,
+  printSchema,
   Source,
+  visit,
 } from "graphql";
 import { execFileSync } from "node:child_process";
 import { readFile, readdir, writeFile } from "node:fs/promises";
@@ -27,6 +34,7 @@ const SHARED_CODEGEN_CONFIG = {
   strict: false,
   maybeValue: "T | null",
   declarationKind: "interface",
+  disableDescriptions: true,
   avoidOptionals: {
     field: true,
     inputValue: false,
@@ -46,6 +54,106 @@ const SHARED_CODEGEN_CONFIG = {
     JSON: "any",
     Upload: "File",
     SafeInt: "number",
+  },
+};
+
+/**
+ * Output object types imported directly from `@myoxus/graphql` by Web/Admin
+ * consumers. `schema.ts` uses `onlyOperationTypes: true` and explicitly retains
+ * the transitive closure of these types so unused schema output types do not
+ * bloat generated TypeScript.
+ */
+const RETAINED_SCHEMA_OBJECT_TYPES = [
+  "AdminAuditLogEntryType",
+  "AdminConfigFieldErrorType",
+  "AdminConfigUpdateResultType",
+  "CalendarIcsImportResult",
+  "ContextWorkspaceEmbeddingStatus",
+  "CredentialsRequirementType",
+  "DatabaseSearchHit",
+  "DatabaseTaskBlockerCounts",
+  "InviteLink",
+  "PublicUserType",
+];
+
+function collectRetainedObjectTypeClosure(schema, rootNames) {
+  const retained = new Set();
+  const queue = [...rootNames];
+  while (queue.length > 0) {
+    const name = queue.shift();
+    if (retained.has(name)) continue;
+    const resolved = schema.getType(name);
+    if (!resolved) {
+      throw new Error(
+        `Retained schema type "${name}" was not found in the runtime GraphQL schema.`,
+      );
+    }
+    if (
+      !isObjectType(resolved) &&
+      !isInterfaceType(resolved) &&
+      !isUnionType(resolved)
+    ) {
+      continue;
+    }
+    retained.add(name);
+    if (isUnionType(resolved)) {
+      for (const member of resolved.getTypes()) {
+        if (!retained.has(member.name)) queue.push(member.name);
+      }
+      continue;
+    }
+    if (isObjectType(resolved)) {
+      for (const iface of resolved.getInterfaces()) {
+        if (!retained.has(iface.name)) queue.push(iface.name);
+      }
+    }
+    for (const field of Object.values(resolved.getFields())) {
+      const named = getNamedType(field.type);
+      if (
+        (isObjectType(named) || isInterfaceType(named) || isUnionType(named)) &&
+        !retained.has(named.name)
+      ) {
+        queue.push(named.name);
+      }
+    }
+  }
+  return retained;
+}
+
+const retainedObjectTypesPlugin = {
+  plugin(schema, _documents, config) {
+    const retainedNames = collectRetainedObjectTypeClosure(
+      schema,
+      RETAINED_SCHEMA_OBJECT_TYPES,
+    );
+    const fullAst = parse(printSchema(schema));
+    const filteredAst = {
+      kind: Kind.DOCUMENT,
+      definitions: fullAst.definitions.filter(
+        (definition) =>
+          (definition.kind === Kind.OBJECT_TYPE_DEFINITION ||
+            definition.kind === Kind.INTERFACE_TYPE_DEFINITION ||
+            definition.kind === Kind.UNION_TYPE_DEFINITION) &&
+          retainedNames.has(definition.name.value),
+      ),
+    };
+    const visitor = new typescriptPlugin.TsVisitor(schema, {
+      ...config,
+      onlyOperationTypes: false,
+      disableDescriptions: true,
+    });
+    const leaveHandlers = {};
+    for (const kind of Object.values(Kind)) {
+      if (typeof visitor[kind] === "function") {
+        leaveHandlers[kind] = {
+          leave: (...args) => visitor[kind](...args),
+        };
+      }
+    }
+    const rendered = visit(filteredAst, leaveHandlers).definitions.filter(
+      Boolean,
+    );
+    return rendered.join("\n");
   },
 };
 
@@ -101,11 +209,17 @@ async function generate() {
   const indexOutput = "./src/graphql/index.ts";
 
   const schemaContent = await codegen({
-    config: SHARED_CODEGEN_CONFIG,
+    config: {
+      ...SHARED_CODEGEN_CONFIG,
+      onlyOperationTypes: true,
+    },
     documents,
     filename: resolve(packageRoot, schemaOutput),
-    pluginMap: { typescript: typescriptPlugin },
-    plugins: [{ typescript: {} }],
+    pluginMap: {
+      typescript: typescriptPlugin,
+      "retained-object-types": retainedObjectTypesPlugin,
+    },
+    plugins: [{ typescript: {} }, { "retained-object-types": {} }],
     schema,
   });
   await writeFile(
@@ -116,6 +230,7 @@ async function generate() {
   const operationsContent = await codegen({
     config: {
       ...SHARED_CODEGEN_CONFIG,
+      inlineFragmentTypes: "combine",
       importSchemaTypesFrom: "./src/schema",
       namespacedImportName: "Types",
     },

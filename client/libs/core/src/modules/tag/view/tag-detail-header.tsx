@@ -25,10 +25,13 @@ import { TagService } from "../service/tag";
 
 export const TagDetailHeader = ({
   actions,
+  left,
   tagId,
   title,
 }: {
   actions?: ReactNode;
+  /** Leading view controls, e.g. the shared Explorer view switcher. */
+  left?: ReactNode;
   tagId?: string;
   title: string;
 }) => {
@@ -85,6 +88,7 @@ export const TagDetailHeader = ({
   return (
     <WorkbenchHeaderFrame
       data-myoxus-ui-role="tag-detail-header-frame"
+      left={left}
       right={
         actions || menu ? (
           <Group gap="xs" wrap="nowrap">

@@ -6,9 +6,9 @@
     "composite": true,
     "resolveJsonModule": true,
     "rootDir": "./src",
-    "outDir": "./dist",
-    "declarationDir": "./dist",
-    "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo"
+    "outDir": "./.tsbuild",
+    "declarationDir": "./.tsbuild",
+    "tsBuildInfoFile": "./.tsbuild/tsconfig.tsbuildinfo"
   },
   "references": [
     { "path": "../../../libs/debug" },

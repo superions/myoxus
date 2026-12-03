@@ -78,6 +78,11 @@ export type DocExplorerContextType = {
   /** Typed `document:<id>` / `database:<id>` identities for mixed surfaces. */
   selectedItemKeys$: StringListStream;
   selectMode$?: LiveData<boolean>;
+  /**
+   * Tag that defines the current surface. Rows omit its chip because every
+   * listed document carries it; other assigned tags remain visible.
+   */
+  scopeTagId?: string;
 } & {
   [K in keyof ExplorerDisplayPreference as `${K}$`]: LiveData<
     ExplorerDisplayPreference[K]
@@ -144,6 +149,7 @@ const emptyList = (): StringListStream => new LiveData<string[]>([]);
 /** Creates reactive state streams shared across unified Explorer list, card, and toolbar surfaces. */
 export function createDocExplorerContext(
   initial?: ExplorerDisplayPreference,
+  options: { scopeTagId?: string } = {},
 ): DocExplorerContextType {
   const displayPreference$ = new LiveData<ExplorerDisplayPreference>({
     ...DEFAULT_DISPLAY_PREFERENCES.list,
@@ -154,6 +160,7 @@ export function createDocExplorerContext(
     displayPreference$,
     groups$: new LiveData<Array<{ items: string[]; key: string }>>([]),
     prevCheckAnchorId$: new LiveData<string | null>(null),
+    scopeTagId: options.scopeTagId,
     selectedDocIds$: emptyList(),
     selectedItemKeys$: emptyList(),
     selectMode$: new LiveData<boolean>(false),
@@ -184,16 +191,40 @@ export function generateExplorerPropertyList(
 
 const VALID_SIZES = new Set<string>(["compact", "normal", "large"]);
 
+/**
+ * Explorer surfaces with independently persisted display state. Tag detail
+ * pages share one preference so every tag opens with the same layout.
+ */
+export type ExplorerPreferenceScope = "allDocs" | "tagDetail";
+
+const SCOPE_DEFAULTS: Record<
+  ExplorerPreferenceScope,
+  Partial<ExplorerDisplayPreference>
+> = {
+  allDocs: {},
+  tagDetail: {
+    displayProperties: [
+      "system:folderPath",
+      "system:createdAt",
+      "system:updatedAt",
+      "system:createdBy",
+      "system:tags",
+    ],
+  },
+};
+
 /** Per-tab explorer display state backed by `WorkspaceLocalState`. */
-export function useAllDocsOptions() {
+export function useAllDocsOptions(scope: ExplorerPreferenceScope = "allDocs") {
   const store = useService(WorkspaceLocalState);
+  const preferenceKey = (mode: AllDocsViewMode) =>
+    `${scope}DisplayPreference:${mode}`;
+  const modeKey = `${scope}Mode`;
   const load = (mode: AllDocsViewMode): ExplorerDisplayPreference => {
-    const s = store.get<ExplorerDisplayPreference>(
-      `allDocsDisplayPreference:${mode}`,
-    );
+    const s = store.get<ExplorerDisplayPreference>(preferenceKey(mode));
     const sz = s?.previewSize;
     return {
       ...DEFAULT_DISPLAY_PREFERENCES[mode],
+      ...SCOPE_DEFAULTS[scope],
       ...s,
       previewSize:
         typeof sz === "string" && VALID_SIZES.has(sz)
@@ -203,17 +234,17 @@ export function useAllDocsOptions() {
     };
   };
   const [viewMode, setMode] = useState<AllDocsViewMode>(
-    () => store.get<AllDocsViewMode>("allDocsMode") ?? "list",
+    () => store.get<AllDocsViewMode>(modeKey) ?? "list",
   );
   const [displayPreference, setPref] = useState(() => load(viewMode));
   return {
     displayPreference,
     setDisplayPreference: (pref: ExplorerDisplayPreference) => {
-      store.set(`allDocsDisplayPreference:${viewMode}`, pref);
+      store.set(preferenceKey(viewMode), pref);
       setPref(pref);
     },
     setViewMode: (mode: AllDocsViewMode) => {
-      store.set("allDocsMode", mode);
+      store.set(modeKey, mode);
       setMode(mode);
       setPref(load(mode));
     },

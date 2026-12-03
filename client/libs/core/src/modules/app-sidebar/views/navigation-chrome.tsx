@@ -424,19 +424,29 @@ export function AddPageButton(props: AddPageButtonProps) {
     [regionalPreferences, templateAction, workbench],
   );
 
+  const assignTriggerRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      templateAction.triggerRef.current = node;
+    },
+    [templateAction.triggerRef],
+  );
+
   const commonTriggerProps = {
     "aria-busy": templateAction.pending,
     "aria-label": templateAction.pending ? copy["Loading"]() : undefined,
+    block: true,
     className: props.className,
     disabled: templateAction.pending,
-    icon: <PlusIcon />,
+    justifyContent: "flex-start" as const,
+    prefix: <PlusIcon />,
     style: props.style,
+    variant: "secondary" as const,
   };
 
   if (defaultMode !== "ask") {
     return (
-      <UI.SidebarNavItem
-        ref={templateAction.triggerRef}
+      <UI.Button
+        ref={assignTriggerRef}
         {...commonTriggerProps}
         data-myoxus-ui-role="button:sidebar-new-page"
         data-testid="sidebar-new-page-button"
@@ -444,7 +454,7 @@ export function AddPageButton(props: AddPageButtonProps) {
         onClick={onDirectCreate}
       >
         {copy["New Page"]()}
-      </UI.SidebarNavItem>
+      </UI.Button>
     );
   }
 
@@ -493,15 +503,15 @@ export function AddPageButton(props: AddPageButtonProps) {
         </>
       }
     >
-      <UI.SidebarNavItem
-        ref={templateAction.triggerRef}
+      <UI.Button
+        ref={assignTriggerRef}
         {...commonTriggerProps}
-        actions={<ChevronDownIcon aria-hidden />}
         data-myoxus-ui-role="button:sidebar-new-page-menu"
         data-testid="sidebar-new-page-with-ask-button"
+        suffix={<ChevronDownIcon aria-hidden />}
       >
         {copy["New Page"]()}
-      </UI.SidebarNavItem>
+      </UI.Button>
     </UI.Menu>
   );
 }

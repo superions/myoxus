@@ -198,6 +198,7 @@ export const CountIndicator = forwardRef<HTMLDivElement, CountIndicatorProps>(
         disabled={hidden}
         label={count}
         maxValue={max}
+        offset={4}
         position="top-end"
         size={"var(--mantine-spacing-lg)"}
         color={cssVar("primaryColor")}

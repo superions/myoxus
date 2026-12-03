@@ -1,38 +1,67 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { getDatabaseWorkspaceAvailability } from "@myoxus/core/modules/database/availability";
+import * as EXP from "@myoxus/core/components/explorer/pages-view";
+import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
+import { PageListNewPageButton } from "@myoxus/core/components/page-list";
+import { useWorkspaceTagCommands } from "@myoxus/core/components/tags";
+import { usePageHelper } from "@myoxus/core/editor/virgultum/page-list/utils";
+import { CollectionRulesService } from "@myoxus/core/modules/collection-rules";
+import type { FilterParams } from "@myoxus/core/modules/collection-rules/types";
+import { DocsService } from "@myoxus/core/modules/doc";
 import { GlobalContextService } from "@myoxus/core/modules/global-context";
-import { TagService } from "@myoxus/core/modules/tag";
+import { type Tag, TagService } from "@myoxus/core/modules/tag";
+import { TagDatabaseRowList } from "@myoxus/core/modules/tag/view/tag-database-row-list";
 import { TagDetailHeader } from "@myoxus/core/modules/tag/view/tag-detail-header";
-import { TagUsageList } from "@myoxus/core/modules/tag/view/tag-usage-list";
+import {
+  type TemplateCategoryFilter,
+  TemplateDocService,
+  TemplateSuggestionSurface,
+} from "@myoxus/core/modules/template-doc";
+import { useTemplateApplicationAction } from "@myoxus/core/modules/template-doc/view/use-template-application";
 import {
   useIsActiveView,
   ViewBody,
   ViewHeader,
   ViewIcon,
   ViewTitle,
+  WorkbenchService,
 } from "@myoxus/core/modules/workbench";
+import { inferOpenMode } from "@myoxus/core/utils";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
-import { useLiveData, useServices } from "@myoxus/infra";
-import { MyoxusText, PageContentRail, Stack } from "@myoxus/ui-facade";
-import { useEffect } from "react";
+import { LiveData, useLiveData, useServices } from "@myoxus/infra";
+import { getArtworkUrl } from "@myoxus/theme/artwork";
+import * as UI from "@myoxus/ui-facade";
+import {
+  type MouseEvent as ReactMouseEvent,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useParams } from "react-router";
 
 import { WorkbenchRouteNotFound } from "../../404";
 
+const SKIP_ONBOARDING: TemplateCategoryFilter = { exclude: ["onboarding"] };
+const TAG_SCOPE_FILTERS: FilterParams[] = (
+  ["empty-journal", "trash"] as const
+).map((key) => ({ key, method: "is", type: "system", value: "false" }));
+
+type UsageKind = "documents" | "rows";
+type DocGroup = { items: string[]; key: string };
+
 function useTagDetailScope(tagId: string | undefined) {
   const active = useIsActiveView();
-  const { globalContextService, tagService, workspaceService } = useServices({
+  const { globalContextService, tagService } = useServices({
     GlobalContextService,
     TagService,
-    WorkspaceService,
   });
 
   const tagEntity = useLiveData(tagService.tagList.tagByTagId$(tagId));
   const rawName = useLiveData(tagEntity?.value$);
   const rawDescription = useLiveData(tagEntity?.description$);
+  const archived = useLiveData(tagEntity?.archived$) ?? false;
   const catalog = useLiveData(tagService.tagList.catalogState$);
 
   useEffect(() => {
@@ -47,20 +76,382 @@ function useTagDetailScope(tagId: string | undefined) {
   }, [active, globalContextService, tagEntity]);
 
   return {
+    archived,
     description: rawDescription?.trim() || null,
     missing: !tagId || (!tagEntity && catalog.status === "ready"),
     rawName,
-    workspaceId: getDatabaseWorkspaceAvailability(workspaceService.workspace)
-      .serverWorkspaceId,
+    tagEntity,
   };
+}
+
+/**
+ * Tag detail inventory on the shared Explorer: the server-reported document
+ * assignment scopes the regular All-content grouping, ordering, row anatomy,
+ * selection and display preferences. Database rows use the same row anatomy.
+ */
+function TagDetailInventory({
+  archived,
+  description,
+  tag,
+  tagId,
+  title,
+}: {
+  archived: boolean;
+  description: string | null;
+  tag: Tag | null | undefined;
+  tagId: string;
+  title: string;
+}) {
+  const t = useI18n();
+  const s = useServices({
+    CollectionRulesService,
+    DocsService,
+    TagService,
+    TemplateDocService,
+    WorkbenchService,
+    WorkspaceService,
+  });
+  const tagList = s.tagService.tagList;
+  const workbench = s.workbenchService.workbench;
+  const regional = useRegionalPreferences();
+  const { createPage } = usePageHelper(
+    s.workspaceService.workspace.docCollection,
+  );
+  const opts = EXP.useAllDocsOptions("tagDetail");
+  const pref = opts.displayPreference;
+  const [ctx] = useState(() =>
+    EXP.createDocExplorerContext(pref, { scopeTagId: tagId }),
+  );
+  useEffect(() => ctx.displayPreference$.next(pref), [ctx, pref]);
+  useEffect(() => {
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ctx.selectMode$?.next(false);
+      ctx.selectedDocIds$.next([]);
+      ctx.selectedItemKeys$.next([]);
+      ctx.prevCheckAnchorId$?.next(null);
+    };
+    document.addEventListener("keydown", onEsc);
+    return () => document.removeEventListener("keydown", onEsc);
+  }, [ctx]);
+
+  const documents = useLiveData(tagList.documentUsageState$(tagId));
+  const database = useLiveData(tagList.databaseUsageState$(tagId));
+  const error = documents.error ?? database.error;
+
+  const [rawGroups, setRawGroups] = useState<DocGroup[]>([]);
+  useEffect(() => {
+    const sub = s.collectionRulesService
+      .watch({
+        filters: TAG_SCOPE_FILTERS,
+        groupBy: pref.groupBy,
+        orderBy: pref.orderBy,
+      })
+      .subscribe({ error: console.error, next: (r) => setRawGroups(r.groups) });
+    return () => sub.unsubscribe();
+  }, [pref.groupBy, pref.orderBy, s.collectionRulesService]);
+
+  const docTitles = useLiveData(
+    useMemo(
+      () =>
+        LiveData.computed((get) => {
+          const map = new Map<string, string>();
+          for (const [id, doc] of get(s.docsService.list.docsMap$)) {
+            map.set(id, get(doc.title$)?.trim() ?? "");
+          }
+          return map;
+        }),
+      [s.docsService],
+    ),
+  );
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const needle = searchQuery.trim().toLocaleLowerCase();
+  const untitled = t["Untitled"]();
+  const matches = (text: string) =>
+    !needle || text.toLocaleLowerCase().includes(needle);
+
+  // The server assignment is authoritative; local rules only order/group it.
+  const taggedGroups = useMemo(() => {
+    const assigned = new Set(documents.ids ?? []);
+    return rawGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((id) => assigned.has(id)),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [documents.ids, rawGroups]);
+  const visibleGroups = useMemo(
+    () =>
+      needle
+        ? taggedGroups
+            .map((group) => ({
+              ...group,
+              items: group.items.filter((id) =>
+                (docTitles.get(id) || untitled)
+                  .toLocaleLowerCase()
+                  .includes(needle),
+              ),
+            }))
+            .filter((group) => group.items.length > 0)
+        : taggedGroups,
+    [docTitles, needle, taggedGroups, untitled],
+  );
+  useEffect(() => ctx.groups$.next(visibleGroups), [ctx, visibleGroups]);
+
+  const visibleRows = database.rows.filter((row) =>
+    matches(`${row.rowTitle || untitled}\n${row.databaseTitle}`),
+  );
+  const docTotal = new Set(taggedGroups.flatMap((g) => g.items)).size;
+  const rowTotal = database.rows.length;
+  const docVisible = new Set(visibleGroups.flatMap((g) => g.items)).size;
+
+  const [kind, setKind] = useState<UsageKind>("documents");
+  const effectiveKind: UsageKind =
+    docTotal === 0 && rowTotal > 0
+      ? "rows"
+      : rowTotal === 0
+        ? "documents"
+        : kind;
+
+  const tplApp = useTemplateApplicationAction("all-pages");
+  const tagCommands = useWorkspaceTagCommands();
+  const tplOn = useLiveData(s.templateDocService.setting.enablePageTemplate$);
+  const tplId = useLiveData(s.templateDocService.setting.pageTemplateDocId$);
+  const assignAndOpen = (
+    docId: string,
+    mode?: "edgeless" | "page",
+    ev?: MouseEvent | ReactMouseEvent,
+  ) => {
+    // Same contract as the sidebar's create-in-tag: open even if tagging fails.
+    void tag?.tag(docId).catch((error) => tagCommands.reportError(error));
+    workbench.openDoc(mode ? { docId, mode } : docId, {
+      at: inferOpenMode(ev),
+    });
+  };
+  const openBlank = (
+    mode?: "edgeless" | "page",
+    ev?: MouseEvent | ReactMouseEvent,
+  ) => {
+    const rec = createPage(mode, { show: false });
+    assignAndOpen(rec.id, mode, ev);
+  };
+  const openTpl = async (srcId: string, ev?: MouseEvent | ReactMouseEvent) => {
+    const res = await tplApp.apply(srcId, {
+      creationContext: {},
+      date: new Date(),
+      regionalPreferences: regional,
+    });
+    if (!res.ok) return false;
+    assignAndOpen(res.docId, undefined, ev);
+    return true;
+  };
+  const createBtn =
+    tag && !archived ? (
+      <PageListNewPageButton
+        aria-busy={tplApp.pending}
+        data-myoxus-ui-role="tag-detail-create-document"
+        disabled={tplApp.pending}
+        onCreateDoc={(ev) =>
+          tplOn && tplId ? openTpl(tplId, ev) : (openBlank(undefined, ev), true)
+        }
+        onCreateEdgeless={(ev) => openBlank("edgeless", ev)}
+        onCreateFromTemplate={openTpl}
+        onCreatePage={(ev) => openBlank("page", ev)}
+        size="small"
+        templateCategoryFilter={SKIP_ONBOARDING}
+        templateSuggestionSurface={TemplateSuggestionSurface.AllPagesNewPage}
+      >
+        {t["New Page"]()}
+      </PageListNewPageButton>
+    ) : null;
+
+  const loading =
+    !error &&
+    docTotal === 0 &&
+    rowTotal === 0 &&
+    (documents.status === "loading" || database.status === "loading");
+  const empty = !error && !loading && docTotal === 0 && rowTotal === 0;
+  const noMatches =
+    Boolean(needle) &&
+    (effectiveKind === "documents" ? docVisible : visibleRows.length) === 0;
+  const kindLabel = (label: string, count: number) =>
+    `${label} · ${new Intl.NumberFormat(t.language).format(count)}`;
+
+  const renderContent = () => {
+    if (loading) return <UI.Loading />;
+    if (empty)
+      return (
+        <UI.EmptyState
+          data-myoxus-ui-role="tag-detail-empty-state"
+          media={<UI.ThemedImg alt="" fluid lightSrc={getArtworkUrl("tags")} />}
+          title={
+            <UI.EmptyStateTitle>
+              {t["com.myoxus.selectPage.empty"]()}
+            </UI.EmptyStateTitle>
+          }
+        />
+      );
+    if (noMatches)
+      return (
+        <UI.EmptyState
+          cta={
+            <UI.Button onClick={() => setSearchQuery("")} variant="secondary">
+              {t["com.myoxus.database.view.clear-search"]()}
+            </UI.Button>
+          }
+          description={t["com.myoxus.database.index.no-results-description"]()}
+          title={t["com.myoxus.cmdk.no-results"]()}
+        />
+      );
+    if (effectiveKind === "rows")
+      return (
+        <UI.Stack miw={0} w="100%">
+          <TagDatabaseRowList orderBy={pref.orderBy} rows={visibleRows} />
+          <UI.ListPaginationBar
+            hasMore={database.hasMore}
+            loadMoreLabel={t["com.myoxus.database.load-more"]()}
+            loading={database.status === "loading"}
+            mode="loadMore"
+            onLoadMore={() => void tagList.loadMoreDatabaseUsages(tagId)}
+          />
+        </UI.Stack>
+      );
+    return <EXP.DocsExplorer listScrollOwner="parent" measuredCards />;
+  };
+
+  return (
+    <EXP.DocExplorerContext.Provider value={ctx}>
+      <ViewHeader>
+        <TagDetailHeader
+          actions={
+            <>
+              {createBtn}
+              <UI.HeaderMenuButton
+                ariaLabel={t["com.myoxus.common.open-menu"]()}
+                data-testid="tag-detail-display-menu-trigger"
+                items={
+                  <EXP.ExplorerDisplayMenu
+                    displayPreference={pref}
+                    onDisplayPreferenceChange={opts.setDisplayPreference}
+                  />
+                }
+              />
+            </>
+          }
+          left={
+            <EXP.ViewToggle
+              onViewChange={(view) => {
+                if (view !== "graph") opts.setViewMode(view);
+              }}
+              view={opts.viewMode}
+            />
+          }
+          tagId={tagId}
+          title={title}
+        />
+      </ViewHeader>
+      <ViewBody>
+        <UI.PageContentRail
+          data-myoxus-ui-role="tag-detail-content-rail"
+          fill
+          width="wide"
+        >
+          <UI.Stack
+            component="section"
+            data-myoxus-ui-role="tag-detail-body-stack"
+            flex="1 1 auto"
+            mih={0}
+            miw={0}
+            w="100%"
+          >
+            {description ? (
+              <UI.MyoxusText
+                data-myoxus-ui-role="tag-detail-description"
+                tone="secondary"
+                typographySlot="body-small"
+              >
+                {description}
+              </UI.MyoxusText>
+            ) : null}
+            {error ? (
+              <UI.Notice
+                title={t["com.myoxus.database.selector.error-title"]()}
+                tone="error"
+              >
+                {t["com.myoxus.database.selector.error-description"]()}
+                <UI.Button
+                  onClick={() => void tagList.retryCatalog()}
+                  variant="secondary"
+                >
+                  {t["Retry"]()}
+                </UI.Button>
+              </UI.Notice>
+            ) : null}
+            {empty || loading ? null : (
+              <UI.ListViewToolbar
+                scope={
+                  docTotal > 0 && rowTotal > 0 ? (
+                    <UI.MyoxusSegmentedControl
+                      aria-label={title}
+                      data={[
+                        {
+                          label: kindLabel(
+                            t["com.myoxus.workspace-pages.kind.documents"](),
+                            docTotal,
+                          ),
+                          value: "documents",
+                        },
+                        {
+                          label: kindLabel(
+                            t["com.myoxus.database.rows.title"](),
+                            rowTotal,
+                          ),
+                          value: "rows",
+                        },
+                      ]}
+                      data-myoxus-ui-role="tag-detail-usage-kind"
+                      layout="inline"
+                      onChange={(next) => {
+                        if (next === "documents" || next === "rows")
+                          setKind(next);
+                      }}
+                      value={effectiveKind}
+                    />
+                  ) : undefined
+                }
+                search={
+                  <UI.SearchInput
+                    aria-label={t["com.myoxus.common.search"]()}
+                    onChange={setSearchQuery}
+                    placeholder={t["com.myoxus.common.search"]()}
+                    value={searchQuery}
+                  />
+                }
+              />
+            )}
+            <UI.Box
+              data-myoxus-ui-role="tag-detail-viewport"
+              display="flex"
+              flex="1 1 auto"
+              mih={0}
+              miw={0}
+              w="100%"
+            >
+              {renderContent()}
+            </UI.Box>
+          </UI.Stack>
+        </UI.PageContentRail>
+      </ViewBody>
+    </EXP.DocExplorerContext.Provider>
+  );
 }
 
 /** Desktop detail route displaying documents and database rows assigned to one tag. */
 export function TagDetail(props: { tagId?: string }) {
   const translations = useI18n();
-  const { description, missing, rawName, workspaceId } = useTagDetailScope(
-    props.tagId,
-  );
+  const { archived, description, missing, rawName, tagEntity } =
+    useTagDetailScope(props.tagId);
 
   if (missing || !props.tagId) {
     return <WorkbenchRouteNotFound />;
@@ -72,29 +463,14 @@ export function TagDetail(props: { tagId?: string }) {
     <>
       <ViewIcon icon="tag" />
       <ViewTitle title={resolvedTitle} />
-      <ViewHeader>
-        <TagDetailHeader tagId={props.tagId} title={resolvedTitle} />
-      </ViewHeader>
-      <ViewBody>
-        <PageContentRail
-          data-myoxus-ui-role="tag-detail-content-rail"
-          scroll
-          width="data"
-        >
-          <Stack>
-            {description ? (
-              <MyoxusText
-                data-myoxus-ui-role="tag-detail-description"
-                tone="secondary"
-                typographySlot="body-small"
-              >
-                {description}
-              </MyoxusText>
-            ) : null}
-            <TagUsageList tagId={props.tagId} workspaceId={workspaceId} />
-          </Stack>
-        </PageContentRail>
-      </ViewBody>
+      <TagDetailInventory
+        key={props.tagId}
+        archived={archived}
+        description={description}
+        tag={tagEntity}
+        tagId={props.tagId}
+        title={resolvedTitle}
+      />
     </>
   );
 }

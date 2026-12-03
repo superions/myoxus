@@ -6,7 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "graphql": "^16.14.2"
+    "graphql": "^16.15.0"
   },
   "license": "AGPL-3.0-or-later"
 }

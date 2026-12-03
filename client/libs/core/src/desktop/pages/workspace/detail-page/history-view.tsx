@@ -10,6 +10,7 @@ import { useHistoryNavigation } from "@myoxus/core/modules/doc-versioning/histor
 import { HistoryPreviewContent } from "@myoxus/core/modules/doc-versioning/history-preview-content";
 import { HistoryTimeline } from "@myoxus/core/modules/doc-versioning/history-timeline";
 import { DocumentVersionDiffViewer } from "@myoxus/core/modules/doc-versioning/diff-viewer";
+import { formatAutomaticCaptureSummary } from "@myoxus/core/modules/doc-versioning/versions-sidebar";
 import { EditorService } from "@myoxus/core/modules/editor";
 import {
   useIsActiveView,
@@ -142,18 +143,11 @@ export function HistoryView() {
               {settings ? (
                 <SettingsNotice>
                   {settings.runtimeAvailable
-                    ? t["com.myoxus.history.automation.summary"]({
-                        interval: String(
-                          settings.effectiveEditCaptureIntervalMs / 60_000,
-                        ),
-                        state: settings.effectiveEditCaptureEnabled
-                          ? t[
-                              "com.myoxus.settings.workspace.documents.history.value.enabled"
-                            ]()
-                          : t[
-                              "com.myoxus.settings.workspace.documents.history.value.disabled"
-                            ](),
-                      })
+                    ? formatAutomaticCaptureSummary(
+                        t,
+                        settings.effectiveEditCaptureIntervalMs,
+                        settings.effectiveEditCaptureEnabled,
+                      )
                     : t[
                         "com.myoxus.settings.workspace.documents.history.notice.pending"
                       ]()}

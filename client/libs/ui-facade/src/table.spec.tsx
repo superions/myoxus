@@ -61,7 +61,7 @@ describe("facade table", () => {
       </MyoxusUIProvider>,
     );
 
-    expect(screen.getByText("Showing 1-20 of 45")).toBeTruthy();
+    expect(screen.getByText("Showing 1-20 of 45")).toBeInstanceOf(HTMLElement);
     fireEvent.click(screen.getByRole("button", { name: "2" }));
     expect(onPageChange).toHaveBeenCalledWith(20, 1);
   });
@@ -93,7 +93,7 @@ describe("facade table", () => {
     }) as HTMLButtonElement;
     expect(prev.disabled).toBe(true);
     expect(next.disabled).toBe(false);
-    expect(screen.getByText("Page 1")).toBeTruthy();
+    expect(screen.getByText("Page 1")).toBeInstanceOf(HTMLElement);
 
     fireEvent.click(next);
     expect(onNext).toHaveBeenCalledOnce();
@@ -187,6 +187,8 @@ describe("facade table", () => {
     expect(mark.style.color).not.toContain("--mantine-color-black");
     const customMark = screen.getByTestId("custom-color-mark");
     expect(customMark.style.backgroundColor).toBe("");
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInstanceOf(
+      HTMLButtonElement,
+    );
   });
 });

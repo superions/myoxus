@@ -220,15 +220,6 @@ input[type="number"]::-webkit-outer-spin-button {
   height: 0;
 }
 
-editor-host * {
-  scrollbar-width: auto;
-  -ms-overflow-style: -ms-autohiding-scrollbar;
-}
-editor-host *::-webkit-scrollbar {
-  width: auto;
-  height: auto;
-}
-
 .editor-wrapper {
   position: relative;
   padding-right: 0;
@@ -238,30 +229,7 @@ editor-host *::-webkit-scrollbar {
   padding: 0;
 }
 
-.myoxus-default-page-block-title-container {
-  margin-top: 40px;
-  margin-bottom: 40px;
-  transition: margin-top 0.2s;
-}
-
-.myoxus-default-page-block-container {
-  transition: max-width 0.2s;
-  min-width: 550px;
-}
-
-myoxus-block-hub {
-  position: unset !important;
-}
-
-.block-hub-menu-container {
-  position: unset !important;
-}
-
 @media (max-width: 768px) {
-  .myoxus-default-page-block-title-container {
-    margin-top: 24px;
-  }
-
   .editor-wrapper {
     width: 100%;
   }

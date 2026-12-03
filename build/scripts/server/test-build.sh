@@ -14,7 +14,7 @@ SMTP_PID=""
 OWNS_IMAGE=true
 API_CONTAINER="myoxus-server-test-$SUFFIX"
 POSTGRES_CONTAINER="myoxus-postgres-test-$SUFFIX"
-REDIS_CONTAINER="myoxus-redis-test-$SUFFIX"
+VALKEY_CONTAINER="myoxus-valkey-test-$SUFFIX"
 NETWORK="myoxus-server-test-$SUFFIX"
 FIXTURE_ROOT="$(mktemp -d)"
 SECRET_MARKER="office-container-secret-$SUFFIX:/@ percent%"
@@ -62,7 +62,7 @@ cleanup() {
   postgres_test_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$POSTGRES_CONTAINER" 2>/dev/null || true)"
   # The PostgreSQL image declares an anonymous data volume. Remove it with
   # its owned test container so repeated fixtures leave no database behind.
-  docker rm -fv "$API_CONTAINER" "$POSTGRES_CONTAINER" "$REDIS_CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$API_CONTAINER" "$POSTGRES_CONTAINER" "$VALKEY_CONTAINER" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
   if [ "$OWNS_IMAGE" = true ]; then
     if [ "$run_exit" -eq 0 ]; then
@@ -332,19 +332,19 @@ docker run -d --name "$POSTGRES_CONTAINER" --network "$NETWORK" --network-alias 
   -e POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password \
   -v "$FIXTURE_ROOT/secrets/postgres_password:/run/secrets/postgres_password:ro" \
   pgvector/pgvector:0.8.7-pg18-trixie >/dev/null
-docker run -d --name "$REDIS_CONTAINER" --network "$NETWORK" --network-alias redis valkey/valkey:9 >/dev/null
+docker run -d --name "$VALKEY_CONTAINER" --network "$NETWORK" --network-alias valkey valkey/valkey:9 >/dev/null
 
 # The image's temporary init server accepts Unix sockets before restarting.
 # TCP readiness belongs to the final server that the API can actually reach.
 for _ in $(seq 1 60); do
   if docker exec "$POSTGRES_CONTAINER" pg_isready -h 127.0.0.1 -U myoxus -d myoxus >/dev/null 2>&1 \
-    && docker exec "$REDIS_CONTAINER" valkey-cli ping >/dev/null 2>&1; then
+    && docker exec "$VALKEY_CONTAINER" valkey-cli ping >/dev/null 2>&1; then
     break
   fi
   sleep 1
 done
 docker exec "$POSTGRES_CONTAINER" pg_isready -h 127.0.0.1 -U myoxus -d myoxus >/dev/null
-docker exec "$REDIS_CONTAINER" valkey-cli ping >/dev/null
+docker exec "$VALKEY_CONTAINER" valkey-cli ping >/dev/null
 
 docker run -d --name "$API_CONTAINER" --network "$NETWORK" \
   -p 127.0.0.1::3001 \
@@ -358,7 +358,7 @@ docker run -d --name "$API_CONTAINER" --network "$NETWORK" \
   -e MYOXUS__CRYPTO__PRIVATE_KEY_FILE=/run/secrets/crypto_private_key \
   -e MYOXUS__CONFIG__WRITEBACK_PATH=/opt/myoxus/runtime-config/local.yaml \
   -e MYOXUS__BRANDING__STYLE_DIR=/opt/myoxus/runtime-assets/style \
-  -e MYOXUS__REDIS__URL=redis://redis:6379 \
+  -e MYOXUS__REDIS__URL=redis://valkey:6379 \
   -e MYOXUS__SERVER__ORIGIN=http://localhost:3010 \
   -v "$FIXTURE_ROOT/secrets:/run/secrets:ro" \
   -v "$FIXTURE_ROOT/runtime-config:/opt/myoxus/runtime-config:rw" \

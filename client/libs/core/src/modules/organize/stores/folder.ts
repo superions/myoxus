@@ -161,6 +161,56 @@ export class FolderStore extends Store {
       );
   }
 
+  /**
+   * Every folder placement of one target as folder-name paths, ordered by
+   * their joined display text so the first entry is stable across renders.
+   * A target normally has exactly one placement; several occur only
+   * transiently, for example right after copying or in synthetic fixtures.
+   */
+  watchFolderPathNamesListForLinkedTarget(
+    type: FolderLinkType,
+    targetId: string,
+    targetWorkspaceId?: string,
+  ): Observable<string[][]> {
+    return this.dbService.db.folders
+      .find$({
+        type,
+        data: targetId,
+      })
+      .pipe(
+        map((links) => [
+          ...new Set(
+            links.flatMap((link) =>
+              link.parentId && link.targetWorkspaceId === targetWorkspaceId
+                ? [link.parentId]
+                : [],
+            ),
+          ),
+        ]),
+        distinctUntilChanged(
+          (left, right) =>
+            left.length === right.length &&
+            left.every((id, index) => id === right[index]),
+        ),
+        switchMap((parentIds) =>
+          parentIds.length
+            ? combineLatest(
+                parentIds.map((parentId) =>
+                  this.watchFolderPathNames(parentId),
+                ),
+              )
+            : of([] as string[][]),
+        ),
+        map((paths) =>
+          paths
+            .filter((path) => path.length > 0)
+            .sort((left, right) =>
+              left.join("/").localeCompare(right.join("/")),
+            ),
+        ),
+      );
+  }
+
   private watchFolderPathNames(
     folderId: string,
     visited = new Set<string>(),

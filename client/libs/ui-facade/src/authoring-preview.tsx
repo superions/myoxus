@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+import "./authoring-preview.css";
 import { type RoleBoxProps } from "./helpers/ui-role";
 import { Card as MantineCard } from "@mantine/core";
 import { joinClassName } from "./helpers/class-name";

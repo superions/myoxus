@@ -12,7 +12,6 @@ import {
   PdfPreviewFooterItem,
   PdfPreviewMeta,
   PdfPreviewPageCounter,
-  PdfPreviewSearchField,
   PdfPreviewShell,
   PdfPreviewToolbar,
   PdfPreviewViewport,
@@ -68,7 +67,6 @@ describe("PDF preview facade structure", () => {
     const { container } = render(
       <MyoxusUIProvider>
         <PdfPreviewToolbar data-testid="horizontal-toolbar" placement="top-end">
-          <PdfPreviewSearchField aria-label="Find in document" />
           <PdfPreviewPageCounter current={2} total={8} />
           <button type="button">Previous</button>
         </PdfPreviewToolbar>

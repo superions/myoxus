@@ -131,7 +131,7 @@ export const TodaySection = () => {
       title={t["com.myoxus.today"]()}
       uiRole="workspace-home-today"
     >
-      <Grid columns={12}>
+      <Grid align="center" columns={12}>
         <Grid.Col span={{ base: 12, md: 5 }}>
           <NavigationLink
             component="button"
@@ -163,23 +163,24 @@ export const TodaySection = () => {
               </Stack>
             </Notice>
           ) : calendarState === "unavailable" ? (
-            <Stack align="center" gap="xs">
-              <CalendarClockIcon />
-              <MyoxusText typographySlot="nav">
-                {t["com.myoxus.integration.calendar.account.linked-empty"]()}
-              </MyoxusText>
-              <MyoxusText
-                textAlign="center"
-                tone="secondary"
-                typographySlot="body-small"
-              >
-                {t["com.myoxus.workspace-home.calendar-optional"]()}
-              </MyoxusText>
-            </Stack>
+            <Group align="center" wrap="nowrap">
+              <CalendarClockIcon aria-hidden />
+              <Stack gap={0}>
+                <MyoxusText typographySlot="nav">
+                  {t["com.myoxus.integration.calendar.account.linked-empty"]()}
+                </MyoxusText>
+                <MyoxusText tone="secondary" typographySlot="body-small">
+                  {t["com.myoxus.workspace-home.calendar-optional"]()}
+                </MyoxusText>
+              </Stack>
+            </Group>
           ) : upcoming.length === 0 ? (
-            <MyoxusText textAlign="center" tone="secondary">
-              {t["com.myoxus.integration.calendar.section.empty"]()}
-            </MyoxusText>
+            <Group align="center" wrap="nowrap">
+              <CalendarClockIcon aria-hidden />
+              <MyoxusText tone="secondary">
+                {t["com.myoxus.integration.calendar.section.empty"]()}
+              </MyoxusText>
+            </Group>
           ) : (
             <Stack gap={0}>
               {upcoming.map((event) => (

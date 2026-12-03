@@ -43,6 +43,7 @@ export type {
   WorkbenchViewFamily,
   WorkspaceDashboardDashletId,
   WorkspaceDashboardDashletSize,
+  WorkspaceDashboardFavoritesSort,
   WorkspaceDashboardLayout,
   WorkspaceDashboardLayoutsProjection,
 } from "../stores/user-preferences";
@@ -189,6 +190,13 @@ export class UserPreferencesService extends Service {
           cached.confirmedValues.workspaceAssistanceOverrides,
         projectAssistanceOverrides:
           cached.confirmedValues.projectAssistanceOverrides,
+        workspaceDashboardLayouts:
+          cached.pendingPatch.workspaceDashboardLayouts !== undefined
+            ? (cached.pendingPatch.workspaceDashboardLayouts?.map((layout) => ({
+                ...layout,
+                favoritesSort: layout.favoritesSort ?? null,
+              })) ?? null)
+            : cached.confirmedValues.workspaceDashboardLayouts,
       },
       effectiveValues: projectEffectiveValues(
         cached.confirmedEffectiveValues,

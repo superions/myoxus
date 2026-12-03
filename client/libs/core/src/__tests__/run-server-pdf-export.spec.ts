@@ -40,11 +40,6 @@ vi.mock("@myoxus/ui-facade", async (importOriginal) => ({
   }),
 }));
 
-vi.mock("@myoxus/global-loading", () => ({
-  pushGlobalLoadingEventAtom: {},
-  resolveGlobalLoadingEventAtom: {},
-}));
-
 vi.mock(
   "@myoxus/core/editor/virgultum/doc-editor/virgultum-editor",
   () => ({}),

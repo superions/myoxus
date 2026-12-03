@@ -583,7 +583,7 @@
   "admin.config.gitSync.dnsTimeoutSeconds.desc": "Timeout in secondi per la risoluzione DNS degli host remoti Git.",
   "admin.config.gitSync.enabled.desc": "Switch principale: abilita Git Sync per tutti gli utenti dell'area di lavoro. Quando disabilitato, Git Sync è completamente nascosto.",
   "admin.config.gitSync.localTimeoutSecs.desc": "Timeout in secondi per le operazioni git locali (unione, differenza).",
-  "admin.config.gitSync.lockTtlSeconds.desc": "TTL del blocco Redis per profilo che impedisce sincronizzazioni simultanee dello stesso profilo tra istanze del server. Deve coprire il clock di sincronizzazione massimo previsto, altrimenti il ​​blocco scade a metà della sincronizzazione e una seconda istanza avvia un'esecuzione simultanea. Intervallo: 1..3600s.",
+  "admin.config.gitSync.lockTtlSeconds.desc": "TTL del blocco Redis per profilo che impedisce sincronizzazioni simultanee dello stesso profilo tra istanze del server. Deve coprire il clock di sincronizzazione massimo previsto, altrimenti il blocco scade a metà della sincronizzazione e una seconda istanza avvia un'esecuzione simultanea. Intervallo: 1..3600s.",
   "admin.config.gitSync.maxDocsPerSync.desc": "Numero massimo di documenti elaborati per esecuzione di sincronizzazione. 0 = illimitato.",
   "admin.config.gitSync.maxMirrorStorageMb.desc": "Spazio su disco totale massimo in MB per i repository mirror git.",
   "admin.config.gitSync.mimeAllowlistAdmin.desc": "Tipi MIME consentiti per la sincronizzazione dei file (ad esempio immagine/png, testo/semplice). Vuoto = consenti tutto.",

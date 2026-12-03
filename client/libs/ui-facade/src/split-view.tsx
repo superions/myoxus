@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-import { type RoleBoxProps } from "./helpers/ui-role";
-import {
-  Group,
-  type SplitterProps,
-  Splitter as MantineSplitter,
-} from "@mantine/core";
+import { type SplitterProps, Splitter as MantineSplitter } from "@mantine/core";
 import {
   type HTMLAttributes,
   forwardRef,
@@ -14,21 +9,6 @@ import {
   useCallback,
 } from "react";
 import { joinClassName } from "./helpers/class-name";
-
-export function SplitPane({ children, className, style }: RoleBoxProps) {
-  return (
-    <Group
-      className={className}
-      style={style}
-      align="stretch"
-      gap={"var(--mantine-spacing-md)"}
-      wrap="nowrap"
-      data-myoxus-ui-role="split-pane"
-    >
-      {children}
-    </Group>
-  );
-}
 
 type SplitViewDivProps = HTMLAttributes<HTMLDivElement> & {
   "data-myoxus-ui-role"?: string;

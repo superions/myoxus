@@ -28,6 +28,7 @@ import {
   canonicalPublicWorkspaceUrl,
   WorkspaceShareSettingService,
 } from "@myoxus/core/modules/share-setting";
+import { GlobalState } from "@myoxus/core/modules/storage";
 import { StructureTreeStateService } from "@myoxus/core/modules/structure-tree";
 import { type Tag, TagService } from "@myoxus/core/modules/tag";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
@@ -68,11 +69,13 @@ import {
 } from "@myoxus/icons/react";
 import {
   LiveData,
+  useFramework,
   useLiveData,
   useServiceOptional,
   useServices,
 } from "@myoxus/infra";
 import {
+  Collapse,
   type DropTargetDropEvent,
   InlineLink,
   MenuItem,
@@ -121,6 +124,7 @@ import { StructureTreeNode, StructureTreeRoot } from "./tree-row";
 
 const NOOP_COLLAPSE = () => {};
 const EMPTY_TAG_IDS: string[] = [];
+const FOLDERS_SECTION_EXPANDED_KEY = "sidebar:section:folders:expanded";
 
 const FolderClosedIcon: StructureTreeNodeIcon = ({
   className,
@@ -2083,53 +2087,92 @@ export function StructureTreeOrganizeTree({
     />
   ));
 
+  const framework = useFramework();
+  const globalState = useMemo(
+    () => framework.getOptional(GlobalState) ?? null,
+    [framework],
+  );
+  const [sectionExpanded, setSectionExpanded] = useState(
+    () => globalState?.get<boolean>(FOLDERS_SECTION_EXPANDED_KEY) ?? true,
+  );
+  useEffect(() => {
+    if (!globalState) return;
+    const subscription = globalState
+      .watch<boolean>(FOLDERS_SECTION_EXPANDED_KEY)
+      .subscribe((value) => {
+        setSectionExpanded(value ?? true);
+      });
+    return () => subscription.unsubscribe();
+  }, [globalState]);
+  const toggleSectionExpanded = useCallback(() => {
+    setSectionExpanded((previous) => {
+      const next = !previous;
+      globalState?.set(FOLDERS_SECTION_EXPANDED_KEY, next);
+      return next;
+    });
+  }, [globalState]);
+
+  const treeContent = isLoading ? (
+    <StructureTreeLoading />
+  ) : chrome === "section" || chrome === "plain" ? (
+    <StructureTreeRoot density="compact" placeholder={rootEmptyPlaceholder}>
+      {childNodes}
+    </StructureTreeRoot>
+  ) : (
+    <StructureTreeRoot density="compact">
+      <StructureTreeNode
+        name={workspaceName}
+        icon={HomeNodeIcon}
+        collapsed={false}
+        setCollapsed={NOOP_COLLAPSE}
+        collapsible={false}
+        canAcceptChildDrop={canOrganize}
+        reorderable={false}
+        dndData={rootDndData}
+        canDrop={(args) => canOrganize && canDropOnOrganizeRoot(args)}
+        dropEffect={resolveRootDropEffect}
+        onDrop={(data) => {
+          if (!canOrganize) return;
+          applyOrganizeRootDrop(
+            rootFolder,
+            data,
+            handleUnsupportedRootDrop,
+            handleLinkDroppedOnRoot,
+          );
+        }}
+        onClick={() => navigate.jumpToWorkspaceOverview(workspaceId)}
+        operations={rootOperations}
+        data-testid={`structure-tree-workspace-${workspaceId}`}
+      >
+        {childNodes}
+      </StructureTreeNode>
+    </StructureTreeRoot>
+  );
+
   return (
     <div data-testid="structure-tree-organize">
       {chrome === "folders" ? (
-        <SidebarNavSectionHeading>
+        <SidebarNavSectionHeading
+          expanded={sectionExpanded}
+          onToggle={toggleSectionExpanded}
+        >
           {t["com.myoxus.sidebar.hierarchy.folders"]()}
         </SidebarNavSectionHeading>
       ) : chrome === "section" ? (
-        <SidebarNavSectionHeading>
+        <SidebarNavSectionHeading
+          expanded={sectionExpanded}
+          onToggle={toggleSectionExpanded}
+        >
           {t["com.myoxus.rootAppSidebar.organize"]()}
         </SidebarNavSectionHeading>
       ) : null}
 
-      {isLoading ? (
-        <StructureTreeLoading />
-      ) : chrome === "section" || chrome === "plain" ? (
-        <StructureTreeRoot density="compact" placeholder={rootEmptyPlaceholder}>
-          {childNodes}
-        </StructureTreeRoot>
+      {chrome === "plain" ? (
+        treeContent
       ) : (
-        <StructureTreeRoot density="compact">
-          <StructureTreeNode
-            name={workspaceName}
-            icon={HomeNodeIcon}
-            collapsed={false}
-            setCollapsed={NOOP_COLLAPSE}
-            collapsible={false}
-            canAcceptChildDrop={canOrganize}
-            reorderable={false}
-            dndData={rootDndData}
-            canDrop={(args) => canOrganize && canDropOnOrganizeRoot(args)}
-            dropEffect={resolveRootDropEffect}
-            onDrop={(data) => {
-              if (!canOrganize) return;
-              applyOrganizeRootDrop(
-                rootFolder,
-                data,
-                handleUnsupportedRootDrop,
-                handleLinkDroppedOnRoot,
-              );
-            }}
-            onClick={() => navigate.jumpToWorkspaceOverview(workspaceId)}
-            operations={rootOperations}
-            data-testid={`structure-tree-workspace-${workspaceId}`}
-          >
-            {childNodes}
-          </StructureTreeNode>
-        </StructureTreeRoot>
+        <Collapse expanded={sectionExpanded} keepMounted>
+          {treeContent}
+        </Collapse>
       )}
     </div>
   );

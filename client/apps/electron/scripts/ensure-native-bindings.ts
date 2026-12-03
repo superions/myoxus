@@ -126,28 +126,10 @@ function runWorkspaceBuild(workspace: string, target: NativeTarget): void {
     TARGET: tripleForTarget(target),
     CARGO_BUILD_TARGET: tripleForTarget(target),
   };
-  // Packaging consumes the checked-in declarations, not a host-specific NAPI
-  // regeneration. Keep build-only declarations outside the immutable sources.
-  const declarations = path.join(
-    repoRootDir,
-    "target",
-    "electron-native-types",
-  );
-  mkdirSync(declarations, { recursive: true });
-  const yarn = yarnInvocation(repoRootDir, [
-    "workspace",
-    workspace,
-    "build",
-    "--dts",
-    path.join(
-      "..",
-      "..",
-      "..",
-      "target",
-      "electron-native-types",
-      `${workspace.split("/").at(-1)}-${target.arch}.d.ts`,
-    ),
-  ]);
+  // Checked-in declarations are authoritative: root Cargo.toml omits the
+  // `napi-derive/type-def` feature so `@napi-rs/cli` emits only the `.node`
+  // binary without invoking the removed TypeScript 5/6 JS compiler API.
+  const yarn = yarnInvocation(repoRootDir, ["workspace", workspace, "build"]);
   const result = spawnSync(yarn.command, yarn.args, {
     cwd: repoRootDir,
     env: buildEnv,

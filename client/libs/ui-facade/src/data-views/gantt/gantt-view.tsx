@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import "./gantt.css";
+
 import { Box, Group, Popover, Stack, Text } from "@mantine/core";
 import {
   type CSSProperties,

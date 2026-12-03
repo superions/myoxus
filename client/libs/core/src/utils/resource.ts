@@ -1,5 +1,3 @@
-import { fileTypeFromBuffer } from "file-type";
-
 export async function resourceUrlToBlob(
   url: string,
 ): Promise<Blob | undefined> {
@@ -10,6 +8,7 @@ export async function resourceUrlToBlob(
     return;
   }
   try {
+    const { fileTypeFromBuffer } = await import("file-type");
     const type = await fileTypeFromBuffer(buffer);
     if (!type) {
       return;

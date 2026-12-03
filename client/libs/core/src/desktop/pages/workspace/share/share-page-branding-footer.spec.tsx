@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { clearBrandIdentityCache } from "@myoxus/ui-facade";
-import { MyoxusSettingsMantineProvider } from "@myoxus/ui-facade/provider";
+import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
   cleanup,
   fireEvent,
@@ -79,9 +79,9 @@ import { SharePageBrandingFooter } from "./share-page-branding-footer";
 
 const renderWithProvider = () =>
   render(
-    <MyoxusSettingsMantineProvider>
+    <MyoxusUIProvider>
       <SharePageBrandingFooter />
-    </MyoxusSettingsMantineProvider>,
+    </MyoxusUIProvider>,
   );
 
 describe("SharePageBrandingFooter", () => {

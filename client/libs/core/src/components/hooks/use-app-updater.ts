@@ -1,114 +1,163 @@
-// todo(@pengx17): remove jotai
 import { UrlService } from "@myoxus/core/modules/url";
 import type { UpdaterState } from "@myoxus/desktop-api-contract";
 import { getDesktopBridge } from "@myoxus/desktop-api-contract/bridge";
 import { useI18n } from "@myoxus/i18n";
-import { deviceSettingAtom, useService } from "@myoxus/infra";
+import {
+  deviceSetting$,
+  getDeviceSettings,
+  LiveData,
+  updateDeviceSettings,
+  useLiveData,
+  useService,
+} from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import { notify } from "@myoxus/ui-facade";
-import { atom, useAtom, useAtomValue } from "jotai";
-import { atomWithObservable, atomWithStorage } from "jotai/utils";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Observable } from "rxjs";
 
 import { useAsyncCallback } from "./myoxus-async-hooks";
+
+const CHANGELOG_CHECKED_STORAGE_KEY = "myoxus:client-changelog-checked";
+
+function readChangelogChecked(): Record<string, boolean> {
+  try {
+    if (typeof localStorage === "undefined") {
+      return {};
+    }
+    const raw = localStorage.getItem(CHANGELOG_CHECKED_STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed = JSON.parse(raw) as Record<string, boolean> | null;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeChangelogChecked(mapping: Record<string, boolean>): void {
+  try {
+    if (typeof localStorage === "undefined") {
+      return;
+    }
+    localStorage.setItem(
+      CHANGELOG_CHECKED_STORAGE_KEY,
+      JSON.stringify(mapping),
+    );
+  } catch {
+    // Ignore storage write failures (private browsing / quota).
+  }
+}
 
 const desktopBridge = getDesktopBridge();
 const apis = desktopBridge?.apis;
 const events = desktopBridge?.events;
 
-const updaterStateAtom = atomWithObservable(
-  () =>
-    new Observable<UpdaterState | null>((subscriber) => {
-      subscriber.next(null);
-      if (!BUILD_CONFIG.isElectron || !events || !apis) {
-        subscriber.complete();
-        return;
-      }
-      let observed = false;
-      let disposed = false;
-      const unsubscribe = events.updater.onStateChange((state) => {
-        observed = true;
-        subscriber.next(state);
-      });
-      // Subscribe before the snapshot; an older reply must not overwrite an event.
-      void apis.updater
-        .getState()
-        .then((state) => {
-          if (!disposed && !observed) subscriber.next(state);
-        })
-        .catch((error) => {
-          if (!disposed) subscriber.error(error);
-        });
-      return () => {
-        disposed = true;
-        unsubscribe();
-      };
-    }),
-  { initialValue: null },
-);
-export const updateReadyAtom = atom(
-  (get) => get(updaterStateAtom)?.ready ?? null,
-);
-export const updateAvailableAtom = atom(
-  (get) => get(updaterStateAtom)?.available ?? null,
-);
-export const downloadProgressAtom = atom(
-  (get) => get(updaterStateAtom)?.progress ?? null,
-);
-
-export const changelogCheckedAtom = atomWithStorage<Record<string, boolean>>(
-  "myoxus:client-changelog-checked",
-  {},
-);
-
-export const checkingForUpdatesAtom = atom(false);
-
-export const currentVersionAtom = atom(async () => {
-  const currentVersion = await apis?.updater.currentVersion();
-  return currentVersion;
-});
-
-const currentChangelogUnreadAtom = atom(
-  async (get) => {
-    const mapping = get(changelogCheckedAtom);
-    const currentVersion = await get(currentVersionAtom);
-    if (currentVersion) {
-      return !mapping[currentVersion];
+const updaterState$ = LiveData.from<UpdaterState | null>(
+  new Observable<UpdaterState | null>((subscriber) => {
+    subscriber.next(null);
+    if (!BUILD_CONFIG.isElectron || !events || !apis) {
+      subscriber.complete();
+      return;
     }
-    return false;
-  },
-  async (get, set, v: boolean) => {
-    const currentVersion = await get(currentVersionAtom);
-    if (currentVersion) {
-      set(changelogCheckedAtom, (mapping) => {
-        return {
-          ...mapping,
-          [currentVersion]: v,
-        };
+    let observed = false;
+    let disposed = false;
+    const unsubscribe = events.updater.onStateChange((state) => {
+      observed = true;
+      subscriber.next(state);
+    });
+    // Subscribe before the snapshot; an older reply must not overwrite an event.
+    void apis.updater
+      .getState()
+      .then((state) => {
+        if (!disposed && !observed) subscriber.next(state);
+      })
+      .catch((error) => {
+        if (!disposed) subscriber.error(error);
       });
-    }
-  },
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }),
+  null,
 );
+
+export const updateReady$ = updaterState$.map((state) => state?.ready ?? null);
+export const updateAvailable$ = updaterState$.map(
+  (state) => state?.available ?? null,
+);
+export const downloadProgress$ = updaterState$.map(
+  (state) => state?.progress ?? null,
+);
+
+export const changelogChecked$ = new LiveData<Record<string, boolean>>(
+  readChangelogChecked(),
+);
+
+export const checkingForUpdates$ = new LiveData(false);
 
 export const useAppUpdater = () => {
   const t = useI18n();
-  const updaterState = useAtomValue(updaterStateAtom);
+  const updaterState = useLiveData(updaterState$);
   const nativeUpdatesEnabled = updaterState?.availability.state === "enabled";
   const externalMacosInstall =
     updaterState?.availability.state === "disabled" &&
     updaterState.availability.reason === "external-macos-install";
   const [appQuitting, setAppQuitting] = useState(false);
-  const updateReady = useAtomValue(updateReadyAtom);
+  const updateReady = useLiveData(updateReady$);
+  const updateAvailable = useLiveData(updateAvailable$);
   const urlService = useService(UrlService);
-  const [setting, setSetting] = useAtom(deviceSettingAtom);
-  const downloadProgress = useAtomValue(downloadProgressAtom);
-  const [changelogUnread, setChangelogUnread] = useAtom(
-    currentChangelogUnreadAtom,
+  const setting = useLiveData(deviceSetting$);
+  const downloadProgress = useLiveData(downloadProgress$);
+  const changelogChecked = useLiveData(changelogChecked$);
+  const checkingForUpdates = useLiveData(checkingForUpdates$);
+  const [currentVersion, setCurrentVersion] = useState<string | undefined>(
+    undefined,
   );
 
-  const [checkingForUpdates, setCheckingForUpdates] = useAtom(
-    checkingForUpdatesAtom,
+  useEffect(() => {
+    getDeviceSettings();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void apis?.updater
+      .currentVersion()
+      .then((version) => {
+        if (active) {
+          setCurrentVersion(version);
+        }
+      })
+      .catch(() => {
+        // Ignore version lookup failures outside Electron main IPC.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const changelogUnread = currentVersion
+    ? !changelogChecked[currentVersion]
+    : false;
+
+  const setChangelogChecked = useCallback(
+    async (checked: boolean) => {
+      const version =
+        currentVersion ??
+        (await apis?.updater.currentVersion().catch(() => undefined));
+      if (!version) {
+        return;
+      }
+      const next = {
+        ...readChangelogChecked(),
+        ...changelogChecked$.value,
+        [version]: checked,
+      };
+      writeChangelogChecked(next);
+      changelogChecked$.next(next);
+    },
+    [currentVersion],
   );
 
   const quitAndInstall = useCallback(() => {
@@ -131,10 +180,10 @@ export const useAppUpdater = () => {
 
   const checkForUpdates = useCallback(async () => {
     track.$.settingsPanel.about.checkUpdates();
-    if (!nativeUpdatesEnabled || checkingForUpdates) {
+    if (!nativeUpdatesEnabled || checkingForUpdates$.value) {
       return;
     }
-    setCheckingForUpdates(true);
+    checkingForUpdates$.next(true);
     try {
       const updateInfo = await apis?.updater.checkForUpdates();
       if (!updateInfo || updateInfo.state === "unavailable") return null;
@@ -143,9 +192,9 @@ export const useAppUpdater = () => {
       console.error("Error checking for updates:", err);
       return null;
     } finally {
-      setCheckingForUpdates(false);
+      checkingForUpdates$.next(false);
     }
-  }, [nativeUpdatesEnabled, checkingForUpdates, setCheckingForUpdates]);
+  }, [nativeUpdatesEnabled]);
 
   const downloadUpdate = useCallback(() => {
     if (!nativeUpdatesEnabled) return;
@@ -159,42 +208,36 @@ export const useAppUpdater = () => {
     urlService.openExternal(BUILD_CONFIG.downloadUrl);
   }, [urlService]);
 
-  const toggleAutoDownload = useCallback(
-    (enable: boolean) => {
-      track.$.settingsPanel.about.changeAppSetting({
-        key: "autoDownload",
-        value: enable,
-      });
-      setSetting({
-        autoDownloadUpdate: enable,
-      });
-    },
-    [setSetting],
-  );
+  const toggleAutoDownload = useCallback((enable: boolean) => {
+    track.$.settingsPanel.about.changeAppSetting({
+      key: "autoDownload",
+      value: enable,
+    });
+    updateDeviceSettings({
+      autoDownloadUpdate: enable,
+    });
+  }, []);
 
-  const toggleAutoCheck = useCallback(
-    (enable: boolean) => {
-      track.$.settingsPanel.about.changeAppSetting({
-        key: "autoCheckUpdates",
-        value: enable,
-      });
-      setSetting({
-        autoCheckUpdate: enable,
-      });
-    },
-    [setSetting],
-  );
+  const toggleAutoCheck = useCallback((enable: boolean) => {
+    track.$.settingsPanel.about.changeAppSetting({
+      key: "autoCheckUpdates",
+      value: enable,
+    });
+    updateDeviceSettings({
+      autoCheckUpdate: enable,
+    });
+  }, []);
 
   const openChangelog = useAsyncCallback(async () => {
     track.$.navigationPanel.bottomButtons.openChangelog();
     urlService.openPopupWindow(BUILD_CONFIG.changelogUrl);
-    await setChangelogUnread(true);
-  }, [setChangelogUnread, urlService]);
+    await setChangelogChecked(true);
+  }, [setChangelogChecked, urlService]);
 
   const dismissChangelog = useAsyncCallback(async () => {
     track.$.navigationPanel.bottomButtons.dismissChangelog();
-    await setChangelogUnread(true);
-  }, [setChangelogUnread]);
+    await setChangelogChecked(true);
+  }, [setChangelogChecked]);
 
   return {
     updaterState,
@@ -214,8 +257,8 @@ export const useAppUpdater = () => {
     openChangelog,
     dismissChangelog,
     updateReady,
-    updateAvailable: useAtomValue(updateAvailableAtom),
+    updateAvailable,
     downloadProgress,
-    currentVersion: useAtomValue(currentVersionAtom),
+    currentVersion,
   };
 };

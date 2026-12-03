@@ -11,6 +11,7 @@ import {
   encodeStateVector,
 } from "yjs";
 
+import "@myoxus/core/editor/manager/store";
 import { WorkspaceMetaImpl } from "./meta";
 import type { DocImpl } from "./doc";
 import { WorkspaceImpl } from "./workspace";

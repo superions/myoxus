@@ -204,10 +204,10 @@ describe("workspace navigation surfaces", () => {
 
     expect(
       document.querySelector('[data-myoxus-ui-role="trash-header-frame"]'),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(
       document.querySelector('[data-myoxus-ui-role="trash-title-cluster"]'),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(
       document.querySelector('[data-myoxus-ui-role="trash-toolbar-surface"]'),
     ).toBeNull();
@@ -239,7 +239,7 @@ describe("workspace navigation surfaces", () => {
 
     expect(
       document.querySelector('[data-myoxus-ui-role="trash-header-frame"]'),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(
       document.querySelector('[data-myoxus-ui-role="trash-toolbar-surface"]'),
     ).toBeNull();
@@ -249,7 +249,7 @@ describe("workspace navigation surfaces", () => {
     ).toContain("3 in trash");
     expect(
       document.querySelector('[data-myoxus-ui-role="trash-empty-button"]'),
-    ).toBeTruthy();
+    ).not.toBeNull();
 
     fireEvent.click(screen.getByTestId("empty-trash-button"));
     expect(onEmptyTrash).toHaveBeenCalledTimes(1);
@@ -262,13 +262,17 @@ describe("workspace navigation surfaces", () => {
 
     expect(
       document.querySelector('[data-myoxus-ui-role="diagrams-header-frame"]'),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(
       document.querySelector('[data-myoxus-ui-role="diagram-catalog"]'),
-    ).toBeTruthy();
-    expect(screen.getByTestId("diagram-type-flowchart")).toBeTruthy();
-    expect(screen.getByTestId("diagram-type-bpmn")).toBeTruthy();
-    expect(screen.getByTestId("create-selected-diagram-button")).toBeTruthy();
+    ).not.toBeNull();
+    expect(screen.getByTestId("diagram-type-flowchart")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(screen.getByTestId("diagram-type-bpmn")).toBeInstanceOf(HTMLElement);
+    expect(screen.getByTestId("create-selected-diagram-button")).toBeInstanceOf(
+      HTMLButtonElement,
+    );
     expect(
       screen.queryByTestId("mermaid-diagrams-header-menu-trigger"),
     ).toBeNull();

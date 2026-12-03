@@ -1,15 +1,17 @@
 import { GlobalDialogService } from "@myoxus/core/modules/dialogs";
 import { useI18n } from "@myoxus/i18n";
-import { useService } from "@myoxus/infra";
+import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import { useConfirmModal } from "@myoxus/ui-facade";
-import { atom, useAtom } from "jotai";
 import { useCallback, useEffect } from "react";
 
-export const showAILoginRequiredAtom = atom(false);
+export const showAILoginRequired$ = new LiveData(false);
 
 export const AiLoginRequiredModal = () => {
   const t = useI18n();
-  const [open, setOpen] = useAtom(showAILoginRequiredAtom);
+  const open = useLiveData(showAILoginRequired$);
+  const setOpen = useCallback((next: boolean) => {
+    showAILoginRequired$.next(next);
+  }, []);
   const globalDialogService = useService(GlobalDialogService);
   const { openConfirmModal, closeConfirmModal } = useConfirmModal();
 

@@ -1,5 +1,6 @@
 import { AIStoreExtension } from "@myoxus/core/editor/store-extensions/ai";
 import type { FeatureFlagService } from "@myoxus/core/modules/feature-flag";
+import { registerDefaultStoreExtensionsResolver } from "@myoxus/core/modules/workspace/impls/store-extensions";
 import { StoreExtensionManager } from "@virgultum/editor/ext-loader";
 import { getInternalStoreExtensions } from "@virgultum/editor/extensions/store";
 
@@ -61,3 +62,15 @@ class StoreProvider {
 export function getStoreManager() {
   return StoreProvider.getInstance();
 }
+
+/** Wires the Tier-1 Virgultum store extensions into Tier-0 `DocImpl.getStore()`. */
+export function registerDefaultStoreManager() {
+  registerDefaultStoreExtensionsResolver((featureFlagService) =>
+    getStoreManager()
+      .config.init()
+      .featureFlag(featureFlagService)
+      .value.get("store"),
+  );
+}
+
+registerDefaultStoreManager();

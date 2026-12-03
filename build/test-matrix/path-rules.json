@@ -260,8 +260,11 @@
     "paths": [
       "server/crates/application/src/git_sync/backend.rs",
       "server/crates/api/src/bin/server.rs",
+      "server/crates/api/src/runtime/**",
       "server/crates/api/src/config.rs",
+      "server/crates/api/src/config/**",
       "server/crates/api/src/graphql/mod.rs",
+      "server/crates/api/src/graphql/**",
       "server/crates/infrastructure/src/git_sync/git2_adapter.rs",
       "server/crates/infrastructure/tests/git_sync_integration_test.rs",
       "server/crates/infrastructure/tests/support/git_https_fixture.rs"
@@ -362,6 +365,7 @@
       "server/crates/api/tests/contract/graphql/graphql_workspace_template_context_test.rs",
       "server/crates/api/tests/db/workspaces/graphql_workspace_tags_test.rs",
       "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test.rs",
+      "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test/**",
       "server/crates/api/tests/db/documents/page_lifecycle_test.rs",
       "server/crates/api/tests/db/documents/graphql_doc_test.rs",
       "server/crates/api/tests/db/workspaces/workspace_docs_rest_compat.rs",
@@ -538,6 +542,7 @@
       "server/crates/api/tests/contract/graphql/graphql_workspace_template_context_test.rs",
       "server/crates/api/tests/db/workspaces/graphql_workspace_tags_test.rs",
       "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test.rs",
+      "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test/**",
       "server/crates/api/tests/db/documents/page_lifecycle_test.rs",
       "server/crates/api/tests/db/documents/graphql_doc_test.rs",
       "server/crates/api/tests/db/workspaces/workspace_docs_rest_compat.rs",
@@ -567,6 +572,7 @@
     "paths": [
       "server/crates/mcp/src/tools/organization.rs",
       "server/crates/mcp/src/tool_registry.rs",
+      "server/crates/mcp/src/tool_registry/**",
       "server/crates/api/tests/mcp/mcp_organization_unit_lifecycle_e2e_test.rs",
       "server/crates/application/src/organization/**",
       "server/crates/infrastructure/src/organization/**"
@@ -579,6 +585,7 @@
     "paths": [
       "server/crates/mcp/src/tools/calendar.rs",
       "server/crates/mcp/src/tool_registry.rs",
+      "server/crates/mcp/src/tool_registry/**",
       "server/crates/api/tests/mcp/mcp_calendar_test.rs",
       "server/crates/application/src/calendar/native.rs",
       "server/crates/infrastructure/src/calendar/**"
@@ -625,6 +632,7 @@
       "server/crates/application/src/doc/**",
       "server/crates/infrastructure/src/doc/**",
       "server/crates/yjs/src/lib.rs",
+      "server/crates/yjs/src/**",
       "build/scripts/test/api-sync-load-protocol.sh"
     ],
     "select_suites": ["api.sync-load.protocol"],
@@ -753,10 +761,12 @@
     "paths": [
       "server/crates/workspace_import/**",
       "server/crates/yjs/src/lib.rs",
+      "server/crates/yjs/src/**",
       "server/crates/application/src/workspace_import/**",
       "server/crates/application/src/database/import_export/legacy_migration.rs",
       "server/crates/application/src/template_registry/bundle.rs",
       "server/crates/api/src/config.rs",
+      "server/crates/api/src/config/**",
       "server/crates/api/src/config_reload.rs",
       "server/crates/api/src/graphql/admin_config.rs",
       "server/crates/api/src/graphql/config.rs"
@@ -1737,6 +1747,7 @@
       "server/crates/api/tests/contract/graphql/graphql_comments.rs",
       "server/crates/api/tests/contract/graphql/graphql_document_graph_identity_test.rs",
       "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test.rs",
+      "server/crates/api/tests/contract/persistence/workspace_content_operation_persistence_test/**",
       "server/crates/domain/src/database/import_export/workspace_content.rs",
       "server/crates/application/src/database/import_export/workspace_content.rs",
       "server/crates/infrastructure/src/workspace_database/import_export/workspace_content.rs",
@@ -1772,6 +1783,7 @@
       "server/crates/api/src/graphql/auth/database/projections/**",
       "server/crates/api/tests/db/workspaces/database_socketio_collaboration_test.rs",
       "server/crates/api/tests/db/workspaces/graphql_database_test.rs",
+      "server/crates/api/tests/db/workspaces/graphql_database_test/**",
       "server/crates/api/tests/db/workspaces/pdb29b_realtime_emission_test.rs",
       "server/crates/application/src/database/definition/**",
       "server/crates/domain/src/database/definition/**",

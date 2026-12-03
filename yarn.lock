@@ -1377,15 +1377,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@isaacs/fs-minipass@npm:^4.0.0":
-  version: 4.0.1
-  resolution: "@isaacs/fs-minipass@npm:4.0.1"
-  dependencies:
-    minipass: "npm:^7.0.4"
-  checksum: 10/4412e9e6713c89c1e66d80bb0bb5a2a93192f10477623a27d08f228ba0316bb880affabc5bfe7f838f58a34d26c2c190da726e576cdfc18c49a72e89adabdcf5
-  languageName: node
-  linkType: hard
-
 "@isaacs/nonrecursive-glob-match@npm:^1.1.0":
   version: 1.1.0
   resolution: "@isaacs/nonrecursive-glob-match@npm:1.1.0"
@@ -1754,13 +1745,13 @@ __metadata:
     "@testing-library/dom": "npm:^10.4.0"
     "@testing-library/react": "npm:^16.3.2"
     "@testing-library/user-event": "npm:^14.6.1"
-    core-js: "npm:^3.49.0"
+    core-js: "npm:^3.51.0"
     cross-env: "npm:^10.1.0"
     pdfjs-dist: "npm:^6.5.438"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
     react-is: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.7"
     swr: "npm:^2.5.1"
     vitest: "npm:5.1.2"
     zod: "npm:4.6.7"
@@ -1797,7 +1788,7 @@ __metadata:
     idb: "npm:^8.0.0"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.7"
     typescript: "npm:7.0.2"
   languageName: unknown
   linkType: soft
@@ -1819,7 +1810,7 @@ __metadata:
     d3-drag: "npm:^3.0.0"
     d3-selection: "npm:^3.0.0"
     dompurify: "npm:3.5.0"
-    immer: "npm:^11.2.10"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:4.18.1"
     prettier: "npm:3.10.1"
     react: "npm:19.3.1"
@@ -1852,7 +1843,6 @@ __metadata:
     "@myoxus/desktop-api-contract": "workspace:*"
     "@myoxus/env": "workspace:*"
     "@myoxus/error": "workspace:*"
-    "@myoxus/global-loading": "workspace:*"
     "@myoxus/graphql": "workspace:*"
     "@myoxus/i18n": "workspace:*"
     "@myoxus/icons": "workspace:*"
@@ -1878,19 +1868,18 @@ __metadata:
     "@virgultum/editor": "workspace:*"
     "@virgultum/embeds": "workspace:*"
     "@xyflow/react": "npm:13.0.3"
-    "@zip.js/zip.js": "npm:2.25.0"
+    "@zip.js/zip.js": "npm:2.25.1"
     altcha: "npm:^3.7.0"
-    core-js: "npm:^3.49.0"
+    core-js: "npm:^3.51.0"
     dayjs: "npm:^1.11.23"
     dompurify: "npm:3.5.0"
     fake-indexeddb: "npm:^6.0.0"
     file-type: "npm:22.3.0"
-    fuse.js: "npm:^7.0.0"
-    graphql: "npm:^16.14.2"
+    fuse.js: "npm:^7.5.0"
+    graphql: "npm:^16.15.0"
     happy-dom: "npm:21.0.4"
     hash-wasm: "npm:^4.12.0"
     idb: "npm:^8.0.0"
-    jotai: "npm:^2.10.3"
     katex: "npm:0.19.1"
     lodash-es: "npm:4.18.1"
     mediabunny: "npm:1.66.4"
@@ -1900,7 +1889,7 @@ __metadata:
     react-dom: "npm:19.3.1"
     react-error-boundary: "npm:^6.1.6"
     react-is: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.7"
     react-virtuoso: "npm:4.18.24"
     rxjs: "npm:^7.8.2"
     semver: "npm:^7.7.3"
@@ -1957,7 +1946,7 @@ __metadata:
     "@virgultum/editor": "workspace:*"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.7"
     typescript: "npm:7.0.2"
     uuid: "npm:13.0.1"
   languageName: unknown
@@ -2012,17 +2001,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@myoxus/error@workspace:client/libs/error"
   dependencies:
-    graphql: "npm:^16.14.2"
-  languageName: unknown
-  linkType: soft
-
-"@myoxus/global-loading@workspace:*, @myoxus/global-loading@workspace:client/libs/global-loading":
-  version: 0.0.0-use.local
-  resolution: "@myoxus/global-loading@workspace:client/libs/global-loading"
-  dependencies:
-    jotai: "npm:^2.10.3"
-    nanoid: "npm:6.0.1"
-    typescript: "npm:7.0.2"
+    graphql: "npm:^16.15.0"
   languageName: unknown
   linkType: soft
 
@@ -2037,9 +2016,7 @@ __metadata:
     "@myoxus/debug": "workspace:*"
     "@myoxus/env": "workspace:*"
     "@myoxus/error": "workspace:*"
-    "@types/lodash-es": "npm:^4.17.12"
-    graphql: "npm:^16.14.2"
-    lodash-es: "npm:4.18.1"
+    graphql: "npm:^16.15.0"
     prettier: "npm:3.10.1"
     vitest: "npm:5.1.2"
     yaml: "npm:2.9.1"
@@ -2085,8 +2062,6 @@ __metadata:
     "@myoxus/error": "workspace:*"
     "@preact/signals-core": "npm:^1.14.5"
     fractional-indexing: "npm:^3.2.0"
-    jotai: "npm:^2.10.3"
-    jotai-effect: "npm:^2.0.0"
     lodash-es: "npm:4.18.1"
     nanoid: "npm:6.0.1"
     react: "npm:19.3.1"
@@ -2130,7 +2105,7 @@ __metadata:
     idb: "npm:^8.0.0"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.7"
     typescript: "npm:7.0.2"
     yjs: "patch:yjs@npm%3A13.6.33#~/.yarn/patches/yjs-npm-13.6.33-uint53.patch"
   languageName: unknown
@@ -2183,7 +2158,7 @@ __metadata:
     cross-env: "npm:^10.1.0"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.7"
     typescript: "npm:7.0.2"
   languageName: unknown
   linkType: soft
@@ -2206,7 +2181,7 @@ __metadata:
     "@vitest/browser-playwright": "npm:5.1.2"
     "@vitest/coverage-istanbul": "npm:5.1.2"
     "@vitest/ui": "npm:5.1.2"
-    "@zip.js/zip.js": "npm:2.25.0"
+    "@zip.js/zip.js": "npm:2.25.1"
     cross-env: "npm:^10.1.0"
     eslint-plugin-react-hooks: "npm:7.1.1"
     happy-dom: "npm:21.0.4"
@@ -2258,7 +2233,7 @@ __metadata:
     vitest: "npm:5.1.2"
   peerDependencies:
     react: ^19.2.1
-    react-router: 7.18.4
+    react-router: 7.18.7
   languageName: unknown
   linkType: soft
 
@@ -2312,7 +2287,7 @@ __metadata:
     nanoid: "npm:6.0.1"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.7"
     vitest: "npm:5.1.2"
   peerDependencies:
     react: ^19.2.1
@@ -2353,7 +2328,7 @@ __metadata:
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
     react-is: "npm:19.3.1"
-    recharts: "npm:3.11.2"
+    recharts: "npm:3.11.3"
     vitest: "npm:5.1.2"
   languageName: unknown
   linkType: soft
@@ -2376,7 +2351,7 @@ __metadata:
     cross-env: "npm:^10.1.0"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.7"
     typescript: "npm:7.0.2"
   languageName: unknown
   linkType: soft
@@ -5345,7 +5320,7 @@ __metadata:
     "@virgultum/content": "workspace:*"
     "@virgultum/core": "workspace:*"
     "@virgultum/embeds": "workspace:*"
-    "@zip.js/zip.js": "npm:2.25.0"
+    "@zip.js/zip.js": "npm:2.25.1"
     dompurify: "npm:3.5.0"
     html2canvas: "npm:^1.4.1"
     lodash-es: "npm:4.18.1"
@@ -5630,10 +5605,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@zip.js/zip.js@npm:2.25.0":
-  version: 2.25.0
-  resolution: "@zip.js/zip.js@npm:2.25.0"
-  checksum: 10/1bd0e79201c2b6620a3ae398f6d869527444f7be8c058a1903203a5db09c479238a06123ba511c94768efc46097ae98e7e2104ea3be5e609add31550ff2b052e
+"@zip.js/zip.js@npm:2.25.1":
+  version: 2.25.1
+  resolution: "@zip.js/zip.js@npm:2.25.1"
+  checksum: 10/4a1e2bbf7885430345ca6748d568f61ea86efa3c01c9ec146f5f1a5b1858dda67e7241d363e5d45381bc0c8cdafe7a0c70897d8709701205dd4ccf0ab129d09f
   languageName: node
   linkType: hard
 
@@ -5972,13 +5947,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"chownr@npm:^3.0.0":
-  version: 3.0.0
-  resolution: "chownr@npm:3.0.0"
-  checksum: 10/b63cb1f73d171d140a2ed8154ee6566c8ab775d3196b0e03a2a94b5f6a0ce7777ee5685ca56849403c8d17bd457a6540672f9a60696a6137c7a409097495b82c
-  languageName: node
-  linkType: hard
-
 "classcat@npm:^5.0.5":
   version: 5.0.5
   resolution: "classcat@npm:5.0.5"
@@ -6108,10 +6076,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"core-js@npm:^3.49.0":
-  version: 3.49.0
-  resolution: "core-js@npm:3.49.0"
-  checksum: 10/31d018f9830b0240ae40869e380595f2d06a8800709ad63299a42a438ba0c8d5805045fa02a20a78f42761d83103b0b71eca982955f5e890fb7cf6b2fe6a9ab1
+"core-js@npm:^3.51.0":
+  version: 3.51.0
+  resolution: "core-js@npm:3.51.0"
+  checksum: 10/e2de0817bd27b8456e97f28d7752e96a519be9e776afd797d8404883f9ee7d274312ffbfdd883ae8f5fad32ab78267f2a05d17a7650bd3233feb093bbc249562
   languageName: node
   linkType: hard
 
@@ -6156,13 +6124,13 @@ __metadata:
   linkType: hard
 
 "cross-spawn@npm:^7.0.1, cross-spawn@npm:^7.0.3, cross-spawn@npm:^7.0.6":
-  version: 7.0.6
-  resolution: "cross-spawn@npm:7.0.6"
+  version: 7.1.2
+  resolution: "cross-spawn@npm:7.1.2"
   dependencies:
     path-key: "npm:^3.1.0"
     shebang-command: "npm:^2.0.0"
     which: "npm:^2.0.1"
-  checksum: 10/0d52657d7ae36eb130999dffff1168ec348687b48dd38e2ff59992ed916c88d328cf1d07ff4a4a10bc78de5e1c23f04b306d569e42f7a2293915c081e4dfee86
+  checksum: 10/04a29c96a6d2323485bc227bce1449be989bc574d53574f6edf49996b06d701c89aee8ddff58190aea30c127368e70cad11a0f1ee24f71a9debe243a354c0341
   languageName: node
   linkType: hard
 
@@ -7162,10 +7130,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fuse.js@npm:^7.0.0":
-  version: 7.1.0
-  resolution: "fuse.js@npm:7.1.0"
-  checksum: 10/9f9105e54372897a46cb3e04074f0db5bd0a428320d4618276a57e6142d7502235a556f05cf87aa3c5d6d9c6fdfa06b901b78379c48aa0951672ccbc4a1bfe70
+"fuse.js@npm:^7.5.0":
+  version: 7.5.0
+  resolution: "fuse.js@npm:7.5.0"
+  checksum: 10/44dafab623a1144971ccbb380d6874ef6c51a73c85474016b0d47d6ad732d819cdb070f056149cd968b5304e7c0975f1890aaf98f3c4def2e9c21aebe4d62e23
   languageName: node
   linkType: hard
 
@@ -7193,14 +7161,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"glob@npm:14.0.6, glob@npm:^14.0.2, glob@npm:^14.0.3":
-  version: 14.0.6
-  resolution: "glob@npm:14.0.6"
+"glob@npm:^14.0.2, glob@npm:^14.0.3":
+  version: 14.0.7
+  resolution: "glob@npm:14.0.7"
   dependencies:
     minimatch: "npm:^11.0.5"
     minipass: "npm:^7.1.3"
     path-scurry: "npm:^3.0.0"
-  checksum: 10/6674454c61d4146ce33c9bfa7980273c16f14893538805ca4c38ca4de7fc1823f01ea4db10da8db4e2d18391fa58c9ad6b72b59b0598ac60b8bce746429e84ea
+  checksum: 10/2cd2405519c1968bd7a623304ca94f5b64983ac2516fdede2613f1faa0dc9ff0472a5000863c73e77cf301dc316f5cc6b7abc65c0d2405a0ea287f3033598300
   languageName: node
   linkType: hard
 
@@ -7222,10 +7190,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"graphql@npm:^16.14.2":
-  version: 16.14.2
-  resolution: "graphql@npm:16.14.2"
-  checksum: 10/cd9a2581508f82621112a4dc625714e81ce725ab0a62502d97c14f61fee180e85276ac64bf9094f4fbf237737832ad4bb970aa26088f9dffece56f8919a49a29
+"graphql@npm:^16.15.0":
+  version: 16.15.0
+  resolution: "graphql@npm:16.15.0"
+  checksum: 10/95f0932151ff65ff4bbfb0ff4fea14c280fc811c2b4ddf3841e9e6e1ac1d6ba42e8171161463822024e785f554a66ed7842ae9b827fa0ad43776b55a6eca08bb
   languageName: node
   linkType: hard
 
@@ -7438,10 +7406,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"immer@npm:^11.0.0, immer@npm:^11.1.8, immer@npm:^11.2.10":
-  version: 11.2.10
-  resolution: "immer@npm:11.2.10"
-  checksum: 10/d7f70ead405377e0a2a0e41374ef75ee009b6a566e0ed473f9b0bbd45d686e104f1b9fb3c49f531259d86047be74ecb803d408d4e166b6f70b5dcb16c268655b
+"immer@npm:^11.0.0, immer@npm:^11.1.8, immer@npm:^11.2.14":
+  version: 11.2.14
+  resolution: "immer@npm:11.2.14"
+  checksum: 10/9f6f47ddc16bff6b2e227525844a317642b792d41c561e841198e892d57d000efac96e9da143e4ae2eae2d9ac1acb86923e5faa91fb7b943c043857bd3e88098
   languageName: node
   linkType: hard
 
@@ -7588,30 +7556,6 @@ __metadata:
   version: 0.2.5
   resolution: "isomorphic.js@npm:0.2.5"
   checksum: 10/d8d1b083f05f3c337a06628b982ac3ce6db953bbef14a9de8ad49131250c3592f864b73c12030fdc9ef138ce97b76ef55c7d96a849561ac215b1b4b9d301c8e9
-  languageName: node
-  linkType: hard
-
-"jotai-effect@npm:^2.0.0":
-  version: 2.0.2
-  resolution: "jotai-effect@npm:2.0.2"
-  peerDependencies:
-    jotai: ">=2.12.1"
-  checksum: 10/ba358420374491e07869b44efbccd2a901a6879996a797c014c399fbd82b5efb2bf15dbbe26b2ae349d7906c25b163a29488cd1b2f140687cd26ef7ac04e9cef
-  languageName: node
-  linkType: hard
-
-"jotai@npm:^2.10.3":
-  version: 2.12.4
-  resolution: "jotai@npm:2.12.4"
-  peerDependencies:
-    "@types/react": ">=17.0.0"
-    react: ">=17.0.0"
-  peerDependenciesMeta:
-    "@types/react":
-      optional: true
-    react:
-      optional: true
-  checksum: 10/385aaae8f89baee177240db36dd879ee56031a06b03b14644104ec09d729b03b99319855b874da3ff2e837fa8b7ac6ccdb823d60e36b63e081c365bf4c93d633
   languageName: node
   linkType: hard
 
@@ -8585,19 +8529,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"minipass@npm:^7.0.4, minipass@npm:^7.1.2, minipass@npm:^7.1.3":
+"minipass@npm:^7.1.2, minipass@npm:^7.1.3":
   version: 7.1.3
   resolution: "minipass@npm:7.1.3"
   checksum: 10/175e4d5e20980c3cd316ae82d2c031c42f6c746467d8b1905b51060a0ba4461441a0c25bb67c025fd9617f9a3873e152c7b543c6b5ac83a1846be8ade80dffd6
-  languageName: node
-  linkType: hard
-
-"minizlib@npm:^3.1.0":
-  version: 3.1.0
-  resolution: "minizlib@npm:3.1.0"
-  dependencies:
-    minipass: "npm:^7.1.2"
-  checksum: 10/f47365cc2cb7f078cbe7e046eb52655e2e7e97f8c0a9a674f4da60d94fb0624edfcec9b5db32e8ba5a99a5f036f595680ae6fe02a262beaa73026e505cc52f99
   languageName: node
   linkType: hard
 
@@ -9336,19 +9271,22 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-router@npm:7.18.4":
-  version: 7.18.4
-  resolution: "react-router@npm:7.18.4"
+"react-router@npm:7.18.7":
+  version: 7.18.7
+  resolution: "react-router@npm:7.18.7"
   dependencies:
     cookie: "npm:^1.0.1"
     set-cookie-parser: "npm:^2.6.0"
   peerDependencies:
+    "@types/react": ">=18"
     react: ">=18"
     react-dom: ">=18"
   peerDependenciesMeta:
+    "@types/react":
+      optional: true
     react-dom:
       optional: true
-  checksum: 10/2c4c6e23a38fe5994b126d55590f6dbfe810d47939b765cd7af97b4b26a16c3dab20c1b048811e05dc74bc93787a3d0c3fc5f29df19fd0732059cccc6bf7180a
+  checksum: 10/fef162859233597659709d5c42ae09925f16360706c5f44609d05bc141da8d9b5d49882bd395e2a0d10a67be7c15f398a0f82a5257e7f8afacf944a457df24ed
   languageName: node
   linkType: hard
 
@@ -9411,9 +9349,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"recharts@npm:3.11.2":
-  version: 3.11.2
-  resolution: "recharts@npm:3.11.2"
+"recharts@npm:3.11.3":
+  version: 3.11.3
+  resolution: "recharts@npm:3.11.3"
   dependencies:
     "@reduxjs/toolkit": "npm:^1.9.0 || 2.x.x"
     decimal.js-light: "npm:^2.5.1"
@@ -9433,7 +9371,7 @@ __metadata:
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10/5fec0cbfd3ccd5ff7117f07cdb61c64f2ee1a170ac930748ff58f151d522eed5d9ed7c45eeeaae61c3a7e3135149ce1f24eda2ae5202b4b8aa136124c3c5f8ad
+  checksum: 10/50adee8c1585e102772fb2859d70a2ec71cee289ea1dcc5a7cf19ffc594af9291d0323a7aed1844c98ebc17853c47a021355c05b966b36e96b3d6af019415628
   languageName: node
   linkType: hard
 
@@ -10005,16 +9943,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:^7.5.3, tar@npm:^7.5.4":
-  version: 7.5.21
-  resolution: "tar@npm:7.5.21"
-  dependencies:
-    "@isaacs/fs-minipass": "npm:^4.0.0"
-    chownr: "npm:^3.0.0"
-    minipass: "npm:^7.1.2"
-    minizlib: "npm:^3.1.0"
-    yallist: "npm:^5.0.0"
-  checksum: 10/a1b7dcee15e4f7dbef7f07c3cf0fe946248efabd1cb029b54c698d817dfc2876c75bcaa164a12dd21191e385759ce3e37fea562cf4aabaa00984ef9ed3c48d17
+"tar@npm:8.0.4":
+  version: 8.0.4
+  resolution: "tar@npm:8.0.4"
+  checksum: 10/3e523b78ec658ae83259d11be6bc72e2c8749eddfc755fccfae3aaff5a51cab7f4fd8c617f4ed385cf20a65e0c95e70906d7c7ada707bbd16fe7516c855e1056
   languageName: node
   linkType: hard
 
@@ -10778,7 +10710,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ws@npm:^8.21.0, ws@npm:^8.23.0":
+"ws@npm:8.23.1, ws@npm:^8.21.0, ws@npm:^8.23.0":
   version: 8.23.1
   resolution: "ws@npm:8.23.1"
   peerDependencies:
@@ -10790,21 +10722,6 @@ __metadata:
     utf-8-validate:
       optional: true
   checksum: 10/298cbfe36403a85d5bba2fc1dbf389c32d30b206450bfebd27ae3d2b3f137d5d67c35615e8cc027391ce7238669f0883bce32c8489c7c2f7fe724c38023d66c2
-  languageName: node
-  linkType: hard
-
-"ws@npm:~8.21.0":
-  version: 8.21.1
-  resolution: "ws@npm:8.21.1"
-  peerDependencies:
-    bufferutil: ^4.0.1
-    utf-8-validate: ">=5.0.2"
-  peerDependenciesMeta:
-    bufferutil:
-      optional: true
-    utf-8-validate:
-      optional: true
-  checksum: 10/8493bc543072763d7bacffb2282c9d7954dc5c599c9df4c2d15f91c217f63e293a33ffc70756e3f2bf8c5d85bc6069ad7d9983c382d4713c807b083ffb1b1719
   languageName: node
   linkType: hard
 
@@ -10863,13 +10780,6 @@ __metadata:
   version: 3.1.1
   resolution: "yallist@npm:3.1.1"
   checksum: 10/9af0a4329c3c6b779ac4736c69fae4190ac03029fa27c1aef4e6bcc92119b73dea6fe5db5fe881fb0ce2a0e9539a42cdf60c7c21eda04d1a0b8c082e38509efb
-  languageName: node
-  linkType: hard
-
-"yallist@npm:^5.0.0":
-  version: 5.0.0
-  resolution: "yallist@npm:5.0.0"
-  checksum: 10/1884d272d485845ad04759a255c71775db0fac56308764b4c77ea56a20d56679fad340213054c8c9c9c26fcfd4c4b2a90df993b7e0aaf3cdb73c618d1d1a802a
   languageName: node
   linkType: hard
 

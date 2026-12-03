@@ -115,11 +115,16 @@ export MYOXUS_RUNTIME_CONFIG_DIR="$RUNTIME_CONFIG_DIR"
 # shellcheck source=build/scripts/server/prepare-selfhost-runtime.sh
 source "$REPO_ROOT/build/scripts/server/prepare-selfhost-runtime.sh"
 
-echo "[INFO] starting Docker data services only (postgres, redis)"
-(cd "$REPO_ROOT/build/server" && docker compose -f "$COMPOSE_FILE" up -d postgres redis)
+echo "[INFO] starting Docker data services only (postgres, valkey)"
+COMPOSE_PROJECT="${COMPOSE_PROJECT_NAME:-$(basename "$(dirname "$COMPOSE_FILE")")}"
+legacy_redis_ids="$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" --filter "label=com.docker.compose.service=redis" 2>/dev/null || true)"
+if [[ -n "$legacy_redis_ids" ]]; then
+  docker rm -f $legacy_redis_ids >/dev/null 2>&1 || true
+fi
+(cd "$REPO_ROOT/build/server" && docker compose -f "$COMPOSE_FILE" up -d postgres valkey)
 
 wait_infra "postgres" docker compose -f "$COMPOSE_FILE" exec -T postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
-wait_infra "redis" docker compose -f "$COMPOSE_FILE" exec -T redis sh -lc 'valkey-cli ping 2>/dev/null || redis-cli ping'
+wait_infra "valkey" docker compose -f "$COMPOSE_FILE" exec -T valkey sh -lc 'valkey-cli ping 2>/dev/null || redis-cli ping'
 
 start_api
 wait_cmd "local api $API_ORIGIN/health" "${MYOXUS_DEV_API_START_TIMEOUT:-300}" curl -fsS "$API_ORIGIN/health"
@@ -134,7 +139,7 @@ cat <<MSG
   Web:          $GATEWAY_ORIGIN/
   Admin:        $GATEWAY_ORIGIN/adminfrontend/
   Local API:    $API_ORIGIN
-  Data:         Docker postgres:$POSTGRES_PORT redis:$REDIS_PORT
+  Data:         Docker postgres:$POSTGRES_PORT valkey:$REDIS_PORT
   Logs/PIDs:    $DEV_DIR
 
 Stop local processes with:

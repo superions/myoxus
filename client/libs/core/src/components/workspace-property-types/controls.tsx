@@ -24,6 +24,7 @@ import type { DocMode } from "@virgultum/editor/model";
 import dayjs from "dayjs";
 import type * as React from "react";
 import {
+  useContext,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -33,7 +34,10 @@ import {
 
 import { PlainTextDocGroupHeader } from "../explorer/pages-view/explorer-doc-item";
 import { StackProperty } from "../explorer/pages-view/explorer-doc-item";
-import type { GroupHeaderProps as GH } from "../explorer/pages-view/explorer-model";
+import {
+  DocExplorerContext,
+  type GroupHeaderProps as GH,
+} from "../explorer/pages-view/explorer-model";
 import { FilterOptionsGroup, FilterValueMenu } from "../filter";
 import { useNavigateHelper } from "../hooks/use-navigate-helper";
 import { MemberSelectorInline } from "../member-selector";
@@ -437,6 +441,7 @@ export function PropertyListCell({
 }: { type: PT } & LP) {
   const t = useI18n();
   const spec = D.PROPERTY_SPECS[type];
+  const scopeTagId = useContext(DocExplorerContext)?.scopeTagId;
   const live = useLiveData(
     docSrc(
       type,
@@ -446,7 +451,9 @@ export function PropertyListCell({
     ),
   );
   if (type === "tags") {
-    const tags: Tag[] = live ?? [];
+    const tags: Tag[] = ((live ?? []) as Tag[]).filter(
+      (tag) => tag.id !== scopeTagId,
+    );
     const over = tags.length > 4;
     return (
       <>

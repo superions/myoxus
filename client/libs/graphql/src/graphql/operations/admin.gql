@@ -220,12 +220,6 @@ query adminWorkspaces($filter: ListWorkspaceInput!) {
   }
 }
 
-query adminWorkspacesCount($filter: ListWorkspaceInput!) {
-  admin {
-    adminWorkspacesCount(filter: $filter)
-  }
-}
-
 query adminWorkspacesList($filter: ListWorkspaceInput!) {
   admin {
     adminWorkspaces(filter: $filter) {

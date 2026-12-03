@@ -1018,54 +1018,6 @@ export function MenuInlineText({
   );
 }
 
-export function MenuFontPreviewItem({
-  fontName,
-  previewFontFamily,
-  selected,
-  onSelect,
-}: {
-  fontName: string;
-  previewFontFamily: CSSProperties["fontFamily"];
-  selected?: boolean;
-  onSelect: () => void;
-}) {
-  // Font menus are data-heavy but visually standard. Keep the two-line preview
-  // structure in the facade so product settings only provide font metadata.
-  return (
-    <MenuItem selected={selected} onSelect={onSelect}>
-      <Stack gap={0} style={{ minWidth: 0 }}>
-        <MyoxusText
-          component="span"
-          typographySlot="body-small"
-          style={{
-            fontFamily: previewFontFamily,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-          data-myoxus-ui-role="menu-font-preview-title"
-        >
-          {fontName}
-        </MyoxusText>
-        <MyoxusText
-          component="span"
-          typographySlot="label-compact"
-          fallbackSlot="body-small"
-          tone="secondary"
-          style={{
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-          data-myoxus-ui-role="menu-font-preview-meta"
-        >
-          {fontName}
-        </MyoxusText>
-      </Stack>
-    </MenuItem>
-  );
-}
-
 export function MenuOptionGroup({
   style,
   children,
@@ -1913,25 +1865,11 @@ export function MenuSub({
       />
     </span>
   );
-  const leftSection = opensToLeft ? (
-    <>
-      {disclosureIcon}
-      {itemLeftSection}
-    </>
-  ) : (
-    itemLeftSection
-  );
-  const rightSection = opensToLeft ? (
-    (itemRightSection ?? (
-      // Mantine adds a right chevron when rightSection is falsy. An explicit
-      // empty section keeps the Facade-owned disclosure solely on the resolved
-      // left opening side.
-      <span
-        aria-hidden="true"
-        data-myoxus-ui-role="menu-sub-native-disclosure-suppression"
-      />
-    ))
-  ) : (
+  // Keep every row's leading icon aligned on one vertical column; place the
+  // submenu disclosure triangle in rightSection (rotated left when opening
+  // leftward) so right-edge submenus never shift sibling icons inward.
+  const leftSection = itemLeftSection;
+  const rightSection = (
     <>
       {itemRightSection}
       {disclosureIcon}

@@ -51,7 +51,11 @@ import {
   useNavigateHelper,
 } from "../../../components/hooks/use-navigate-helper";
 import { ServersService } from "../../../modules/server";
-import { SignIn } from "../auth/sign-in";
+
+const LazySignIn = lazy(async () => ({
+  default: (await import(/* webpackChunkName: "auth" */ "../auth/sign-in"))
+    .SignIn,
+}));
 
 const ElectronAppContainer = lazy(async () => ({
   default: (await import("../../components/app-container")).AppContainer,
@@ -306,7 +310,11 @@ export function PageNotFound({
           user={firstLogged?.account}
           onBack={handleBack}
           onSignOut={openSignOutModal}
-          signInComponent={<SignIn redirectUrl={currentUrl} />}
+          signInComponent={
+            <Suspense fallback={<Loading />}>
+              <LazySignIn redirectUrl={currentUrl} />
+            </Suspense>
+          }
         />
       ) : (
         <NotFoundPage

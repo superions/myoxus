@@ -14,7 +14,12 @@ import {
   SettingsIcon,
 } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
-import { Menu, MenuScrollableSection, SidebarNavItem } from "@myoxus/ui-facade";
+import {
+  Menu,
+  MenuScrollableSection,
+  MenuSeparator,
+  SidebarNavItem,
+} from "@myoxus/ui-facade";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -124,6 +129,7 @@ export function WorkspaceMenu({
               />
             )}
           </MenuScrollableSection>
+          <MenuSeparator />
           <AddWorkspace
             onAddWorkspace={() => {
               closeMenu();
@@ -143,7 +149,7 @@ export function WorkspaceMenu({
             }}
             data-testid="workspace-navigation-settings"
           >
-            {t["com.myoxus.settings.workspace.preferences"]()}
+            {t["Workspace Settings"]()}
           </MenuItem>
         </>
       }

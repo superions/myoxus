@@ -6,7 +6,7 @@
  *
  * Sub-modules:
  *  - `app-config-storage` — typed, pluggable configuration storage
- *  - `atom`               — Jotai atoms and the root store
+ *  - `atom`               — persisted device settings (`LiveData`)
  *  - `framework`          — dependency-injection framework (Framework, Service,
  *                           Store, Entity, Scope) + React bindings
  *  - `livedata`           — reactive state (LiveData), RxJS operators, React hook

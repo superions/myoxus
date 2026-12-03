@@ -69,7 +69,7 @@ function sql(statement) {
   ).trim();
 }
 function redis(...args) {
-  return docker("exec", "-T", "redis-mi", "valkey-cli", "--raw", ...args);
+  return docker("exec", "-T", "valkey-mi", "valkey-cli", "--raw", ...args);
 }
 async function login(address, userEmail) {
   const response = await fetch(`${address}/api/auth/sign-in`, {
@@ -929,7 +929,7 @@ try {
       /cluster workspace analytics unavailable; metric sample skipped/g,
     ) ?? []
   ).length;
-  docker("pause", "redis-mi");
+  docker("pause", "valkey-mi");
   redisPaused = true;
   metricB.socket.emit("space:leave", metricScope);
   await until(
@@ -947,7 +947,7 @@ try {
     2,
     "Redis failure must not overwrite the last global sample with a local subset",
   );
-  docker("unpause", "redis-mi");
+  docker("unpause", "valkey-mi");
   redisPaused = false;
   metricB.socket.disconnect();
   await expectMetric(
@@ -1083,7 +1083,7 @@ try {
     "saved heartbeat -> both restarted engines -> proxy WebSocket/frame consumer: passed",
   );
 } finally {
-  if (redisPaused) docker("unpause", "redis-mi");
+  if (redisPaused) docker("unpause", "valkey-mi");
   if (paused) docker("unpause", "api-2");
   sockets.forEach((socket) => socket.disconnect());
   awarenessStates.forEach(({ doc, awareness }) => {

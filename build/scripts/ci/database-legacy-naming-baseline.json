@@ -70,7 +70,10 @@
     "server/crates/api/src/config.rs": {
       "camel-symbol": 2,
       "snake-symbol": 2,
-      "kebab-symbol": 3
+      "kebab-symbol": 2
+    },
+    "server/crates/api/src/config/jobs_worker.rs": {
+      "kebab-symbol": 1
     },
     "server/crates/api/src/graphql/config.rs": {
       "kebab-symbol": 3
@@ -104,7 +107,7 @@
     "server/crates/infrastructure/src/lib.rs": {
       "snake-symbol": 1
     },
-    "server/crates/mcp/src/tools.rs": {
+    "server/crates/mcp/src/tools/tests.rs": {
       "snake-symbol": 14
     },
     "todo/databases.md": {

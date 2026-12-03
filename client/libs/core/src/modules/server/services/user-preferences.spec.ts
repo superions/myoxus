@@ -91,6 +91,7 @@ describe("UserPreferencesService offline projection", () => {
         orderedDashletIds: [
           "today",
           "tasks",
+          "favorites",
           "new-documents",
           "reminders",
           "recently-edited",
@@ -99,11 +100,13 @@ describe("UserPreferencesService offline projection", () => {
         dashletSizes: {
           today: "wide",
           tasks: "wide",
+          favorites: "compact",
           "new-documents": "compact",
           reminders: "standard",
           "recently-edited": "compact",
           activity: "wide",
         } as const,
+        favoritesSort: "title-asc" as const,
       },
     ];
 

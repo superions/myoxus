@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+import "./pdf-preview.css";
 import {
   type PropsWithChildren,
   type HTMLAttributes,
@@ -22,7 +23,6 @@ import { type RoleBoxProps } from "./helpers/ui-role";
 import { SettingsNotice } from "./settings/status";
 import { cssVar } from "@myoxus/theme";
 import { type MyoxusTextProps, MyoxusText } from "./typography";
-import { type MyoxusInputProps, Input } from "./input";
 
 type PdfPreviewVariant = "default" | "thumbnail" | "attachment" | "embedded";
 
@@ -459,29 +459,5 @@ export function PdfPreviewThumbnailRail({
         </div>
       ) : null}
     </aside>
-  );
-}
-
-export function PdfPreviewSearchField({
-  className,
-  inputStyle,
-  noBorder = true,
-  block = true,
-  ...props
-}: MyoxusInputProps) {
-  return (
-    <Input
-      {...props}
-      block={block}
-      className={className}
-      data-myoxus-ui-role="pdf-preview-search-field"
-      flex="1 1 auto"
-      miw={0}
-      noBorder={noBorder}
-      inputStyle={{
-        minInlineSize: 0,
-        ...inputStyle,
-      }}
-    />
   );
 }

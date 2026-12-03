@@ -43,7 +43,12 @@ resolver = "3"
     "serde",
   ] }
   napi-build = { version = "2" }
-  napi-derive = { version = "=3.7.2" }
+  # Checked-in .d.ts contracts are authoritative; disable `type-def` so
+  # `@napi-rs/cli` does not invoke the removed TypeScript 5/6 JS compiler API
+  # under TypeScript 7 while keeping `strict` macro checks active.
+  napi-derive = { version = "=3.7.2", default-features = false, features = [
+    "strict",
+  ] }
   objc2 = "0.6"
   objc2-foundation = "0.3"
   rubato = "0.16"

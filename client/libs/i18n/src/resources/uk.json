@@ -811,7 +811,7 @@
   "admin.configWizard.smtp.description": "Налаштуйте SMTP, щоб користувачі могли отримувати запрошення, скидання пароля та системну пошту.",
   "admin.configWizard.smtp.error.hostRequired": "Введіть хост SMTP.",
   "admin.configWizard.smtp.error.persist": "Не вдалося зберегти конфігурацію електронної пошти.",
-  "admin.configWizard.smtp.error.portInvalid": "Введіть дійсний порт SMTP від ​​1 до 65535.",
+  "admin.configWizard.smtp.error.portInvalid": "Введіть дійсний порт SMTP від 1 до 65535.",
   "admin.configWizard.smtp.error.test": "Не вдалося надіслати тестовий електронний лист.",
   "admin.configWizard.smtp.host": "Хост SMTP",
   "admin.configWizard.smtp.hostPlaceholder": "smtp.gmail.com",

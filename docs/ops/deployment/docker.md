@@ -201,13 +201,13 @@ placement, update order and rollback behavior explicitly.
 | Service    | Image                                                              | Role                                                                                     |
 | ---------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `postgres` | `pgvector/pgvector:pg16` (overridable via `POSTGRES_IMAGE_TAG`)    | Primary database (default `pg16`; `0.8.7-pg18-trixie` opt-in with `POSTGRES_DATA_MOUNT`) |
-| `redis`    | `valkey/valkey:9`                                                  | Valkey 9 (Redis-compatible) session/cache/queue/locking                                  |
+| `valkey`   | `valkey/valkey:9` (network alias `redis` retained)                 | Valkey 9 (Redis-compatible) session/cache/queue/locking                                  |
 | `verapdf`  | `verapdf/rest:v1.30.4@sha256:09ce9242...` (profile `pdfa`)         | Optional digest-pinned PDF/A validator (`MYOXUS_VERAPDF_IMAGE`)                          |
 | `api`      | Built from `build/server/Dockerfile` or the published server image | Myoxus Rust API server                                                                   |
 | `frontend` | `${MYOXUS_NGINX_IMAGE}`                                            | Operator-owned Nginx serving materialized Web/Admin files and proxying API traffic       |
 
 Startup order is enforced via `depends_on` health checks:
-`postgres` + `redis` → `api` → `frontend`.
+`postgres` + `valkey` → `api` → `frontend`.
 
 SQL migrations are executed by the API process through the single Infrastructure
 migration runner before readiness can pass.
@@ -282,10 +282,10 @@ The selfhost stack uses three named Docker volumes by default:
 > **Upgrading from Redis 7.4+ / Redis 8 to Valkey 9:** Valkey 9 cannot load
 > RDB or AOF files written by Redis 7.4+ or Redis 8. Because `myoxus-redis-data`
 > holds only non-authoritative session, cache, lock and queue state (authoritative
-> data lives in PostgreSQL and `MYOXUS_DATA_DIR`), stop the `api` and `redis`
-> services, clear the existing files inside `myoxus-redis-data` (or recreate that
-> volume), and then start `redis` (Valkey 9) and `api`. Operators who prefer to
-> stay on Redis 8 may pin `REDIS_IMAGE=redis:8`.
+> data lives in PostgreSQL and `MYOXUS_DATA_DIR`), stop the `api` and `valkey`
+> (formerly `redis`) services, clear the existing files inside `myoxus-redis-data`
+> (or recreate that volume), and then start `valkey` and `api`. Operators who prefer
+> to stay on Redis 8 may pin `VALKEY_IMAGE=redis:8` (or `REDIS_IMAGE=redis:8`).
 
 Blob storage, logs and Git-sync repos live under `MYOXUS_DATA_DIR`. Runtime
 config, branding and templates use separate `MYOXUS_RUNTIME_CONFIG_DIR`,
@@ -578,7 +578,7 @@ The compose file configures health checks for each service:
 | Service    | Health check                                   | Interval | Retries |
 | ---------- | ---------------------------------------------- | -------- | ------- |
 | `postgres` | `pg_isready`                                   | 10s      | 20      |
-| `redis`    | `valkey-cli ping` (fallback: `redis-cli ping`) | 10s      | 20      |
+| `valkey`   | `valkey-cli ping` (fallback: `redis-cli ping`) | 10s      | 20      |
 | `api`      | `myoxus-cli container health`                  | 15s      | 10      |
 | `frontend` | `wget /health`                                 | 15s      | 10      |
 

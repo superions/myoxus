@@ -34,9 +34,9 @@ services:
       - myoxus-test-postgres-data:/var/lib/postgresql
     restart: "no"
 
-  redis-test:
+  valkey-test:
     image: valkey/valkey:9
-    container_name: myoxus-test-redis
+    container_name: myoxus-test-valkey
     command: ["valkey-server", "--appendonly", "no", "--save", ""]
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]

@@ -1,22 +1,21 @@
 import type { DocMeta, Workspace } from "@virgultum/editor/store";
-import { type Atom, atom, useAtomValue } from "jotai";
-
-const weakMap = new WeakMap<Workspace, Atom<DocMeta[]>>();
+import { useEffect, useState } from "react";
 
 // this hook is extracted from './use-virgultum-doc-meta.ts' to avoid circular dependency
 export function useAllVirgultumDocMeta(docCollection: Workspace): DocMeta[] {
-  if (!weakMap.has(docCollection)) {
-    const baseAtom = atom<DocMeta[]>([...docCollection.meta.docMetas]);
-    weakMap.set(docCollection, baseAtom);
-    baseAtom.onMount = (set) => {
-      set([...docCollection.meta.docMetas]);
-      const dispose = docCollection.slots.docListUpdated.subscribe(() => {
-        set([...docCollection.meta.docMetas]);
-      });
-      return () => {
-        dispose.unsubscribe();
-      };
+  const [metas, setMetas] = useState<DocMeta[]>(() => [
+    ...docCollection.meta.docMetas,
+  ]);
+
+  useEffect(() => {
+    setMetas([...docCollection.meta.docMetas]);
+    const subscription = docCollection.slots.docListUpdated.subscribe(() => {
+      setMetas([...docCollection.meta.docMetas]);
+    });
+    return () => {
+      subscription.unsubscribe();
     };
-  }
-  return useAtomValue(weakMap.get(docCollection) as Atom<DocMeta[]>);
+  }, [docCollection]);
+
+  return metas;
 }

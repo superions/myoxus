@@ -524,6 +524,16 @@ export function NotificationList({
           icon={emptyIcon ?? <NotificationIcon />}
           title={emptyTitle ?? i18n["com.myoxus.notification.empty"]()}
         />
+      ) : mode === "embedded" ? (
+        <Box data-myoxus-ui-role="empty-state" py="sm" ta="center">
+          <MyoxusText typographySlot="nav">
+            {emptyTitle ?? i18n["com.myoxus.notification.empty"]()}
+          </MyoxusText>
+          <MyoxusText mt="xs" tone="secondary" typographySlot="body-small">
+            {emptyDescription ??
+              i18n["com.myoxus.notification.empty.description"]()}
+          </MyoxusText>
+        </Box>
       ) : (
         <EmptyState
           description={

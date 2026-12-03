@@ -9,7 +9,10 @@ import { ViewService } from "../../../modules/workbench";
 import { EditorImageFallback } from "../../view-extensions/editor-view/editor-chrome/image-fallback";
 import { EditorAttachmentCard } from "../../view-extensions/editor-view/editor-chrome/attachment-card";
 import { usePageResource } from "./page-attachment";
-import { EditorSelectionToolbar } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
+import {
+  EditorSelectionToolbar,
+  useSelectionToolbarControls,
+} from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import type {
   EditorSelectionState,
   SelectionAction,
@@ -177,6 +180,12 @@ export default function PageImage({
     drag.current = null;
     setDraft(undefined);
   };
+  const toolbarControls = useSelectionToolbarControls(stateBar, {
+    setAnchor,
+    setFloating,
+    dismiss: () => select(false),
+    activate: () => root.current?.focus({ preventScroll: true }),
+  });
   return (
     <div
       ref={root}
@@ -375,16 +384,7 @@ export default function PageImage({
       )}
       {captionEditor.field}
       {selected && !readonly && (
-        <EditorSelectionToolbar
-          controls={{
-            getSnapshot: () => stateBar,
-            subscribe: () => () => {},
-            setAnchor,
-            setFloating,
-            dismiss: () => select(false),
-            activate: () => root.current?.focus({ preventScroll: true }),
-          }}
-        />
+        <EditorSelectionToolbar controls={toolbarControls} />
       )}
     </div>
   );

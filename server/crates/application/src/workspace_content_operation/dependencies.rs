@@ -105,6 +105,7 @@ const DERIVED_REBUILD: &[&str] = &[
   "copilot_embeddings",
   "database_document_references",
   "database_row_tag_references",
+  "doc_preview_excerpts",
   "document_blob_usage",
   "document_graph_index_state",
   "document_graph_occurrences",

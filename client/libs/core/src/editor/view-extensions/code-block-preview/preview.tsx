@@ -24,7 +24,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { HtmlCodePreview } from "./html-preview";
 import { CodePreviewStatus } from "./status-view";
 import { installPreviewStyles } from "./preview-styles";
-import { ensureTypstReady, getTypst } from "./typst";
 
 type VectorLanguage = "mermaid" | "typst";
 type VectorResult = { svg: string } | { detail: string };
@@ -142,6 +141,7 @@ function VectorCodePreview({
             idPrefix: "mermaid-code-preview",
           }));
         } else {
+          const { ensureTypstReady, getTypst } = await import("./typst");
           await ensureTypstReady();
           svg = sanitizeTypstSvg(
             await (await getTypst()).svg({ mainContent: code }),

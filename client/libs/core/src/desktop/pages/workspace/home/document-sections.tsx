@@ -34,6 +34,11 @@ const DashboardDocumentRow = ({
   const Icon = useLiveData(displayMeta.icon$(document.id));
   const { formatDateTime } = useRegionalFormatters();
   const value = document[timestamp]!;
+  const relativeTime = i18nTime(value, { relative: true });
+  const timestampLabel =
+    timestamp === "createDate"
+      ? t["com.myoxus.common.created"]({ time: relativeTime })
+      : t["com.myoxus.common.edited"]({ time: relativeTime });
   const openDocument = useCallback(
     () => workbench.openDoc(document.id),
     [document.id, workbench],
@@ -52,7 +57,7 @@ const DashboardDocumentRow = ({
           tone="secondary"
           typographySlot="body-small"
         >
-          {i18nTime(value, { relative: true })}
+          {timestampLabel}
         </MyoxusText>
       }
       leftSection={<Icon />}

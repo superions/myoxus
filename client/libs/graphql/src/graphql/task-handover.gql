@@ -24,13 +24,6 @@ query prepareTaskHandover($workspaceId: String!, $input: PrepareTaskHandoverInpu
   }
 }
 
-query taskHandover($workspaceId: String!, $runId: ID!) {
-  currentUser { id }
-  workspace(id: $workspaceId) {
-    id taskHandover(runId: $runId) { ...TaskHandoverFragment }
-  }
-}
-
 query taskHandoverRequest($workspaceId: String!, $requestId: ID!) {
   currentUser { id }
   workspace(id: $workspaceId) {

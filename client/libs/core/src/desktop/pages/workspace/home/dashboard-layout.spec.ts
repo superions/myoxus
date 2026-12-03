@@ -4,10 +4,12 @@ import { describe, expect, test } from "vitest";
 
 import {
   DASHBOARD_DASHLET_IDS,
+  DASHBOARD_DEFAULT_FAVORITES_SORT,
   getDashboardDocumentLimit,
   moveDashboardDashlet,
   resizeDashboardDashlet,
   resolveWorkspaceDashboardLayout,
+  setDashboardFavoritesSort,
   toWorkspaceDashboardLayout,
 } from "./dashboard-layout";
 
@@ -26,6 +28,7 @@ describe("workspace dashboard layout", () => {
       "reminders",
       "recently-edited",
       "tasks",
+      "favorites",
     ]);
     expect(new Set(resolved.orderedDashletIds)).toEqual(
       new Set(DASHBOARD_DASHLET_IDS),
@@ -33,9 +36,10 @@ describe("workspace dashboard layout", () => {
     expect(resolved.dashletSizes.activity).toBe("wide");
     expect(resolved.dashletSizes.today).toBe("wide");
     expect(resolved.dashletSizes["new-documents"]).toBe("compact");
+    expect(resolved.favoritesSort).toBe(DASHBOARD_DEFAULT_FAVORITES_SORT);
   });
 
-  test("keeps an old complete saved arrangement and appends Tasks without writing defaults", () => {
+  test("keeps an old complete saved arrangement and appends Tasks and Favorites without writing defaults", () => {
     const saved = {
       workspaceId: "workspace",
       orderedDashletIds: [
@@ -52,14 +56,17 @@ describe("workspace dashboard layout", () => {
     expect(resolved.orderedDashletIds).toEqual([
       ...saved.orderedDashletIds,
       "tasks",
+      "favorites",
     ]);
     expect(resolved.dashletSizes.tasks).toBe("standard");
+    expect(resolved.dashletSizes.favorites).toBe("standard");
     expect(resolved.dashletSizes.activity).toBe("wide");
     expect(resolved.dashletSizes["recently-edited"]).toBe("compact");
+    expect(resolved.favoritesSort).toBe("newest");
     expect(saved).toEqual(before);
     expect(
-      resolveWorkspaceDashboardLayout(null).orderedDashletIds.slice(0, 2),
-    ).toEqual(["today", "tasks"]);
+      resolveWorkspaceDashboardLayout(null).orderedDashletIds.slice(0, 3),
+    ).toEqual(["today", "tasks", "favorites"]);
   });
 
   test("moves within bounds and permits only supported compact dashlets", () => {
@@ -69,9 +76,10 @@ describe("workspace dashboard layout", () => {
       "today",
       "activity",
       "tasks",
+      "favorites",
+      "recently-edited",
       "new-documents",
       "reminders",
-      "recently-edited",
     ]);
     expect(
       moveDashboardDashlet(moved, "today", Number.POSITIVE_INFINITY)
@@ -79,11 +87,17 @@ describe("workspace dashboard layout", () => {
     ).toEqual([
       "activity",
       "tasks",
+      "favorites",
+      "recently-edited",
       "new-documents",
       "reminders",
-      "recently-edited",
       "today",
     ]);
+    expect(resizeDashboardDashlet(moved, "favorites", "compact")).toMatchObject(
+      {
+        dashletSizes: { favorites: "compact" },
+      },
+    );
     expect(
       resizeDashboardDashlet(moved, "new-documents", "compact"),
     ).toMatchObject({
@@ -104,19 +118,24 @@ describe("workspace dashboard layout", () => {
     expect(getDashboardDocumentLimit("wide")).toBe(6);
   });
 
-  test("materializes the resolved state only for an explicit user action", () => {
-    const resolved = resolveWorkspaceDashboardLayout(null);
-    expect(toWorkspaceDashboardLayout("workspace", resolved)).toEqual({
+  test("updates favoritesSort immutably and preserves it on materialization", () => {
+    const initial = resolveWorkspaceDashboardLayout(null);
+    expect(setDashboardFavoritesSort(initial, "newest")).toBe(initial);
+    const alpha = setDashboardFavoritesSort(initial, "title-asc");
+    expect(alpha.favoritesSort).toBe("title-asc");
+    expect(toWorkspaceDashboardLayout("workspace", alpha)).toEqual({
       workspaceId: "workspace",
       orderedDashletIds: DASHBOARD_DASHLET_IDS,
       dashletSizes: {
         today: "wide",
         tasks: "standard",
+        favorites: "standard",
         "new-documents": "standard",
         reminders: "standard",
         "recently-edited": "standard",
         activity: "standard",
       },
+      favoritesSort: "title-asc",
     });
   });
 });

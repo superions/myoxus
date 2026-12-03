@@ -2,7 +2,6 @@
 /** @vitest-environment happy-dom */
 import {
   archiveWorkspaceTagMutation,
-  bootstrapWorkspaceTagsMutation,
   createWorkspaceTagMutation,
   deleteWorkspaceTagPermanentlyMutation,
   recolorWorkspaceTagMutation,
@@ -179,8 +178,6 @@ function createHarness({
       }
       if (query === workspaceTagDatabaseRowUsagesQuery)
         return { workspace: { workspaceTagDatabaseRowUsages: [] } };
-      if (query === bootstrapWorkspaceTagsMutation)
-        throw new Error("Retired bootstrap called");
       if (query === setDocumentWorkspaceTagsMutation) {
         assignments.set(variables.input.docId, [...variables.input.tagIds]);
         return { setDocumentWorkspaceTags: [...variables.input.tagIds] };
@@ -441,11 +438,6 @@ describe("TagStore canonical authority", () => {
     await h.store.refresh();
     expect(state.value).toMatchObject({ status: "error", ids: [] });
     expect(encodeStateAsUpdate(h.root)).toEqual(h.original);
-    expect(
-      h.gql.mock.calls.every(
-        ([call]) => call.query !== bootstrapWorkspaceTagsMutation,
-      ),
-    ).toBe(true);
     sub.unsubscribe();
   });
 

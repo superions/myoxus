@@ -1,7 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! SQL-only publication of Extract's Git ownership, inside the content transaction.
 
-use super::*;
+use std::collections::BTreeMap;
+
+use chrono::Utc;
+use sqlx::{Postgres, Row, Transaction};
+use uuid::Uuid;
+
+use myoxus_application::auth::{AuthError, AuthResult};
+use myoxus_application::git_sync::export as git_export;
+use myoxus_application::workspace_content_operation::{
+  WorkspaceContentGitSyncChoice, WorkspaceContentGitSyncPlan, WorkspaceContentOperationRequest,
+};
+use myoxus_domain::workspace_content_operation::{
+  WorkspaceContentErrorCode, WorkspaceContentIdMapping, WorkspaceContentOperationRecord, WorkspaceContentResourceKind,
+};
+
+use crate::git_sync::SqlxGitSyncStore;
+
+use super::operation_control::PgWorkspaceContentOperationRepository;
 
 /// The profile identity is derived from the receipt, never allocated on retry.
 pub(super) fn target_profile_id(operation_id: Uuid) -> Uuid {

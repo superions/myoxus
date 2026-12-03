@@ -40,8 +40,8 @@
         "client/apps/electron",
         "client/apps/electron-renderer"
       ],
-      "pathCount": 5068,
-      "pathSha256": "434f88a9e39a1067658e52531ae4452f1124c8fc03c7ad22ca0efc0d201d5c06"
+      "pathCount": 5060,
+      "pathSha256": "dc5c21ea990bd264a6cbaf15cd45e419ab0852b90ac520ff2a088f7f3056e240"
     },
     "bundledAssets": {
       "extensions": [
@@ -72,7 +72,6 @@
       "client/libs/desktop-api-contract/package.json": "AGPL-3.0-or-later",
       "client/libs/env/package.json": "AGPL-3.0-or-later",
       "client/libs/error/package.json": "AGPL-3.0-or-later",
-      "client/libs/global-loading/package.json": "AGPL-3.0-or-later",
       "client/libs/graphql/package.json": "AGPL-3.0-or-later",
       "client/libs/i18n/package.json": "AGPL-3.0-or-later",
       "client/libs/icons/package.json": "AGPL-3.0-or-later",
@@ -149,7 +148,6 @@
         "client/libs/desktop-api-contract/**",
         "client/libs/env/**",
         "client/libs/error/**",
-        "client/libs/global-loading/**",
         "client/libs/graphql/**",
         "client/libs/i18n/**",
         "client/libs/infra/**",

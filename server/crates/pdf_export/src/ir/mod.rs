@@ -148,12 +148,13 @@ pub struct ThemeTypographySelection {
   pub eyebrow: Option<ThemeTypographyStyle>,
 }
 
-/// Calibrates the common 30 px PDF heading role to 21.375 pt before the
-/// template applies its semantic heading-level multipliers.
+/// Calibrates the common 30 px PDF heading role to 21 pt (rounded from
+/// 21.375 pt) before the template applies its semantic heading-level
+/// multipliers.
 pub const DEFAULT_HEADING_FONT_SCALE: f64 = 0.95;
 
-/// Calibrates the common 14 px PDF body role to 11.025 pt after the standard
-/// CSS absolute-length conversion (1 px = 0.75 pt).
+/// Calibrates the common 14 px PDF body role to 11 pt (rounded from
+/// 11.025 pt) after the standard CSS absolute-length conversion (1 px = 0.75 pt).
 pub const DEFAULT_BODY_FONT_SCALE: f64 = 1.05;
 
 /// Concrete light document paint captured from the server theme at dispatch.

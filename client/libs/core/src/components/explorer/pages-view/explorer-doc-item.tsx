@@ -308,8 +308,26 @@ const entryKey = (e: ExplorerPropertyEntry) =>
 
 const INLINE_ORDER = {
   card: ["createdBy", "updatedBy", "createdAt", "updatedAt"],
-  list: ["updatedAt"],
+  list: ["updatedAt", "createdAt"],
 };
+
+/**
+ * List rows have room for one timestamp. It follows the active ordering or
+ * grouping axis so a list sorted by creation never shows edit times.
+ */
+function listTimestampType(
+  keys: readonly string[] | undefined,
+  axis: { key: string; type: string } | undefined,
+) {
+  const shown = (["createdAt", "updatedAt"] as const).filter((type) =>
+    keys?.includes(`system:${type}`),
+  );
+  const preferred =
+    axis?.type === "system" && axis.key === "createdAt"
+      ? "createdAt"
+      : "updatedAt";
+  return shown.includes(preferred) ? preferred : shown[0];
+}
 
 function DocProperties({
   density,
@@ -320,7 +338,10 @@ function DocProperties({
   docId: string;
   view: "card" | "list";
 }) {
-  const keys = useLiveData(useContext(DocExplorerContext)?.displayProperties$);
+  const ctx = useContext(DocExplorerContext);
+  const keys = useLiveData(ctx?.displayProperties$);
+  const orderBy = useLiveData(ctx?.orderBy$);
+  const groupBy = useLiveData(ctx?.groupBy$);
   const doc = useLiveData(useService(DocsService).list.doc$(docId));
   const props = useLiveData(
     useService(WorkspacePropertyService).sortedProperties$,
@@ -364,13 +385,19 @@ function DocProperties({
     ? SystemPropertyTypes.tags?.docListProperty
     : null;
   const tagNode = Tags ? <Tags doc={doc} /> : null;
+  const timestampType = listTimestampType(
+    keys,
+    orderBy?.key === "createdAt" || orderBy?.key === "updatedAt"
+      ? orderBy
+      : groupBy,
+  );
   const inlined = inline.filter(shown).map((e) => {
     const key = entryKey(e);
     const sp = e.systemProperty;
     const wp = e.workspaceProperty;
     if (sp && view === "card")
       return <PropertyCell doc={doc} entry={e} key={key} />;
-    if (sp && sp.type !== "updatedAt") return null;
+    if (sp && sp.type !== timestampType) return null;
     if (
       !sp &&
       (!wp ||

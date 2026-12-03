@@ -13,17 +13,17 @@ import {
   SettingsSectionDescription,
   SettingsSectionHeading,
 } from "./index";
-import { MyoxusSettingsMantineProvider } from "./provider";
+import { MyoxusUIProvider } from "./provider";
 
 describe("Settings list item text roles", () => {
   afterEach(() => cleanup());
 
   test("exposes shared title and muted meta roles without route-local classes", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsListItemTitle>Alpha</SettingsListItemTitle>
         <SettingsListItemMeta>Owner: admin@myoxus.local</SettingsListItemMeta>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     expect(screen.getByText("Alpha").dataset.myoxusUiRole).toBe(
@@ -36,10 +36,10 @@ describe("Settings list item text roles", () => {
 
   test("keeps active and error meta states semantic for status rows", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsListItemMeta tone="active">Gespeichert</SettingsListItemMeta>
         <SettingsListItemMeta tone="error">Fehler</SettingsListItemMeta>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     expect(screen.getByText("Gespeichert").dataset.myoxusUiRole).toBe(
@@ -52,7 +52,7 @@ describe("Settings list item text roles", () => {
 
   test("uses provider-owned text tones and keeps narrow content overflow hooks", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsListItemTitle
           lineClamp={2}
           previewFontFamily="Preview Family"
@@ -63,7 +63,7 @@ describe("Settings list item text roles", () => {
         <SettingsListItemMeta breakAnywhere tone="active">
           https://myoxus.local/a-very-long-share-url
         </SettingsListItemMeta>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     const title = screen.getByText("Font preview");
@@ -87,12 +87,12 @@ describe("Settings list item text roles", () => {
 
   test("exposes semantic section headings and descriptions through shared typography roles", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsSectionHeading level={1}>Organisation</SettingsSectionHeading>
         <SettingsSectionDescription>
           Verwaltet Organisationseinheiten.
         </SettingsSectionDescription>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     const heading = screen.getByRole("heading", {

@@ -640,9 +640,11 @@ describe("facade menu primitives", () => {
 
     expect(disclosure?.dataset.menuSubSide).toBe("left");
     expect(disclosure?.getAttribute("style")).toContain("rotate(180deg)");
-    expect(disclosure?.closest('[data-position="left"]')).not.toBeNull();
+    expect(disclosure?.closest('[data-position="right"]')).not.toBeNull();
     expect(
-      submenuTrigger.querySelector('[data-position="right"] svg'),
+      submenuTrigger.querySelector(
+        '[data-position="left"] [data-myoxus-ui-role="menu-sub-disclosure-icon"]',
+      ),
     ).toBeNull();
   });
 
@@ -676,8 +678,12 @@ describe("facade menu primitives", () => {
         '[data-myoxus-ui-role="menu-sub-disclosure-icon"]',
       );
       expect(disclosure?.dataset.menuSubSide).toBe("left");
-      expect(disclosure?.closest('[data-position="left"]')).not.toBeNull();
-      expect(trigger.querySelector('[data-position="right"] svg')).toBeNull();
+      expect(disclosure?.closest('[data-position="right"]')).not.toBeNull();
+      expect(
+        trigger.querySelector(
+          '[data-position="left"] [data-myoxus-ui-role="menu-sub-disclosure-icon"]',
+        ),
+      ).toBeNull();
     }
 
     const explicitTrigger = await screen.findByRole("menuitem", {

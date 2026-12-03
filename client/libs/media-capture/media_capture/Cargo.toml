@@ -13,7 +13,7 @@ name    = "mix_audio_samples"
 
 [dependencies]
 napi        = { workspace = true, features = ["napi4"] }
-napi-derive = { workspace = true, features = ["type-def"] }
+napi-derive = { workspace = true }
 rubato      = { workspace = true }
 symphonia   = { workspace = true, features = ["all", "opt-simd"] }
 thiserror   = { workspace = true }

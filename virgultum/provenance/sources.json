@@ -5359,7 +5359,7 @@
         },
         {
           "path": "virgultum/editor/all/package.json",
-          "sha256": "fbabd769ca0789ff5a1725697ad1db7296e16bfad0c3720a267cff711ad58979",
+          "sha256": "480fb1177263784bb2495226e41f36c8953a1baa4515fd727a573e808e233836",
           "originalPath": "blocksuite/affine/all/package.json",
           "originalGitBlob": "abba782d27e671eb45ee10935eebfb0427f3bea6"
         },
@@ -8044,7 +8044,7 @@
         },
         {
           "path": "virgultum/canvas/src/widgets/edgeless-toolbar/dock-host.ts",
-          "sha256": "14a07710d149ce367ab361e784b137636d1f68510d2d8dcb122e7f51caf877dd"
+          "sha256": "1120f1d0917000b188a07cab445019c53ab425a980f5c9357665a6bbab55e228"
         },
         {
           "path": "virgultum/canvas/src/widgets/frame-title/mount-frame-title.ts",
@@ -9036,7 +9036,7 @@
         },
         {
           "path": "virgultum/editor/all/src/widgets/edgeless-zoom-toolbar/mount-zoom.ts",
-          "sha256": "22929f93201f65790ed7eafd05f3e2ef10deb32db7104ab81182d1be89bce4df"
+          "sha256": "7125f1ec02d7cb4748f521be9f8fd344a65b8e7113f9cf76f391dbc2f238cb49"
         },
         {
           "path": "virgultum/editor/all/src/widgets/edgeless-zoom-toolbar/zoom-controller.ts",

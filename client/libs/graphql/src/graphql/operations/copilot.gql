@@ -108,47 +108,6 @@ query listContext($workspaceId: String!, $sessionId: String!) {
   }
 }
 
-query matchWorkspaceDocs($contextId: String, $workspaceId: String, $content: String!, $limit: Int, $scopedThreshold: Float, $threshold: Float) {
-  currentUser {
-    copilot(workspaceId: $workspaceId) {
-      contexts(contextId: $contextId) {
-        matchWorkspaceDocs(
-          content: $content
-          limit: $limit
-          scopedThreshold: $scopedThreshold
-          threshold: $threshold
-        ) {
-          docId
-          chunk
-          content
-          distance
-        }
-      }
-    }
-  }
-}
-
-query matchFiles($contextId: String, $workspaceId: String, $content: String!, $limit: Int, $scopedThreshold: Float, $threshold: Float) {
-  currentUser {
-    copilot(workspaceId: $workspaceId) {
-      contexts(contextId: $contextId) {
-        matchFiles(
-          content: $content
-          limit: $limit
-          scopedThreshold: $scopedThreshold
-          threshold: $threshold
-        ) {
-          fileId
-          blobId
-          chunk
-          content
-          distance
-        }
-      }
-    }
-  }
-}
-
 query getWorkspaceEmbeddingStatus($workspaceId: String!) {
   queryWorkspaceEmbeddingStatus(workspaceId: $workspaceId) {
     total
@@ -157,10 +116,6 @@ query getWorkspaceEmbeddingStatus($workspaceId: String!) {
     status
     error
   }
-}
-
-mutation queueWorkspaceEmbedding($workspaceId: String!, $docId: [String!]!) {
-  queueWorkspaceEmbedding(workspaceId: $workspaceId, docId: $docId)
 }
 
 query getCopilotHistoryIds($workspaceId: String!, $pagination: PaginationInput!, $docId: String, $options: QueryChatHistoriesInput) {
@@ -185,40 +140,6 @@ query getCopilotHistoryIds($workspaceId: String!, $pagination: PaginationInput!,
             }
           }
         }
-      }
-    }
-  }
-}
-
-query getCopilotDocSessions($workspaceId: String!, $docId: String!, $pagination: PaginationInput!, $options: QueryChatHistoriesInput) {
-  currentUser {
-    copilot(workspaceId: $workspaceId) {
-      chats(pagination: $pagination, docId: $docId, options: $options) {
-        ...PaginatedCopilotChats
-      }
-    }
-  }
-}
-
-query getCopilotPinnedSessions($workspaceId: String!, $docId: String, $messageOrder: ChatHistoryOrder, $withPrompt: Boolean) {
-  currentUser {
-    copilot(workspaceId: $workspaceId) {
-      chats(
-        pagination: {first: 1}
-        docId: $docId
-        options: {pinned: true, messageOrder: $messageOrder, withPrompt: $withPrompt}
-      ) {
-        ...PaginatedCopilotChats
-      }
-    }
-  }
-}
-
-query getCopilotWorkspaceSessions($workspaceId: String!, $pagination: PaginationInput!, $options: QueryChatHistoriesInput) {
-  currentUser {
-    copilot(workspaceId: $workspaceId) {
-      chats(pagination: $pagination, docId: null, options: $options) {
-        ...PaginatedCopilotChats
       }
     }
   }
@@ -324,17 +245,6 @@ query getPromptModels($promptName: String!) {
   }
 }
 
-query copilotQuota {
-  currentUser {
-    copilot {
-      quota {
-        limit
-        used
-      }
-    }
-  }
-}
-
 mutation createCopilotSessionWithHistory($options: CreateChatSessionInput!) {
   createCopilotSessionWithHistory(options: $options) {
     ...CopilotChatHistory
@@ -343,20 +253,6 @@ mutation createCopilotSessionWithHistory($options: CreateChatSessionInput!) {
 
 mutation forkCopilotSession($options: ForkChatSessionInput!) {
   forkCopilotSession(options: $options)
-}
-
-query getCopilotLatestDocSession($workspaceId: String!, $docId: String!) {
-  currentUser {
-    copilot(workspaceId: $workspaceId) {
-      chats(
-        pagination: {first: 1}
-        docId: $docId
-        options: {sessionOrder: desc, action: false, fork: false, withMessages: true}
-      ) {
-        ...PaginatedCopilotChats
-      }
-    }
-  }
 }
 
 query getCopilotSession($workspaceId: String!, $sessionId: String!) {
@@ -445,32 +341,6 @@ query getAllWorkspaceEmbeddingIgnoredDocs($workspaceId: String!) {
       allIgnoredDocs {
         docId
         createdAt
-      }
-    }
-  }
-}
-
-query getWorkspaceEmbeddingIgnoredDocs($workspaceId: String!, $pagination: PaginationInput!) {
-  workspace(id: $workspaceId) {
-    embedding {
-      ignoredDocs(pagination: $pagination) {
-        totalCount
-        pageInfo {
-          endCursor
-          hasNextPage
-        }
-        edges {
-          node {
-            docId
-            createdAt
-            docCreatedAt
-            docUpdatedAt
-            title
-            createdBy
-            createdByAvatar
-            updatedBy
-          }
-        }
       }
     }
   }

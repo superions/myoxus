@@ -11,7 +11,6 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   Badge,
-  ChartSurface,
   Drawer,
   FieldError,
   FieldLabel,
@@ -35,7 +34,6 @@ import {
   SettingsSection,
   SettingsToolbar,
   Slider,
-  SplitPane,
   StatusDot,
   Table,
   TableBody,
@@ -361,11 +359,6 @@ describe("Mantine-backed settings primitives", () => {
             </FormRow>
             <Badge tone="success">Ready</Badge>
             <StatusDot tone="warning" label="Watch" />
-            <ChartSurface>Chart</ChartSurface>
-            <SplitPane>
-              <div>Left</div>
-              <div>Right</div>
-            </SplitPane>
           </TabsContent>
         </Tabs>
         <Drawer open={false} title="Details">
@@ -379,7 +372,6 @@ describe("Mantine-backed settings primitives", () => {
     expectElementByRole("textbox", { name: "Description" });
     expectExactText("Ready");
     expectExactText("Watch");
-    expectExactText("Chart");
     expectRoleAncestor("Display name", "form-row");
   });
 });

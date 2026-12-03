@@ -2,7 +2,7 @@ import { MyoxusContext } from "@myoxus/core/components/context";
 import { Telemetry } from "@myoxus/core/components/telemetry";
 import { router } from "@myoxus/core/desktop/router";
 import { I18nProvider } from "@myoxus/core/modules/i18n";
-import { FrameworkRoot, getCurrentStore } from "@myoxus/infra";
+import { FrameworkRoot } from "@myoxus/infra";
 import { Suspense, useEffect } from "react";
 import { RouterProvider } from "react-router/dom";
 
@@ -46,7 +46,7 @@ export function App() {
         <Telemetry />
         <DesktopRuntimeServerSync />
         <I18nProvider>
-          <MyoxusContext store={getCurrentStore()}>
+          <MyoxusContext>
             <DesktopThemeSync />
             <DesktopLanguageSync />
             <RouterProvider router={router} />

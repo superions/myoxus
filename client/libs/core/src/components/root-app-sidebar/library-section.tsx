@@ -11,14 +11,20 @@ import {
   parseAllDocsNavigationSearch,
 } from "@myoxus/core/modules/all-docs/navigation";
 import { MenuLinkItem } from "@myoxus/core/modules/app-sidebar/views";
+import { GlobalState } from "@myoxus/core/modules/storage";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
 import { CollectionsIcon, TagsIcon, TemplateIcon } from "@myoxus/icons/react";
 import { LiveData, useFramework, useLiveData, useService } from "@myoxus/infra";
-import { SidebarNavSection, SidebarNavSectionLabel } from "@myoxus/ui-facade";
-import { useMemo } from "react";
+import {
+  Collapse,
+  SidebarNavSection,
+  SidebarNavSectionHeading,
+} from "@myoxus/ui-facade";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 const EMPTY_SAVED_FILTERS = new LiveData<AllDocsSavedFilter[]>([]);
+const LIBRARY_SECTION_EXPANDED_KEY = "sidebar:section:library:expanded";
 
 function useOptionalSavedFilters() {
   const framework = useFramework();
@@ -103,10 +109,35 @@ function TemplatesLink({ active }: { active: boolean }) {
   );
 }
 
+function useOptionalGlobalState(): GlobalState | null {
+  const framework = useFramework();
+  return useMemo(() => framework.getOptional(GlobalState) ?? null, [framework]);
+}
+
 export function LibrarySection() {
   const workbench = useService(WorkbenchService).workbench;
+  const globalState = useOptionalGlobalState();
   const location = useLiveData(workbench.location$);
   const savedFiltersService = useOptionalSavedFilters();
+  const [expanded, setExpanded] = useState(
+    () => globalState?.get<boolean>(LIBRARY_SECTION_EXPANDED_KEY) ?? true,
+  );
+  useEffect(() => {
+    if (!globalState) return;
+    const subscription = globalState
+      .watch<boolean>(LIBRARY_SECTION_EXPANDED_KEY)
+      .subscribe((value) => {
+        setExpanded(value ?? true);
+      });
+    return () => subscription.unsubscribe();
+  }, [globalState]);
+  const toggleExpanded = useCallback(() => {
+    setExpanded((previous) => {
+      const next = !previous;
+      globalState?.set(LIBRARY_SECTION_EXPANDED_KEY, next);
+      return next;
+    });
+  }, [globalState]);
   const activeTarget = useMemo(
     () =>
       location.pathname === "/all"
@@ -121,31 +152,33 @@ export function LibrarySection() {
 
   return (
     <SidebarNavSection data-myoxus-ui-role="sidebar-library-section">
-      <SidebarNavSectionLabel>
+      <SidebarNavSectionHeading expanded={expanded} onToggle={toggleExpanded}>
         {t["com.myoxus.rootAppSidebar.library"]()}
-      </SidebarNavSectionLabel>
-      <CollectionsLink
-        active={
-          location.pathname === "/collection" ||
-          activeTarget.kind === "collection"
-        }
-      />
-      <TagsLink active={location.pathname === "/tags"} />
-      <TemplatesLink active={location.pathname === "/templates"} />
-      {savedFilters.map((savedFilter) => (
-        <SavedFilterLink
-          key={savedFilter.id}
+      </SidebarNavSectionHeading>
+      <Collapse expanded={expanded} keepMounted>
+        <CollectionsLink
           active={
-            location.pathname === "/all" &&
-            allDocsNavigationMatches(activeTarget, {
-              kind: "savedFilter",
-              savedFilterId: savedFilter.id,
-            })
+            location.pathname === "/collection" ||
+            activeTarget.kind === "collection"
           }
-          savedFilterId={savedFilter.id}
-          name={savedFilter.name}
         />
-      ))}
+        <TagsLink active={location.pathname === "/tags"} />
+        <TemplatesLink active={location.pathname === "/templates"} />
+        {savedFilters.map((savedFilter) => (
+          <SavedFilterLink
+            key={savedFilter.id}
+            active={
+              location.pathname === "/all" &&
+              allDocsNavigationMatches(activeTarget, {
+                kind: "savedFilter",
+                savedFilterId: savedFilter.id,
+              })
+            }
+            savedFilterId={savedFilter.id}
+            name={savedFilter.name}
+          />
+        ))}
+      </Collapse>
     </SidebarNavSection>
   );
 }

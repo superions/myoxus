@@ -18,7 +18,6 @@ import {
   useDraggable,
   useDropTarget,
 } from "@myoxus/ui-facade";
-import { useAtom } from "jotai";
 import {
   type HTMLAttributes,
   memo,
@@ -31,11 +30,7 @@ import type { View } from "../../entities/view";
 import { WorkbenchService } from "../../services/workbench";
 import { SplitViewIndicator } from "./indicator";
 import { ResizeHandle } from "./resize-handle";
-import {
-  draggingOverViewAtom,
-  draggingViewAtom,
-  resizingViewAtom,
-} from "./state";
+import { useSplitViewState } from "./state";
 import { allowedSplitViewEntityTypes } from "./types";
 
 export interface SplitViewPanelProps extends PropsWithChildren<
@@ -124,9 +119,38 @@ export const SplitViewPanel = memo(function SplitViewPanel({
 
   const isActive = activeView === view;
 
-  const [draggingView, setDraggingView] = useAtom(draggingViewAtom);
-  const [draggingOverView, setDraggingOverView] = useAtom(draggingOverViewAtom);
-  const [resizingView, setResizingView] = useAtom(resizingViewAtom);
+  const { draggingView$, draggingOverView$, resizingView$ } =
+    useSplitViewState();
+  const draggingView = useLiveData(draggingView$);
+  const draggingOverView = useLiveData(draggingOverView$);
+  const resizingView = useLiveData(resizingView$);
+
+  const setDraggingView = useCallback(
+    (next: Parameters<typeof draggingView$.next>[0]) => {
+      draggingView$.next(next);
+    },
+    [draggingView$],
+  );
+  const setDraggingOverView = useCallback(
+    (
+      next:
+        | Parameters<typeof draggingOverView$.next>[0]
+        | ((
+            prev: typeof draggingOverView$.value,
+          ) => Parameters<typeof draggingOverView$.next>[0]),
+    ) => {
+      const resolved =
+        typeof next === "function" ? next(draggingOverView$.value) : next;
+      draggingOverView$.next(resolved);
+    },
+    [draggingOverView$],
+  );
+  const setResizingView = useCallback(
+    (next: Parameters<typeof resizingView$.next>[0]) => {
+      resizingView$.next(next);
+    },
+    [resizingView$],
+  );
 
   const order = useMemo(
     () =>

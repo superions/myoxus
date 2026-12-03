@@ -29,13 +29,19 @@ edgeless-toolbar-widget {
   pointer-events: none;
 }
 edgeless-toolbar-widget > .edgeless-toolbar-wrapper {
+  box-sizing: border-box;
   display: flex;
   justify-content: center;
+  /* Reserve safe bottom-overlay horizontal clearance for the Zoom pill (left)
+     and floating AI trigger (right) so OverflowList folds before colliding. */
+  padding-left: var(--myoxus-canvas-zoom-clearance, 210px);
+  padding-right: var(--myoxus-canvas-ai-clearance, 72px);
 }
 edgeless-toolbar-widget .edgeless-toolbar-toggle-control {
   pointer-events: none;
   padding-bottom: 16px;
-  max-width: calc(100% - 128px);
+  min-width: 0;
+  max-width: 100%;
 }
 edgeless-toolbar-widget .edgeless-toolbar-toggle-control [role="toolbar"] {
   pointer-events: auto;

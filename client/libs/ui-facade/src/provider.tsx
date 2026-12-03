@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import "./styles";
-// Date controls install shared Dayjs plugins; preserve their boot lifetime.
-import "./date-picker";
+// Shared Dayjs formatting plugins stay active from provider boot without
+// eagerly importing `@mantine/dates` or the full `date-picker` runtime.
+import "./dayjs-init";
 
 import "@mantine/core/styles.css";
-import "@mantine/charts/styles.css";
-import "@mantine/code-highlight/styles.css";
-import "@mantine/dates/styles.css";
 import "@mantine/dropzone/styles.css";
-import "@mantine/schedule/styles.css";
-import "./spotlight.css";
 // The `@mantine/notifications` stylesheet is imported at this single Facade
 // provider boundary on purpose. It owns the visual chrome for every transient
 // notification portal and product roots (Web, Admin, Electron, Mobile) must
@@ -1570,6 +1566,3 @@ export function MyoxusEmbeddedUIProvider({
     </MyoxusMantineProvider>
   );
 }
-
-export const myoxusSettingsMantineTheme = myoxusMantineTheme;
-export const MyoxusSettingsMantineProvider = MyoxusUIProvider;

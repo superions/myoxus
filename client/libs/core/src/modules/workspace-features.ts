@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: MIT
 
+import { registerDefaultStoreManager } from "@myoxus/core/editor/manager/store";
 import { configureQuotaModule } from "@myoxus/core/modules/quota";
 import type { Framework } from "@myoxus/infra";
 
@@ -15,10 +16,13 @@ import { configureAllDocsModule } from "./all-docs";
 import { configureAppSidebarModule } from "./app-sidebar";
 import { configAtMenuConfigModule } from "./at-menu-config";
 import { configureBlobManagementModule } from "./blob-management";
+import { BpmnEditorService } from "./bpmn-editor/session";
 import { configureCollectionModule } from "./collection";
 import { configureCollectionRulesModule } from "./collection-rules";
 import { configureCommentModule } from "./comment";
+import { WorkspaceDialogService } from "./dialogs";
 import { configureDndModule } from "./dnd";
+import { DocsService } from "./doc";
 import { configureDocDisplayMetaModule } from "./doc-display-meta";
 import { configureDocLinksModule } from "./doc-link";
 import { configureDocSummaryModule } from "./doc-summary";
@@ -35,7 +39,7 @@ import { configureMermaidDiagramsModule } from "./mermaid-diagrams";
 import { configureOrganizeModule } from "./organize";
 import { configurePDFModule } from "./pdf";
 import { configurePeekViewModule } from "./peek-view";
-import { configurePermissionsModule } from "./permissions";
+import { configurePermissionsModule, GuardService } from "./permissions";
 import { configureQuickSearchModule } from "./quicksearch";
 import { configSearchMenuModule } from "./search-menu";
 import { configureShareDocsModule } from "./share-doc";
@@ -47,9 +51,11 @@ import { configureWorkspaceContentOperationModule } from "./workspace-content-op
 import { configureIndexerEmbeddingModule } from "./workspace-indexer-embedding";
 import { configureWorkspacePropertyModule } from "./workspace-property";
 import { configureWorkspacePagesModule } from "./workspace-pages";
+import { WorkspaceScope, WorkspaceService } from "./workspace";
 
 /** Workspace-only services loaded before the desktop workspace route mounts. */
 export function configureCommonWorkspaceFeatureModules(framework: Framework) {
+  registerDefaultStoreManager();
   configureAllDocsModule(framework);
   configureCollectionModule(framework);
   configureQuotaModule(framework);
@@ -92,4 +98,12 @@ export function configureCommonWorkspaceFeatureModules(framework: Framework) {
   configureIndexerEmbeddingModule(framework);
   configureCommentModule(framework);
   configureDocSummaryModule(framework);
+  framework
+    .scope(WorkspaceScope)
+    .service(BpmnEditorService, [
+      WorkspaceService,
+      DocsService,
+      GuardService,
+      WorkspaceDialogService,
+    ]);
 }

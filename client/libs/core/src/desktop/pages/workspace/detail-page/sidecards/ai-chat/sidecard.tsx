@@ -1,5 +1,6 @@
 import { useEnableAI } from "@myoxus/core/components/hooks/myoxus/use-enable-ai";
-import { type AIChatParams, AIProvider } from "@myoxus/core/editor/ai/engine";
+import { AIProvider } from "@myoxus/core/editor/ai/engine/runtime";
+import type { AIChatParams } from "@myoxus/core/editor/ai/engine/types";
 import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-editor";
 import {
   ViewContextSurface,

@@ -26,7 +26,7 @@ import {
 import { NavigateContext } from "../components/hooks/use-navigate-helper";
 import { MyoxusErrorComponent } from "../components/myoxus/myoxus-error-boundary/myoxus-error-fallback";
 import { loadWorkspaceFeatures } from "../modules/workspace-feature-loader";
-import { AppContainer } from "./components/app-container";
+import { AppContainerFallback } from "./components/app-container/fallback";
 import { RootWrapper } from "./pages/root";
 import {
   CATCH_ALL_ROUTE_PATH,
@@ -78,8 +78,9 @@ export const topLevelRoutes = [
     errorElement: <MyoxusErrorComponent />,
     // React Router v7 requires a HydrateFallback on the root route; without it
     // async resolution of the lazy child routes during initial hydration leaves
-    // the screen blank. Mirrors the v6 `fallbackElement={<AppContainer fallback />}`.
-    hydrateFallbackElement: <AppContainer fallback />,
+    // the screen blank. Uses lightweight `AppContainerFallback` so Tier-0 entry
+    // bundles do not pull full `AppContainer` or `RootAppSidebar`.
+    hydrateFallbackElement: <AppContainerFallback />,
     children: [
       {
         path: "/",

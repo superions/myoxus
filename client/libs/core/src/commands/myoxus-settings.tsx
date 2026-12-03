@@ -1,9 +1,8 @@
 import type { useI18n } from "@myoxus/i18n";
 import { SettingsIcon } from "@myoxus/icons/react";
-import { deviceSettingAtom } from "@myoxus/infra";
+import { getDeviceSettings, updateDeviceSettings } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import type { MyoxusThemeContextValue } from "@myoxus/ui-facade/provider";
-import type { createStore } from "jotai";
 
 import type { EditorSettingService } from "../modules/editor-setting";
 import type { UserPreferencesService } from "../modules/server";
@@ -11,13 +10,11 @@ import { registerMyoxusCommand } from "./registry";
 
 export function registerMyoxusSettingsCommands({
   t,
-  store,
   theme,
   editorSettingService,
   userPreferencesService,
 }: {
   t: ReturnType<typeof useI18n>;
-  store: ReturnType<typeof createStore>;
   theme: MyoxusThemeContextValue;
   editorSettingService: EditorSettingService;
   userPreferencesService: UserPreferencesService;
@@ -145,7 +142,7 @@ export function registerMyoxusSettingsCommands({
       id: `affine:change-translucent-ui-on-the-sidebar`,
       label: () =>
         `${t["com.myoxus.cmdk.translucent-ui-on-the-sidebar.to"]()} ${t[
-          store.get(deviceSettingAtom).enableBlurBackground
+          getDeviceSettings().enableBlurBackground
             ? "com.myoxus.cmdk.switch-state.off"
             : "com.myoxus.cmdk.switch-state.on"
         ]()}`,
@@ -156,12 +153,9 @@ export function registerMyoxusSettingsCommands({
       run() {
         track.$.cmdk.settings.changeAppSetting({
           key: "enableBlurBackground",
-          value: store.get(deviceSettingAtom).enableBlurBackground
-            ? "off"
-            : "on",
+          value: getDeviceSettings().enableBlurBackground ? "off" : "on",
         });
-        store.set(deviceSettingAtom, (prev) => ({
-          ...prev,
+        updateDeviceSettings((prev) => ({
           enableBlurBackground: !prev.enableBlurBackground,
         }));
       },

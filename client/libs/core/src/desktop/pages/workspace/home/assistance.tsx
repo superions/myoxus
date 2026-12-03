@@ -22,6 +22,7 @@ type Props = {
   workspaceId: string;
   local: boolean;
   state: GlobalState;
+  onActiveChange?: (active: boolean) => void;
   onNewTask: () => void;
   onOpenNotes: () => void;
   onOpenLibrary: () => void;
@@ -136,6 +137,11 @@ function RemoteHomeAssistance(props: Props & { server: Server }) {
     confirmed.authRevision === authRevision &&
     confirmed.mode === AssistanceMode.Guided,
   );
+  const { onActiveChange } = props;
+  useEffect(() => {
+    onActiveChange?.(guided);
+    return () => onActiveChange?.(false);
+  }, [guided, onActiveChange]);
   useEffect(() => {
     let active = true;
     const generation = epoch.current;
@@ -254,7 +260,13 @@ function LocalHomeAssistance(props: Props) {
       .subscribe((value) => setMode(value ?? AssistanceMode.Manual));
     return () => subscription.unsubscribe();
   }, [props.state, props.workspaceId]);
-  return mode === AssistanceMode.Guided ? <NativeHomeLinks {...props} /> : null;
+  const guided = mode === AssistanceMode.Guided;
+  const { onActiveChange } = props;
+  useEffect(() => {
+    onActiveChange?.(guided);
+    return () => onActiveChange?.(false);
+  }, [guided, onActiveChange]);
+  return guided ? <NativeHomeLinks {...props} /> : null;
 }
 function NativeHomeLinks({
   local,

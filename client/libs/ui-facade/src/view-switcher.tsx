@@ -10,6 +10,9 @@ import {
 import {
   cloneElement,
   isValidElement,
+  useEffect,
+  useRef,
+  useState,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -73,23 +76,50 @@ export function ViewSwitcher<TValue extends string = string>({
   "data-testid": testId,
   "data-myoxus-ui-role": uiRole = "view-switcher",
 }: ViewSwitcherProps<TValue>) {
+  // Suppress the segment tooltip immediately after click or mode transition so
+  // hovering the newly active segment does not leave a sticky tooltip open.
+  const [suppressedTooltipValue, setSuppressedTooltipValue] =
+    useState<TValue | null>(null);
+  const prevValueRef = useRef(value);
+  useEffect(() => {
+    if (prevValueRef.current !== value) {
+      prevValueRef.current = value;
+      setSuppressedTooltipValue(value ?? null);
+    }
+  }, [value]);
+
   return (
     <SegmentedControl<TValue>
       aria-label={ariaLabel}
       size={size}
       data={items.map(
-        ({ disabled, icon, label, testId: itemTestId, value }) => ({
+        ({ disabled, icon, label, testId: itemTestId, value: itemValue }) => ({
           disabled,
-          value,
+          value: itemValue,
           label:
             layout === "header" && icon ? (
-              <Tooltip label={label} position="bottom">
+              <Tooltip
+                label={label}
+                position="bottom"
+                disabled={suppressedTooltipValue === itemValue}
+              >
                 <Group
                   component="span"
                   data-myoxus-ui-role="view-switcher-label"
                   data-testid={itemTestId}
                   justify="center"
                   wrap="nowrap"
+                  onPointerDown={() => setSuppressedTooltipValue(itemValue)}
+                  onPointerLeave={() =>
+                    setSuppressedTooltipValue((current) =>
+                      current === itemValue ? null : current,
+                    )
+                  }
+                  onBlur={() =>
+                    setSuppressedTooltipValue((current) =>
+                      current === itemValue ? null : current,
+                    )
+                  }
                 >
                   <Box
                     component="span"
@@ -127,7 +157,10 @@ export function ViewSwitcher<TValue extends string = string>({
       fullWidth={layout === "sidebar"}
       value={value}
       withItemsBorders={false}
-      onChange={(next) => onChange?.(next)}
+      onChange={(next) => {
+        setSuppressedTooltipValue(next);
+        onChange?.(next);
+      }}
     />
   );
 }

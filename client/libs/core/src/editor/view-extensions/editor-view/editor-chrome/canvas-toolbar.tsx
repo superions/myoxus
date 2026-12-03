@@ -100,8 +100,22 @@ export function EditorCanvasTool({
   };
   const isExpanded = menu ? opened : expanded;
   const hasArtwork = Boolean(nativeArtwork ?? artworkSvg ?? mountArtwork);
+  // Menu-backed compact artwork triggers (e.g. Diagrams) scale to the same
+  // instrument-bar proportion as sibling outline icons rather than filling 64px.
+  const compactMenuArtwork = Boolean(
+    hasArtwork && menu && artworkBounds && artworkBounds.width <= 64,
+  );
   const glyph = !hasArtwork ? editorGlyph(action.icon) : null;
   const isMenuTrigger = !hasArtwork && isExpanded !== undefined;
+  const artworkStyle = compactMenuArtwork
+    ? {
+        color: artworkColor,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        transform: "scale(0.375)",
+      }
+    : { color: artworkColor };
   const trigger = isMenuTrigger ? (
     <MenuTrigger
       data-testid={action.id}
@@ -120,8 +134,16 @@ export function EditorCanvasTool({
   ) : (
     <IconButton
       data-testid={action.id}
-      size={artworkBounds?.height ?? DOCK_PRIMARY_TOOL_SIZE}
-      style={artworkBounds ? { width: artworkBounds.width } : undefined}
+      size={
+        compactMenuArtwork
+          ? DOCK_PRIMARY_TOOL_SIZE
+          : (artworkBounds?.height ?? DOCK_PRIMARY_TOOL_SIZE)
+      }
+      style={
+        artworkBounds && !compactMenuArtwork
+          ? { width: artworkBounds.width }
+          : undefined
+      }
       tooltip={isExpanded ? undefined : action.label}
       tooltipShortcut={action.shortcut ? [action.shortcut] : undefined}
       aria-label={action.label}
@@ -133,7 +155,12 @@ export function EditorCanvasTool({
       onClick={(event) => action.run?.(event.currentTarget, event.nativeEvent)}
     >
       {hasArtwork ? (
-        <Box component="span" style={{ color: artworkColor }}>
+        <Box
+          component="span"
+          w={compactMenuArtwork ? "1.5rem" : undefined}
+          h={compactMenuArtwork ? "1.5rem" : undefined}
+          style={artworkStyle}
+        >
           {nativeArtwork ? (
             (nativeArtwork as ReactNode)
           ) : (
@@ -436,12 +463,25 @@ export function EditorCanvasDock({
             />
             <Divider orientation="vertical" />
             <Group wrap="nowrap" gap={0}>
-              {senior.map((content) => (
-                // Existing artwork and drag hit boxes retain their canvas geometry.
-                <Center key={toolbarItemKey(content)} w={96} h={64}>
-                  {renderToolbarItem(content, registerActivePopover)}
-                </Center>
-              ))}
+              {senior.map((content) => {
+                // Full illustrated cards keep their 96x64 geometry; compact icon
+                // triggers (Templates, Diagrams) stay proportioned to the dock bar.
+                const wideArtwork =
+                  content.type === "popover-tool" &&
+                  (content.tool === "note" ||
+                    content.tool === "pen" ||
+                    content.tool === "shape");
+                return (
+                  <Center
+                    key={toolbarItemKey(content)}
+                    w={wideArtwork ? 96 : undefined}
+                    px={wideArtwork ? undefined : "2xs"}
+                    h={64}
+                  >
+                    {renderToolbarItem(content, registerActivePopover)}
+                  </Center>
+                );
+              })}
             </Group>
           </>
         )}

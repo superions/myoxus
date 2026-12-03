@@ -14,6 +14,7 @@ import {
   EdgelessIcon,
   FavoriteIcon,
   FileIcon,
+  FolderIcon,
   HistoryIcon,
   IntegrationsIcon,
   LongerIcon,
@@ -36,6 +37,7 @@ import type { GroupHeaderProps } from "../explorer/pages-view/explorer-model";
 import { FilterValueMenu, type FilterValueEditorProps } from "../filter";
 import * as WP from "../workspace-property-types";
 import * as DM from "./document-metadata";
+import { FolderPathDocListProperty } from "./folder-path";
 import { PageKindFilterValue } from "./page-kind";
 
 type IconFC = FC<SVGProps<SVGSVGElement>>;
@@ -238,6 +240,12 @@ export const SystemPropertyTypes: Record<string, SystemPropertyDescriptor> = {
       },
     },
   ),
+  folderPath: {
+    icon: FolderIcon,
+    name: "com.myoxus.m.selector.where-folder",
+    showInDocList: "stack",
+    docListProperty: FolderPathDocListProperty,
+  },
   createdBy: groupable(
     MemberIcon,
     REGISTER_FIELD_LABEL_KEYS.createdBy,

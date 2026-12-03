@@ -2,7 +2,9 @@ import { I18n } from "@myoxus/i18n";
 import {
   type ConfirmModalProps,
   Input,
+  MyoxusText,
   notify,
+  Stack,
   type useConfirmModal,
 } from "@myoxus/ui-facade";
 import {
@@ -107,15 +109,15 @@ export class NotificationServiceImpl implements NotificationService {
     return new Promise<string | null>((resolve) => {
       let value = autofill || "";
       const description = (
-        <div>
-          <span style={{ marginBottom: 12 }}>{message}</span>
+        <Stack gap="sm">
+          <MyoxusText component="span">{message}</MyoxusText>
           <Input
             autoSelect={true}
             placeholder={placeholder}
             defaultValue={value}
             onChange={(e) => (value = e)}
           />
-        </div>
+        </Stack>
       );
       this.openConfirmModal({
         title,

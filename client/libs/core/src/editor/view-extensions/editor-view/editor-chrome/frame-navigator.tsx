@@ -321,7 +321,9 @@ export function EditorFrameNavigator({
             component="img"
             src={getArtworkUrl("presentation")}
             alt=""
-            w="100%"
+            mah="7.5rem"
+            maw="11rem"
+            w="auto"
           />
         }
         data-testid="frame-navigator-empty"

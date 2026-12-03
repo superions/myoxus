@@ -41,8 +41,6 @@
   );
 }
 [data-page-title] {
-  grid-column: 2;
-  grid-row: 1;
   outline: none;
   font-family: var(--myoxus-typography-page-title-family);
   font-size: calc(

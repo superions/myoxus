@@ -30,8 +30,12 @@ const ACTIVITY_TYPES = [
   NotificationType.DatabaseRowAssigned,
   NotificationType.DatabaseTaskChanged,
   NotificationType.DocumentChanged,
+  NotificationType.DocumentShared,
   NotificationType.Mention,
+  NotificationType.Comment,
   NotificationType.CommentMention,
+  NotificationType.CommentReply,
+  NotificationType.WorkspaceContentMoved,
   NotificationType.Invitation,
   NotificationType.InvitationAccepted,
   NotificationType.InvitationBlocked,
@@ -40,6 +44,11 @@ const ACTIVITY_TYPES = [
   NotificationType.MemberApprovalDeclined,
   NotificationType.MemberRemoved,
   NotificationType.RoleChanged,
+] as const;
+
+const REMINDER_TYPES = [
+  NotificationType.DatabaseRowReminder,
+  NotificationType.CalendarReminder,
 ] as const;
 
 export const DashboardNotificationSection = ({
@@ -56,9 +65,7 @@ export const DashboardNotificationSection = ({
     () =>
       notifications.createFeed({
         includeRead: reminders,
-        types: reminders
-          ? [NotificationType.DatabaseRowReminder]
-          : [...ACTIVITY_TYPES],
+        types: reminders ? [...REMINDER_TYPES] : [...ACTIVITY_TYPES],
       }),
     [notifications, reminders],
   );

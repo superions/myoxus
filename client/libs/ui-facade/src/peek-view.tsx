@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
-import { useMantineTheme, Group, Stack, Box } from "@mantine/core";
+import { useMantineTheme, Group, Stack } from "@mantine/core";
 import {
   useResponsiveSmQuery,
   useResponsiveQuery,
   maxWidthQueryForBreakpoint,
 } from "./responsive";
-import {
-  type HTMLAttributes,
-  Children,
-  forwardRef,
-  type PropsWithChildren,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { type HTMLAttributes, Children } from "react";
 
 export type PeekViewModalMode = "fit" | "full" | "max";
 
@@ -81,110 +74,3 @@ export function PeekViewControls({
     </Stack>
   );
 }
-
-export type PeekViewModalOverlayProps = HTMLAttributes<HTMLDivElement> & {
-  animationState?: string;
-};
-
-export const PeekViewModalOverlay = forwardRef<
-  HTMLDivElement,
-  PeekViewModalOverlayProps
->(function PeekViewModalOverlay(
-  { animationState, className, style, ...props },
-  ref,
-) {
-  return (
-    <Box
-      {...props}
-      ref={ref}
-      className={className}
-      style={style}
-      data-animation-state={animationState}
-      data-myoxus-ui-role="peek-view-modal-overlay"
-    />
-  );
-});
-
-export type PeekViewModalFrameProps = PropsWithChildren<{
-  mode: PeekViewModalMode;
-  animationState?: string;
-  mobile?: boolean;
-  fullWidthLayout?: boolean;
-  dialogFrame?: boolean;
-  controls?: ReactNode;
-  controlsHidden?: boolean;
-  contentRef?: Ref<HTMLDivElement>;
-  contentClipRef?: Ref<HTMLDivElement>;
-  controlsRef?: Ref<HTMLDivElement>;
-  "data-testid"?: string;
-}>;
-
-export const PeekViewModalFrame = forwardRef<
-  HTMLDivElement,
-  PeekViewModalFrameProps
->(function PeekViewModalFrame(
-  {
-    children,
-    mode,
-    animationState,
-    mobile = false,
-    fullWidthLayout = false,
-    dialogFrame = true,
-    controls,
-    controlsHidden = false,
-    contentRef,
-    contentClipRef,
-    controlsRef,
-    "data-testid": dataTestId,
-  },
-  ref,
-) {
-  const responsiveSize = usePeekViewModalResponsiveSize(mobile);
-
-  return (
-    <Box
-      ref={ref}
-      data-mode={mode}
-      data-mobile={mobile ? "true" : undefined}
-      data-peek-view-wrapper
-      data-responsive-size={responsiveSize}
-      data-myoxus-ui-role="peek-view-modal-wrapper"
-    >
-      <Box
-        ref={contentClipRef}
-        data-animation-state={animationState}
-        data-full-width-layout={fullWidthLayout ? "true" : undefined}
-        data-mobile={mobile ? "true" : undefined}
-        data-responsive-size={responsiveSize}
-        data-myoxus-ui-role="peek-view-modal-container"
-      >
-        <Box data-myoxus-ui-role="peek-view-modal-clip">
-          <Box
-            data-dialog-frame={dialogFrame ? "true" : undefined}
-            data-testid={dataTestId}
-            role="dialog"
-            aria-modal="true"
-            data-myoxus-ui-role="peek-view-modal-content"
-          >
-            <Box hidden data-myoxus-ui-role="peek-view-modal-hidden-sentinel" />
-            <Box
-              ref={contentRef}
-              data-myoxus-ui-role="peek-view-modal-content-sizer"
-            >
-              {children}
-            </Box>
-          </Box>
-        </Box>
-        {controls ? (
-          <Box
-            ref={controlsRef}
-            data-animation-hidden={controlsHidden ? "true" : undefined}
-            data-myoxus-ui-role="peek-view-modal-controls"
-          >
-            {controls}
-          </Box>
-        ) : null}
-      </Box>
-    </Box>
-  );
-});

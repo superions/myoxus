@@ -48,6 +48,7 @@ const ignoredPathParts = new Set([
 
 const deprecatedAliasFiles = new Set([
   "server/crates/api/src/config.rs",
+  "server/crates/api/src/config/jobs_worker.rs",
   "server/crates/api/src/graphql/config.rs",
 ]);
 // These exact references prove or document alias rejection. Keeping them narrow
@@ -96,6 +97,16 @@ const dateTimeConfigTargets = [
   "server/crates/infrastructure/src/workspace_database/views/tasks.rs",
   "server/crates/infrastructure/tests/database_row_reminders_test.rs",
   "server/crates/api/tests/db/workspaces/graphql_database_test.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/crud_and_lifecycle.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/field_types.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/projects.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/reminders_and_schedules.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/views_and_personal_state.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/search_and_filters_pdb25.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/bulk_operations_pdb26.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/csv_import_export_pdb27.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/json_snapshot_pdb28.rs",
+  "server/crates/api/tests/db/workspaces/graphql_database_test/notion_and_preconditions_pdb29.rs",
 ];
 
 const rules = [

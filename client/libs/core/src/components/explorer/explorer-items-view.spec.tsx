@@ -1,7 +1,7 @@
 /** @vitest-environment happy-dom */
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { MyoxusSettingsMantineProvider } from "@myoxus/ui-facade/provider";
+import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { VirtuosoMockContext } from "react-virtuoso";
 import { afterEach, expect, test, vi } from "vitest";
@@ -25,7 +25,7 @@ const group = (key: string, size: number) => ({
 
 test("native virtualization fills a desktop window without mounting a 300-row inventory or collapsed rows", async () => {
   render(
-    <MyoxusSettingsMantineProvider>
+    <MyoxusUIProvider>
       <VirtuosoMockContext.Provider
         value={{ viewportHeight: 800, itemHeight: 48 }}
       >
@@ -40,7 +40,7 @@ test("native virtualization fills a desktop window without mounting a 300-row in
           view="list"
         />
       </VirtuosoMockContext.Provider>
-    </MyoxusSettingsMantineProvider>,
+    </MyoxusUIProvider>,
   );
   await waitFor(() =>
     expect(screen.getByText("all-12").textContent).toBe("all-12"),
@@ -97,7 +97,7 @@ test("measured inventory grid moves the next row after a card grows without moun
     },
   );
   render(
-    <MyoxusSettingsMantineProvider>
+    <MyoxusUIProvider>
       <div data-testid="scroll-parent" style={{ overflowY: "auto" }}>
         <ExplorerItemsView
           collapsedGroups={[]}
@@ -110,7 +110,7 @@ test("measured inventory grid moves the next row after a card grows without moun
           view="grid"
         />
       </div>
-    </MyoxusSettingsMantineProvider>,
+    </MyoxusUIProvider>,
   );
   const rowTop = () =>
     Number.parseFloat(

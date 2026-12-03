@@ -22,13 +22,15 @@ import {
   assistantVisible,
 } from "@myoxus/core/modules/database/presentation/values";
 import { useI18n } from "@myoxus/i18n";
-import { ListChecksIcon } from "@myoxus/icons/react";
+import { ListChecksIcon, ResetIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
   Badge,
+  Box,
   Button,
   EmptyState,
   Group,
+  IconButton,
   Loading,
   MyoxusText,
   NavigationLink,
@@ -267,7 +269,7 @@ export function DashboardTaskSection({
             </Button>
           </Notice>
         ) : null}
-        <Group justify="space-between">
+        <Group justify="space-between" wrap="nowrap">
           {ready ? (
             <Group>
               <MyoxusText tone="secondary">
@@ -285,19 +287,30 @@ export function DashboardTaskSection({
                 onRetry={retry}
               />
             </Group>
-          ) : null}
-          {actions.some(
-            (action) => action.action === AssistantActionKind.Refresh,
-          ) && ready ? (
-            <Button variant="secondary" onClick={retry}>
-              {t["com.myoxus.sidebar.action.refresh"]()}
-            </Button>
-          ) : null}
-          {available && failure !== "forbidden" && canCreate && allowsCreate ? (
-            <Button ref={newTaskRef} variant="secondary" onClick={onNewTask}>
-              {t["com.myoxus.database.tasks.new"]()}
-            </Button>
-          ) : null}
+          ) : (
+            <Box />
+          )}
+          <Group wrap="nowrap">
+            {actions.some(
+              (action) => action.action === AssistantActionKind.Refresh,
+            ) && ready ? (
+              <IconButton
+                aria-label={t["com.myoxus.sidebar.action.refresh"]()}
+                icon={<ResetIcon />}
+                tooltip={t["com.myoxus.sidebar.action.refresh"]()}
+                variant="plain"
+                onClick={retry}
+              />
+            ) : null}
+            {available &&
+            failure !== "forbidden" &&
+            canCreate &&
+            allowsCreate ? (
+              <Button ref={newTaskRef} variant="secondary" onClick={onNewTask}>
+                {t["com.myoxus.database.tasks.new"]()}
+              </Button>
+            ) : null}
+          </Group>
         </Group>
       </Stack>
     </DashboardSection>

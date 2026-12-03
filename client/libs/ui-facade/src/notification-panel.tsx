@@ -6,26 +6,18 @@ import {
   type ComponentProps,
   type ReactNode,
   forwardRef,
-  type KeyboardEventHandler,
 } from "react";
 import {
   Box,
   Card as MantineCard,
   Divider as MantineDivider,
   Group,
-  List as MantineList,
   Center,
   Stack,
   ThemeIcon as MantineThemeIcon,
 } from "@mantine/core";
-import {
-  type MyoxusTextProps,
-  MyoxusText,
-  type MyoxusTitleProps,
-  MyoxusTitle,
-} from "./typography";
+import { type MyoxusTextProps, MyoxusText } from "./typography";
 import { Scrollable } from "./scrollable";
-import { type MyoxusIconButtonProps, IconButton } from "./button";
 import { Skeleton } from "./feedback";
 
 export function NotificationPanelRoot({
@@ -181,44 +173,6 @@ export function NotificationPanelViewport({
   );
 }
 
-export function NotificationPanelList({
-  children,
-  className,
-  ...props
-}: PropsWithChildren<HTMLAttributes<HTMLUListElement>>) {
-  return (
-    <MantineList
-      {...props}
-      className={className}
-      listStyleType="none"
-      spacing="sm"
-      withPadding={false}
-      data-myoxus-ui-role="notification-panel-list"
-    >
-      {children}
-    </MantineList>
-  );
-}
-
-export function NotificationPanelGroupTitle({
-  children,
-  className,
-  ...props
-}: MyoxusTitleProps) {
-  return (
-    <MyoxusTitle
-      {...props}
-      order={props.order ?? 3}
-      className={className}
-      tone={props.tone ?? "secondary"}
-      typographySlot={props.typographySlot ?? "nav"}
-      data-myoxus-ui-role="notification-panel-group-title"
-    >
-      {children}
-    </MyoxusTitle>
-  );
-}
-
 export function NotificationPanelEmpty({
   description,
   icon,
@@ -272,164 +226,6 @@ export function NotificationPanelEmpty({
   );
 }
 
-export function NotificationPanelError({
-  children,
-  className,
-  ...props
-}: MyoxusTextProps) {
-  return (
-    <MyoxusText
-      {...props}
-      component={props.component ?? "div"}
-      className={className}
-      tone={props.tone ?? "danger"}
-      typographySlot={props.typographySlot ?? "nav"}
-      data-myoxus-ui-role="notification-panel-error"
-    >
-      {children}
-    </MyoxusText>
-  );
-}
-
-export type NotificationPanelItemProps = HTMLAttributes<HTMLDivElement> & {
-  disabled?: boolean;
-  footer?: ReactNode;
-  interactive?: boolean;
-  skeleton?: boolean;
-};
-
-export const NotificationPanelItem = forwardRef<
-  HTMLDivElement,
-  NotificationPanelItemProps
->(function NotificationPanelItem(
-  {
-    children,
-    className,
-    disabled = false,
-    footer,
-    interactive,
-    onClick,
-    onKeyDown,
-    role,
-    skeleton = false,
-    tabIndex,
-    ...props
-  },
-  ref,
-) {
-  const isInteractive = interactive ?? Boolean(onClick);
-  const handleKeyDown: KeyboardEventHandler<HTMLDivElement> = (event) => {
-    onKeyDown?.(event);
-    if (event.defaultPrevented || disabled || !isInteractive) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      event.currentTarget.click();
-    }
-  };
-
-  return (
-    <MantineCard
-      {...props}
-      ref={ref}
-      component="div"
-      className={className}
-      p="sm"
-      role={role ?? (isInteractive ? "button" : undefined)}
-      tabIndex={tabIndex ?? (isInteractive && !disabled ? 0 : undefined)}
-      withBorder={false}
-      data-disabled={disabled ? "true" : undefined}
-      data-interactive={isInteractive && !disabled ? "true" : undefined}
-      data-skeleton={skeleton ? "true" : undefined}
-      data-myoxus-ui-role="notification-panel-item"
-      onClick={disabled ? undefined : onClick}
-      onKeyDown={handleKeyDown}
-    >
-      <Group align="flex-start" gap="sm" wrap="nowrap">
-        {children}
-      </Group>
-      {footer}
-    </MantineCard>
-  );
-});
-
-export function NotificationPanelLeadingIcon({
-  children,
-  className,
-  ...props
-}: PropsWithChildren<HTMLAttributes<HTMLSpanElement>>) {
-  return (
-    <MantineThemeIcon
-      {...props}
-      component="span"
-      className={className}
-      color="myoxus"
-      radius="xl"
-      size="lg"
-      variant="subtle"
-      data-myoxus-ui-role="notification-panel-leading-icon"
-    >
-      {children}
-    </MantineThemeIcon>
-  );
-}
-
-export function NotificationPanelItemMain({
-  children,
-  className,
-  ...props
-}: PropsWithChildren<HTMLAttributes<HTMLDivElement>>) {
-  return (
-    <Stack
-      {...props}
-      className={className}
-      flex="1 1 auto"
-      gap="xs"
-      miw={0}
-      data-myoxus-ui-role="notification-panel-item-main"
-    >
-      {children}
-    </Stack>
-  );
-}
-
-export function NotificationPanelItemMessage({
-  children,
-  className,
-  ...props
-}: MyoxusTextProps) {
-  return (
-    <MyoxusText
-      {...props}
-      component={props.component ?? "span"}
-      className={className}
-      tone={props.tone ?? "primary"}
-      typographySlot={props.typographySlot ?? "nav"}
-      data-myoxus-ui-role="notification-panel-item-message"
-    >
-      {children}
-    </MyoxusText>
-  );
-}
-
-export function NotificationPanelItemDate({
-  children,
-  className,
-  ...props
-}: MyoxusTextProps) {
-  return (
-    <MyoxusText
-      {...props}
-      component={props.component ?? "div"}
-      className={className}
-      tone={props.tone ?? "secondary"}
-      typographySlot={props.typographySlot ?? "body-small"}
-      data-myoxus-ui-role="notification-panel-item-date"
-    >
-      {children}
-    </MyoxusText>
-  );
-}
-
 export function NotificationPanelEntity({
   children,
   className,
@@ -472,35 +268,6 @@ export function NotificationPanelEntityIcon({
   );
 }
 
-export function NotificationPanelDeleteAction({
-  className,
-  ...props
-}: MyoxusIconButtonProps) {
-  return (
-    <IconButton
-      {...props}
-      className={className}
-      variant={props.variant ?? "plain"}
-      data-myoxus-ui-role="button:notification-panel-delete"
-    />
-  );
-}
-
-/** Semantic action for acknowledging an unread notification. */
-export function NotificationPanelReadAction({
-  className,
-  ...props
-}: MyoxusIconButtonProps) {
-  return (
-    <IconButton
-      {...props}
-      className={className}
-      variant={props.variant ?? "plain"}
-      data-myoxus-ui-role="button:notification-panel-read"
-    />
-  );
-}
-
 export const NotificationPanelLoadMoreIndicator = forwardRef<
   HTMLDivElement,
   MyoxusTextProps
@@ -529,25 +296,39 @@ export const NotificationPanelLoadMoreIndicator = forwardRef<
 
 export function NotificationPanelItemSkeleton() {
   return (
-    <NotificationPanelItem disabled skeleton>
-      <Skeleton
-        variant="circular"
-        width={"var(--mantine-spacing-xl)"}
-        height={"var(--mantine-spacing-xl)"}
-        data-myoxus-ui-role="notification-panel-skeleton-avatar"
-      />
-      <NotificationPanelItemMain>
+    <MantineCard
+      component="div"
+      p="sm"
+      withBorder={false}
+      data-disabled="true"
+      data-skeleton="true"
+      data-myoxus-ui-role="notification-panel-item"
+    >
+      <Group align="flex-start" gap="sm" wrap="nowrap">
         <Skeleton
-          variant="text"
-          width={"200px"}
-          data-myoxus-ui-role="notification-panel-skeleton-title"
+          variant="circular"
+          width={"var(--mantine-spacing-xl)"}
+          height={"var(--mantine-spacing-xl)"}
+          data-myoxus-ui-role="notification-panel-skeleton-avatar"
         />
-        <Skeleton
-          variant="text"
-          width={`calc(200px / 2)`}
-          data-myoxus-ui-role="notification-panel-skeleton-date"
-        />
-      </NotificationPanelItemMain>
-    </NotificationPanelItem>
+        <Stack
+          flex="1 1 auto"
+          gap="xs"
+          miw={0}
+          data-myoxus-ui-role="notification-panel-item-main"
+        >
+          <Skeleton
+            variant="text"
+            width={"200px"}
+            data-myoxus-ui-role="notification-panel-skeleton-title"
+          />
+          <Skeleton
+            variant="text"
+            width={`calc(200px / 2)`}
+            data-myoxus-ui-role="notification-panel-skeleton-date"
+          />
+        </Stack>
+      </Group>
+    </MantineCard>
   );
 }

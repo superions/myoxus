@@ -331,7 +331,7 @@ const VirgultumEditorImpl = ({
     // removed. Consumers that need editor state should
     // receive the `MyoxusEditorContainer` instance via the
     // `onEditorReady` callback, the
-    // `useActiveVirgultumEditor()` jotai atom, or the
+    // `useActiveVirgultumEditor()` LiveData state, or the
     // `MyoxusHostService` boundary. There is no implicit
     // global anymore.
     const disposableGroup = new DisposableGroup();

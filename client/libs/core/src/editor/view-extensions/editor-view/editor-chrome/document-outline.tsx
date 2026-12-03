@@ -21,6 +21,7 @@ import {
   Box,
   Button,
   Divider,
+  EmptyState,
   Group,
   IconButton,
   Menu,
@@ -321,9 +322,10 @@ export function EditorDocumentOutline({
             </>
           )}
           {!state.entries.length && !state.notes.length && (
-            <MyoxusText tone="secondary" data-testid="empty-panel-placeholder">
-              {state.labels.emptyPlaceholder}
-            </MyoxusText>
+            <EmptyState
+              title={state.labels.emptyPlaceholder}
+              data-testid="empty-panel-placeholder"
+            />
           )}
         </StructureTreeRoot>
       </Scrollable.Viewport>

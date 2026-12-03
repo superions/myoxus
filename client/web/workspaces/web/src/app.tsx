@@ -21,7 +21,7 @@ import { configureBrowserWorkbenchModule } from "@myoxus/core/modules/workbench"
 import { configureBrowserWorkspaceFlavours } from "@myoxus/core/modules/workspace-engine";
 import { registerWorkspaceFeatureLoader } from "@myoxus/core/modules/workspace-feature-loader";
 import { getWorkerUrl } from "@myoxus/env/worker";
-import { Framework, FrameworkRoot, getCurrentStore } from "@myoxus/infra";
+import { Framework, FrameworkRoot } from "@myoxus/infra";
 import { OpClient } from "@myoxus/infra/op";
 import { StoreManagerClient } from "@myoxus/storage/worker/client";
 import { setTelemetryTransport } from "@myoxus/track";
@@ -122,7 +122,7 @@ frameworkProvider.get(LifecycleService).applicationStart();
  * Renders the full provider stack in order:
  * - FrameworkRoot  — dependency-injection context
  * - I18nProvider   — internationalisation
- * - MyoxusContext  — Jotai atom store
+ * - MyoxusContext  — theme and UI facade context
  * - RouterProvider — client-side routing (React Router v7)
  *
  * Wrapped in <Suspense> to handle async module boundaries during lazy loading.
@@ -133,7 +133,7 @@ export function App() {
       <FrameworkRoot framework={frameworkProvider}>
         <Telemetry />
         <I18nProvider>
-          <MyoxusContext store={getCurrentStore()}>
+          <MyoxusContext>
             <ClientUpdateSurface>
               <RuntimeThemeSurface>
                 <RouterProvider router={router} />

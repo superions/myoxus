@@ -2,7 +2,19 @@
 //! One native admission implementation for manual and shared-clock entry. The
 //! latter adds its frozen slot/outbox in the same transaction, without exposing
 //! credential material to the shared adapter.
-use super::*;
+use sqlx::Row;
+use uuid::Uuid;
+
+use myoxus_application::git_sync::git_token_rotation::requested_expiry;
+use myoxus_application::git_sync::{
+  GitTokenRotationAdmission, GitTokenRotationProviderKind, GitTokenRotationState, GitTokenRotationStoreError,
+};
+
+use super::SqlxGitSyncStore;
+use super::profiles::lock_credential_dependents;
+use super::token_rotation::{map_token_rotation_db_error, rotation_steward_in_transaction};
+use super::types::{is_https_repository, parse_token_rotation_provider, parse_token_rotation_state};
+
 use crate::scheduling::git_rotation::{RotationFence, lock_fence_in, record_in};
 use myoxus_application::git_sync::GitTokenRotationAttempt;
 

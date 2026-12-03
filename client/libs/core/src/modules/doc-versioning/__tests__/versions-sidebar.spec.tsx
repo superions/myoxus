@@ -2,9 +2,9 @@
  * @vitest-environment happy-dom
  */
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { atom, getDefaultStore, useAtom } from "jotai";
+import { LiveData, useLiveData } from "@myoxus/infra";
 import type { HistorySelection } from "../history-selection";
-const navigationState = atom<{
+const navigationState$ = new LiveData<{
   open: boolean;
   pageId: string;
   initialSelection?: HistorySelection;
@@ -12,14 +12,14 @@ const navigationState = atom<{
 }>({ open: false, pageId: "" });
 vi.mock("../history-navigation", () => ({
   useHistoryNavigation: () => {
-    const [state, setState] = useAtom(navigationState);
+    const state = useLiveData(navigationState$);
     return {
       state,
       open: (
         initialSelection?: HistorySelection,
         opener?: HTMLElement | null,
       ) =>
-        setState({
+        navigationState$.next({
           open: true,
           pageId: "doc-1",
           initialSelection,
@@ -610,7 +610,7 @@ describe("DocumentVersionsSidebar", () => {
       loading: false,
       error: undefined,
     });
-    getDefaultStore().set(navigationState, { open: false, pageId: "" });
+    navigationState$.next({ open: false, pageId: "" });
     vi.spyOn(console, "info").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
@@ -637,7 +637,7 @@ describe("DocumentVersionsSidebar", () => {
     renderSidebar();
     const recent = await screen.findAllByTestId("document-history-recent-item");
     fireEvent.click(recent[1]);
-    expect(getDefaultStore().get(navigationState)).toMatchObject({
+    expect(navigationState$.value).toMatchObject({
       open: true,
       pageId: "doc-1",
       initialSelection: { snapshotId: "901" },
@@ -706,7 +706,7 @@ describe("DocumentVersionsSidebar", () => {
     );
     expect(screen.queryByTestId("document-version-modal-create")).toBeNull();
     expect(onCaptured).toHaveBeenCalledOnce();
-    expect(getDefaultStore().get(navigationState)).toMatchObject({
+    expect(navigationState$.value).toMatchObject({
       open: true,
       pageId: "doc-1",
       initialSelection: { snapshotId: "103", versionId: "ver-3" },
@@ -738,7 +738,7 @@ describe("DocumentVersionsSidebar", () => {
       }),
     );
     expect(onCaptured).not.toHaveBeenCalled();
-    expect(getDefaultStore().get(navigationState)).toMatchObject({
+    expect(navigationState$.value).toMatchObject({
       open: true,
       pageId: "doc-1",
       initialSelection: { snapshotId: "103" },
@@ -802,7 +802,7 @@ describe("DocumentVersionsSidebar", () => {
     expect(requests[0][0].variables.requestKey).toBe(
       requests[1][0].variables.requestKey,
     );
-    expect(getDefaultStore().get(navigationState)).toMatchObject({
+    expect(navigationState$.value).toMatchObject({
       open: true,
       initialSelection: { snapshotId: "104", versionId: "ver-4" },
     });
@@ -856,7 +856,7 @@ describe("DocumentVersionsSidebar", () => {
     const title = await screen.findByText("release");
     fireEvent.click(title.closest("button")!);
     await act(async () => {
-      getDefaultStore().set(navigationState, {
+      navigationState$.next({
         open: false,
         pageId: "doc-1",
       });
@@ -940,7 +940,7 @@ describe("DocumentVersionsSidebar", () => {
     await screen.findByText("reviewed-v1");
     expect(screen.queryByTestId("document-version-card")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "All states" }));
-    expect(getDefaultStore().get(navigationState)).toMatchObject({
+    expect(navigationState$.value).toMatchObject({
       open: true,
       pageId: "doc-1",
     });

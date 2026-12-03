@@ -17,9 +17,16 @@ import { buildImageProxyURL } from "@virgultum/core/adapters";
 import { normalizeUrl, isValidUrl } from "@virgultum/core/utils";
 import { ServerService } from "../../../modules/server";
 import { workspaceLinkPreview } from "../../view-extensions/link-preview-service/link-preview-service";
-import { EditorBookmarkCard } from "../../view-extensions/editor-view/editor-chrome/bookmark-card";
+import {
+  EditorBookmarkCard,
+  hasFailedBookmarkIconUrl,
+  resetFailedBookmarkIconUrl,
+} from "../../view-extensions/editor-view/editor-chrome/bookmark-card";
 import { EditorEmbedCardEdit } from "../../view-extensions/editor-view/editor-chrome/embed-card-edit";
-import { EditorSelectionToolbar } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
+import {
+  EditorSelectionToolbar,
+  useSelectionToolbarControls,
+} from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import {
   convertCardBlockToInlineLink,
   copyOrCutPageBlock,
@@ -122,6 +129,8 @@ export default function PageBookmarkCard({
   const current = result?.url === url ? result : undefined;
   const image = model.props.image ?? current?.data?.image;
   const icon = model.props.icon ?? current?.data?.icon;
+  const rawIconUrl = icon ? buildImageProxyURL(icon, proxy) : null;
+  const iconUrl = hasFailedBookmarkIconUrl(rawIconUrl) ? null : rawIconUrl;
   const normalizedUrl = normalizeUrl(url);
 
   const toolbarState: EditorSelectionState = {
@@ -209,7 +218,10 @@ export default function PageBookmarkCard({
         label: t["com.myoxus.editor.toolbar.reload"](),
         icon: "ResetIcon",
         disabled: false,
-        run: () => setRefreshTick((n) => n + 1),
+        run: () => {
+          resetFailedBookmarkIconUrl(rawIconUrl);
+          setRefreshTick((n) => n + 1);
+        },
       },
       {
         id: "duplicate",
@@ -234,6 +246,12 @@ export default function PageBookmarkCard({
       },
     ] satisfies SelectionAction[],
   };
+  const toolbarControls = useSelectionToolbarControls(toolbarState, {
+    setAnchor,
+    setFloating,
+    activate: () => blockRef.current?.focus({ preventScroll: true }),
+    dismiss: () => setSelected(false),
+  });
 
   return (
     <div
@@ -293,7 +311,7 @@ export default function PageBookmarkCard({
           description:
             model.props.description ?? current?.data?.description ?? null,
           image: image ? buildImageProxyURL(image, proxy) : null,
-          icon: icon ? buildImageProxyURL(icon, proxy) : null,
+          icon: iconUrl,
           url,
           style:
             style === "vertical" || style === "cube" || style === "list"
@@ -318,16 +336,7 @@ export default function PageBookmarkCard({
       />
       {caption.field}
       {selected && !editing && !readonly ? (
-        <EditorSelectionToolbar
-          controls={{
-            getSnapshot: () => toolbarState,
-            subscribe: () => () => {},
-            setAnchor,
-            setFloating,
-            activate: () => blockRef.current?.focus({ preventScroll: true }),
-            dismiss: () => setSelected(false),
-          }}
-        />
+        <EditorSelectionToolbar controls={toolbarControls} />
       ) : null}
       {editing && !readonly ? (
         <EditorEmbedCardEdit

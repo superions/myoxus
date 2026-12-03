@@ -10,7 +10,7 @@ const smokePath = "build/scripts/server/smoke-api.sh";
 const devFullstackPath = "build/scripts/server/dev-fullstack.sh";
 const serviceNames = [
   "postgres",
-  "redis",
+  "valkey",
   "verapdf",
   "pdf-fonts-init",
   "api",

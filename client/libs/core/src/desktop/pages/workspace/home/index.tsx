@@ -15,6 +15,7 @@ import { GlobalState } from "@myoxus/core/modules/storage";
 import { WorkspaceHomeAssistance } from "./assistance";
 import {
   UserPreferencesService,
+  type WorkspaceDashboardFavoritesSort,
   WorkspaceServerService,
 } from "@myoxus/core/modules/server";
 import {
@@ -31,14 +32,19 @@ import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { UserFriendlyError } from "@myoxus/error";
 import { useI18n } from "@myoxus/i18n";
 import {
+  CloseIcon,
+  DatabaseTableViewIcon,
+  ImportIcon,
   ListChecksIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  TemplateIcon,
 } from "@myoxus/icons/react";
 import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import {
   Box,
   Button,
+  Card,
   Group,
   IconButton,
   Menu,
@@ -59,6 +65,7 @@ import {
   moveDashboardDashlet,
   resizeDashboardDashlet,
   resolveWorkspaceDashboardLayout,
+  setDashboardFavoritesSort,
   toWorkspaceDashboardLayout,
 } from "./dashboard-layout";
 import {
@@ -66,6 +73,7 @@ import {
   DashboardDocumentSection,
 } from "./document-sections";
 import { projectDashboardDocuments } from "./document-views";
+import { DashboardFavoritesSection } from "./favorites-section";
 import {
   DashboardNotificationIcon,
   DashboardNotificationSection,
@@ -75,6 +83,17 @@ import { DashboardTaskSection } from "./task-section";
 import { TodaySection } from "./today-section";
 
 const dashboardSavedNotificationId = "workspace-dashboard-layout-saved";
+const LOW_CONTENT_DOCUMENT_THRESHOLD = 2;
+
+function runHomeCommand(run: () => void | Promise<void>) {
+  try {
+    void Promise.resolve(run()).catch((error) => {
+      notify.error(UserFriendlyError.fromAny(error));
+    });
+  } catch (error) {
+    notify.error(UserFriendlyError.fromAny(error));
+  }
+}
 
 const WorkspaceHomeHeader = ({
   canCustomize,
@@ -82,7 +101,6 @@ const WorkspaceHomeHeader = ({
   editMode,
   onEdit,
   onFinish,
-  onOpenAll,
   onReset,
   onRetry,
   saveStatus,
@@ -92,7 +110,6 @@ const WorkspaceHomeHeader = ({
   editMode: boolean;
   onEdit: () => void;
   onFinish: () => void;
-  onOpenAll: () => void;
   onReset: () => void;
   onRetry: () => void;
   saveStatus: "error" | "offline" | "saving" | null;
@@ -100,16 +117,6 @@ const WorkspaceHomeHeader = ({
   const t = useI18n();
   useLiveData(MyoxusCommandRegistry.revision$);
   const commands = getCuratedCommands({ docMode: undefined });
-
-  const runCommand = useCallback((run: () => void | Promise<void>) => {
-    try {
-      void Promise.resolve(run()).catch((error) => {
-        notify.error(UserFriendlyError.fromAny(error));
-      });
-    } catch (error) {
-      notify.error(UserFriendlyError.fromAny(error));
-    }
-  }, []);
 
   return (
     <WorkbenchHeaderFrame
@@ -193,7 +200,7 @@ const WorkspaceHomeHeader = ({
                 <MenuItem
                   key={command.id}
                   prefixIcon={command.icon}
-                  onSelect={() => runCommand(command.run)}
+                  onSelect={() => runHomeCommand(command.run)}
                 >
                   {command.label.title}
                 </MenuItem>
@@ -204,53 +211,10 @@ const WorkspaceHomeHeader = ({
               </Button>
             </Menu>
           ) : null}
-          {!editMode ? (
-            <>
-              <Box visibleFrom="md">
-                {canCustomize ? (
-                  <Button variant="plain" onClick={onEdit}>
-                    {t["Customize"]()}
-                  </Button>
-                ) : null}
-              </Box>
-              <Box visibleFrom="md">
-                <Menu
-                  title={t["com.myoxus.database.field.options"]()}
-                  items={
-                    <MenuItem onSelect={onOpenAll}>
-                      {t["All content"]()}
-                    </MenuItem>
-                  }
-                >
-                  <IconButton
-                    aria-label={t["com.myoxus.database.field.options"]()}
-                    icon={<MoreHorizontalIcon />}
-                  />
-                </Menu>
-              </Box>
-              <Box hiddenFrom="md">
-                <Menu
-                  title={t["com.myoxus.database.field.options"]()}
-                  items={
-                    <>
-                      <MenuItem onSelect={onOpenAll}>
-                        {t["All content"]()}
-                      </MenuItem>
-                      {canCustomize ? (
-                        <MenuItem onSelect={onEdit}>
-                          {t["Customize"]()}
-                        </MenuItem>
-                      ) : null}
-                    </>
-                  }
-                >
-                  <IconButton
-                    aria-label={t["com.myoxus.database.field.options"]()}
-                    icon={<MoreHorizontalIcon />}
-                  />
-                </Menu>
-              </Box>
-            </>
+          {!editMode && canCustomize ? (
+            <Button variant="plain" onClick={onEdit}>
+              {t["Customize"]()}
+            </Button>
           ) : null}
         </Group>
       }
@@ -371,10 +335,31 @@ export const WorkspaceHomePage = () => {
   );
   const preferenceError = useLiveData(preferences.error$);
   const [editMode, setEditMode] = useState(false);
+  const [assistanceActive, setAssistanceActive] = useState(false);
   const [focusFirstDashletRevision, setFocusFirstDashletRevision] = useState(0);
   const [online, setOnline] = useState(
     () => globalThis.navigator?.onLine ?? true,
   );
+  useLiveData(MyoxusCommandRegistry.revision$);
+  const starterCommands = getCuratedCommands({ docMode: undefined });
+  const starterNewDoc = starterCommands.find(
+    (command) => command.id === "myoxus:new-page",
+  );
+  const starterNewDatabase = starterCommands.find(
+    (command) => command.id === "myoxus:new-database",
+  );
+  const starterImport = starterCommands.find(
+    (command) => command.id === "myoxus:import-workspace",
+  );
+  const starterDismissedKey = `workspace-home-starter-dismissed:${workspace.id}`;
+  const starterDismissed$ = useMemo(
+    () => LiveData.from(globalState.watch<boolean>(starterDismissedKey), false),
+    [globalState, starterDismissedKey],
+  );
+  const starterDismissed = Boolean(useLiveData(starterDismissed$));
+  const dismissStarter = useCallback(() => {
+    globalState.set(starterDismissedKey, true);
+  }, [globalState, starterDismissedKey]);
   const workspaceName = useLiveData(workspace.name$) || t["Untitled"]();
   const ordinaryDocuments$ = useMemo(
     () =>
@@ -423,6 +408,10 @@ export const WorkspaceHomePage = () => {
     () => projectDashboardDocuments(documents),
     [documents],
   );
+  const nonJournalDocumentCount = useMemo(
+    () => documents.filter((doc) => !doc.trash && !doc.journalDate).length,
+    [documents],
+  );
   const openAll = useCallback(
     () => workbench.open("/all", { at: "active" }),
     [workbench],
@@ -440,10 +429,25 @@ export const WorkspaceHomePage = () => {
     dashboardProjection.projected?.find(
       (layout) => layout.workspaceId === workspace.id,
     ) ?? null;
-  const resolvedLayout = useMemo(
-    () => resolveWorkspaceDashboardLayout(persistedLayout),
-    [persistedLayout],
+  const localFavoritesSortKey = `workspace-home-favorites-sort:${workspace.id}`;
+  const localFavoritesSort$ = useMemo(
+    () =>
+      LiveData.from(
+        globalState.watch<WorkspaceDashboardFavoritesSort>(
+          localFavoritesSortKey,
+        ),
+        undefined,
+      ),
+    [globalState, localFavoritesSortKey],
   );
+  const localFavoritesSort = useLiveData(localFavoritesSort$);
+  const resolvedLayout = useMemo(() => {
+    const resolved = resolveWorkspaceDashboardLayout(persistedLayout);
+    if (!serverBacked && localFavoritesSort) {
+      return setDashboardFavoritesSort(resolved, localFavoritesSort);
+    }
+    return resolved;
+  }, [localFavoritesSort, persistedLayout, serverBacked]);
   const [draftLayout, setDraftLayout] = useState(resolvedLayout);
 
   useEffect(() => {
@@ -504,6 +508,28 @@ export const WorkspaceHomePage = () => {
     },
     [draftLayout, persistLayout],
   );
+  const changeFavoritesSort = useCallback(
+    (sort: WorkspaceDashboardFavoritesSort) => {
+      const base = editMode ? draftLayout : resolvedLayout;
+      const next = setDashboardFavoritesSort(base, sort);
+      if (next === base) return;
+      setDraftLayout(next);
+      if (!serverBacked) {
+        globalState.set(localFavoritesSortKey, sort);
+        return;
+      }
+      void persistLayout(next);
+    },
+    [
+      draftLayout,
+      editMode,
+      globalState,
+      localFavoritesSortKey,
+      persistLayout,
+      resolvedLayout,
+      serverBacked,
+    ],
+  );
   const resetLayout = useCallback(async () => {
     const previous = preferences.getWorkspaceDashboardLayout(workspace.id);
     if (!previous) return;
@@ -529,6 +555,7 @@ export const WorkspaceHomePage = () => {
   const dashletLabels = {
     today: t["com.myoxus.today"](),
     tasks: t["com.myoxus.database.tasks.mine"](),
+    favorites: t["Favorites"](),
     "new-documents": t["com.myoxus.workspace-home.new-documents"](),
     reminders: t["com.myoxus.notification.filter.reminders"](),
     "recently-edited": t["com.myoxus.diagrams.catalog.recent"](),
@@ -542,6 +569,13 @@ export const WorkspaceHomePage = () => {
           ? "error"
           : "saving"
       : null;
+  const showStarterStrip =
+    !editMode &&
+    !documentsLoading &&
+    !documentError &&
+    !assistanceActive &&
+    !starterDismissed &&
+    nonJournalDocumentCount <= LOW_CONTENT_DOCUMENT_THRESHOLD;
   const visibleLayout = editMode ? draftLayout : resolvedLayout;
 
   return (
@@ -558,7 +592,6 @@ export const WorkspaceHomePage = () => {
             setEditMode(true);
           }}
           onFinish={() => setEditMode(false)}
-          onOpenAll={openAll}
           onReset={() => void resetLayout()}
           onRetry={() => void preferences.sync()}
           saveStatus={saveStatus}
@@ -575,7 +608,7 @@ export const WorkspaceHomePage = () => {
           <Stack gap="lg" w="100%">
             <Stack gap="xs">
               <MyoxusTitle order={1} typographySlot="page-title">
-                {t["com.myoxus.workspace-home.title"]()}
+                {workspaceName}
               </MyoxusTitle>
               <MyoxusText tone="secondary">
                 {t["com.myoxus.workspace-home.description"]({
@@ -588,12 +621,83 @@ export const WorkspaceHomePage = () => {
               workspaceId={workspace.id}
               local={workspace.flavour === "local"}
               state={globalState}
+              onActiveChange={setAssistanceActive}
               onNewTask={() => openTasks(undefined, undefined, true)}
               onOpenNotes={openAll}
               onOpenLibrary={() =>
                 workbench.open("/templates", { at: "active" })
               }
             />
+            {showStarterStrip ? (
+              <Card withBorder data-myoxus-ui-role="workspace-home-starter">
+                <Stack p="md">
+                  <Group
+                    align="flex-start"
+                    justify="space-between"
+                    wrap="nowrap"
+                  >
+                    <Box>
+                      <MyoxusTitle order={2} typographySlot="h4">
+                        {t["com.myoxus.workspace-home.starter.title"]({
+                          workspace: workspaceName,
+                        })}
+                      </MyoxusTitle>
+                      <MyoxusText
+                        mt="2xs"
+                        tone="secondary"
+                        typographySlot="body-small"
+                      >
+                        {t["com.myoxus.workspace-home.starter.description"]()}
+                      </MyoxusText>
+                    </Box>
+                    <IconButton
+                      aria-label={t["com.myoxus.common.dismiss"]()}
+                      icon={<CloseIcon />}
+                      onClick={dismissStarter}
+                      variant="plain"
+                    />
+                  </Group>
+                  <Group>
+                    {starterNewDoc ? (
+                      <Button
+                        onClick={() => runHomeCommand(starterNewDoc.run)}
+                        prefix={<PlusIcon />}
+                        variant="secondary"
+                      >
+                        {t["New Page"]()}
+                      </Button>
+                    ) : null}
+                    {serverBacked && starterNewDatabase ? (
+                      <Button
+                        onClick={() => runHomeCommand(starterNewDatabase.run)}
+                        prefix={<DatabaseTableViewIcon />}
+                        variant="secondary"
+                      >
+                        {t["com.myoxus.database.create.database"]()}
+                      </Button>
+                    ) : null}
+                    <Button
+                      onClick={() =>
+                        workbench.open("/templates", { at: "active" })
+                      }
+                      prefix={<TemplateIcon />}
+                      variant="secondary"
+                    >
+                      {t["com.myoxus.templates.library.title"]()}
+                    </Button>
+                    {starterImport ? (
+                      <Button
+                        onClick={() => runHomeCommand(starterImport.run)}
+                        prefix={<ImportIcon />}
+                        variant="secondary"
+                      >
+                        {t["com.myoxus.cmdk.import-workspace"]()}
+                      </Button>
+                    ) : null}
+                  </Group>
+                </Stack>
+              </Card>
+            ) : null}
             <DashboardGrid
               childrenById={{
                 today: <TodaySection />,
@@ -611,6 +715,14 @@ export const WorkspaceHomePage = () => {
                   />
                 ) : (
                   <DashboardSectionUnavailable kind="tasks" />
+                ),
+                favorites: (
+                  <DashboardFavoritesSection
+                    onSortChange={changeFavoritesSort}
+                    size={visibleLayout.dashletSizes.favorites}
+                    sort={visibleLayout.favoritesSort}
+                    workspaceName={workspaceName}
+                  />
                 ),
                 "new-documents": (
                   <DashboardDocumentSection

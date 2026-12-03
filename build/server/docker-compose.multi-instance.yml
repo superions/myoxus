@@ -9,7 +9,7 @@ x-api-common: &api-common
   depends_on:
     postgres-mi:
       condition: service_healthy
-    redis-mi:
+    valkey-mi:
       condition: service_healthy
   environment:
     RUN_MODE: development
@@ -22,7 +22,7 @@ x-api-common: &api-common
     MYOXUS__CRYPTO__PRIVATE_KEY_FILE: /run/secrets/crypto_private_key
     MYOXUS__SERVER__HOST: 0.0.0.0
     MYOXUS__SERVER__PORT: "3001"
-    MYOXUS__REDIS__URL: redis://redis-mi:6379
+    MYOXUS__REDIS__URL: redis://valkey-mi:6379
     MYOXUS__STORAGE__ROOT: /opt/myoxus/data/storage
     MYOXUS__LOGGING__LEVEL: info
     # A three-second lease keeps crash/expiry assertions bounded.
@@ -61,7 +61,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
     restart: "no"
 
-  redis-mi:
+  valkey-mi:
     image: valkey/valkey:9
     command: ["valkey-server", "--appendonly", "no", "--save", ""]
     healthcheck:

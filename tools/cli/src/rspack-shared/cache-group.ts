@@ -6,10 +6,14 @@ function testPackageName(regexp: RegExp): (module: any) => boolean {
 // https://hackernoon.com/the-100-correct-way-to-split-your-chunks-with-webpack-f8a9df5b7758
 export const productionCacheGroups = {
   i18n: {
-    test: /frontend[\\/]i18n[\\/]/,
+    test: /client[\\/]libs[\\/]i18n[\\/]/,
     name: (module: any) => {
-      const name = module.resource.match(/[\\/]([^\\/]+)\.json$/)?.[1];
-      if (name && name !== "en") {
+      const resource = module?.resource || module?.nameForCondition?.() || "";
+      const name =
+        typeof resource === "string"
+          ? resource.match(/[\\/]([^\\/]+)\.json$/)?.[1]
+          : undefined;
+      if (name && name !== "en" && name !== "i18n-completenesses") {
         return `i18n-langs.${name}`;
       }
 
@@ -57,12 +61,6 @@ export const productionCacheGroups = {
     priority: Number.MAX_SAFE_INTEGER,
     chunks: "async" as const,
   },
-  virgultum: {
-    name: `npm-virgultum`,
-    test: testPackageName(/[\\/]node_modules[\\/](@virgultum)[\\/]/),
-    priority: 200,
-    enforce: true,
-  },
   react: {
     name: `npm-react`,
     test: testPackageName(
@@ -71,27 +69,9 @@ export const productionCacheGroups = {
     priority: 200,
     enforce: true,
   },
-  jotai: {
-    name: `npm-jotai`,
-    test: testPackageName(/[\\/]node_modules[\\/](jotai)[\\/]/),
-    priority: 200,
-    enforce: true,
-  },
   rxjs: {
     name: `npm-rxjs`,
     test: testPackageName(/[\\/]node_modules[\\/]rxjs[\\/]/),
-    priority: 200,
-    enforce: true,
-  },
-  lodash: {
-    name: `npm-lodash`,
-    test: testPackageName(/[\\/]node_modules[\\/]lodash[\\/]/),
-    priority: 200,
-    enforce: true,
-  },
-  emotion: {
-    name: `npm-emotion`,
-    test: testPackageName(/[\\/]node_modules[\\/](@emotion)[\\/]/),
     priority: 200,
     enforce: true,
   },
@@ -116,7 +96,7 @@ export const productionCacheGroups = {
         !/[\\/]node_modules[\\/]@xyflow[\\/]/.test(resource)
       );
     },
-    chunks: "all" as const,
+    chunks: "initial" as const,
     minSize: 1,
     minChunks: 1,
     reuseExistingChunk: true,

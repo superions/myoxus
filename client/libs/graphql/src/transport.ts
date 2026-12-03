@@ -6,28 +6,25 @@ import { GraphQLError } from "@myoxus/error";
 import type { ExecutionResult } from "graphql";
 
 import type { GraphQLQuery } from "./graphql";
-import type { Mutations, Queries } from "./operations";
 
 export type NotArray<T> = T extends Array<unknown> ? never : T;
 
 export type FetchInit = RequestInit & { timeout?: number };
 
 export type _QueryVariables<Q extends GraphQLQuery> =
-  Q["id"] extends Queries["name"]
-    ? Extract<Queries, { name: Q["id"] }>["variables"]
-    : Q["id"] extends Mutations["name"]
-      ? Extract<Mutations, { name: Q["id"] }>["variables"]
-      : undefined;
+  Q extends GraphQLQuery<any, infer V>
+    ? [unknown] extends [V]
+      ? undefined
+      : V
+    : undefined;
 
 export type QueryVariables<Q extends GraphQLQuery> =
   _QueryVariables<Q> extends never | Record<string, never>
     ? never
     : _QueryVariables<Q>;
 
-export type QueryResponse<Q extends GraphQLQuery> = Extract<
-  Queries | Mutations,
-  { name: Q["id"] }
->["response"];
+export type QueryResponse<Q extends GraphQLQuery> =
+  Q extends GraphQLQuery<infer R, any> ? R : never;
 
 type NullableKeys<T> = {
   [K in keyof T]: null extends T[K] ? K : never;

@@ -71,7 +71,6 @@ function runSmoothTransition(step: () => void) {
   if (document.startViewTransition) {
     document.startViewTransition(() => {
       step();
-      return new Promise((resolve) => setTimeout(resolve, 150));
     });
     return;
   }

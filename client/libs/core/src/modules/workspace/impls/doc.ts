@@ -1,4 +1,3 @@
-import { getStoreManager } from "@myoxus/core/editor/manager/store";
 import {
   AwarenessStore,
   type Doc,
@@ -10,6 +9,7 @@ import {
 import { Awareness } from "y-protocols/awareness.js";
 import * as Y from "yjs";
 
+import { resolveDefaultStoreExtensions } from "./store-extensions";
 import type { WorkspaceImpl } from "./workspace";
 
 type DocOptions = {
@@ -163,10 +163,9 @@ export class DocImpl implements Doc {
     extensions,
     id,
   }: GetStoreOptions = {}) {
-    const storeExtensions = getStoreManager()
-      .config.init()
-      .featureFlag(this.workspace.featureFlagService)
-      .value.get("store");
+    const storeExtensions = resolveDefaultStoreExtensions(
+      this.workspace.featureFlagService,
+    );
     const exts = storeExtensions
       .concat(extensions ?? [])
       .concat(this.storeExtensions);

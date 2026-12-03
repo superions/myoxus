@@ -29,6 +29,7 @@
     "target",
     "test-results",
     "**/dist",
+    "**/.tsbuild",
     "**/lib",
     "**/storybook-static",
     "**/web-static",

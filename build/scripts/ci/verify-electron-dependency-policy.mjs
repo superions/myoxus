@@ -60,8 +60,6 @@ const prohibitedDirectDependencies = new Set([
 const exactRootResolutions = new Map([
   ["dompurify@npm:^3.3.3", "npm:3.5.0"],
   ["js-yaml@npm:^4.1.0", "npm:4.3.2"],
-  ["js-yaml@npm:^4.2.0", "npm:4.3.2"],
-  ["nanoid@npm:^3.3.16", "npm:3.3.18"],
   ["vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0", "npm:8.4.0"],
 ]);
 const prohibitedPolicyKeys = new Set([

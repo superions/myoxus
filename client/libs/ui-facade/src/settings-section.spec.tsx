@@ -12,14 +12,14 @@ import {
   SettingsSection,
   SettingsSidebarTitle,
 } from "./index";
-import { MyoxusSettingsMantineProvider } from "./provider";
+import { MyoxusUIProvider } from "./provider";
 
 describe("SettingsSection", () => {
   afterEach(() => cleanup());
 
   test("uses the shared native Card and Stack hierarchy for a titled section", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsSection
           title="Sharing defaults"
           description="Control how this workspace is shared."
@@ -28,7 +28,7 @@ describe("SettingsSection", () => {
         >
           Settings content
         </SettingsSection>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     const section = screen.getByTestId("sharing-section");
@@ -51,7 +51,7 @@ describe("SettingsSection", () => {
 
   test("keeps danger border semantics and makes disabled sections inert", () => {
     render(
-      <MyoxusSettingsMantineProvider>
+      <MyoxusUIProvider>
         <SettingsSection
           danger
           testId="danger-section"
@@ -68,7 +68,7 @@ describe("SettingsSection", () => {
         >
           Disabled content
         </SettingsSection>
-      </MyoxusSettingsMantineProvider>,
+      </MyoxusUIProvider>,
     );
 
     const danger = screen.getByTestId("danger-section");

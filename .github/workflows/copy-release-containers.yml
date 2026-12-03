@@ -53,7 +53,7 @@ concurrency:
 
 jobs:
   copy:
-    if: github.repository == 'superions/myoxus' && github.ref == 'refs/heads/main' && github.actor == 'superions'
+    if: github.repository == 'superions/myoxus' && github.ref == 'refs/heads/main' && (github.actor == 'superions' || (vars.MYOXUS_RELEASE_BOT_ACTOR != '' && github.actor == vars.MYOXUS_RELEASE_BOT_ACTOR))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:

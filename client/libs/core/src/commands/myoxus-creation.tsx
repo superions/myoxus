@@ -49,7 +49,7 @@ export function registerMyoxusCreationCommands({
     registerMyoxusCommand({
       id: "myoxus:new-page",
       category: "myoxus:creation",
-      label: t["com.myoxus.cmdk.new-page"](),
+      label: t["New Page"](),
       icon: <PlusIcon />,
       preconditionStrategy: () => canCreateDocument,
       keyBinding: BUILD_CONFIG.isElectron

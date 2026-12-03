@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { showAILoginRequiredAtom } from "@myoxus/core/components/myoxus/auth/ai-login-required";
+import { showAILoginRequired$ } from "@myoxus/core/components/myoxus/auth/ai-login-required";
 import type { AIToolsConfig } from "@myoxus/core/modules/ai-button";
 import { downloadBlob } from "@myoxus/core/utils/resource";
 import { UserFriendlyError } from "@myoxus/error";
@@ -40,7 +40,6 @@ import {
   retryContextFileMutation,
   updateCopilotSessionMutation,
 } from "@myoxus/graphql";
-import { getCurrentStore } from "@myoxus/infra";
 import type { EditorHost } from "@virgultum/editor/std";
 
 import type { CopilotGeneratedFile } from "../conversation/types";
@@ -103,7 +102,7 @@ export function mapCopilotError(raw: unknown): AIError {
 export function handleCopilotError(raw: unknown): AIError {
   const err = mapCopilotError(raw);
   if (err instanceof UnauthorizedError) {
-    getCurrentStore().set(showAILoginRequiredAtom, true);
+    showAILoginRequired$.next(true);
   }
   return err;
 }

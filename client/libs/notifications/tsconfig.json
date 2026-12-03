@@ -3,9 +3,9 @@
   "compilerOptions": {
     "rootDir": "./src",
     "composite": true,
-    "outDir": "./dist",
-    "declarationDir": "./dist",
-    "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo"
+    "outDir": "./.tsbuild",
+    "declarationDir": "./.tsbuild",
+    "tsBuildInfoFile": "./.tsbuild/tsconfig.tsbuildinfo"
   },
   "include": ["./src"],
   "references": []

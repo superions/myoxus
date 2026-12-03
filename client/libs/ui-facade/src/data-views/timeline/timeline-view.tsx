@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import "./timeline.css";
+
 import { TimeTimeline } from "./time-timeline";
 import { OrdinalTimeline } from "./ordinal-timeline";
 import type { ReactNode } from "react";

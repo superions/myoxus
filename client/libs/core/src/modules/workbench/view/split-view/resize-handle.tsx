@@ -1,12 +1,11 @@
 import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
 import { useLiveData, useService } from "@myoxus/infra";
 import { SplitViewResizeHandle, useDropTarget } from "@myoxus/ui-facade";
-import { useAtomValue } from "jotai";
 import { type HTMLAttributes, useCallback } from "react";
 
 import type { View } from "../../entities/view";
 import { WorkbenchService } from "../../services/workbench";
-import { draggingOverResizeHandleAtom } from "./state";
+import { useSplitViewState } from "./state";
 import { allowedSplitViewEntityTypes } from "./types";
 
 interface ResizeHandleProps extends HTMLAttributes<HTMLDivElement> {
@@ -28,7 +27,8 @@ export const ResizeHandle = ({
   const workbench = useService(WorkbenchService).workbench;
   const views = useLiveData(workbench.views$);
 
-  const draggingOverHandle = useAtomValue(draggingOverResizeHandleAtom);
+  const { draggingOverResizeHandle$ } = useSplitViewState();
+  const draggingOverHandle = useLiveData(draggingOverResizeHandle$);
 
   const draggingOver =
     draggingOverHandle?.edge === edge && draggingOverHandle.viewId === view.id;

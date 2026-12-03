@@ -14,7 +14,8 @@ use uuid::Uuid;
 use myoxus_application::auth::{
   AssistanceMode, AssistanceSource, AuthUser, AuthUserProjection, EffectiveAssistance, EffectiveUserPreferences,
   UserPreferences, WorkbenchToolId, WorkbenchToolLayout, WorkbenchViewFamily, WorkspaceDashboardDashletId,
-  WorkspaceDashboardDashletSize, WorkspaceDashboardDashletSizeOverride, WorkspaceDashboardLayout,
+  WorkspaceDashboardDashletSize, WorkspaceDashboardDashletSizeOverride, WorkspaceDashboardFavoritesSort,
+  WorkspaceDashboardLayout,
 };
 use myoxus_contracts::client_update::{
   ClientUpdateCompletion, ClientUpdateCompletionAction, ClientUpdateControlV1, ClientUpdatePhase,
@@ -820,6 +821,7 @@ fn map_workbench_tool_layouts(values: Vec<WorkbenchToolLayout>) -> Vec<Workbench
 pub enum WorkspaceDashboardDashletIdType {
   Today,
   Tasks,
+  Favorites,
   NewDocuments,
   Reminders,
   RecentlyEdited,
@@ -831,6 +833,7 @@ impl From<WorkspaceDashboardDashletId> for WorkspaceDashboardDashletIdType {
     match value {
       WorkspaceDashboardDashletId::Today => Self::Today,
       WorkspaceDashboardDashletId::Tasks => Self::Tasks,
+      WorkspaceDashboardDashletId::Favorites => Self::Favorites,
       WorkspaceDashboardDashletId::NewDocuments => Self::NewDocuments,
       WorkspaceDashboardDashletId::Reminders => Self::Reminders,
       WorkspaceDashboardDashletId::RecentlyEdited => Self::RecentlyEdited,
@@ -844,10 +847,42 @@ impl From<WorkspaceDashboardDashletIdType> for WorkspaceDashboardDashletId {
     match value {
       WorkspaceDashboardDashletIdType::Today => Self::Today,
       WorkspaceDashboardDashletIdType::Tasks => Self::Tasks,
+      WorkspaceDashboardDashletIdType::Favorites => Self::Favorites,
       WorkspaceDashboardDashletIdType::NewDocuments => Self::NewDocuments,
       WorkspaceDashboardDashletIdType::Reminders => Self::Reminders,
       WorkspaceDashboardDashletIdType::RecentlyEdited => Self::RecentlyEdited,
       WorkspaceDashboardDashletIdType::Activity => Self::Activity,
+    }
+  }
+}
+
+#[derive(Debug, Enum, Copy, Clone, Eq, PartialEq)]
+#[graphql(name = "WorkspaceDashboardFavoritesSort", rename_items = "PascalCase")]
+pub enum WorkspaceDashboardFavoritesSortType {
+  TitleAsc,
+  TitleDesc,
+  Newest,
+  Oldest,
+}
+
+impl From<WorkspaceDashboardFavoritesSort> for WorkspaceDashboardFavoritesSortType {
+  fn from(value: WorkspaceDashboardFavoritesSort) -> Self {
+    match value {
+      WorkspaceDashboardFavoritesSort::TitleAsc => Self::TitleAsc,
+      WorkspaceDashboardFavoritesSort::TitleDesc => Self::TitleDesc,
+      WorkspaceDashboardFavoritesSort::Newest => Self::Newest,
+      WorkspaceDashboardFavoritesSort::Oldest => Self::Oldest,
+    }
+  }
+}
+
+impl From<WorkspaceDashboardFavoritesSortType> for WorkspaceDashboardFavoritesSort {
+  fn from(value: WorkspaceDashboardFavoritesSortType) -> Self {
+    match value {
+      WorkspaceDashboardFavoritesSortType::TitleAsc => Self::TitleAsc,
+      WorkspaceDashboardFavoritesSortType::TitleDesc => Self::TitleDesc,
+      WorkspaceDashboardFavoritesSortType::Newest => Self::Newest,
+      WorkspaceDashboardFavoritesSortType::Oldest => Self::Oldest,
     }
   }
 }
@@ -900,6 +935,7 @@ pub struct WorkspaceDashboardLayoutType {
   pub workspace_id: ID,
   pub ordered_dashlet_ids: Vec<WorkspaceDashboardDashletIdType>,
   pub dashlet_sizes: Vec<WorkspaceDashboardDashletSizeOverrideType>,
+  pub favorites_sort: Option<WorkspaceDashboardFavoritesSortType>,
 }
 
 impl From<WorkspaceDashboardLayout> for WorkspaceDashboardLayoutType {
@@ -908,6 +944,7 @@ impl From<WorkspaceDashboardLayout> for WorkspaceDashboardLayoutType {
       workspace_id: value.workspace_id.to_string().into(),
       ordered_dashlet_ids: value.ordered_dashlet_ids.into_iter().map(Into::into).collect(),
       dashlet_sizes: value.dashlet_sizes.into_iter().map(Into::into).collect(),
+      favorites_sort: value.favorites_sort.map(Into::into),
     }
   }
 }
@@ -923,6 +960,7 @@ pub struct WorkspaceDashboardLayoutInput {
   pub workspace_id: ID,
   pub ordered_dashlet_ids: Vec<WorkspaceDashboardDashletIdType>,
   pub dashlet_sizes: Vec<WorkspaceDashboardDashletSizeOverrideInput>,
+  pub favorites_sort: Option<WorkspaceDashboardFavoritesSortType>,
 }
 
 fn map_workspace_dashboard_layouts(values: Vec<WorkspaceDashboardLayout>) -> Vec<WorkspaceDashboardLayoutType> {

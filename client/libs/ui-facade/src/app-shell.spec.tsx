@@ -13,8 +13,6 @@ import {
   AppContainerRoot,
   AppMainRegion,
   Splitter,
-  ShellDesktopViewportSlot,
-  ShellMobileViewportSlot,
 } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
@@ -22,23 +20,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-
-function installMatchMedia(matches: boolean) {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  });
-}
 
 describe("app shell facade primitives", () => {
   test("render application shell roles and state attributes", () => {
@@ -92,39 +73,6 @@ describe("app shell facade primitives", () => {
     expect(main.getAttribute("data-is-desktop")).toBe("true");
     expect(main.getAttribute("data-side-bar-open")).toBe("true");
     expect(main.style.overflow).toBe("clip");
-  });
-
-  test("renders shell viewport slots through the facade breakpoint boundary", () => {
-    installMatchMedia(true);
-
-    const { rerender } = render(
-      <MyoxusUIProvider>
-        <ShellMobileViewportSlot>
-          <span>Mobile slot</span>
-        </ShellMobileViewportSlot>
-        <ShellDesktopViewportSlot>
-          <span>Desktop slot</span>
-        </ShellDesktopViewportSlot>
-      </MyoxusUIProvider>,
-    );
-
-    expect(screen.getByText("Mobile slot")).not.toBeNull();
-    expect(screen.queryByText("Desktop slot")).toBeNull();
-
-    installMatchMedia(false);
-    rerender(
-      <MyoxusUIProvider>
-        <ShellMobileViewportSlot>
-          <span>Mobile slot</span>
-        </ShellMobileViewportSlot>
-        <ShellDesktopViewportSlot>
-          <span>Desktop slot</span>
-        </ShellDesktopViewportSlot>
-      </MyoxusUIProvider>,
-    );
-
-    expect(screen.queryByText("Mobile slot")).toBeNull();
-    expect(screen.getByText("Desktop slot")).not.toBeNull();
   });
 
   test("resizes shell panes by keyboard without unmounting their content", () => {

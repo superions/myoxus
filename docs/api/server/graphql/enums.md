@@ -2591,6 +2591,7 @@ Product origin, without exposing accepted workflow inputs or private fingerprint
 | Value | Description |
 | --- | --- |
 | `Activity` |  |
+| `Favorites` |  |
 | `NewDocuments` |  |
 | `RecentlyEdited` |  |
 | `Reminders` |  |
@@ -2605,6 +2606,16 @@ Product origin, without exposing accepted workflow inputs or private fingerprint
 | `Compact` |  |
 | `Standard` |  |
 | `Wide` |  |
+
+## WorkspaceDashboardFavoritesSort
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Newest` |  |
+| `Oldest` |  |
+| `TitleAsc` |  |
+| `TitleDesc` |  |
 
 ## WorkspaceHistorySettingSourceType
 

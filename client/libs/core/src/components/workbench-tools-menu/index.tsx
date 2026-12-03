@@ -5,6 +5,7 @@ import { ViewService } from "@myoxus/core/modules/workbench/services/view";
 import { WorkbenchService } from "@myoxus/core/modules/workbench/services/workbench";
 import { useEnableAI } from "@myoxus/core/components/hooks/myoxus/use-enable-ai";
 import { useI18n } from "@myoxus/i18n";
+import { RightSidebarIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
   HeaderMenuButton,
@@ -37,6 +38,9 @@ function WorkbenchToolsMenuSubContent({
 
   return (
     <MenuSub
+      triggerOptions={{
+        prefix: <RightSidebarIcon />,
+      }}
       items={
         <>
           {contextSurfaces.map((surface) => {

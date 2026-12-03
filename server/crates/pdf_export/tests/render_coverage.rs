@@ -110,8 +110,8 @@ fn pdf_page_orientation_and_global_typography_scales_reach_typst_source() {
 
   assert!(generated.source.contains("#let paper = \"a3\""));
   assert!(generated.source.contains("#let page-flipped = true"));
-  assert!(generated.source.contains("#let heading-size = 22.8pt"));
-  assert!(generated.source.contains("#let body-size = 11.55pt"));
+  assert!(generated.source.contains("#let heading-size = 23pt"));
+  assert!(generated.source.contains("#let body-size = 12pt"));
   assert!(generated.source.contains("#align(left, block(width: 100%)"));
 }
 

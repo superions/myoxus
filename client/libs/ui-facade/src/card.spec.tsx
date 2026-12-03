@@ -27,6 +27,8 @@ import {
   DocumentTitleRow,
   EditorOutlineFloatingFrame,
   EmptyStateTitle,
+  ExceptionBoundaryCopy,
+  ExceptionBoundaryIllustration,
   FilterBar,
   FilterBarSpacer,
   FilterChip,
@@ -37,9 +39,6 @@ import {
   FloatingActionDock,
   FloatingActionTrigger,
   Group,
-  HorizontalPanelRail,
-  HorizontalPanelRailAction,
-  HorizontalPanelRailItem,
   JournalDocumentDayTag,
   Menu,
   MenuItem,
@@ -173,6 +172,7 @@ describe("Reference card templates", () => {
       <MyoxusUIProvider>
         <ReferenceCard
           size="preview"
+          orientation="vertical"
           title={title}
           image={image}
           imageFallback={<span>Preview unavailable</span>}
@@ -182,6 +182,11 @@ describe("Reference card templates", () => {
     const view = render(content("https://example.test/first.png", "Initial"));
     const image = view.container.querySelector("img");
     expect(image).not.toBeNull();
+    expect(
+      view.container
+        .querySelector('[data-slot="media-frame"]')
+        ?.getAttribute("data-with-border"),
+    ).toBe("true");
     fireEvent.error(image!);
     expect(screen.getByText("Preview unavailable").textContent).toBe(
       "Preview unavailable",
@@ -195,6 +200,67 @@ describe("Reference card templates", () => {
     expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
       "https://example.test/second.png",
     );
+  });
+
+  test("omits the empty media column for non-contained horizontal preview cards when image is null or fails", () => {
+    const content = (image: string | null, title: string) => (
+      <MyoxusUIProvider>
+        <ReferenceCard
+          size="preview"
+          orientation="horizontal"
+          title={title}
+          icon={<span data-testid="card-icon">Icon</span>}
+          image={image}
+          imageFallback={<span>Preview unavailable</span>}
+        />
+      </MyoxusUIProvider>
+    );
+    const view = render(content(null, "Text only"));
+    expect(screen.getByTestId("card-icon").textContent).toBe("Icon");
+    expect(
+      view.container.querySelector('[data-slot="media-frame"]'),
+    ).toBeNull();
+    expect(screen.queryByText("Preview unavailable")).toBeNull();
+
+    view.rerender(content("https://example.test/broken.png", "With image"));
+    const image = view.container.querySelector("img");
+    expect(image).not.toBeNull();
+    expect(
+      view.container.querySelector('[data-slot="media-frame"]'),
+    ).not.toBeNull();
+    fireEvent.error(image!);
+    expect(
+      view.container.querySelector('[data-slot="media-frame"]'),
+    ).toBeNull();
+    expect(screen.queryByText("Preview unavailable")).toBeNull();
+
+    view.rerender(content("https://example.test/recovered.png", "Recovered"));
+    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.test/recovered.png",
+    );
+  });
+
+  test("sizes ExceptionBoundaryIllustration to a container width and centers copy", () => {
+    const view = render(
+      <MyoxusUIProvider>
+        <ExceptionBoundaryIllustration
+          alt="Error illustration"
+          lightSrc="https://example.test/error.svg"
+        />
+        <ExceptionBoundaryCopy data-testid="error-copy">
+          <span>Something went wrong</span>
+        </ExceptionBoundaryCopy>
+      </MyoxusUIProvider>,
+    );
+    const img = screen.getByAltText("Error illustration");
+    const wrapperStyle = img.parentElement?.getAttribute("style") ?? "";
+    expect(wrapperStyle).toContain("15rem");
+    expect(wrapperStyle).not.toContain("var(--mantine-spacing-sm)");
+    const copyStyle =
+      screen.getByTestId("error-copy").getAttribute("style") ?? "";
+    expect(copyStyle).toContain("text-align: center");
+    expect(copyStyle).toContain("36rem");
+    expect(view.container.querySelector("img")).toBe(img);
   });
 
   test("keeps mounted preview content stable across metadata and selection updates", () => {
@@ -371,27 +437,6 @@ describe("Surface list facade primitive", () => {
       "badge:neutral",
     );
     expect(screen.getByTestId("selection").dataset.active).toBe("true");
-  });
-
-  test("keeps horizontal work panels readable inside a scrolling Mantine rail", () => {
-    render(
-      <MyoxusUIProvider>
-        <HorizontalPanelRail data-testid="rail">
-          <HorizontalPanelRailItem data-testid="panel">
-            Panel
-          </HorizontalPanelRailItem>
-          <HorizontalPanelRailAction data-testid="action">
-            Action
-          </HorizontalPanelRailAction>
-        </HorizontalPanelRail>
-      </MyoxusUIProvider>,
-    );
-
-    expect(screen.getByTestId("rail").dataset.myoxusUiRole).toBe(
-      "horizontal-panel-rail",
-    );
-    expect(screen.getByTestId("panel").style.flex).toBe("0 0 auto");
-    expect(screen.getByTestId("action").style.flex).toBe("0 0 auto");
   });
 });
 
@@ -943,11 +988,11 @@ describe("Surface chrome facade primitives", () => {
 
     const toolbar = screen.getByTestId("list-toolbar");
     expect(toolbar.dataset.myoxusUiRole).toBe("list-view-toolbar");
-    expect(screen.getByText("Search slot")).toBeTruthy();
-    expect(screen.getByText("Scope slot")).toBeTruthy();
-    expect(screen.getByText("Filters slot")).toBeTruthy();
-    expect(screen.getByText("Sort slot")).toBeTruthy();
-    expect(screen.getByText("12 items")).toBeTruthy();
+    expect(toolbar.contains(screen.getByText("Search slot"))).toBe(true);
+    expect(toolbar.contains(screen.getByText("Scope slot"))).toBe(true);
+    expect(toolbar.contains(screen.getByText("Filters slot"))).toBe(true);
+    expect(toolbar.contains(screen.getByText("Sort slot"))).toBe(true);
+    expect(toolbar.contains(screen.getByText("12 items"))).toBe(true);
     expect(
       toolbar.querySelector(
         '[data-myoxus-ui-role="list-view-toolbar-active-filters"]',
@@ -968,7 +1013,7 @@ describe("Surface chrome facade primitives", () => {
       '[data-myoxus-ui-role="list-view-toolbar-active-filters"]',
     );
     expect(activeRow).not.toBeNull();
-    expect(screen.getByText("Tag: Release")).toBeTruthy();
+    expect(activeRow?.contains(screen.getByText("Tag: Release"))).toBe(true);
 
     rerender(
       <MyoxusUIProvider>

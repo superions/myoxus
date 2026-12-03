@@ -332,7 +332,7 @@ function HeaderChips({ model }: { model: DocumentMetadataModel }) {
   const warningLabel = t["com.myoxus.document-metadata.validation.warnings"]();
 
   return (
-    <BadgeList data-testid="document-metadata-header" justify="center">
+    <BadgeList data-testid="document-metadata-header" justify="flex-start">
       {headerKeys.map((key) => {
         const label = localizedLabel(t, definitions, key);
         const value =
@@ -465,7 +465,7 @@ function ResolvedTagChips({
     <BadgeList
       data-myoxus-ui-role="document-metadata-tag-list"
       data-testid="document-metadata-tags"
-      justify="center"
+      justify="flex-start"
     >
       {tags.map((tag) => (
         <TagChip key={tag.id} label={label} tag={tag} />
@@ -1457,15 +1457,21 @@ function DocumentMetadataProviderView({
   );
 }
 
-export function DocumentMetadataSummary() {
+export function DocumentMetadataSummary({
+  contained = false,
+}: {
+  contained?: boolean;
+} = {}) {
   const { model } = useDocumentMetadataContext();
 
   return (
     <Box component="section" data-testid="document-metadata-summary">
       <Stack
-        maw="var(--myoxus-editor-width)"
-        mx="auto"
-        px="var(--myoxus-editor-content-padding-inline)"
+        maw={contained ? undefined : "var(--myoxus-editor-width)"}
+        mx={contained ? undefined : "auto"}
+        px={
+          contained ? undefined : "var(--myoxus-editor-content-padding-inline)"
+        }
         w="100%"
       >
         {model ? <HeaderChips model={model} /> : null}
