@@ -57,11 +57,13 @@ if [ ! -f "$report" ]; then
   # Values are produced by the existing helper and validated again by publish.
   source "$candidate/candidate-identities.txt"
   if [ "$(git ls-remote https://github.com/superions/myoxus.git refs/heads/main | cut -f1)" != "$candidate_commit" ]; then
-    build/scripts/release/publish-github-mirror.sh publish --workdir "$candidate" \
-    --expected-source "$source_revision" --expected-parent "$public_parent" \
-    --expected-commit "$candidate_commit" --expected-tree "$candidate_tree" \
-    --expected-archive-sha256 "$archive_sha256" --expected-manifest-sha256 "$manifest_sha256" \
-    --expected-settings-sha256 "$settings_sha256"
+    # Automated release workflows keep repository administration settings owned
+    # by the manual publisher so CI credentials never require administration:write.
+    build/scripts/release/publish-github-mirror.sh publish --source-only --workdir "$candidate" \
+      --expected-source "$source_revision" --expected-parent "$public_parent" \
+      --expected-commit "$candidate_commit" --expected-tree "$candidate_tree" \
+      --expected-archive-sha256 "$archive_sha256" --expected-manifest-sha256 "$manifest_sha256" \
+      --expected-settings-sha256 "$settings_sha256"
   fi
   printf '%s %s\n' "$revision" "$candidate_commit" >"$candidate/rolling-source"
   mv "$candidate/rolling-source" "$root/rolling-source"
