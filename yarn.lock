@@ -1760,7 +1760,7 @@ __metadata:
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
     react-is: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.5"
     swr: "npm:^2.5.1"
     vitest: "npm:5.1.2"
     zod: "npm:4.6.7"
@@ -1797,7 +1797,7 @@ __metadata:
     idb: "npm:^8.0.0"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.5"
     typescript: "npm:7.0.2"
   languageName: unknown
   linkType: soft
@@ -1900,7 +1900,7 @@ __metadata:
     react-dom: "npm:19.3.1"
     react-error-boundary: "npm:^6.1.6"
     react-is: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.5"
     react-virtuoso: "npm:4.18.24"
     rxjs: "npm:^7.8.2"
     semver: "npm:^7.7.3"
@@ -1957,7 +1957,7 @@ __metadata:
     "@virgultum/editor": "workspace:*"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.5"
     typescript: "npm:7.0.2"
     uuid: "npm:13.0.1"
   languageName: unknown
@@ -2130,7 +2130,7 @@ __metadata:
     idb: "npm:^8.0.0"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.5"
     typescript: "npm:7.0.2"
     yjs: "patch:yjs@npm%3A13.6.33#~/.yarn/patches/yjs-npm-13.6.33-uint53.patch"
   languageName: unknown
@@ -2183,7 +2183,7 @@ __metadata:
     cross-env: "npm:^10.1.0"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.5"
     typescript: "npm:7.0.2"
   languageName: unknown
   linkType: soft
@@ -2312,7 +2312,7 @@ __metadata:
     nanoid: "npm:6.0.1"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.5"
     vitest: "npm:5.1.2"
   peerDependencies:
     react: ^19.2.1
@@ -2376,7 +2376,7 @@ __metadata:
     cross-env: "npm:^10.1.0"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
-    react-router: "npm:7.18.4"
+    react-router: "npm:7.18.5"
     typescript: "npm:7.0.2"
   languageName: unknown
   linkType: soft
@@ -6156,13 +6156,13 @@ __metadata:
   linkType: hard
 
 "cross-spawn@npm:^7.0.1, cross-spawn@npm:^7.0.3, cross-spawn@npm:^7.0.6":
-  version: 7.0.6
-  resolution: "cross-spawn@npm:7.0.6"
+  version: 7.1.2
+  resolution: "cross-spawn@npm:7.1.2"
   dependencies:
     path-key: "npm:^3.1.0"
     shebang-command: "npm:^2.0.0"
     which: "npm:^2.0.1"
-  checksum: 10/0d52657d7ae36eb130999dffff1168ec348687b48dd38e2ff59992ed916c88d328cf1d07ff4a4a10bc78de5e1c23f04b306d569e42f7a2293915c081e4dfee86
+  checksum: 10/04a29c96a6d2323485bc227bce1449be989bc574d53574f6edf49996b06d701c89aee8ddff58190aea30c127368e70cad11a0f1ee24f71a9debe243a354c0341
   languageName: node
   linkType: hard
 
@@ -9336,9 +9336,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-router@npm:7.18.4":
-  version: 7.18.4
-  resolution: "react-router@npm:7.18.4"
+"react-router@npm:7.18.5":
+  version: 7.18.5
+  resolution: "react-router@npm:7.18.5"
   dependencies:
     cookie: "npm:^1.0.1"
     set-cookie-parser: "npm:^2.6.0"
@@ -9348,7 +9348,7 @@ __metadata:
   peerDependenciesMeta:
     react-dom:
       optional: true
-  checksum: 10/2c4c6e23a38fe5994b126d55590f6dbfe810d47939b765cd7af97b4b26a16c3dab20c1b048811e05dc74bc93787a3d0c3fc5f29df19fd0732059cccc6bf7180a
+  checksum: 10/e95a532085bfcf6820cc85255343c7fbba75682ac50d3c8e1e4bc1254f30b1e6e1216b61254cc44d78361a9d87cf1d745f833db88a8aae39d4809c954bb85d5a
   languageName: node
   linkType: hard
 
