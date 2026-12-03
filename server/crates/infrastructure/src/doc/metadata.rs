@@ -1121,14 +1121,23 @@ impl DocMetadataStore for SqlxDocStore {
     Ok(row.map(|row| self.map_doc_row(row)))
   }
 
-  /// Soft-delete a document by setting `deleted_at`.
+  /// Soft-delete a document by setting `deleted_at` and recording a durable
+  /// `doc_updated` outbox event so the search index removes any stale entry.
   #[instrument(skip(self))]
   async fn soft_delete_doc(&self, doc_id: Uuid) -> AuthResult<()> {
-    sqlx::query("UPDATE docs SET deleted_at = now() WHERE id = $1")
-      .bind(doc_id)
-      .execute(&self.pool)
-      .await
-      .map_err(Self::map_db_err)?;
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    let workspace_id: Option<Uuid> = sqlx::query_scalar(
+      "UPDATE docs SET deleted_at = now() WHERE id = $1 RETURNING workspace_id",
+    )
+    .bind(doc_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?
+    .flatten();
+    if let Some(workspace_id) = workspace_id {
+      Self::append_doc_updated_outbox(&mut tx, doc_id, workspace_id).await?;
+    }
+    tx.commit().await.map_err(Self::map_db_err)?;
     Ok(())
   }
 

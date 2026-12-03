@@ -751,7 +751,7 @@ export function DatabaseTableView(props: DatabaseTableViewProps) {
           </Group>
         </Group>
       ) : null}
-      <TableScrollContainer>
+      <TableScrollContainer containInlineSize>
         <Table
           role="grid"
           data-testid="database-table-grid"
@@ -1033,11 +1033,23 @@ function DatabaseTableHeaderCell(props: DatabaseTableHeaderCellProps) {
     onDrop,
   } = props;
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const [resizingWidth, setResizingWidth] = useState<number | null>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    },
+    [],
+  );
+  const liveWidth = resizingWidth ?? field.width;
+  const liveWidthPx = liveWidth ? `${liveWidth}px` : undefined;
 
   return (
     <TableHead
       role="columnheader"
-      w={field.width ?? undefined}
+      miw={liveWidthPx}
+      w={liveWidthPx}
       data-testid="database-field-header"
       data-field-id={field.id}
       data-field-unsupported={field.unsupported ? "true" : undefined}
@@ -1049,7 +1061,9 @@ function DatabaseTableHeaderCell(props: DatabaseTableHeaderCellProps) {
             : "none"
       }
       draggable={
-        canEditStructure && field.fieldType !== DatabaseFieldKind.Title
+        resizingWidth === null &&
+        canEditStructure &&
+        field.fieldType !== DatabaseFieldKind.Title
       }
       onDragStart={(event) => onDragStart?.(event)}
       onDragOver={(event) => onDragOver?.(event)}
@@ -1163,8 +1177,16 @@ function DatabaseTableHeaderCell(props: DatabaseTableHeaderCellProps) {
             <span
               aria-hidden="true"
               data-testid="database-field-resize-handle"
+              draggable={false}
               role="separator"
+              onDragStart={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+              }}
               onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                event.stopPropagation();
                 const startX = event.clientX;
                 // Column width and pointer hit geometry are persisted editor
                 // measurement, not product chrome. Native Mantine owns all
@@ -1177,24 +1199,53 @@ function DatabaseTableHeaderCell(props: DatabaseTableHeaderCellProps) {
                 const startWidth =
                   field.width ?? (measuredWidth > 0 ? measuredWidth : 96);
                 const target = event.currentTarget;
-                let nextWidth = startWidth;
+                let nextWidth = Math.round(startWidth);
+                setResizingWidth(nextWidth);
+                try {
+                  target.setPointerCapture(event.pointerId);
+                } catch {
+                  /* Synthetic pointer events in unit tests may not support capture. */
+                }
                 const move = (ev: PointerEvent) => {
-                  nextWidth = Math.max(80, startWidth + (ev.clientX - startX));
+                  nextWidth = Math.max(
+                    80,
+                    Math.round(startWidth + (ev.clientX - startX)),
+                  );
                   target.setAttribute("data-current-width", String(nextWidth));
+                  setResizingWidth(nextWidth);
                 };
-                const up = (ev?: PointerEvent) => {
-                  target.removeEventListener("pointermove", move);
-                  target.removeEventListener("pointerup", up);
-                  if (ev) {
-                    nextWidth = Math.max(
-                      80,
-                      startWidth + (ev.clientX - startX),
-                    );
+                const cleanup = () => {
+                  window.removeEventListener("pointermove", move);
+                  window.removeEventListener("pointerup", up);
+                  window.removeEventListener("pointercancel", cancel);
+                  if (resizeCleanupRef.current === cleanup) {
+                    resizeCleanupRef.current = null;
                   }
+                  try {
+                    if (target.hasPointerCapture?.(event.pointerId)) {
+                      target.releasePointerCapture(event.pointerId);
+                    }
+                  } catch {
+                    /* Ignore capture release when pointer already ended. */
+                  }
+                  setResizingWidth(null);
+                };
+                const cancel = () => {
+                  cleanup();
+                };
+                const up = (ev: PointerEvent) => {
+                  nextWidth = Math.max(
+                    80,
+                    Math.round(startWidth + (ev.clientX - startX)),
+                  );
+                  cleanup();
                   onResize(nextWidth);
                 };
-                target.addEventListener("pointermove", move);
-                target.addEventListener("pointerup", up);
+                resizeCleanupRef.current?.();
+                resizeCleanupRef.current = cleanup;
+                window.addEventListener("pointermove", move);
+                window.addEventListener("pointerup", up);
+                window.addEventListener("pointercancel", cancel);
               }}
               style={{
                 alignSelf: "stretch",

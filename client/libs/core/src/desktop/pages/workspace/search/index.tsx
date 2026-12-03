@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import * as EXP from "@myoxus/core/components/explorer/pages-view";
 import { useRegionalFormatters } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { getSearchResultsPath } from "@myoxus/core/desktop/route-paths";
-import { toDocSearchParams } from "@myoxus/core/modules/navigation";
+import { CollectionRulesService } from "@myoxus/core/modules/collection-rules";
+import type { FilterParams } from "@myoxus/core/modules/collection-rules/types";
+import { HighlightText } from "@myoxus/core/modules/quicksearch";
 import {
   databaseRoute,
   databaseRowRoute,
@@ -16,25 +19,24 @@ import {
   WorkbenchService,
 } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
-import { DatabaseTableViewIcon, DocsIcon } from "@myoxus/icons/react";
+import { DatabaseTableViewIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Alert,
-  Badge,
   Box,
   Button,
   Checkbox,
   EmptyState,
   Group,
+  HeaderMenuButton,
   ListPaginationBar,
   ListViewToolbar,
   Loading,
+  MyoxusSegmentedControl,
   MyoxusText,
-  MyoxusTitle,
   PageContentRail,
   SearchInput,
-  Select,
   Stack,
   SurfaceList,
   SurfaceListItem,
@@ -48,19 +50,46 @@ import {
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { useSearchResults } from "./use-search-results";
 
-function documentExcerpt(text: string | undefined, query: string) {
+const SEARCH_EXPLORER_FILTERS: FilterParams[] = [
+  { key: "trash", method: "is", type: "system", value: "false" },
+];
+
+type ResultKind = "documents" | "databases" | "rows";
+type DocGroup = { items: string[]; key: string };
+
+export function documentExcerpt(text: string | undefined, query: string) {
   // The existing search response may contain a complete plain-text document.
   // Bound presentation only; do not hydrate summaries or change source matching.
   const normalized = (text ?? "").replace(/\s+/gu, " ").trim();
-  const match = normalized
-    .toLocaleLowerCase()
-    .indexOf(query.trim().toLocaleLowerCase());
-  let start = Math.max(0, match - 80);
+  if (!normalized) return "";
+  const lower = normalized.toLocaleLowerCase();
+  const trimmedQuery = query.trim().toLocaleLowerCase();
+  let match = trimmedQuery ? lower.indexOf(trimmedQuery) : -1;
+  if (match === -1 && trimmedQuery) {
+    const tokens = trimmedQuery
+      .split(/\s+/u)
+      .map((token) => token.replace(/^"+|"+$/gu, ""))
+      .filter(
+        (token) =>
+          token.length > 0 &&
+          token !== "or" &&
+          !(token.startsWith("-") && token.length > 1),
+      );
+    for (const token of tokens) {
+      const idx = lower.indexOf(token);
+      if (idx !== -1 && (match === -1 || idx < match)) {
+        match = idx;
+      }
+    }
+  }
+  // Keep lead-in short so single-line List View previews do not clip the match
+  // behind CSS ellipsis before the first highlighted token.
+  let start = match === -1 ? 0 : Math.max(0, match - 24);
   const wordBoundary = normalized.indexOf(" ", start);
   if (start > 0 && wordBoundary >= 0 && wordBoundary < match)
     start = wordBoundary + 1;
@@ -68,63 +97,137 @@ function documentExcerpt(text: string | undefined, query: string) {
   return `${start ? "…" : ""}${excerpt}${start + 260 < normalized.length ? "…" : ""}`;
 }
 
-type LoadedOrder = "source" | "asc" | "desc" | "updated-desc" | "updated-asc";
-
-function sortLoaded<T extends { title?: string | null; updatedAt?: string }>(
-  items: T[],
-  order: LoadedOrder,
-  locale: string,
-  untitled: string,
-) {
-  // Sorting is a stable view of loaded hits; it never changes source paging.
-  if (order === "source") return items;
-  return [...items].sort((a, b) => {
-    if (order === "updated-asc" || order === "updated-desc") {
-      const aTime = Date.parse(a.updatedAt ?? "");
-      const bTime = Date.parse(b.updatedAt ?? "");
-      if (!Number.isFinite(aTime)) return Number.isFinite(bTime) ? 1 : 0;
-      if (!Number.isFinite(bTime)) return -1;
-      return (aTime - bTime) * (order === "updated-asc" ? 1 : -1);
-    }
-    return (
-      (a.title || untitled).localeCompare(b.title || untitled, locale) *
-      (order === "asc" ? 1 : -1)
-    );
-  });
-}
-
+/**
+ * Workspace search results page recycling the shared All-Content Explorer
+ * (`DocsExplorer`, `ViewToggle`, `ExplorerDisplayMenu`) for document hits
+ * analogous to `TagDetailInventory`, with search-term highlighting across
+ * document titles/excerpts as well as Databases and Database Rows tabs.
+ */
 export const Component = () => {
   const t = useI18n();
   const { formatDateTime } = useRegionalFormatters();
-  const headingId = useId();
   const workbench = useService(WorkbenchService).workbench;
+  const collectionRules = useService(CollectionRulesService);
   const [params] = useSearchParams();
   const query = params.get("q") ?? "";
+  const trimmedQuery = query.trim();
   const [input, setInput] = useState(query);
-  const [showExcerpt, setShowExcerpt] = useState(true);
+  const [showRowExcerpt, setShowRowExcerpt] = useState(true);
   const [showParent, setShowParent] = useState(true);
-  const [order, setOrder] = useState<LoadedOrder>("source");
+  const [selectedKind, setSelectedKind] = useState<{
+    query: string;
+    kind: ResultKind;
+  } | null>(null);
+
   useEffect(() => setInput(query), [query]);
-  const sources = useSearchResults(query.trim());
+
+  const sources = useSearchResults(trimmedQuery);
+  const opts = EXP.useAllDocsOptions("searchResults");
+  const pref = opts.displayPreference;
+  const [ctx] = useState(() => EXP.createDocExplorerContext(pref));
+
+  useEffect(() => ctx.displayPreference$.next(pref), [ctx, pref]);
+  useEffect(() => {
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ctx.selectMode$?.next(false);
+      ctx.selectedDocIds$.next([]);
+      ctx.selectedItemKeys$.next([]);
+      ctx.prevCheckAnchorId$?.next(null);
+    };
+    document.addEventListener("keydown", onEsc);
+    return () => document.removeEventListener("keydown", onEsc);
+  }, [ctx]);
+
+  // Only watch CollectionRules when the user opts into grouping/ordering via
+  // ExplorerDisplayMenu; otherwise preserve authoritative server relevance order.
+  const useExplorerRules = Boolean(pref.groupBy || pref.orderBy);
+  const [rawGroups, setRawGroups] = useState<DocGroup[]>([]);
+  useEffect(() => {
+    if (!useExplorerRules) {
+      setRawGroups([]);
+      return;
+    }
+    const sub = collectionRules
+      .watch({
+        filters: SEARCH_EXPLORER_FILTERS,
+        groupBy: pref.groupBy,
+        orderBy: pref.orderBy,
+      })
+      .subscribe({ error: console.error, next: (r) => setRawGroups(r.groups) });
+    return () => sub.unsubscribe();
+  }, [collectionRules, pref.groupBy, pref.orderBy, useExplorerRules]);
+
+  const documentHits = sources.documents.items;
+  const searchContext = useMemo(() => {
+    if (!trimmedQuery) return null;
+    const hitsByDocId = new Map<string, EXP.ExplorerSearchHitContext>();
+    for (const hit of documentHits) {
+      hitsByDocId.set(hit.docId, {
+        blockId: hit.blockId,
+        excerpt: documentExcerpt(hit.blockContent, trimmedQuery) || undefined,
+        title: hit.title,
+        updatedAt: hit.updatedAt,
+      });
+    }
+    return { hitsByDocId, query: trimmedQuery };
+  }, [documentHits, trimmedQuery]);
+
+  useEffect(() => {
+    ctx.searchContext$?.next(searchContext);
+  }, [ctx, searchContext]);
+
+  const visibleDocGroups = useMemo<DocGroup[]>(() => {
+    if (documentHits.length === 0) return [];
+    const hitIds = documentHits.map((hit) => hit.docId);
+    if (!useExplorerRules) {
+      return [{ items: hitIds, key: "search-results" }];
+    }
+    const hitSet = new Set(hitIds);
+    const placed = new Set<string>();
+    const grouped = rawGroups
+      .map((group) => {
+        const items = group.items.filter((id) => {
+          if (!hitSet.has(id)) return false;
+          placed.add(id);
+          return true;
+        });
+        return { ...group, items };
+      })
+      .filter((group) => group.items.length > 0);
+    const unhydrated = hitIds.filter((id) => !placed.has(id));
+    if (unhydrated.length > 0) {
+      grouped.push({ items: unhydrated, key: "other" });
+    }
+    return grouped;
+  }, [documentHits, rawGroups, useExplorerRules]);
+
+  useEffect(() => {
+    ctx.groups$.next(visibleDocGroups);
+  }, [ctx, visibleDocGroups]);
+
+  const docCount = documentHits.length;
+  const dbCount = sources.databases.items.length;
+  const rowCount = sources.rows.items.length;
+
+  const explicitKind =
+    selectedKind && selectedKind.query === trimmedQuery
+      ? selectedKind.kind
+      : null;
+  const effectiveKind: ResultKind =
+    explicitKind ??
+    (docCount > 0 || sources.documents.loading || sources.documents.error
+      ? "documents"
+      : dbCount > 0
+        ? "databases"
+        : rowCount > 0
+          ? "rows"
+          : "documents");
+
   const title = t["com.myoxus.search.results.title"]();
-  const documents = sortLoaded(
-    sources.documents.items,
-    order,
-    t.language,
-    t["Untitled"](),
-  );
-  const databases = sortLoaded(
-    sources.databases.items,
-    order,
-    t.language,
-    t["Untitled"](),
-  );
-  const rows = sortLoaded(
-    sources.rows.items,
-    order,
-    t.language,
-    t["Untitled"](),
-  );
+  const kindLabel = (label: string, count: number) =>
+    `${label} · ${new Intl.NumberFormat(t.language).format(count)}`;
+
   const modificationDate = (value?: string) =>
     value && Number.isFinite(Date.parse(value)) ? (
       <MyoxusText
@@ -138,144 +241,296 @@ export const Component = () => {
         })}
       </MyoxusText>
     ) : undefined;
-  const groups = [
-    {
-      id: "documents",
-      title: t["Documents"](),
-      state: sources.documents,
-      content: documents.map((hit) => {
-        const hitTitle = hit.title || t["Untitled"]();
-        const excerpt = showExcerpt
-          ? documentExcerpt(hit.blockContent, query) || undefined
-          : undefined;
-        return (
-          <SurfaceListItemFrame
-            key={hit.docId}
-            aria-label={hitTitle}
-            component={WorkbenchLink}
-            to={`/${encodeURIComponent(hit.docId)}${hit.blockId ? `?${toDocSearchParams({ blockIds: [hit.blockId] })}` : ""}`}
-          >
-            <SurfaceListItem
-              component="div"
-              density="compact"
-              interactive
-              layout="row"
-              role="presentation"
-            >
-              <SurfaceListItemIcon>
-                <DocsIcon />
-              </SurfaceListItemIcon>
-              <SurfaceListItemMain grow>
-                <SurfaceListText kind="title">{hitTitle}</SurfaceListText>
-                {excerpt ? (
-                  <SurfaceListText kind="description">
-                    {excerpt}
-                  </SurfaceListText>
-                ) : null}
-              </SurfaceListItemMain>
-              <SurfaceListSpacer />
-              {hit.updatedAt ? (
-                <SurfaceListMeta layout="inline">
-                  {modificationDate(hit.updatedAt)}
-                </SurfaceListMeta>
-              ) : null}
-            </SurfaceListItem>
-          </SurfaceListItemFrame>
-        );
-      }),
-    },
-    {
-      id: "databases",
-      title: t["com.myoxus.database.index.title"](),
-      state: sources.databases,
-      content: databases.map((hit) => {
-        const hitTitle = hit.title || t["Untitled"]();
-        return (
-          <SurfaceListItemFrame
-            key={hit.id}
-            aria-label={hitTitle}
-            component={WorkbenchLink}
-            to={databaseRoute(hit.id)}
-          >
-            <SurfaceListItem
-              component="div"
-              density="compact"
-              interactive
-              layout="row"
-              role="presentation"
-            >
-              <SurfaceListItemIcon>
-                <DatabaseTableViewIcon />
-              </SurfaceListItemIcon>
-              <SurfaceListItemMain grow>
-                <SurfaceListText kind="title">{hitTitle}</SurfaceListText>
-              </SurfaceListItemMain>
-              <SurfaceListSpacer />
-              {hit.updatedAt ? (
-                <SurfaceListMeta layout="inline">
-                  {modificationDate(hit.updatedAt)}
-                </SurfaceListMeta>
-              ) : null}
-            </SurfaceListItem>
-          </SurfaceListItemFrame>
-        );
-      }),
-    },
-    {
-      id: "rows",
-      title: t["com.myoxus.database.rows.title"](),
-      state: sources.rows,
-      content: rows.map((hit) => {
-        const hitTitle = hit.title || t["Untitled"]();
-        return (
-          <SurfaceListItemFrame
-            key={`${hit.databaseId}:${hit.rowId}`}
-            aria-label={hitTitle}
-            component={WorkbenchLink}
-            to={databaseRowRoute(hit.databaseId, hit.rowId)}
-          >
-            <SurfaceListItem
-              component="div"
-              density="compact"
-              interactive
-              layout="row"
-              role="presentation"
-            >
-              <SurfaceListItemIcon>
-                <DatabaseTableViewIcon />
-              </SurfaceListItemIcon>
-              <SurfaceListItemMain grow>
-                <SurfaceListText kind="title">{hitTitle}</SurfaceListText>
-                {showParent && hit.parentTitle ? (
-                  <SurfaceListText kind="description">
-                    {hit.parentTitle}
-                  </SurfaceListText>
-                ) : null}
-              </SurfaceListItemMain>
-              <SurfaceListSpacer />
-              {hit.updatedAt ? (
-                <SurfaceListMeta layout="inline">
-                  {modificationDate(hit.updatedAt)}
-                </SurfaceListMeta>
-              ) : null}
-            </SurfaceListItem>
-          </SurfaceListItemFrame>
-        );
-      }),
-    },
-  ];
+
+  const renderDocuments = () => {
+    const state = sources.documents;
+    if (state.loading && documentHits.length === 0) {
+      return <Loading />;
+    }
+    if (state.error && documentHits.length === 0) {
+      return (
+        <Alert title={t["com.myoxus.common.operation-failed"]()}>
+          <Button onClick={state.retry}>{t["Retry"]()}</Button>
+        </Alert>
+      );
+    }
+    if (!state.loading && !state.error && documentHits.length === 0) {
+      return (
+        <EmptyState
+          media={<ThemedImg alt="" fluid lightSrc={getArtworkUrl("search")} />}
+          title={t["com.myoxus.cmdk.no-results"]()}
+        />
+      );
+    }
+    return (
+      <Stack data-testid="search-documents" miw={0} w="100%">
+        <EXP.DocsExplorer listScrollOwner="parent" measuredCards />
+        {state.error ? (
+          <Alert title={t["com.myoxus.common.operation-failed"]()}>
+            <Button onClick={state.retry}>{t["Retry"]()}</Button>
+          </Alert>
+        ) : null}
+        {state.hasMore && documentHits.length > 0 && !state.error ? (
+          <ListPaginationBar
+            mode="loadMore"
+            hasMore={state.hasMore}
+            loading={state.loading}
+            loadMoreLabel={t[
+              "com.myoxus.history.confirm-restore-modal.load-more"
+            ]()}
+            onLoadMore={state.loadMore}
+          />
+        ) : null}
+      </Stack>
+    );
+  };
+
+  const renderDatabases = () => {
+    const state = sources.databases;
+    if (state.loading && state.items.length === 0) {
+      return <Loading />;
+    }
+    if (state.error && state.items.length === 0) {
+      return (
+        <Alert title={t["com.myoxus.common.operation-failed"]()}>
+          <Button onClick={state.retry}>{t["Retry"]()}</Button>
+        </Alert>
+      );
+    }
+    if (!state.loading && !state.error && state.items.length === 0) {
+      return (
+        <EmptyState
+          media={<ThemedImg alt="" fluid lightSrc={getArtworkUrl("search")} />}
+          title={t["com.myoxus.cmdk.no-results"]()}
+        />
+      );
+    }
+    return (
+      <Stack data-testid="search-databases" miw={0} w="100%">
+        <Box
+          component="nav"
+          aria-label={t["com.myoxus.database.index.title"]()}
+        >
+          <SurfaceList label={t["com.myoxus.database.index.title"]()}>
+            {state.items.map((hit) => {
+              const hitTitle = hit.title || t["Untitled"]();
+              return (
+                <SurfaceListItemFrame
+                  key={hit.id}
+                  aria-label={hitTitle}
+                  component={WorkbenchLink}
+                  to={databaseRoute(hit.id)}
+                >
+                  <SurfaceListItem
+                    component="div"
+                    density="compact"
+                    interactive
+                    layout="row"
+                    role="presentation"
+                  >
+                    <SurfaceListItemIcon>
+                      <DatabaseTableViewIcon />
+                    </SurfaceListItemIcon>
+                    <SurfaceListItemMain grow>
+                      <SurfaceListText kind="title">
+                        <HighlightText
+                          text={hitTitle}
+                          highlight={trimmedQuery}
+                          truncate={false}
+                        />
+                      </SurfaceListText>
+                    </SurfaceListItemMain>
+                    <SurfaceListSpacer />
+                    {hit.updatedAt ? (
+                      <SurfaceListMeta layout="inline">
+                        {modificationDate(hit.updatedAt)}
+                      </SurfaceListMeta>
+                    ) : null}
+                  </SurfaceListItem>
+                </SurfaceListItemFrame>
+              );
+            })}
+          </SurfaceList>
+        </Box>
+        {state.error ? (
+          <Alert title={t["com.myoxus.common.operation-failed"]()}>
+            <Button onClick={state.retry}>{t["Retry"]()}</Button>
+          </Alert>
+        ) : null}
+        {state.hasMore && state.items.length > 0 && !state.error ? (
+          <ListPaginationBar
+            mode="loadMore"
+            hasMore={state.hasMore}
+            loading={state.loading}
+            loadMoreLabel={t[
+              "com.myoxus.history.confirm-restore-modal.load-more"
+            ]()}
+            onLoadMore={state.loadMore}
+          />
+        ) : null}
+      </Stack>
+    );
+  };
+
+  const renderRows = () => {
+    const state = sources.rows;
+    if (state.loading && state.items.length === 0) {
+      return <Loading />;
+    }
+    if (state.error && state.items.length === 0) {
+      return (
+        <Alert title={t["com.myoxus.common.operation-failed"]()}>
+          <Button onClick={state.retry}>{t["Retry"]()}</Button>
+        </Alert>
+      );
+    }
+    if (!state.loading && !state.error && state.items.length === 0) {
+      return (
+        <EmptyState
+          media={<ThemedImg alt="" fluid lightSrc={getArtworkUrl("search")} />}
+          title={t["com.myoxus.cmdk.no-results"]()}
+        />
+      );
+    }
+    return (
+      <Stack data-testid="search-rows" miw={0} w="100%">
+        <Box component="nav" aria-label={t["com.myoxus.database.rows.title"]()}>
+          <SurfaceList label={t["com.myoxus.database.rows.title"]()}>
+            {state.items.map((hit) => {
+              const hitTitle = hit.title || t["Untitled"]();
+              const normalizedSnippet = showRowExcerpt
+                ? (hit.snippet ?? "").replace(/\s+/gu, " ").trim()
+                : "";
+              const plainSnippet = normalizedSnippet
+                .replace(/<\/?b>/gu, "")
+                .trim();
+              const rowSnippet =
+                normalizedSnippet && plainSnippet !== hitTitle
+                  ? normalizedSnippet
+                  : undefined;
+              return (
+                <SurfaceListItemFrame
+                  key={`${hit.databaseId}:${hit.rowId}`}
+                  aria-label={hitTitle}
+                  component={WorkbenchLink}
+                  to={databaseRowRoute(hit.databaseId, hit.rowId)}
+                >
+                  <SurfaceListItem
+                    component="div"
+                    density="compact"
+                    interactive
+                    layout="row"
+                    role="presentation"
+                  >
+                    <SurfaceListItemIcon>
+                      <DatabaseTableViewIcon />
+                    </SurfaceListItemIcon>
+                    <SurfaceListItemMain grow>
+                      <SurfaceListText kind="title">
+                        <HighlightText
+                          text={hitTitle}
+                          highlight={trimmedQuery}
+                          truncate={false}
+                        />
+                      </SurfaceListText>
+                      {rowSnippet ? (
+                        <SurfaceListText kind="description">
+                          <HighlightText
+                            text={rowSnippet}
+                            highlight={trimmedQuery}
+                            truncate={false}
+                          />
+                        </SurfaceListText>
+                      ) : null}
+                      {showParent && hit.parentTitle ? (
+                        <SurfaceListText kind="description">
+                          <HighlightText
+                            text={hit.parentTitle}
+                            highlight={trimmedQuery}
+                            truncate={false}
+                          />
+                        </SurfaceListText>
+                      ) : null}
+                    </SurfaceListItemMain>
+                    <SurfaceListSpacer />
+                    {hit.updatedAt ? (
+                      <SurfaceListMeta layout="inline">
+                        {modificationDate(hit.updatedAt)}
+                      </SurfaceListMeta>
+                    ) : null}
+                  </SurfaceListItem>
+                </SurfaceListItemFrame>
+              );
+            })}
+          </SurfaceList>
+        </Box>
+        {state.error ? (
+          <Alert title={t["com.myoxus.common.operation-failed"]()}>
+            <Button onClick={state.retry}>{t["Retry"]()}</Button>
+          </Alert>
+        ) : null}
+        {state.hasMore && state.items.length > 0 && !state.error ? (
+          <ListPaginationBar
+            mode="loadMore"
+            hasMore={state.hasMore}
+            loading={state.loading}
+            loadMoreLabel={t[
+              "com.myoxus.history.confirm-restore-modal.load-more"
+            ]()}
+            onLoadMore={state.loadMore}
+          />
+        ) : null}
+      </Stack>
+    );
+  };
+
   return (
-    <>
+    <EXP.DocExplorerContext.Provider value={ctx}>
       <ViewTitle title={title} />
       <ViewIcon icon="allDocs" />
       <ViewHeader>
         <WorkbenchHeaderFrame
+          left={
+            effectiveKind === "documents" ? (
+              <EXP.ViewToggle
+                onViewChange={(view) => {
+                  if (view !== "graph") opts.setViewMode(view);
+                }}
+                view={opts.viewMode}
+              />
+            ) : undefined
+          }
+          right={
+            effectiveKind === "documents" ? (
+              <HeaderMenuButton
+                ariaLabel={t["com.myoxus.common.open-menu"]()}
+                data-testid="search-results-display-menu-trigger"
+                items={
+                  <EXP.ExplorerDisplayMenu
+                    displayPreference={pref}
+                    onDisplayPreferenceChange={opts.setDisplayPreference}
+                  />
+                }
+              />
+            ) : undefined
+          }
           title={<WorkbenchHeaderTitle>{title}</WorkbenchHeaderTitle>}
         />
       </ViewHeader>
       <ViewBody>
-        <PageContentRail fill scroll spacious width="wide">
-          <Stack gap="lg">
+        <PageContentRail
+          data-myoxus-ui-role="search-results-content-rail"
+          fill
+          width="wide"
+        >
+          <Stack
+            component="section"
+            data-myoxus-ui-role="search-results-body-stack"
+            flex="1 1 auto"
+            mih={0}
+            miw={0}
+            w="100%"
+          >
             <Box
               component="form"
               onSubmit={(event) => {
@@ -284,6 +539,48 @@ export const Component = () => {
               }}
             >
               <ListViewToolbar
+                scope={
+                  trimmedQuery ? (
+                    <MyoxusSegmentedControl
+                      aria-label={title}
+                      data={[
+                        {
+                          label: kindLabel(
+                            t["com.myoxus.workspace-pages.kind.documents"](),
+                            docCount,
+                          ),
+                          value: "documents",
+                        },
+                        {
+                          label: kindLabel(
+                            t["com.myoxus.database.index.title"](),
+                            dbCount,
+                          ),
+                          value: "databases",
+                        },
+                        {
+                          label: kindLabel(
+                            t["com.myoxus.database.rows.title"](),
+                            rowCount,
+                          ),
+                          value: "rows",
+                        },
+                      ]}
+                      data-myoxus-ui-role="search-results-kind"
+                      layout="inline"
+                      onChange={(next) => {
+                        if (
+                          next === "documents" ||
+                          next === "databases" ||
+                          next === "rows"
+                        ) {
+                          setSelectedKind({ kind: next, query: trimmedQuery });
+                        }
+                      }}
+                      value={effectiveKind}
+                    />
+                  ) : undefined
+                }
                 search={
                   <Group gap="xs" wrap="nowrap">
                     <SearchInput
@@ -304,140 +601,53 @@ export const Component = () => {
                   </Group>
                 }
                 filters={
-                  <>
-                    <Checkbox
-                      checked={showExcerpt}
-                      onChange={(_, checked) => setShowExcerpt(checked)}
-                      label={t["com.myoxus.common.summary"]()}
-                    />
-                    <Checkbox
-                      checked={showParent}
-                      onChange={(_, checked) => setShowParent(checked)}
-                      label={t["com.myoxus.search.results.parent-name"]()}
-                    />
-                  </>
-                }
-                sort={
-                  <Select
-                    contentSized
-                    aria-label={t["com.myoxus.search.results.sort-loaded"]()}
-                    value={order}
-                    onChange={(value) => {
-                      if (
-                        value === "source" ||
-                        value === "asc" ||
-                        value === "desc" ||
-                        value === "updated-desc" ||
-                        value === "updated-asc"
-                      )
-                        setOrder(value);
-                    }}
-                    data={[
-                      {
-                        value: "source",
-                        label: t["com.myoxus.search.results.source-order"](),
-                      },
-                      {
-                        value: "updated-desc",
-                        label:
-                          t["com.myoxus.templates.library.sort.updated-desc"](),
-                      },
-                      {
-                        value: "updated-asc",
-                        label:
-                          t["com.myoxus.templates.library.sort.updated-asc"](),
-                      },
-                      {
-                        value: "asc",
-                        label: t["com.myoxus.database.index.sort.title-asc"](),
-                      },
-                      {
-                        value: "desc",
-                        label: t["com.myoxus.database.index.sort.title-desc"](),
-                      },
-                    ]}
-                  />
+                  trimmedQuery && effectiveKind === "rows" ? (
+                    <>
+                      <Checkbox
+                        checked={showRowExcerpt}
+                        onChange={(_, checked) => setShowRowExcerpt(checked)}
+                        label={t["com.myoxus.common.summary"]()}
+                      />
+                      <Checkbox
+                        checked={showParent}
+                        onChange={(_, checked) => setShowParent(checked)}
+                        label={t["com.myoxus.search.results.parent-name"]()}
+                      />
+                    </>
+                  ) : undefined
                 }
               />
             </Box>
-            <MyoxusText tone="secondary" typographySlot="body-small">
-              {t["com.myoxus.search.results.sort-loaded-hint"]()}
-            </MyoxusText>
-            {!query.trim() ? (
-              <EmptyState
-                media={
-                  <ThemedImg alt="" fluid lightSrc={getArtworkUrl("search")} />
-                }
-                title={t["com.myoxus.search.results.empty-query"]()}
-              />
-            ) : (
-              groups.map((group) => (
-                <Stack
-                  component="section"
-                  key={group.id}
-                  aria-labelledby={`${headingId}-${group.id}`}
-                  data-testid={`search-${group.id}`}
-                  gap="sm"
-                >
-                  <Group gap="xs" align="center">
-                    <MyoxusTitle
-                      order={3}
-                      id={`${headingId}-${group.id}`}
-                      typographySlot="section-title"
-                    >
-                      {group.title}
-                    </MyoxusTitle>
-                    <Badge tone="neutral" aria-live="polite">
-                      {t["com.myoxus.search.results.loaded"]({
-                        loaded: new Intl.NumberFormat(t.language).format(
-                          group.state.items.length,
-                        ),
-                      })}
-                    </Badge>
-                  </Group>
-                  {group.state.loading && !group.state.items.length ? (
-                    <Loading />
-                  ) : null}
-                  {!group.state.loading &&
-                  !group.state.error &&
-                  !group.state.items.length ? (
-                    <MyoxusText tone="secondary" typographySlot="body-small">
-                      {t["com.myoxus.cmdk.no-results"]()}
-                    </MyoxusText>
-                  ) : null}
-                  {group.state.items.length > 0 ? (
-                    <Box component="nav" aria-label={group.title}>
-                      <SurfaceList label={group.title}>
-                        {group.content}
-                      </SurfaceList>
-                    </Box>
-                  ) : null}
-                  {group.state.error ? (
-                    <Alert title={t["com.myoxus.common.operation-failed"]()}>
-                      <Button onClick={group.state.retry}>
-                        {t["Retry"]()}
-                      </Button>
-                    </Alert>
-                  ) : null}
-                  {group.state.hasMore &&
-                  group.state.items.length > 0 &&
-                  !group.state.error ? (
-                    <ListPaginationBar
-                      mode="loadMore"
-                      hasMore={group.state.hasMore}
-                      loading={group.state.loading}
-                      loadMoreLabel={t[
-                        "com.myoxus.history.confirm-restore-modal.load-more"
-                      ]()}
-                      onLoadMore={group.state.loadMore}
+            <Box
+              data-myoxus-ui-role="search-results-viewport"
+              display="flex"
+              flex="1 1 auto"
+              mih={0}
+              miw={0}
+              w="100%"
+            >
+              {!trimmedQuery ? (
+                <EmptyState
+                  media={
+                    <ThemedImg
+                      alt=""
+                      fluid
+                      lightSrc={getArtworkUrl("search")}
                     />
-                  ) : null}
-                </Stack>
-              ))
-            )}
+                  }
+                  title={t["com.myoxus.search.results.empty-query"]()}
+                />
+              ) : effectiveKind === "documents" ? (
+                renderDocuments()
+              ) : effectiveKind === "databases" ? (
+                renderDatabases()
+              ) : (
+                renderRows()
+              )}
+            </Box>
           </Stack>
         </PageContentRail>
       </ViewBody>
-    </>
+    </EXP.DocExplorerContext.Provider>
   );
 };

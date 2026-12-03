@@ -76,6 +76,11 @@ pub trait WorkspaceDocumentBroadcastPublisher: Send + Sync {
 #[async_trait]
 pub trait DocumentSearchUpdatePublisher: Send + Sync {
   async fn enqueue_search_update(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<()>;
+
+  /// Enqueue removal of stale search index state for a trashed, blocked, or
+  /// otherwise ineligible document. Implementations must tolerate replay and
+  /// must not delete an entry if the document has since been restored.
+  async fn enqueue_search_delete(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<()>;
 }
 
 /// A no-op event publisher that silently discards every event.

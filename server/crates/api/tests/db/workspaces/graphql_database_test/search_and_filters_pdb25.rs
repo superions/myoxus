@@ -130,7 +130,44 @@ fn pdb25_search_returns_workspace_scoped_hits() {
     for hit in hits {
       assert!(hit["rowId"].is_string());
       assert!(hit["title"].is_string());
+      if let Some(snippet) = hit["snippet"].as_str() {
+        assert!(
+          !snippet.contains("':"),
+          "databaseSearch snippet must contain readable text, not raw tsvector lexemes: {snippet}"
+        );
+      }
     }
+
+    let partial_search = helpers::gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"
+        query Search($workspaceId: String!) {
+          workspace(id: $workspaceId) {
+            databaseSearch(filter: { query: "Refact", first: 5 }) {
+              rowId title snippet
+            }
+          }
+        }
+      "#,
+        "variables": {
+          "workspaceId": workspace_id.to_string()
+        }
+      }),
+    )
+    .await;
+    assert!(
+      partial_search.get("errors").is_none(),
+      "partial databaseSearch must succeed: {partial_search:#}"
+    );
+    assert!(
+      !gql_data(&partial_search, &["workspace", "databaseSearch"])
+        .as_array()
+        .expect("partial search hits array")
+        .is_empty(),
+      "partial token query must find matching database rows"
+    );
 
     // Foreign-workspace search returns no hits even when the query
     // string matches. We exercise this by switching to a user that is a

@@ -101,15 +101,24 @@ export function useSearchResults(query: string) {
   const server = useLiveData(useService(WorkspaceServerService).server$);
   const account = useLiveData(server?.account$);
   const reads = useMemo(() => {
-    const readyServer = () => {
-      if (!server || workspace.flavour === "local")
+    const readyServer = (signal: AbortSignal) => {
+      if (workspace.flavour === "local")
         throw new Error("Workspace search is unavailable");
-      return server;
+      if (!server) {
+        return new Promise<never>((_, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        });
+      }
+      return Promise.resolve(server);
     };
     return {
       documents: query
         ? async (signal: AbortSignal, offset: number) => {
-            readyServer();
+            await readyServer(signal);
             return firstValueFrom(
               docsSearch
                 .search$(query, "remote", { offset, limit: PAGE_SIZE })
@@ -118,19 +127,21 @@ export function useSearchResults(query: string) {
           }
         : null,
       databases: query
-        ? (signal: AbortSignal, offset: number) =>
-            findDatabases(readyServer(), workspace.id, {
+        ? async (signal: AbortSignal, offset: number) => {
+            const activeServer = await readyServer(signal);
+            return findDatabases(activeServer, workspace.id, {
               first: PAGE_SIZE,
               offset,
               search: query,
               signal,
-            })
+            });
+          }
         : null,
       rows: query
         ? async (signal: AbortSignal, offset: number) => {
-            const server = readyServer();
+            const activeServer = await readyServer(signal);
             const hits = await findDatabaseRows(
-              server,
+              activeServer,
               workspace.id,
               query,
               PAGE_SIZE,
@@ -141,7 +152,7 @@ export function useSearchResults(query: string) {
             let names = new Map<string, string>();
             if (databaseIds.length && !signal.aborted) {
               try {
-                const parents = await findDatabases(server, workspace.id, {
+                const parents = await findDatabases(activeServer, workspace.id, {
                   databaseIds,
                   first: databaseIds.length,
                   signal,

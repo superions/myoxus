@@ -399,6 +399,18 @@
   color: transparent;
   caret-color: var(--myoxus-text-primary-color);
 }
+/* Offset the left handle gutter so the table border aligns flush with prose. */
+[data-page-table] {
+  display: block;
+  margin-inline-start: -32px;
+  width: calc(100% + 32px);
+}
+[data-page-table] [data-table-scroll-pad] {
+  padding: 32px 36px 36px 32px;
+  min-width: 100%;
+  width: max-content;
+  box-sizing: border-box;
+}
 [data-page-table] [data-table-frame] {
   position: relative;
   width: max-content;
@@ -606,8 +618,8 @@
   height: var(--mantine-spacing-xl);
 }
 [data-page-table] [data-table-caption] {
-  margin-top: var(--mantine-spacing-xl);
-  padding-inline-start: 0;
+  margin-top: var(--mantine-spacing-xs);
+  padding-inline-start: 32px;
 }
 [data-page-comment] {
   background-color: var(--myoxus-background-processing-color);

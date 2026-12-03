@@ -5,7 +5,9 @@ import { useRegionalFormatters } from "@myoxus/core/components/hooks/myoxus/use-
 import { type DocRecord, DocsService } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
+import { toDocSearchParams } from "@myoxus/core/modules/navigation";
 import { PeekViewService } from "@myoxus/core/modules/peek-view";
+import { HighlightText } from "@myoxus/core/modules/quicksearch";
 import { ShareDocsListService } from "@myoxus/core/modules/share-doc";
 import { WorkbenchLink } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
@@ -15,6 +17,7 @@ import { useI18n } from "@myoxus/i18n";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  DocsIcon,
   ViewIcon,
 } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
@@ -495,7 +498,23 @@ const RawDocIcon = memo(function RawDocIcon({
   return Icon ? <Icon {...p} /> : null;
 });
 const RawDocTitle = memo(function RawDocTitle({ id }: { id: string }) {
-  return useLiveData(useService(DocDisplayMetaService).title$(id));
+  const t = useI18n();
+  const displayTitle = useLiveData(useService(DocDisplayMetaService).title$(id));
+  const searchCtx = useLiveData(useContext(DocExplorerContext).searchContext$);
+  const resolvedTitle =
+    (typeof displayTitle === "string" ? displayTitle : "") ||
+    searchCtx?.hitsByDocId.get(id)?.title ||
+    t["Untitled"]();
+  if (searchCtx?.query) {
+    return (
+      <HighlightText
+        text={resolvedTitle}
+        highlight={searchCtx.query}
+        truncate={false}
+      />
+    );
+  }
+  return displayTitle;
 });
 
 const DocDragHandle = memo(function DocDragHandle(p: {
@@ -623,9 +642,29 @@ const RawDocPreview = memo(function RawDocPreview({
 
 const DocPreview = memo(function DocPreview(p: DocPreviewProps) {
   const kind = p.kind ?? "description";
-  const show = useLiveData(useContext(DocExplorerContext).showDocPreview$);
+  const ctx = useContext(DocExplorerContext);
+  const show = useLiveData(ctx.showDocPreview$);
+  const searchCtx = useLiveData(ctx.searchContext$);
   const isCloud = useService(WorkspaceService).workspace.flavour !== "local";
   if (!p.id || !show) return null;
+  const searchExcerpt = searchCtx?.query
+    ? searchCtx.hitsByDocId.get(p.id)?.excerpt
+    : undefined;
+  if (searchCtx?.query && searchExcerpt) {
+    return (
+      <UI.SurfaceListText
+        kind={kind}
+        lineClamp={kind === "preview" ? 6 : undefined}
+        truncate={kind === "preview" ? false : undefined}
+      >
+        <HighlightText
+          text={searchExcerpt}
+          highlight={searchCtx.query}
+          truncate={false}
+        />
+      </UI.SurfaceListText>
+    );
+  }
   return (
     <RawDocPreview
       edgelessFallback={p.edgelessFallback}
@@ -696,13 +735,65 @@ export const ListViewDoc = ({
   groupId,
   selectionKey,
 }: DocListItemProps) => {
+  const t = useI18n();
+  const { formatDateTime } = useRegionalFormatters();
   const doc = useLiveData(useService(DocsService).list.doc$(docId));
   const ctx = useContext(DocExplorerContext);
+  const searchCtx = useLiveData(ctx.searchContext$);
   const selected = useLiveData(
     selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$,
   );
   const { ref, width } = UI.useResponsiveElementSize<HTMLDivElement>();
-  if (!doc) return null;
+  if (!doc) {
+    const searchHit = searchCtx?.hitsByDocId.get(docId);
+    if (!searchHit) return null;
+    const hitTitle = searchHit.title || t["Untitled"]();
+    return (
+      <UI.SurfaceListItem
+        {...BASE_ITEM}
+        alignItems="center"
+        density="compact"
+        layout="row"
+      >
+        <UI.SurfaceListItemIcon size="md">
+          <DocsIcon />
+        </UI.SurfaceListItemIcon>
+        <UI.SurfaceListItemMain grow>
+          <UI.SurfaceListText kind="title">
+            <HighlightText
+              text={hitTitle}
+              highlight={searchCtx?.query}
+              truncate={false}
+            />
+          </UI.SurfaceListText>
+          {searchHit.excerpt ? (
+            <UI.SurfaceListText kind="description">
+              <HighlightText
+                text={searchHit.excerpt}
+                highlight={searchCtx?.query}
+                truncate={false}
+              />
+            </UI.SurfaceListText>
+          ) : null}
+        </UI.SurfaceListItemMain>
+        <UI.SurfaceListSpacer />
+        {searchHit.updatedAt && Number.isFinite(Date.parse(searchHit.updatedAt)) ? (
+          <UI.SurfaceListMeta layout="inline">
+            <UI.MyoxusText
+              component="time"
+              dateTime={searchHit.updatedAt}
+              tone="secondary"
+              typographySlot="body-small"
+            >
+              {t["com.myoxus.workspace-pages.meta.updated"]({
+                date: formatDateTime(searchHit.updatedAt),
+              })}
+            </UI.MyoxusText>
+          </UI.SurfaceListMeta>
+        ) : null}
+      </UI.SurfaceListItem>
+    );
+  }
   const density = resolveListDensity(width);
   return (
     <DocRowMenuShell
@@ -771,7 +862,42 @@ export const CardViewDoc = ({
     Boolean(row) &&
     (docsSvc.list.getPrimaryMode(docId) ?? row?.primaryMode ?? "page") ===
       "page";
-  if (!doc) return null;
+  const searchCtx = useLiveData(ctx.searchContext$);
+  if (!doc) {
+    const searchHit = searchCtx?.hitsByDocId.get(docId);
+    if (!searchHit) return null;
+    const hitTitle = searchHit.title || t["Untitled"]();
+    return (
+      <UI.SurfaceListItem
+        {...BASE_ITEM}
+        appearance="card"
+        density="card"
+        layout="column"
+      >
+        <UI.SurfaceListCardHeader>
+          <UI.SurfaceListItemIcon>
+            <DocsIcon />
+          </UI.SurfaceListItemIcon>
+          <UI.SurfaceListText kind="card-title">
+            <HighlightText
+              text={hitTitle}
+              highlight={searchCtx?.query}
+              truncate={false}
+            />
+          </UI.SurfaceListText>
+        </UI.SurfaceListCardHeader>
+        {searchHit.excerpt ? (
+          <UI.SurfaceListText kind="preview" lineClamp={6} truncate={false}>
+            <HighlightText
+              text={searchHit.excerpt}
+              highlight={searchCtx?.query}
+              truncate={false}
+            />
+          </UI.SurfaceListText>
+        ) : null}
+      </UI.SurfaceListItem>
+    );
+  }
 
   const previewBlock = (
     <DocPreview
@@ -974,6 +1100,12 @@ export const DocListItem = (props: DocListItemProps) => {
     ev.preventDefault();
     openReading(ev.currentTarget);
   };
+  const searchHit = useLiveData(ctx.searchContext$)?.hitsByDocId.get(
+    props.docId,
+  );
+  const itemPath = searchHit?.blockId
+    ? `/${encodeURIComponent(props.docId)}?${toDocSearchParams({ blockIds: [searchHit.blockId] })}`
+    : `/${props.docId}`;
   return (
     <>
       <UI.SurfaceListItemFrame
@@ -987,7 +1119,7 @@ export const DocListItem = (props: DocListItemProps) => {
         onClick={onClick}
         onKeyDown={onKeyDown}
         ref={dragRef}
-        to={`/${props.docId}`}
+        to={itemPath}
       >
         {view === "list" ? (
           <ListViewDoc {...props} />

@@ -14,7 +14,8 @@ use uuid::Uuid;
 
 use myoxus_application::auth::{AuthError, AuthResult};
 use myoxus_application::search::{
-  SearchReindexMode, SearchReindexRun, SearchReindexStatus, SearchSourceDoc, SearchStore as ApplicationSearchStore,
+  SearchReconciliationBatch, SearchReindexMode, SearchReindexRun, SearchReindexStatus, SearchSourceDoc,
+  SearchStore as ApplicationSearchStore,
 };
 use myoxus_domain::entities::SearchDocument;
 use myoxus_domain::repositories::{
@@ -71,6 +72,44 @@ impl SqlxSearchRepository {
     }
   }
 
+  /// Escape PostgreSQL `ILIKE` wildcard metacharacters (`\`, `%`, `_`).
+  fn escape_like(input: &str) -> String {
+    let mut escaped = String::with_capacity(input.len());
+    for ch in input.chars() {
+      match ch {
+        '\\' | '%' | '_' => {
+          escaped.push('\\');
+          escaped.push(ch);
+        }
+        _ => escaped.push(ch),
+      }
+    }
+    escaped
+  }
+
+  /// Extract escaped `%token%` patterns for plain multi-token substring matching.
+  /// Returns empty when explicit `websearch_to_tsquery` operators (`OR`, `-term`,
+  /// quoted phrases) are present so boolean/exclusion semantics are preserved.
+  fn plain_substring_token_patterns(query: &str) -> Vec<String> {
+    if query.contains('"') {
+      return Vec::new();
+    }
+    let raw_tokens: Vec<&str> = query.split_whitespace().collect();
+    if raw_tokens.is_empty() {
+      return Vec::new();
+    }
+    if raw_tokens
+      .iter()
+      .any(|token| *token == "OR" || (token.starts_with('-') && token.len() > 1))
+    {
+      return Vec::new();
+    }
+    raw_tokens
+      .into_iter()
+      .map(|token| format!("%{}%", Self::escape_like(token)))
+      .collect()
+  }
+
   fn parse_reindex_mode(value: &str) -> SearchReindexMode {
     match value {
       "incremental" => SearchReindexMode::Incremental,
@@ -114,7 +153,10 @@ impl SqlxSearchRepository {
     .execute(&mut *tx).await.map_err(Self::map_db_err)?;
     let updated = sqlx::query(
       "UPDATE docs SET meta=COALESCE(meta,'{}'::jsonb)||jsonb_build_object('plain_text',$3::text)
-       WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL",
+       WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL
+         AND NOT blocked AND NOT is_workspace_root
+         AND COALESCE(external_id, '') NOT LIKE 'db$%'
+         AND COALESCE(external_id, '') NOT LIKE 'userdata$%'",
     )
     .bind(doc.workspace_id)
     .bind(doc.doc_id)
@@ -168,9 +210,11 @@ impl SearchRepository for SqlxSearchRepository {
     Ok(())
   }
 
-  /// Execute a workspace-scoped full-text search.  Combines `simple` and
-  /// locale-aware FTS ranks, with an `ILIKE` fallback for short tokens.
-  /// Returns an empty slice when the query is blank.
+  /// Execute a workspace-scoped full-text search across live documents.
+  /// Joins `docs` so trashed, blocked, workspace-root and internal CRDT docs
+  /// are never returned while unindexed live documents remain searchable by
+  /// title/plain_text. Combines `simple` and locale-aware FTS ranks with
+  /// escaped phrase and multi-token substring fallbacks.
   #[instrument(skip(self))]
   async fn search_docs(&self, req: SearchPageRequest) -> RepoResult<Vec<SearchDocument>> {
     let normalized_query = req.query.trim().to_string();
@@ -179,7 +223,8 @@ impl SearchRepository for SqlxSearchRepository {
     }
 
     let fts_config = Self::fts_config(req.language.as_deref());
-    let like = format!("%{}%", normalized_query);
+    let like = format!("%{}%", Self::escape_like(&normalized_query));
+    let token_patterns = Self::plain_substring_token_patterns(&normalized_query);
     debug!(
         workspace_id = %req.workspace_id,
         fts_config,
@@ -190,7 +235,37 @@ impl SearchRepository for SqlxSearchRepository {
     );
     let rows = sqlx::query(
       r#"
-            WITH ranked AS (
+            WITH candidates AS (
+                SELECT
+                    d.workspace_id,
+                    d.id AS doc_id,
+                    COALESCE(NULLIF(sc.title, ''), d.title, '') AS title,
+                    COALESCE(sc.plain_text, d.meta->>'plain_text', '') AS plain_text,
+                    COALESCE(sc.workspace_tags, '[]'::jsonb) AS workspace_tags,
+                    COALESCE(
+                        (
+                            SELECT string_agg(
+                                COALESCE(elem->>'name', '') || ' ' || COALESCE(elem->>'slug', ''),
+                                ' '
+                            )
+                            FROM jsonb_array_elements(COALESCE(sc.workspace_tags, '[]'::jsonb)) elem
+                        ),
+                        ''
+                    ) AS tags_text,
+                    sc.search_vector,
+                    COALESCE(sc.updated_at, d.updated_at) AS updated_at
+                FROM docs d
+                LEFT JOIN search_content sc
+                  ON sc.workspace_id = d.workspace_id
+                 AND sc.doc_id = d.id
+                WHERE d.workspace_id = $1
+                  AND d.deleted_at IS NULL
+                  AND NOT d.blocked
+                  AND NOT d.is_workspace_root
+                  AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+                  AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+            ),
+            ranked AS (
                 SELECT
                     workspace_id,
                     doc_id,
@@ -198,29 +273,45 @@ impl SearchRepository for SqlxSearchRepository {
                     plain_text,
                     workspace_tags,
                     updated_at,
-                    ts_rank_cd(search_vector, plainto_tsquery('simple', $2)) AS simple_rank,
-                    ts_rank_cd(
-                        to_tsvector($3::regconfig, title || ' ' || plain_text),
-                        websearch_to_tsquery($3::regconfig, $2)
-                    ) AS locale_rank
-                FROM search_content
-                WHERE workspace_id = $1
-                  AND (
+                    COALESCE(ts_rank_cd(search_vector, plainto_tsquery('simple', $2)), 0) AS simple_rank,
+                    COALESCE(
+                        ts_rank_cd(
+                            to_tsvector($3::regconfig, title || ' ' || plain_text),
+                            websearch_to_tsquery($3::regconfig, $2)
+                        ),
+                        0
+                    ) AS locale_rank,
+                    CASE WHEN title ILIKE $4 ESCAPE '\' THEN 0.5::real ELSE 0.0::real END AS title_boost
+                FROM candidates
+                WHERE (
                     search_vector @@ plainto_tsquery('simple', $2)
                     OR to_tsvector($3::regconfig, title || ' ' || plain_text)
                        @@ websearch_to_tsquery($3::regconfig, $2)
-                    OR title ILIKE $4
-                    OR plain_text ILIKE $4
-                  )
+                    OR title ILIKE $4 ESCAPE '\'
+                    OR plain_text ILIKE $4 ESCAPE '\'
+                    OR tags_text ILIKE $4 ESCAPE '\'
+                    OR (
+                        cardinality($9::text[]) > 0
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM unnest($9::text[]) AS tok
+                            WHERE NOT (
+                                title ILIKE tok ESCAPE '\'
+                                OR plain_text ILIKE tok ESCAPE '\'
+                                OR tags_text ILIKE tok ESCAPE '\'
+                            )
+                        )
+                    )
+                )
             )
             SELECT workspace_id, doc_id, title, plain_text, workspace_tags, updated_at
             FROM ranked
             ORDER BY
                 CASE WHEN $5 = 'relevance' AND $6 = 'asc'
-                    THEN (locale_rank * 0.8 + simple_rank * 0.2)
+                    THEN (locale_rank * 0.8 + simple_rank * 0.2 + title_boost)
                 END ASC,
                 CASE WHEN $5 = 'relevance' AND $6 = 'desc'
-                    THEN (locale_rank * 0.8 + simple_rank * 0.2)
+                    THEN (locale_rank * 0.8 + simple_rank * 0.2 + title_boost)
                 END DESC,
                 CASE WHEN $5 = 'updated_at' AND $6 = 'asc'
                     THEN updated_at
@@ -246,6 +337,7 @@ impl SearchRepository for SqlxSearchRepository {
     })
     .bind(req.page.limit)
     .bind(req.page.offset)
+    .bind(&token_patterns)
     .fetch_all(&self.pool)
     .await
     .map_err(Self::map_db_err)?;
@@ -286,23 +378,31 @@ impl SearchRepository for SqlxSearchRepository {
       }
     };
     let fts_config = Self::fts_config(language);
-    let like = format!("%{}%", normalised);
+    let like = format!("%{}%", Self::escape_like(normalised));
     let sql = format!(
       r#"
-            SELECT workspace_id, doc_id, title, plain_text, workspace_tags, updated_at
-            FROM search_content
-            WHERE workspace_id = $1
+            SELECT sc.workspace_id, sc.doc_id, sc.title, sc.plain_text, sc.workspace_tags, sc.updated_at
+            FROM search_content sc
+            JOIN docs d
+              ON d.workspace_id = sc.workspace_id
+             AND d.id = sc.doc_id
+            WHERE sc.workspace_id = $1
+              AND d.deleted_at IS NULL
+              AND NOT d.blocked
+              AND NOT d.is_workspace_root
+              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
               AND (
-                to_tsvector($2::regconfig, COALESCE({column}, ''))
+                to_tsvector($2::regconfig, COALESCE(sc.{column}, ''))
                   @@ websearch_to_tsquery($2::regconfig, $3)
-                OR {column} ILIKE $4
+                OR sc.{column} ILIKE $4 ESCAPE '\'
               )
             ORDER BY
               ts_rank_cd(
-                to_tsvector($2::regconfig, COALESCE({column}, '')),
+                to_tsvector($2::regconfig, COALESCE(sc.{column}, '')),
                 websearch_to_tsquery($2::regconfig, $3)
               ) DESC,
-              updated_at DESC
+              sc.updated_at DESC
             LIMIT $5 OFFSET $6
             "#
     );
@@ -326,16 +426,24 @@ impl SearchRepository for SqlxSearchRepository {
     Ok(rows.into_iter().map(Self::map_row).collect())
   }
 
-  /// P1 (SRV-01): list every indexed document id in the workspace, bounded by
+  /// P1 (SRV-01): list every indexed live document id in the workspace, bounded by
   /// `limit`. Powers the `MustNot` set-algebra step.
   #[instrument(skip(self))]
   async fn list_doc_ids_in_workspace(&self, workspace_id: Uuid, limit: i64) -> RepoResult<Vec<uuid::Uuid>> {
     let rows = sqlx::query(
       r#"
-            SELECT doc_id
-            FROM search_content
-            WHERE workspace_id = $1
-            ORDER BY doc_id
+            SELECT sc.doc_id
+            FROM search_content sc
+            JOIN docs d
+              ON d.workspace_id = sc.workspace_id
+             AND d.id = sc.doc_id
+            WHERE sc.workspace_id = $1
+              AND d.deleted_at IS NULL
+              AND NOT d.blocked
+              AND NOT d.is_workspace_root
+              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+            ORDER BY sc.doc_id
             LIMIT $2
             "#,
     )
@@ -347,7 +455,7 @@ impl SearchRepository for SqlxSearchRepository {
     Ok(rows.into_iter().map(|row| row.get::<uuid::Uuid, _>("doc_id")).collect())
   }
 
-  /// P1 (SRV-01): list every document id in the workspace whose `field`
+  /// P1 (SRV-01): list every live document id in the workspace whose `field`
   /// column is non-null and non-empty. Powers the `Exists` operator.
   #[instrument(skip(self))]
   async fn list_doc_ids_with_field_exists(&self, workspace_id: Uuid, field: &str) -> RepoResult<Vec<uuid::Uuid>> {
@@ -362,10 +470,20 @@ impl SearchRepository for SqlxSearchRepository {
     };
     let sql = format!(
       r#"
-            SELECT doc_id
-            FROM search_content
-            WHERE workspace_id = $1 AND {column} IS NOT NULL AND {column} <> ''
-            ORDER BY doc_id
+            SELECT sc.doc_id
+            FROM search_content sc
+            JOIN docs d
+              ON d.workspace_id = sc.workspace_id
+             AND d.id = sc.doc_id
+            WHERE sc.workspace_id = $1
+              AND d.deleted_at IS NULL
+              AND NOT d.blocked
+              AND NOT d.is_workspace_root
+              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+              AND sc.{column} IS NOT NULL
+              AND sc.{column} <> ''
+            ORDER BY sc.doc_id
             "#
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
@@ -384,10 +502,19 @@ impl SearchRepository for SqlxSearchRepository {
     }
     let rows = sqlx::query(
       r#"
-            SELECT workspace_id, doc_id, title, plain_text, workspace_tags, updated_at
-            FROM search_content
-            WHERE workspace_id = $1 AND doc_id = ANY($2)
-            ORDER BY updated_at DESC
+            SELECT sc.workspace_id, sc.doc_id, sc.title, sc.plain_text, sc.workspace_tags, sc.updated_at
+            FROM search_content sc
+            JOIN docs d
+              ON d.workspace_id = sc.workspace_id
+             AND d.id = sc.doc_id
+            WHERE sc.workspace_id = $1
+              AND sc.doc_id = ANY($2)
+              AND d.deleted_at IS NULL
+              AND NOT d.blocked
+              AND NOT d.is_workspace_root
+              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+            ORDER BY sc.updated_at DESC
             "#,
     )
     .bind(workspace_id)
@@ -400,11 +527,26 @@ impl SearchRepository for SqlxSearchRepository {
 
   #[instrument(skip(self))]
   async fn cleanup_trashed_documents(&self) -> RepoResult<u64> {
-    sqlx::query("DELETE FROM search_content WHERE doc_id IN (SELECT id FROM docs WHERE deleted_at IS NOT NULL)")
-      .execute(&self.pool)
-      .await
-      .map(|result| result.rows_affected())
-      .map_err(Self::map_db_err)
+    sqlx::query(
+      r#"
+      DELETE FROM search_content sc
+      WHERE NOT EXISTS (
+        SELECT 1
+        FROM docs d
+        WHERE d.id = sc.doc_id
+          AND d.workspace_id = sc.workspace_id
+          AND d.deleted_at IS NULL
+          AND NOT d.blocked
+          AND NOT d.is_workspace_root
+          AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+          AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+      )
+      "#,
+    )
+    .execute(&self.pool)
+    .await
+    .map(|result| result.rows_affected())
+    .map_err(Self::map_db_err)
   }
 }
 
@@ -467,9 +609,10 @@ impl ApplicationSearchStore for SqlxSearchRepository {
   /// [`SearchRepository::upsert_search_doc`]).
   #[instrument(skip(self, doc))]
   async fn upsert_search_doc(&self, doc: SearchDocument) -> AuthResult<()> {
-    SearchRepository::upsert_search_doc(self, &doc)
-      .await
-      .map_err(|e| AuthError::Storage(e.to_string()))
+    SearchRepository::upsert_search_doc(self, &doc).await.map_err(|error| match error {
+      RepositoryError::NotFound(entity) => AuthError::NotFound(entity.to_string()),
+      other => AuthError::Storage(other.to_string()),
+    })
   }
 
   #[instrument(skip(self, doc))]
@@ -482,7 +625,10 @@ impl ApplicationSearchStore for SqlxSearchRepository {
     self
       .write_search_doc(&doc, Some((has_fields, source_revision)))
       .await
-      .map_err(|error| AuthError::Storage(error.to_string()))
+      .map_err(|error| match error {
+        RepositoryError::NotFound(entity) => AuthError::NotFound(entity.to_string()),
+        other => AuthError::Storage(other.to_string()),
+      })
   }
 
   #[instrument(skip(self))]
@@ -534,6 +680,110 @@ impl ApplicationSearchStore for SqlxSearchRepository {
     SearchRepository::delete_search_doc(self, workspace_id, doc_id)
       .await
       .map_err(|e| AuthError::Storage(e.to_string()))
+  }
+
+  /// Delete a search document only if `(workspace_id, doc_id)` is NOT currently
+  /// an active searchable document in `docs`. Prevents delayed delete jobs from
+  /// removing a freshly restored document's index entry.
+  #[instrument(skip(self))]
+  async fn delete_search_doc_if_inactive(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<bool> {
+    let result = sqlx::query(
+      r#"
+      DELETE FROM search_content sc
+      WHERE sc.workspace_id = $1
+        AND sc.doc_id = $2
+        AND NOT EXISTS (
+          SELECT 1
+          FROM docs d
+          WHERE d.id = sc.doc_id
+            AND d.workspace_id = sc.workspace_id
+            AND d.deleted_at IS NULL
+            AND NOT d.blocked
+            AND NOT d.is_workspace_root
+            AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+            AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+        )
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .execute(&self.pool)
+    .await
+    .map_err(Self::map_db_err_auth)?;
+    Ok(result.rows_affected() > 0)
+  }
+
+  /// Remove up to `limit` stale `search_content` rows in a concurrency-safe,
+  /// restore-safe batch using `FOR UPDATE OF sc SKIP LOCKED`.
+  #[instrument(skip(self), fields(limit))]
+  async fn reconcile_stale_search_content_batch(&self, limit: i64) -> AuthResult<SearchReconciliationBatch> {
+    let bounded = limit.clamp(1, 1000);
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err_auth)?;
+    let stale: Vec<(Uuid, Uuid)> = sqlx::query_as(
+      r#"
+      SELECT sc.workspace_id, sc.doc_id
+      FROM search_content sc
+      LEFT JOIN docs d ON d.id = sc.doc_id
+      WHERE d.id IS NULL
+         OR d.workspace_id IS DISTINCT FROM sc.workspace_id
+         OR d.deleted_at IS NOT NULL
+         OR d.blocked
+         OR d.is_workspace_root
+         OR COALESCE(d.external_id, '') LIKE 'db$%'
+         OR COALESCE(d.external_id, '') LIKE 'userdata$%'
+      ORDER BY sc.workspace_id, sc.doc_id
+      LIMIT $1
+      FOR UPDATE OF sc SKIP LOCKED
+      "#,
+    )
+    .bind(bounded)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Self::map_db_err_auth)?;
+
+    let examined = stale.len() as u64;
+    if stale.is_empty() {
+      tx.commit().await.map_err(Self::map_db_err_auth)?;
+      return Ok(SearchReconciliationBatch {
+        examined: 0,
+        removed: 0,
+        has_more: false,
+      });
+    }
+
+    let workspaces: Vec<Uuid> = stale.iter().map(|(ws, _)| *ws).collect();
+    let docs: Vec<Uuid> = stale.iter().map(|(_, doc)| *doc).collect();
+    let deleted = sqlx::query(
+      r#"
+      DELETE FROM search_content sc
+      USING unnest($1::uuid[], $2::uuid[]) AS candidate(workspace_id, doc_id)
+      WHERE sc.workspace_id = candidate.workspace_id
+        AND sc.doc_id = candidate.doc_id
+        AND NOT EXISTS (
+          SELECT 1
+          FROM docs d
+          WHERE d.id = sc.doc_id
+            AND d.workspace_id = sc.workspace_id
+            AND d.deleted_at IS NULL
+            AND NOT d.blocked
+            AND NOT d.is_workspace_root
+            AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+            AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+        )
+      "#,
+    )
+    .bind(&workspaces)
+    .bind(&docs)
+    .execute(&mut *tx)
+    .await
+    .map_err(Self::map_db_err_auth)?;
+    tx.commit().await.map_err(Self::map_db_err_auth)?;
+
+    Ok(SearchReconciliationBatch {
+      examined,
+      removed: deleted.rows_affected(),
+      has_more: examined as i64 >= bounded,
+    })
   }
 
   /// Delete all search documents belonging to a workspace.  Returns the
@@ -732,6 +982,10 @@ impl ApplicationSearchStore for SqlxSearchRepository {
             ) update_tail ON true
             WHERE d.workspace_id IS NOT NULL
               AND d.deleted_at IS NULL
+              AND NOT d.blocked
+              AND NOT d.is_workspace_root
+              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
               AND ($1::uuid IS NULL OR d.workspace_id = $1)
               AND (
                 $2::timestamptz IS NULL
@@ -819,6 +1073,8 @@ pub async fn hybrid_search(
 
   let dimensions = query_embedding.len();
   let distance = crate::copilot::embedding_store::SqlxCopilotEmbeddingRepository::distance_sql(dimensions)?;
+  let like = format!("%{}%", SqlxSearchRepository::escape_like(query_trimmed));
+  let token_patterns = SqlxSearchRepository::plain_substring_token_patterns(query_trimmed);
   let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
     r#"
     WITH vector_sources AS (
@@ -828,7 +1084,7 @@ pub async fn hybrid_search(
         JOIN docs d ON d.workspace_id=e.workspace_id AND d.id::text=e.source_id
         WHERE e.workspace_id = $2 AND e.source_type = 'doc' AND e.model=$5 AND vector_dims(e.embedding)={dimensions}
           AND d.deleted_at IS NULL AND NOT d.blocked AND NOT d.is_workspace_root
-          AND d.external_id NOT LIKE 'db$%' AND d.external_id NOT LIKE 'userdata$%'
+          AND COALESCE(d.external_id, '') NOT LIKE 'db$%' AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
           AND NOT (COALESCE((SELECT ignored_doc_ids FROM copilot_workspaces WHERE workspace_id=$2),'[]'::jsonb) ? d.id::text)
           AND NOT EXISTS (SELECT 1 FROM (SELECT state FROM copilot_jobs j WHERE j.workspace_id=e.workspace_id AND j.job_type='copilot.embedding.add' AND j.payload->>'model'=e.model AND COALESCE(j.payload->>'dimensions','1536')=vector_dims(e.embedding)::text AND j.payload->>'sourceId'=e.source_id AND j.payload->>'sourceType'='doc' ORDER BY created_at DESC,id DESC LIMIT 1) latest WHERE latest.state<>'finished')
         ORDER BY e.source_id, {distance}, e.chunk_index
@@ -838,20 +1094,64 @@ pub async fn hybrid_search(
                ROW_NUMBER() OVER (ORDER BY distance, doc_id) AS vector_rank
         FROM vector_sources
     ),
+    fts_candidates AS (
+        SELECT d.id AS doc_id,
+               COALESCE(NULLIF(sc.title, ''), d.title, '') AS title,
+               COALESCE(sc.plain_text, d.meta->>'plain_text', '') AS plain_text,
+               COALESCE(
+                   (
+                       SELECT string_agg(
+                           COALESCE(elem->>'name', '') || ' ' || COALESCE(elem->>'slug', ''),
+                           ' '
+                       )
+                       FROM jsonb_array_elements(COALESCE(sc.workspace_tags, '[]'::jsonb)) elem
+                   ),
+                   ''
+               ) AS tags_text,
+               sc.search_vector
+        FROM docs d
+        LEFT JOIN search_content sc
+          ON sc.workspace_id = d.workspace_id
+         AND sc.doc_id = d.id
+        WHERE d.workspace_id = $2
+          AND d.deleted_at IS NULL
+          AND NOT d.blocked
+          AND NOT d.is_workspace_root
+          AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+          AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+    ),
     fts_results AS (
         SELECT doc_id, title, plain_text,
                ROW_NUMBER() OVER (
-                 ORDER BY ts_rank(search_vector, plainto_tsquery('simple', $3)) DESC, doc_id
+                 ORDER BY
+                   (COALESCE(ts_rank(search_vector, plainto_tsquery('simple', $3)), 0)
+                    + CASE WHEN title ILIKE $7 ESCAPE '\' THEN 0.5::real ELSE 0.0::real END) DESC,
+                   doc_id
                ) AS fts_rank
-        FROM search_content
-        WHERE workspace_id = $2
-          AND (search_vector @@ plainto_tsquery('simple', $3)
-               OR to_tsvector('simple', title || ' ' || plain_text) @@ websearch_to_tsquery('simple', $3)
-               OR title ILIKE '%' || $3 || '%' OR plain_text ILIKE '%' || $3 || '%')
+        FROM fts_candidates
+        WHERE (
+            search_vector @@ plainto_tsquery('simple', $3)
+            OR to_tsvector('simple', title || ' ' || plain_text) @@ websearch_to_tsquery('simple', $3)
+            OR title ILIKE $7 ESCAPE '\'
+            OR plain_text ILIKE $7 ESCAPE '\'
+            OR tags_text ILIKE $7 ESCAPE '\'
+            OR (
+                cardinality($8::text[]) > 0
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM unnest($8::text[]) AS tok
+                    WHERE NOT (
+                        title ILIKE tok ESCAPE '\'
+                        OR plain_text ILIKE tok ESCAPE '\'
+                        OR tags_text ILIKE tok ESCAPE '\'
+                    )
+                )
+            )
+        )
     )
     SELECT COALESCE(v.doc_id, f.doc_id) AS doc_id,
            COALESCE(f.title, v.title) AS title,
-           COALESCE(v.chunk_text, f.plain_text) AS chunk_text,
+           COALESCE(NULLIF(f.plain_text, ''), v.chunk_text) AS chunk_text,
            COALESCE(1.0::double precision / (60 + v.vector_rank), 0) +
            COALESCE(1.0::double precision / (60 + f.fts_rank), 0) AS rrf_score
     FROM vector_results v
@@ -866,6 +1166,8 @@ pub async fn hybrid_search(
   .bind(limit)
   .bind(model)
   .bind(offset)
+  .bind(&like)
+  .bind(&token_patterns)
   .fetch_all(pool)
   .await
   .map_err(|e| {

@@ -2,7 +2,7 @@
 import { useI18n } from "@myoxus/i18n";
 import { LockIcon } from "@myoxus/icons/react";
 import { useLiveData, useServiceOptional } from "@myoxus/infra";
-import { Badge, Group, notify } from "@myoxus/ui-facade";
+import { Badge, Group, notify, TableScrollContainer } from "@myoxus/ui-facade";
 import { TextAlign, type TableBlockModel } from "@virgultum/core/models";
 import {
   DefaultEditorI18nService,
@@ -17,15 +17,16 @@ import {
 import {
   cellColorList,
   cellContainerStyle,
+  ColumnAutoFitMaxWidth,
   ColumnMaxWidth,
   ColumnMinWidth,
+  ColumnResizeMaxWidth,
   columnOptionsCellStyle,
   columnRightIndicatorStyle,
   DefaultColumnWidth,
   DefaultRowHeight,
   rowOptionsCellStyle,
   TableCellPadding,
-  tableContainer,
   TableDataManager,
   tableMenuActions,
   tableWrapper,
@@ -33,6 +34,7 @@ import {
   type TableMenuTarget,
 } from "@virgultum/content/page-table";
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -112,8 +114,17 @@ export default function PageTable({
   const striped = manager.striped$.value;
   const caption = usePageCaption(model, readonly);
   const parent = useRef<HTMLDivElement>(null),
+    scrollViewport = useRef<HTMLDivElement>(null),
     drag = useRef<Address | null>(null),
-    suppressHandleClick = useRef(false);
+    suppressHandleClick = useRef(false),
+    activeResizeCleanup = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      activeResizeCleanup.current?.();
+      activeResizeCleanup.current = null;
+    },
+    [],
+  );
   // Only IDs survive reload. Cell contents and editor history stay in the Store.
   const storageKey = detached
     ? null
@@ -202,6 +213,7 @@ export default function PageTable({
       parent.current?.querySelector<HTMLElement>("[data-cell-editor]");
     if (!el) return;
     el.focus({ preventScroll: true });
+    el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     if (offset !== undefined) {
       restoreCellSelection(el, offset);
     }
@@ -638,7 +650,9 @@ export default function PageTable({
         onDistributeColumns: () => {
           const available = Math.max(
             cols.length * ColumnMinWidth,
-            (parent.current?.clientWidth ?? 800) - 68,
+            (scrollViewport.current?.clientWidth ??
+              parent.current?.clientWidth ??
+              800) - 68,
           );
           manager.distributeColumnWidths(available);
         },
@@ -1126,7 +1140,7 @@ export default function PageTable({
       probe.remove();
     }
     const target = Math.min(
-      ColumnMaxWidth,
+      ColumnAutoFitMaxWidth,
       Math.max(ColumnMinWidth, Math.ceil(maxText) + 32),
     );
     store.captureSync();
@@ -1421,47 +1435,82 @@ export default function PageTable({
                       autoFitColumn(col.columnId);
                     }}
                     onPointerDown={(e) => {
+                      if (e.button !== 0 || !editable()) return;
                       e.preventDefault();
                       e.stopPropagation();
-                      const el = e.currentTarget,
-                        start = e.clientX,
-                        startWidth =
-                          el.parentElement!.getBoundingClientRect().width;
-                      let latestWidth = startWidth;
-                      el.setPointerCapture(e.pointerId);
-                      setResizingCol({
-                        columnId: col.columnId,
-                        width: Math.round(startWidth),
-                      });
-                      const clearResizeHandlers = () => {
-                        el.onpointermove = null;
-                        el.onpointerup = null;
-                        el.onpointercancel = null;
-                        setResizingCol(null);
-                      };
-                      el.onpointermove = (ev) => {
-                        latestWidth = Math.min(
-                          ColumnMaxWidth,
+                      const el = e.currentTarget;
+                      const container =
+                        scrollViewport.current ?? parent.current;
+                      const start = e.clientX;
+                      const startScrollLeft = container?.scrollLeft ?? 0;
+                      const startWidth =
+                        el.parentElement!.getBoundingClientRect().width;
+                      const computeWidth = (clientX: number) => {
+                        const scrollDelta =
+                          (container?.scrollLeft ?? 0) - startScrollLeft;
+                        return Math.min(
+                          ColumnResizeMaxWidth,
                           Math.max(
                             ColumnMinWidth,
-                            Math.round(startWidth + ev.clientX - start),
+                            Math.round(
+                              startWidth + (clientX - start) + scrollDelta,
+                            ),
                           ),
                         );
+                      };
+                      let latestWidth = Math.round(startWidth);
+                      try {
+                        el.setPointerCapture(e.pointerId);
+                      } catch {
+                        /* Synthetic pointer events may not support capture. */
+                      }
+                      setResizingCol({
+                        columnId: col.columnId,
+                        width: latestWidth,
+                      });
+                      const onMove = (ev: PointerEvent) => {
+                        latestWidth = computeWidth(ev.clientX);
                         setResizingCol({
                           columnId: col.columnId,
                           width: latestWidth,
                         });
                       };
-                      el.onpointercancel = clearResizeHandlers;
-                      el.onpointerup = () => {
+                      const clearResizeHandlers = () => {
+                        window.removeEventListener("pointermove", onMove);
+                        window.removeEventListener("pointerup", onUp);
+                        window.removeEventListener("pointercancel", onCancel);
+                        if (
+                          activeResizeCleanup.current === clearResizeHandlers
+                        ) {
+                          activeResizeCleanup.current = null;
+                        }
+                        try {
+                          if (el.hasPointerCapture?.(e.pointerId)) {
+                            el.releasePointerCapture(e.pointerId);
+                          }
+                        } catch {
+                          /* Ignore capture release when pointer already ended. */
+                        }
+                        setResizingCol(null);
+                      };
+                      const onCancel = () => {
+                        clearResizeHandlers();
+                      };
+                      const onUp = (ev: PointerEvent) => {
+                        latestWidth = computeWidth(ev.clientX);
                         const finalWidth = latestWidth;
                         clearResizeHandlers();
-                        if (editable()) {
+                        if (editable() && finalWidth !== col.width) {
                           store.captureSync();
                           manager.setColumnWidth(col.columnId, finalWidth);
                           store.captureSync();
                         }
                       };
+                      activeResizeCleanup.current?.();
+                      activeResizeCleanup.current = clearResizeHandlers;
+                      window.addEventListener("pointermove", onMove);
+                      window.addEventListener("pointerup", onUp);
+                      window.addEventListener("pointercancel", onCancel);
                     }}
                   />
                 )}
@@ -1475,7 +1524,6 @@ export default function PageTable({
   return (
     <div
       ref={parent}
-      className={tableContainer}
       data-page-table={model.id}
       data-block-id={model.id}
       contentEditable={false}
@@ -1717,99 +1765,112 @@ export default function PageTable({
         }
       }}
     >
-      <div
-        data-table-frame=""
-        data-table-appearance={appearance}
-        data-table-striped={striped ? "true" : undefined}
-        style={{
-          marginInlineStart:
-            model.props.textAlign === "right" ||
-            model.props.textAlign === "center"
-              ? "auto"
-              : undefined,
-          marginInlineEnd:
-            model.props.textAlign === "center" ? "auto" : undefined,
+      <TableScrollContainer
+        containInlineSize
+        data-myoxus-ui-role="page-table-scroll-container"
+        scrollAreaProps={{
+          scrollbars: "x",
+          viewportRef: scrollViewport,
         }}
       >
-        <table className={tableWrapper}>
-          {!!manager.headerRows$.value && <thead>{renderRows(true)}</thead>}
-          <tbody>{renderRows(false)}</tbody>
-        </table>
-        {!readonly && (
-          <>
-            <div
-              data-table-edge="add-column"
-              data-dragging={edgeDrag?.kind === "column" ? "true" : undefined}
-              onPointerDown={(e) => startEdgeDrag("column", e)}
-              onClick={(event) => {
-                if (suppressHandleClick.current) return;
-                if (
-                  event.target instanceof Element &&
-                  event.target.closest("button")
-                ) {
-                  return;
-                }
-                event.stopPropagation();
-                appendColumn();
-              }}
-            >
-              <EditorTableControl
-                controls={{
-                  dragBadge:
-                    edgeDrag?.kind === "column" && edgeDrag.delta > 0
-                      ? `+${edgeDrag.delta} (${rows.length} × ${cols.length + edgeDrag.delta})`
-                      : undefined,
-                  action: {
-                    id: "add-column-button",
-                    icon: "PlusIcon",
-                    label: t["com.myoxus.editor.table.insert-right"](),
-                    disabled: readonly,
-                    run: () => {
-                      if (suppressHandleClick.current) return;
-                      appendColumn();
-                    },
-                  },
-                }}
-              />
-            </div>
-            <div
-              data-table-edge="add-row"
-              data-dragging={edgeDrag?.kind === "row" ? "true" : undefined}
-              onPointerDown={(e) => startEdgeDrag("row", e)}
-              onClick={(event) => {
-                if (suppressHandleClick.current) return;
-                if (
-                  event.target instanceof Element &&
-                  event.target.closest("button")
-                ) {
-                  return;
-                }
-                event.stopPropagation();
-                appendRow();
-              }}
-            >
-              <EditorTableControl
-                controls={{
-                  dragBadge:
-                    edgeDrag?.kind === "row" && edgeDrag.delta > 0
-                      ? `+${edgeDrag.delta} (${rows.length + edgeDrag.delta} × ${cols.length})`
-                      : undefined,
-                  action: {
-                    id: "add-row-button",
-                    icon: "PlusIcon",
-                    label: t["com.myoxus.editor.table.insert-below"](),
-                    disabled: readonly,
-                    run: () => {
-                      if (suppressHandleClick.current) return;
-                      appendRow();
-                    },
-                  },
-                }}
-              />
-            </div>
-          </>
-        )}
-      </div>
+        <div data-table-scroll-pad="">
+          <div
+            data-table-frame=""
+            data-table-appearance={appearance}
+            data-table-striped={striped ? "true" : undefined}
+            style={{
+              marginInlineStart:
+                model.props.textAlign === "right" ||
+                model.props.textAlign === "center"
+                  ? "auto"
+                  : undefined,
+              marginInlineEnd:
+                model.props.textAlign === "center" ? "auto" : undefined,
+            }}
+          >
+            <table className={tableWrapper}>
+              {!!manager.headerRows$.value && <thead>{renderRows(true)}</thead>}
+              <tbody>{renderRows(false)}</tbody>
+            </table>
+            {!readonly && (
+              <>
+                <div
+                  data-table-edge="add-column"
+                  data-dragging={
+                    edgeDrag?.kind === "column" ? "true" : undefined
+                  }
+                  onPointerDown={(e) => startEdgeDrag("column", e)}
+                  onClick={(event) => {
+                    if (suppressHandleClick.current) return;
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest("button")
+                    ) {
+                      return;
+                    }
+                    event.stopPropagation();
+                    appendColumn();
+                  }}
+                >
+                  <EditorTableControl
+                    controls={{
+                      dragBadge:
+                        edgeDrag?.kind === "column" && edgeDrag.delta > 0
+                          ? `+${edgeDrag.delta} (${rows.length} × ${cols.length + edgeDrag.delta})`
+                          : undefined,
+                      action: {
+                        id: "add-column-button",
+                        icon: "PlusIcon",
+                        label: t["com.myoxus.editor.table.insert-right"](),
+                        disabled: readonly,
+                        run: () => {
+                          if (suppressHandleClick.current) return;
+                          appendColumn();
+                        },
+                      },
+                    }}
+                  />
+                </div>
+                <div
+                  data-table-edge="add-row"
+                  data-dragging={edgeDrag?.kind === "row" ? "true" : undefined}
+                  onPointerDown={(e) => startEdgeDrag("row", e)}
+                  onClick={(event) => {
+                    if (suppressHandleClick.current) return;
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest("button")
+                    ) {
+                      return;
+                    }
+                    event.stopPropagation();
+                    appendRow();
+                  }}
+                >
+                  <EditorTableControl
+                    controls={{
+                      dragBadge:
+                        edgeDrag?.kind === "row" && edgeDrag.delta > 0
+                          ? `+${edgeDrag.delta} (${rows.length + edgeDrag.delta} × ${cols.length})`
+                          : undefined,
+                      action: {
+                        id: "add-row-button",
+                        icon: "PlusIcon",
+                        label: t["com.myoxus.editor.table.insert-below"](),
+                        disabled: readonly,
+                        run: () => {
+                          if (suppressHandleClick.current) return;
+                          appendRow();
+                        },
+                      },
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </TableScrollContainer>
       {caption.field && <div data-table-caption="">{caption.field}</div>}
       {selectionToolbarControls && (
         <EditorSelectionToolbar controls={selectionToolbarControls} />

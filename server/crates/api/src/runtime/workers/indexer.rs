@@ -63,7 +63,8 @@ impl myoxus_worker::JobHandler for IndexerQueueHandler {
         }
       }
       "indexer.autoIndexWorkspaces" => {
-        // The recurring no-run-id job drains one bounded blob-usage batch.
+        // The recurring no-run-id job drains one bounded blob-usage batch and
+        // reconciles up to one bounded batch of stale `search_content` rows.
         // Only jobs enqueued by start_full_reindex() / start_incremental_reindex()
         // carry a valid runId referencing an existing reindex_runs row.
         let run_id = match job.data["runId"].as_str().and_then(|s| s.parse::<uuid::Uuid>().ok()) {
@@ -72,6 +73,12 @@ impl myoxus_worker::JobHandler for IndexerQueueHandler {
             self
               .search_indexer
               .refresh_pending_blob_usage()
+              .await
+              .map_err(|error| JobError::Retryable(error.to_string()))?;
+            let reconciliation_batch_size = job.data["reconcileBatchSize"].as_i64().unwrap_or(200);
+            self
+              .search_indexer
+              .reconcile_stale_search_content(reconciliation_batch_size)
               .await
               .map_err(|error| JobError::Retryable(error.to_string()))?;
             return Ok(None);
@@ -95,7 +102,11 @@ impl myoxus_worker::JobHandler for IndexerQueueHandler {
             s.parse()
               .map_err(|_| JobError::Permanent(format!("invalid docId: {s}")))
           })?;
-        SearchIndexJobPayload::DeleteDoc { workspace_id, doc_id }
+        if job.data["onlyIfInactive"].as_bool().unwrap_or(false) {
+          SearchIndexJobPayload::DeleteDocIfInactive { workspace_id, doc_id }
+        } else {
+          SearchIndexJobPayload::DeleteDoc { workspace_id, doc_id }
+        }
       }
       "indexer.indexWorkspace" => {
         let workspace_id: uuid::Uuid = job.data["workspaceId"]

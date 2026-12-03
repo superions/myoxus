@@ -237,7 +237,8 @@ pub async fn count_visible_docs(state: Arc<ApiState>, user_id: Uuid, params: Sea
     if page.is_empty() {
       break;
     }
-    db_offset += page.len() as i64;
+    let page_size = page.len() as i64;
+    db_offset += page_size;
     let candidate_ids: Vec<Uuid> = page.iter().map(|doc| doc.doc_id).collect();
     let readable = pc
       .readable_doc_ids(user_id, params.workspace_id, &candidate_ids)
@@ -246,6 +247,9 @@ pub async fn count_visible_docs(state: Arc<ApiState>, user_id: Uuid, params: Sea
       if readable.contains(&doc.doc_id) {
         count += 1;
       }
+    }
+    if page_size < db_window {
+      break;
     }
   }
 

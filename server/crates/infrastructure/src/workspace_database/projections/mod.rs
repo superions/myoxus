@@ -8,9 +8,45 @@ mod values;
 use super::*;
 use myoxus_domain::workspace_tags::WorkspaceTagSearchProjection;
 
+fn escape_like(input: &str) -> String {
+  let mut escaped = String::with_capacity(input.len());
+  for ch in input.chars() {
+    match ch {
+      '\\' | '%' | '_' => {
+        escaped.push('\\');
+        escaped.push(ch);
+      }
+      _ => escaped.push(ch),
+    }
+  }
+  escaped
+}
+
+fn plain_substring_token_patterns(query: &str) -> Vec<String> {
+  if query.contains('"') {
+    return Vec::new();
+  }
+  let raw_tokens: Vec<&str> = query.split_whitespace().collect();
+  if raw_tokens.is_empty() {
+    return Vec::new();
+  }
+  if raw_tokens
+    .iter()
+    .any(|token| *token == "OR" || (token.starts_with('-') && token.len() > 1))
+  {
+    return Vec::new();
+  }
+  raw_tokens
+    .into_iter()
+    .map(|token| format!("%{}%", escape_like(token)))
+    .collect()
+}
+
 #[async_trait]
 impl DatabaseProjectionRepository for PgDatabaseRepository {
   /// Search stored text within the selected workspace and optional Database.
+  /// Anchors on live rows so newly created or unindexed rows remain searchable
+  /// by title while deleted rows and databases are excluded.
   /// Actor-facing authorization stays with the consuming Application owner.
   async fn search_rows(&self, filter: DatabaseSearchFilter) -> RepoResult<Vec<DatabaseSearchHit>> {
     let limit = filter.first.unwrap_or(100).clamp(1, 500);
@@ -18,19 +54,46 @@ impl DatabaseProjectionRepository for PgDatabaseRepository {
     if query.is_empty() {
       return Ok(Vec::new());
     }
+    let like = format!("%{}%", escape_like(query));
+    let token_patterns = plain_substring_token_patterns(query);
     // Projection refresh time still breaks rank ties; display the canonical Row's modification time.
     let rows = sqlx::query(
       r#"
-        SELECT s.row_id, s.database_id, r.title, r.doc_id IS NOT NULL AS has_content_document, r.updated_at,
-               ts_headline('simple', r.title || ' ' || s.tsv::text, websearch_to_tsquery('simple', $2),
-                 'MaxFragments=1, MinWords=3, MaxWords=12') AS snippet
-          FROM workspace_database_row_search s
-          JOIN workspace_database_rows r ON r.id = s.row_id
-          JOIN workspace_databases d ON d.id = s.database_id AND d.deleted_at IS NULL
-         WHERE s.workspace_id = $1
-           AND ($3::uuid IS NULL OR s.database_id = $3)
-           AND s.tsv @@ websearch_to_tsquery('simple', $2)
-         ORDER BY ts_rank(s.tsv, websearch_to_tsquery('simple', $2)) DESC, s.updated_at DESC, s.row_id
+        SELECT r.id AS row_id, r.database_id, r.title, r.doc_id IS NOT NULL AS has_content_document, r.updated_at,
+               ts_headline(
+                 'simple',
+                 COALESCE(NULLIF(s.search_text, ''), r.title),
+                 websearch_to_tsquery('simple', $2),
+                 'MaxFragments=1, MinWords=3, MaxWords=12'
+               ) AS snippet
+          FROM workspace_database_rows r
+          JOIN workspace_databases d ON d.id = r.database_id AND d.deleted_at IS NULL
+          LEFT JOIN workspace_database_row_search s ON s.row_id = r.id
+         WHERE d.workspace_id = $1
+           AND r.deleted_at IS NULL
+           AND ($3::uuid IS NULL OR r.database_id = $3)
+           AND (
+             s.tsv @@ websearch_to_tsquery('simple', $2)
+             OR to_tsvector('simple', r.title) @@ websearch_to_tsquery('simple', $2)
+             OR r.title ILIKE $6 ESCAPE '\'
+             OR COALESCE(s.search_text, '') ILIKE $6 ESCAPE '\'
+             OR (
+               cardinality($7::text[]) > 0
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM unnest($7::text[]) AS tok
+                 WHERE NOT (
+                   r.title ILIKE tok ESCAPE '\'
+                   OR COALESCE(s.search_text, '') ILIKE tok ESCAPE '\'
+                 )
+               )
+             )
+           )
+         ORDER BY
+           (COALESCE(ts_rank(s.tsv, websearch_to_tsquery('simple', $2)), 0)
+            + CASE WHEN r.title ILIKE $6 ESCAPE '\' THEN 0.5::real ELSE 0.0::real END) DESC,
+           COALESCE(s.updated_at, r.updated_at) DESC,
+           r.id
          LIMIT $4 OFFSET $5
       "#,
     )
@@ -39,6 +102,8 @@ impl DatabaseProjectionRepository for PgDatabaseRepository {
     .bind(filter.database_id)
     .bind(limit)
     .bind(filter.offset.unwrap_or(0).max(0))
+    .bind(&like)
+    .bind(&token_patterns)
     .fetch_all(&self.pool)
     .await
     .map_err(Self::map_sqlx_error)?;

@@ -8,7 +8,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { documentExcerpt } from "../../../desktop/pages/workspace/search";
 import type { QuickSearchItem } from "../contracts";
+import { HighlightText } from "../highlight";
 import { buildGroupSections, CMDK, QuickSearchModal } from "../palette-views";
 
 vi.mock("@myoxus/i18n", async (importActual) => {
@@ -424,6 +426,32 @@ describe("CMDK quicksearch listbox", () => {
     );
     expect(marks).toEqual(["Wiki", "Wiki"]);
     expect(screen.getByTestId("cmdk-label").textContent).toContain("...");
+  });
+
+  test("highlights all occurrences and multi-word tokens without truncating when truncate is false", () => {
+    const longText =
+      "Einleitung ohne Treffer mit viel Kontext davor damit der Treffer nicht am Anfang steht. Später folgt der Urlaubsantrag für das Jahr 2026 und noch ein Hinweis zum Urlaub in der zweiten Hälfte.";
+    const excerpt = documentExcerpt(longText, "Urlaub 2026");
+    expect(excerpt).toContain("Urlaubsantrag");
+    expect(excerpt).toContain("2026");
+    expect(excerpt.indexOf("Urlaubsantrag")).toBeLessThanOrEqual(26);
+
+    renderQuickSearch(
+      <div data-testid="results-highlight">
+        <HighlightText
+          text={excerpt}
+          highlight="Urlaub 2026"
+          truncate={false}
+        />
+      </div>,
+    );
+
+    const container = screen.getByTestId("results-highlight");
+    expect(container.textContent).toBe(excerpt);
+    const marks = Array.from(container.querySelectorAll("mark")).map(
+      (node) => node.textContent,
+    );
+    expect(marks).toEqual(["Urlaub", "2026", "Urlaub"]);
   });
 });
 

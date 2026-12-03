@@ -1,5 +1,10 @@
 export const ColumnMinWidth = 60;
+/** Default upper bound for auto-sized columns without an explicit width. */
 export const ColumnMaxWidth = 240;
+/** Upper bound for double-click column auto-fit so long cells stay readable. */
+export const ColumnAutoFitMaxWidth = 640;
+/** Generous ceiling for manual column drag resizing across wide tables. */
+export const ColumnResizeMaxWidth = 2000;
 export const DefaultColumnWidth = 120;
 export const DefaultRowHeight = 39;
 

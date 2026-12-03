@@ -35,6 +35,19 @@ describe("facade table", () => {
             </TableBody>
           </Table>
         </TableScrollContainer>
+        <TableScrollContainer
+          containInlineSize
+          data-testid="table-scroll-native"
+          type="native"
+        >
+          <Table>
+            <TableBody>
+              <TableRow>
+                <TableCell>Native</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </TableScrollContainer>
       </MyoxusUIProvider>,
     );
 
@@ -42,6 +55,17 @@ describe("facade table", () => {
     expect(scrollContainer.dataset.myoxusUiRole).toBe("table-scroll-container");
     expect(scrollContainer.style.minWidth).toMatch(/^0(?:rem)?$/);
     expect(scrollContainer.style.width).toBe("100%");
+
+    const scrollContent = scrollContainer.querySelector<HTMLElement>(
+      ".mantine-ScrollArea-content",
+    );
+    expect(scrollContent).not.toBeNull();
+    expect(scrollContent!.style.display).toBe("table");
+    expect(scrollContent!.style.minWidth).toBe("100%");
+
+    const nativeContainer = screen.getByTestId("table-scroll-native");
+    expect(nativeContainer.style.contain).toBe("inline-size");
+    expect(nativeContainer.style.scrollbarWidth).toBe("thin");
   });
 
   test("ListPaginationBar supports numbered pages mode with summary", () => {

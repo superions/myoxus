@@ -10,6 +10,8 @@ export {
   DefaultRowHeight,
   ColumnMinWidth,
   ColumnMaxWidth,
+  ColumnAutoFitMaxWidth,
+  ColumnResizeMaxWidth,
   TableCellPadding,
 } from "../blocks/table/consts";
 export { cellColorList, colorList } from "../blocks/table/color";

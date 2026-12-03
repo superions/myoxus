@@ -254,6 +254,59 @@ async fn graphql_and_rest_search_apply_acl_paging_and_sorting() {
   .await
   .expect("upsert search b");
 
+  let doc_trashed = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO docs (id, workspace_id, external_id, title, default_role, created_by, updated_by, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, 'viewer', $5, $5, $6, $7)",
+  )
+  .bind(doc_trashed)
+  .bind(workspace.id)
+  .bind("external-trashed")
+  .bind("trashed")
+  .bind(owner_id)
+  .bind(created_at)
+  .bind(updated_at)
+  .execute(&pool)
+  .await
+  .expect("seed trashed doc");
+
+  SearchRepository::upsert_search_doc(
+    search_repo.as_ref(),
+    &SearchDocument {
+      workspace_id: workspace.id,
+      doc_id: doc_trashed,
+      title: "trashed".to_string(),
+      plain_text: "rust rust rust rust rust trashedonlytoken".to_string(),
+      workspace_tags: Vec::new(),
+      search_vector: None,
+      updated_at: chrono::Utc::now(),
+    },
+  )
+  .await
+  .expect("upsert search trashed");
+
+  sqlx::query("UPDATE docs SET deleted_at = now() WHERE id = $1")
+    .bind(doc_trashed)
+    .execute(&pool)
+    .await
+    .expect("soft-delete doc while leaving stale search_content row");
+
+  // Only trashed documents match `trashedonlytoken`: must return a successful empty list, never an error.
+  let trashed_only_docs = graphql(
+    &app,
+    owner_session,
+    json!({
+      "query": "query($id:String!){workspace(id:$id){searchDocs(input:{keyword:\"trashedonlytoken\",limit:10}){externalId}}}",
+      "variables": {"id": workspace.id.to_string()}
+    }),
+  )
+  .await;
+  assert!(
+    trashed_only_docs.get("errors").is_none(),
+    "trashed-only match must succeed with empty list: {trashed_only_docs}"
+  );
+  assert_eq!(trashed_only_docs["data"]["workspace"]["searchDocs"], json!([]));
+
   let gql_search = graphql(
         &app,
         owner_session,

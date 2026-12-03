@@ -68,12 +68,25 @@ export type ExplorerPropertyEntry = {
   workspaceProperty?: DocCustomPropertyInfo;
 };
 
+export interface ExplorerSearchHitContext {
+  readonly blockId?: string;
+  readonly excerpt?: string;
+  readonly title?: string;
+  readonly updatedAt?: string;
+}
+
+export interface ExplorerSearchContext {
+  readonly query: string;
+  readonly hitsByDocId: ReadonlyMap<string, ExplorerSearchHitContext>;
+}
+
 type StringListStream = LiveData<string[]>;
 export type DocExplorerContextType = {
   collapsedGroups$: StringListStream;
   displayPreference$: LiveData<ExplorerDisplayPreference>;
   groups$: LiveData<Array<{ items: string[]; key: string }>>;
   prevCheckAnchorId$?: LiveData<string | null>;
+  searchContext$?: LiveData<ExplorerSearchContext | null>;
   selectedDocIds$: StringListStream;
   /** Typed `document:<id>` / `database:<id>` identities for mixed surfaces. */
   selectedItemKeys$: StringListStream;
@@ -161,6 +174,7 @@ export function createDocExplorerContext(
     groups$: new LiveData<Array<{ items: string[]; key: string }>>([]),
     prevCheckAnchorId$: new LiveData<string | null>(null),
     scopeTagId: options.scopeTagId,
+    searchContext$: new LiveData<ExplorerSearchContext | null>(null),
     selectedDocIds$: emptyList(),
     selectedItemKeys$: emptyList(),
     selectMode$: new LiveData<boolean>(false),
@@ -192,10 +206,13 @@ export function generateExplorerPropertyList(
 const VALID_SIZES = new Set<string>(["compact", "normal", "large"]);
 
 /**
- * Explorer surfaces with independently persisted display state. Tag detail
- * pages share one preference so every tag opens with the same layout.
+ * Explorer surfaces with independently persisted display state. Tag detail and
+ * search results each keep their own layout defaults without overwriting All content.
  */
-export type ExplorerPreferenceScope = "allDocs" | "tagDetail";
+export type ExplorerPreferenceScope =
+  | "allDocs"
+  | "tagDetail"
+  | "searchResults";
 
 const SCOPE_DEFAULTS: Record<
   ExplorerPreferenceScope,
@@ -210,6 +227,18 @@ const SCOPE_DEFAULTS: Record<
       "system:createdBy",
       "system:tags",
     ],
+  },
+  searchResults: {
+    displayProperties: [
+      "system:folderPath",
+      "system:createdAt",
+      "system:updatedAt",
+      "system:createdBy",
+      "system:tags",
+    ],
+    groupBy: undefined,
+    orderBy: undefined,
+    showDocPreview: true,
   },
 };
 

@@ -131,9 +131,11 @@ impl SqlxOutboxRepository {
       let eligible: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM docs d LEFT JOIN page_registration_evidence e
          ON e.workspace_id=d.workspace_id AND e.doc_id=d.id WHERE d.workspace_id=$1 AND d.id=$2
-         AND d.userspace_owner_id IS NULL AND d.deleted_at IS NULL AND NOT d.is_workspace_root
-         AND d.id<>d.workspace_id AND d.external_id NOT LIKE 'db$%'
-         AND d.external_id NOT LIKE 'userdata$%' AND COALESCE(e.state,'legacy')<>'deleted')",
+         AND d.userspace_owner_id IS NULL AND d.deleted_at IS NULL AND NOT d.blocked
+         AND NOT d.is_workspace_root AND d.id<>d.workspace_id
+         AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+         AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+         AND COALESCE(e.state,'legacy')<>'deleted')",
       )
       .bind(workspace_id)
       .bind(doc_id)
@@ -142,6 +144,33 @@ impl SqlxOutboxRepository {
       .map_err(|error| AuthError::Storage(error.to_string()))?;
       if eligible {
         publisher.enqueue_search_update(workspace_id, doc_id).await?;
+      } else {
+        // When a document was trashed, blocked, deleted, or moved away from this
+        // workspace while a search_content entry still exists, enqueue removal
+        // while retaining the outbox lock so queue outages retry cleanly.
+        let needs_delete: bool = sqlx::query_scalar(
+          "SELECT EXISTS(
+             SELECT 1
+             FROM search_content sc
+             LEFT JOIN docs d ON d.id = sc.doc_id
+             WHERE sc.workspace_id = $1
+               AND sc.doc_id = $2
+               AND (
+                 d.id IS NULL
+                 OR d.workspace_id IS DISTINCT FROM sc.workspace_id
+                 OR d.deleted_at IS NOT NULL
+                 OR d.blocked
+               )
+           )",
+        )
+        .bind(workspace_id)
+        .bind(doc_id)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(|error| AuthError::Storage(error.to_string()))?;
+        if needs_delete {
+          publisher.enqueue_search_delete(workspace_id, doc_id).await?;
+        }
       }
       sqlx::query("UPDATE outbox_events SET processed_at=now() WHERE id=ANY($1)")
         .bind(&claimed)

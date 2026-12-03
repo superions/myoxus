@@ -135,7 +135,9 @@ export const TableScrollContainer = ({
   "data-myoxus-ui-role": uiRole = "table-scroll-container",
   containInlineSize = false,
   minWidth = "100%",
+  scrollAreaProps,
   style,
+  type = "scrollarea",
   ...props
 }: MyoxusTableScrollContainerProps) => (
   <MantineTable.ScrollContainer
@@ -143,7 +145,34 @@ export const TableScrollContainer = ({
     data-myoxus-ui-role={uiRole}
     miw={0}
     minWidth={minWidth}
-    style={{ contain: containInlineSize ? "inline-size" : undefined, ...style }}
+    scrollAreaProps={
+      type === "scrollarea"
+        ? {
+            // Keep horizontal scrollbars visible whenever a wide table overflows
+            // and size ScrollArea content as a table so ResizeObserver observes
+            // intrinsic table growth when columns are added or widened.
+            type: "auto",
+            ...scrollAreaProps,
+            styles:
+              typeof scrollAreaProps?.styles === "function"
+                ? scrollAreaProps.styles
+                : {
+                    ...scrollAreaProps?.styles,
+                    content: {
+                      display: "table",
+                      minWidth: "100%",
+                      ...scrollAreaProps?.styles?.content,
+                    },
+                  },
+          }
+        : scrollAreaProps
+    }
+    style={{
+      contain: containInlineSize ? "inline-size" : undefined,
+      ...(type === "native" ? { scrollbarWidth: "thin" } : undefined),
+      ...style,
+    }}
+    type={type}
     w="100%"
   />
 );

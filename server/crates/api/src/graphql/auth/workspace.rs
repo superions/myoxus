@@ -2112,24 +2112,101 @@ impl WorkspaceType {
 
   #[instrument(skip(self, ctx, input))]
   async fn search_docs(&self, ctx: &Context<'_>, input: SearchDocsInputType) -> Result<Vec<SearchDocObjectType>> {
-    let docs = QueryRoot
-      .search(
-        ctx,
-        self.id.to_string(),
-        input.keyword,
-        None,
-        Some(input.offset.unwrap_or(0).max(0)),
-        Some(input.limit.unwrap_or(20).clamp(1, 100)),
-        Some(SearchSortByType::Relevance),
-        Some(SortDirectionType::Desc),
-        Some(self.enable_doc_embedding && input.use_semantic_search.unwrap_or(true)),
-      )
-      .await?;
-    let doc_ids = docs.iter().map(|doc| doc.doc_id).collect::<Vec<_>>();
+    let requested_limit = input.limit.unwrap_or(20).clamp(1, 100);
+    let mut scan_offset = input.offset.unwrap_or(0).max(0);
+    let use_semantic = self.enable_doc_embedding && input.use_semantic_search.unwrap_or(true);
     let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
-    let metadata = state.doc().get_metadata_batch(&doc_ids).await.map_err(map_gql_error)?;
+
+    // Live-doc filtering already executes inside SQL before LIMIT/OFFSET.
+    // This bounded batch loop additionally absorbs a concurrent delete/move
+    // between candidate discovery and batched metadata hydration without
+    // losing pagination slots or aborting valid hits.
+    let mut hydrated: Vec<(crate::graphql::auth::types::SearchDocType, myoxus_domain::entities::Doc)> =
+      Vec::with_capacity(requested_limit as usize);
+    let mut seen_doc_ids = std::collections::HashSet::<Uuid>::new();
+    let mut dropped_stale_candidates = 0_usize;
+    let mut passes = 0_u8;
+
+    while (hydrated.len() as i32) < requested_limit && passes < 3 {
+      passes += 1;
+      let needed = (requested_limit - hydrated.len() as i32).clamp(1, 100);
+      let docs = QueryRoot
+        .search(
+          ctx,
+          self.id.to_string(),
+          input.keyword.clone(),
+          None,
+          Some(scan_offset),
+          Some(needed),
+          Some(SearchSortByType::Relevance),
+          Some(SortDirectionType::Desc),
+          Some(use_semantic),
+        )
+        .await?;
+      if docs.is_empty() {
+        break;
+      }
+      let fetched_count = docs.len() as i32;
+      scan_offset = scan_offset.saturating_add(fetched_count);
+
+      let doc_ids = docs.iter().map(|doc| doc.doc_id).collect::<Vec<_>>();
+      let metadata = state.doc().get_metadata_batch(&doc_ids).await.map_err(map_gql_error)?;
+
+      for doc in docs {
+        if !seen_doc_ids.insert(doc.doc_id) {
+          continue;
+        }
+        // Index refreshes must not become content creation/modification dates.
+        // Reject missing, blocked, deleted, or cross-workspace metadata.
+        let Some(meta) = metadata
+          .get(&doc.doc_id)
+          .filter(|meta| {
+            meta.workspace_id == Some(self.id)
+              && meta.deleted_at.is_none()
+              && !meta.blocked
+              && !meta.is_workspace_root
+          })
+          .cloned()
+        else {
+          dropped_stale_candidates += 1;
+          warn!(
+            workspace_id = %self.id,
+            doc_id = %doc.doc_id,
+            "dropped stale search candidate without live document metadata"
+          );
+          continue;
+        };
+        hydrated.push((doc, meta));
+        if (hydrated.len() as i32) >= requested_limit {
+          break;
+        }
+      }
+
+      if fetched_count < needed {
+        break;
+      }
+    }
+
+    if dropped_stale_candidates > 0 {
+      warn!(
+        workspace_id = %self.id,
+        dropped_stale_candidates,
+        passes,
+        returned = hydrated.len(),
+        "search_docs skipped stale candidates and preserved valid hits"
+      );
+      state.metrics().record(
+        myoxus_application::metrics::MetricsCategory::Doc,
+        "search_dropped_stale_candidates",
+        &[("surface", "graphql_search_docs")],
+      );
+    }
+
+    let doc_ids = hydrated.iter().map(|(doc, _)| doc.doc_id).collect::<Vec<_>>();
     let mut database_contexts = HashMap::<Uuid, Vec<DatabaseDocumentReferenceObjectType>>::new();
-    if let Some(database_service) = state.database_services() {
+    if !doc_ids.is_empty()
+      && let Some(database_service) = state.database_services()
+    {
       let references = database_service
         .projection
         .list_document_references_for_targets(
@@ -2148,30 +2225,27 @@ impl WorkspaceType {
         }
       }
     }
-    docs
-      .into_iter()
-      .map(|doc| {
-        let doc_id = doc.doc_id;
-        // Index refreshes must not become content creation/modification dates.
-        // Fail a stale page rather than dropping hits and truncating pagination.
-        let metadata = metadata
-          .get(&doc_id)
-          .filter(|metadata| metadata.workspace_id == Some(self.id))
-          .ok_or_else(|| async_graphql::Error::new("Document metadata is unavailable"))?;
-        Ok(SearchDocObjectType {
-          doc_id,
-          external_id: metadata.external_id.clone(),
-          title: doc.title.clone(),
-          block_id: doc.doc_id.to_string(),
-          highlight: doc.plain_text,
-          created_at: metadata.created_at,
-          updated_at: metadata.updated_at,
-          created_by_user: None,
-          updated_by_user: None,
-          database_contexts: database_contexts.remove(&doc_id).unwrap_or_default(),
+
+    Ok(
+      hydrated
+        .into_iter()
+        .map(|(doc, meta)| {
+          let doc_id = doc.doc_id;
+          SearchDocObjectType {
+            doc_id,
+            external_id: meta.external_id,
+            title: doc.title,
+            block_id: doc_id.to_string(),
+            highlight: doc.plain_text,
+            created_at: meta.created_at,
+            updated_at: meta.updated_at,
+            created_by_user: None,
+            updated_by_user: None,
+            database_contexts: database_contexts.remove(&doc_id).unwrap_or_default(),
+          }
         })
-      })
-      .collect()
+        .collect(),
+    )
   }
 
   #[instrument(skip(self, ctx, input))]

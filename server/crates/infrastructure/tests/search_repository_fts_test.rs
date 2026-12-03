@@ -69,6 +69,14 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
   let (workspace_a, user_a) = seed_workspace(&pool).await;
   let doc_a1 = seed_doc(&pool, workspace_a, user_a, "Rust Deep Dive").await;
   let doc_a2 = seed_doc(&pool, workspace_a, user_a, "Rust Notes").await;
+  let doc_trashed = seed_doc(&pool, workspace_a, user_a, "Rust Trashed").await;
+  let doc_unindexed = seed_doc(&pool, workspace_a, user_a, "Urlaubsantrag 2026").await;
+  let doc_internal = seed_doc(&pool, workspace_a, user_a, "Rust Internal").await;
+  sqlx::query("UPDATE docs SET external_id = 'db$internal$folders' WHERE id = $1")
+    .bind(doc_internal)
+    .execute(&pool)
+    .await
+    .expect("mark internal doc");
   let (workspace_b, user_b) = seed_workspace(&pool).await;
   let doc_b1 = seed_doc(&pool, workspace_b, user_b, "Foreign").await;
 
@@ -102,6 +110,50 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
     })
     .await
     .expect("upsert doc a2");
+
+  repo
+    .upsert_search_doc(&SearchDocument {
+      workspace_id: workspace_a,
+      doc_id: doc_trashed,
+      title: "Rust Trashed".to_string(),
+      plain_text: "rust trashed stale index row".to_string(),
+      workspace_tags: Vec::new(),
+      search_vector: None,
+      updated_at: Utc::now(),
+    })
+    .await
+    .expect("upsert trashed doc before soft delete");
+  sqlx::query("UPDATE docs SET deleted_at = now() WHERE id = $1")
+    .bind(doc_trashed)
+    .execute(&pool)
+    .await
+    .expect("soft delete doc");
+
+  assert!(
+    repo
+      .upsert_search_doc(&SearchDocument {
+        workspace_id: workspace_a,
+        doc_id: doc_internal,
+        title: "Rust Internal".to_string(),
+        plain_text: "rust internal folders".to_string(),
+        workspace_tags: Vec::new(),
+        search_vector: None,
+        updated_at: Utc::now(),
+      })
+      .await
+      .is_err(),
+    "write_search_doc must reject internal db$ CRDT docs"
+  );
+  // Seed a pre-existing legacy internal row directly to prove search_docs excludes it too.
+  sqlx::query(
+    "INSERT INTO search_content (workspace_id, doc_id, title, plain_text, workspace_tags, search_vector, updated_at)
+     VALUES ($1, $2, 'Rust Internal', 'rust internal folders', '[]'::jsonb, to_tsvector('simple', 'rust internal folders'), now())",
+  )
+  .bind(workspace_a)
+  .bind(doc_internal)
+  .execute(&pool)
+  .await
+  .expect("seed legacy internal search_content row");
 
   repo
     .upsert_search_doc(&SearchDocument {
@@ -153,6 +205,23 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
     WorkspaceTagColorRole::Green
   );
 
+  let compound_unindexed = repo
+    .search_docs(SearchPageRequest {
+      query: "Urlaub 2026".to_string(),
+      language: Some("de-DE".to_string()),
+      sort_by: SearchSortBy::Relevance,
+      sort_direction: SortDirection::Desc,
+      workspace_id: workspace_a,
+      page: PageRequest { limit: 10, offset: 0 },
+    })
+    .await
+    .expect("search unindexed live doc with multi-word partial tokens");
+  assert_eq!(
+    compound_unindexed.iter().map(|d| d.doc_id).collect::<Vec<_>>(),
+    vec![doc_unindexed],
+    "unindexed live doc must match multi-word compound substring query"
+  );
+
   let empty = repo
     .search_docs(SearchPageRequest {
       query: "   ".to_string(),
@@ -167,7 +236,7 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
   assert!(empty.is_empty());
 
   // Scoped cleanup — only remove data this test created
-  for &doc_id in &[doc_a1, doc_a2, doc_b1] {
+  for &doc_id in &[doc_a1, doc_a2, doc_trashed, doc_unindexed, doc_internal, doc_b1] {
     sqlx::query("DELETE FROM search_content WHERE doc_id = $1")
       .bind(doc_id)
       .execute(&pool)

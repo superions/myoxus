@@ -24,6 +24,7 @@ export interface HighlightTextProps {
   readonly highlight?: string | string[];
   readonly maxLength?: number;
   readonly maxPrefix?: number;
+  readonly truncate?: boolean;
 }
 
 function mergeMatchRanges(
@@ -179,7 +180,77 @@ export function matchQuickSearchText(
   };
 }
 
-/** Projects `<b>...</b>` snippets onto `<Mark>` and plain strings onto `<Highlight>`. */
+function extractHighlightTerms(highlight?: string | string[]): string[] {
+  const rawTerms = (Array.isArray(highlight) ? highlight : [highlight ?? ""])
+    .flatMap((entry) => {
+      const trimmed = entry.trim();
+      if (!trimmed) return [];
+      const tokens = trimmed
+        .split(/\s+/u)
+        .map((token) => token.replace(/^"+|"+$/gu, ""))
+        .filter(
+          (token) =>
+            token.length > 0 &&
+            token !== "OR" &&
+            !(token.startsWith("-") && token.length > 1),
+        );
+      return tokens.length > 1 ? [trimmed, ...tokens] : tokens;
+    })
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const term of rawTerms) {
+    const key = term.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(term);
+  }
+  return unique;
+}
+
+function findAllMatchRanges(
+  text: string,
+  terms: readonly string[],
+): Array<[number, number]> {
+  if (!text || terms.length === 0) return [];
+  const lowerText = text.toLocaleLowerCase();
+  const ranges: Array<[number, number]> = [];
+  for (const term of terms) {
+    const lowerTerm = term.toLocaleLowerCase();
+    if (!lowerTerm) continue;
+    let searchFrom = 0;
+    while (searchFrom < lowerText.length) {
+      const idx = lowerText.indexOf(lowerTerm, searchFrom);
+      if (idx === -1) break;
+      ranges.push([idx, idx + lowerTerm.length]);
+      searchFrom = idx + lowerTerm.length;
+    }
+  }
+  return mergeMatchRanges(ranges);
+}
+
+function renderMarkedRanges(
+  text: string,
+  ranges: readonly (readonly [number, number])[],
+) {
+  const segments: HighlightSegment[] = [];
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    if (start > cursor) {
+      segments.push({ text: text.slice(cursor, start), marked: false });
+    }
+    if (end > start) {
+      segments.push({ text: text.slice(start, end), marked: true });
+    }
+    cursor = Math.max(cursor, end);
+  }
+  if (cursor < text.length) {
+    segments.push({ text: text.slice(cursor), marked: false });
+  }
+  return segments;
+}
+
+/** Projects `<b>...</b>` snippets onto `<Mark>` and plain strings onto `<Mark>`/`<Highlight>`. */
 export function HighlightText({
   text,
   start = "<b>",
@@ -187,6 +258,7 @@ export function HighlightText({
   highlight,
   maxLength = 50,
   maxPrefix = 20,
+  truncate = true,
 }: HighlightTextProps) {
   if (!text) return null;
   if (start && end && text.includes(start)) {
@@ -204,19 +276,35 @@ export function HighlightText({
       </>
     );
   }
-  const queryString = Array.isArray(highlight)
-    ? highlight.filter(Boolean).join(" ").trim()
-    : (highlight ?? "").trim();
-  if (queryString) {
-    const matched = matchQuickSearchText(text, queryString, {
-      maxLength,
-      maxPrefix,
-    });
-    if (matched.matched && matched.markedText.includes("<b>")) {
-      return (
-        <>
-          {tokenizeHighlightedMarkup(matched.markedText, "<b>", "</b>").map(
-            (seg, idx) =>
+  const terms = extractHighlightTerms(highlight);
+  if (terms.length > 0) {
+    const ranges = findAllMatchRanges(text, terms);
+    if (ranges.length > 0) {
+      if (truncate) {
+        const formatted = formatHighlightedMatches(text, "<b>", "</b>", ranges, {
+          maxLength,
+          maxPrefix,
+        });
+        if (formatted && formatted.includes("<b>")) {
+          return (
+            <>
+              {tokenizeHighlightedMarkup(formatted, "<b>", "</b>").map(
+                (seg, idx) =>
+                  seg.marked ? (
+                    <Mark key={idx} color="myoxus" fw={600}>
+                      {seg.text}
+                    </Mark>
+                  ) : (
+                    <Fragment key={idx}>{seg.text}</Fragment>
+                  ),
+              )}
+            </>
+          );
+        }
+      } else {
+        return (
+          <>
+            {renderMarkedRanges(text, ranges).map((seg, idx) =>
               seg.marked ? (
                 <Mark key={idx} color="myoxus" fw={600}>
                   {seg.text}
@@ -224,12 +312,13 @@ export function HighlightText({
               ) : (
                 <Fragment key={idx}>{seg.text}</Fragment>
               ),
-          )}
-        </>
-      );
+            )}
+          </>
+        );
+      }
     }
     return (
-      <Highlight component="span" color="myoxus" highlight={highlight ?? ""}>
+      <Highlight component="span" color="myoxus" highlight={terms}>
         {text}
       </Highlight>
     );

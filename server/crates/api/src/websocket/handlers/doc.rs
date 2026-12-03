@@ -1027,6 +1027,8 @@ pub(in crate::websocket) async fn handle_push_update(
   // avoid redundant enqueues for rapid keystrokes.
   if data.space_type == SpaceType::Workspace
     && doc_uuid != space_uuid
+    && !data.doc_id.starts_with("db$")
+    && !data.doc_id.starts_with("userdata$")
     && let Some(indexer) = state.search_indexer()
   {
     let debounce_key = format!("search:debounce:{doc_uuid}");

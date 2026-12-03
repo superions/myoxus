@@ -11,12 +11,22 @@ export const tableContainer = css({
   width: "calc(100% + 32px)",
   overflowX: "auto",
   overflowY: "hidden",
+  // Override the global `* { scrollbar-width: none }` reset in @myoxus/theme.
+  // Keep `auto` in Chromium/Safari so `::-webkit-scrollbar` paints an always-
+  // visible horizontal scrollbar when wide tables overflow (even on macOS with
+  // overlay scrollbars), and fall back to `thin` in Firefox.
+  scrollbarWidth: "auto",
+  "-ms-overflow-style": "auto",
+  "@supports not selector(::-webkit-scrollbar)": {
+    scrollbarWidth: "thin",
+    scrollbarColor: "var(--myoxus-black-30) transparent",
+  },
   "::-webkit-scrollbar": {
     height: "8px",
   },
   "::-webkit-scrollbar-thumb:horizontal": {
     borderRadius: "4px",
-    backgroundColor: "transparent",
+    backgroundColor: "var(--myoxus-black-30)",
   },
   "::-webkit-scrollbar-track:horizontal": {
     backgroundColor: "transparent",
@@ -24,7 +34,7 @@ export const tableContainer = css({
   },
   "&:hover::-webkit-scrollbar-thumb:horizontal": {
     borderRadius: "4px",
-    backgroundColor: "var(--myoxus-black-30)",
+    backgroundColor: "var(--myoxus-text-secondary-color)",
   },
   "&:hover::-webkit-scrollbar-track:horizontal": {
     backgroundColor: "var(--myoxus-hover-color)",

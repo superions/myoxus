@@ -284,8 +284,11 @@ pub enum SearchIndexJobPayload {
   /// Enqueued after a live doc update with a short delay so that rapid
   /// keystrokes collapse into a single index job per document.
   DeferredSnapshot { workspace_id: Uuid, doc_id: Uuid },
-  /// Delete a single document from the search index.
+  /// Delete a single document from the search index unconditionally.
   DeleteDoc { workspace_id: Uuid, doc_id: Uuid },
+  /// Delete a single document from the search index only if it is currently
+  /// inactive/ineligible in `docs` (restore-safe for outbox/trash delivery).
+  DeleteDocIfInactive { workspace_id: Uuid, doc_id: Uuid },
   /// Delete all search index entries for a workspace.
   DeleteWorkspace { workspace_id: Uuid },
   /// Fan-out: list all documents in a workspace and enqueue individual
@@ -360,6 +363,31 @@ pub struct SearchSourceDoc {
   pub updated_at: DateTime<Utc>,
 }
 
+/// Outcome of one bounded search-index reconciliation batch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct SearchReconciliationBatch {
+  /// Number of stale candidate entries claimed and checked in this batch.
+  pub examined: u64,
+  /// Number of stale derived entries actually removed from `search_content`.
+  pub removed: u64,
+  /// Whether the batch filled its limit and more stale entries may remain.
+  pub has_more: bool,
+}
+
+/// Runtime observability snapshot for periodic search-index reconciliation.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SearchReconciliationStats {
+  pub last_success_at: Option<DateTime<Utc>>,
+  pub last_error_at: Option<DateTime<Utc>>,
+  pub last_error: Option<String>,
+  pub total_runs: u64,
+  pub total_errors: u64,
+  pub total_examined: u64,
+  pub total_removed: u64,
+  pub last_examined: u64,
+  pub last_removed: u64,
+}
+
 /// Storage port for the search index and reindex run tracking.
 #[async_trait]
 pub trait SearchStore: Send + Sync {
@@ -392,6 +420,14 @@ pub trait SearchStore: Send + Sync {
   ) -> AuthResult<Vec<WorkspaceTagSearchProjection>>;
   /// Remove the search index entry for a document.
   async fn delete_search_doc(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<()>;
+  /// Remove a search index entry only when `(workspace_id, doc_id)` is NOT an
+  /// active searchable document in `docs`. Prevents delayed delete jobs from
+  /// wiping an entry for a concurrently restored document.
+  async fn delete_search_doc_if_inactive(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<bool>;
+  /// Clean up up to `limit` stale `search_content` rows (trashed, missing,
+  /// wrong-workspace, blocked, workspace-root or internal CRDT docs) in a
+  /// concurrency-safe, restore-safe batch.
+  async fn reconcile_stale_search_content_batch(&self, limit: i64) -> AuthResult<SearchReconciliationBatch>;
   /// Remove all search index entries for a workspace.  Returns the number of
   /// deleted rows.
   async fn delete_search_docs_by_workspace(&self, workspace_id: Uuid) -> AuthResult<i64>;
@@ -440,6 +476,7 @@ pub struct SearchIndexerService {
   store: Arc<dyn SearchStore>,
   doc_service: Arc<DocService>,
   field_source: Option<Arc<dyn crate::document_fields::context::DocumentFieldContextSource>>,
+  reconciliation_stats: Arc<std::sync::RwLock<SearchReconciliationStats>>,
 }
 
 /// List-safe text projection with the search index's own freshness marker.
@@ -474,6 +511,10 @@ impl crate::events::DocumentSearchUpdatePublisher for SearchIndexerService {
       .await
       .map(|_| ())
   }
+
+  async fn enqueue_search_delete(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<()> {
+    self.enqueue_delete_doc(workspace_id, doc_id).await.map(|_| ())
+  }
 }
 
 impl SearchIndexerService {
@@ -484,6 +525,97 @@ impl SearchIndexerService {
       store,
       doc_service,
       field_source: None,
+      reconciliation_stats: Arc::new(std::sync::RwLock::new(SearchReconciliationStats::default())),
+    }
+  }
+
+  /// Latest operational snapshot of periodic search-index reconciliation.
+  pub fn reconciliation_stats(&self) -> SearchReconciliationStats {
+    self
+      .reconciliation_stats
+      .read()
+      .unwrap_or_else(|poisoned| poisoned.into_inner())
+      .clone()
+  }
+
+  /// Enqueue restore-safe removal of stale search index state for one document.
+  #[instrument(skip(self))]
+  pub async fn enqueue_delete_doc(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<String> {
+    let data = serde_json::json!({
+      "workspaceId": workspace_id.to_string(),
+      "docId": doc_id.to_string(),
+      "onlyIfInactive": true,
+    });
+    let job_id = self
+      .queue
+      .add_job("indexer", "indexer.deleteDoc", data, Some(3), None)
+      .await?;
+    debug!(%workspace_id, %doc_id, %job_id, "enqueued search index delete job");
+    Ok(job_id)
+  }
+
+  /// Run one bounded, repeatable, concurrency-safe reconciliation pass that
+  /// removes stale derived entries from `search_content` without touching
+  /// canonical documents, trash, or history.
+  #[instrument(skip(self), fields(batch_size))]
+  pub async fn reconcile_stale_search_content(&self, batch_size: i64) -> AuthResult<SearchReconciliationBatch> {
+    let bounded = batch_size.clamp(1, 1000);
+    match self.store.reconcile_stale_search_content_batch(bounded).await {
+      Ok(batch) => {
+        let now = Utc::now();
+        {
+          let mut stats = self
+            .reconciliation_stats
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+          stats.total_runs += 1;
+          stats.last_success_at = Some(now);
+          stats.last_error = None;
+          stats.last_examined = batch.examined;
+          stats.last_removed = batch.removed;
+          stats.total_examined += batch.examined;
+          stats.total_removed += batch.removed;
+        }
+        if batch.examined > 0 || batch.removed > 0 {
+          info!(
+            examined = batch.examined,
+            removed = batch.removed,
+            has_more = batch.has_more,
+            "search index reconciliation pass completed"
+          );
+        } else {
+          debug!("search index reconciliation pass found no stale entries");
+        }
+        if batch.has_more {
+          self
+            .queue
+            .add_job(
+              "indexer",
+              "indexer.autoIndexWorkspaces",
+              serde_json::json!({}),
+              Some(3),
+              Some(250),
+            )
+            .await
+            .map_err(|_| AuthError::Storage("failed to enqueue search reconciliation continuation".into()))?;
+        }
+        Ok(batch)
+      }
+      Err(error) => {
+        let message = error.to_string();
+        {
+          let mut stats = self
+            .reconciliation_stats
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+          stats.total_runs += 1;
+          stats.total_errors += 1;
+          stats.last_error_at = Some(Utc::now());
+          stats.last_error = Some(message.clone());
+        }
+        tracing::warn!(error = %message, "search index reconciliation pass failed");
+        Err(error)
+      }
     }
   }
 
@@ -742,7 +874,7 @@ impl SearchIndexerService {
         plain_text,
       } => {
         let workspace_tags = self.canonical_document_tags(workspace_id, doc_id).await?;
-        self
+        match self
           .store
           .upsert_search_doc(SearchDocument {
             workspace_id,
@@ -754,6 +886,15 @@ impl SearchIndexerService {
             updated_at: Utc::now(),
           })
           .await
+        {
+          Ok(()) => Ok(()),
+          Err(AuthError::NotFound(_)) => {
+            let removed = self.store.delete_search_doc_if_inactive(workspace_id, doc_id).await?;
+            debug!(%workspace_id, %doc_id, removed, "skipped snapshot for inactive document and cleaned stale index");
+            Ok(())
+          }
+          Err(error) => Err(error),
+        }
       }
       SearchIndexJobPayload::Delta {
         workspace_id,
@@ -785,15 +926,33 @@ impl SearchIndexerService {
         }
         current.workspace_tags = self.canonical_document_tags(workspace_id, doc_id).await?;
         current.updated_at = Utc::now();
-        self.store.upsert_search_doc(current).await
+        match self.store.upsert_search_doc(current).await {
+          Ok(()) => Ok(()),
+          Err(AuthError::NotFound(_)) => {
+            let removed = self.store.delete_search_doc_if_inactive(workspace_id, doc_id).await?;
+            debug!(%workspace_id, %doc_id, removed, "skipped delta for inactive document and cleaned stale index");
+            Ok(())
+          }
+          Err(error) => Err(error),
+        }
       }
       SearchIndexJobPayload::DeferredSnapshot { workspace_id, doc_id } => {
         match self.doc_service.get_metadata(doc_id).await {
           Ok(Some(meta)) => {
-            if meta.workspace_id != Some(workspace_id) {
-              return Err(AuthError::InvalidInput(format!(
-                "search snapshot workspace mismatch for document {doc_id}"
-              )));
+            if meta.workspace_id != Some(workspace_id)
+              || meta.blocked
+              || meta.is_workspace_root
+              || meta.external_id.starts_with("db$")
+              || meta.external_id.starts_with("userdata$")
+            {
+              let removed = self.store.delete_search_doc_if_inactive(workspace_id, doc_id).await?;
+              debug!(
+                %workspace_id,
+                %doc_id,
+                removed,
+                "cleaned stale search index entry for ineligible document during deferred snapshot"
+              );
+              return Ok(());
             }
 
             let (title, plain_text, has_fields, source_revision) = self
@@ -806,7 +965,7 @@ impl SearchIndexerService {
               .await?;
             let workspace_tags = self.canonical_document_tags(workspace_id, doc_id).await?;
 
-            self
+            match self
               .store
               .upsert_current_search_doc(
                 SearchDocument {
@@ -822,9 +981,19 @@ impl SearchIndexerService {
                 source_revision,
               )
               .await
+            {
+              Ok(()) => Ok(()),
+              Err(AuthError::NotFound(_)) => {
+                let removed = self.store.delete_search_doc_if_inactive(workspace_id, doc_id).await?;
+                debug!(%workspace_id, %doc_id, removed, "document became inactive before search write; cleaned stale index");
+                Ok(())
+              }
+              Err(error) => Err(error),
+            }
           }
           Ok(None) => {
-            debug!(%doc_id, "doc metadata not found for deferred snapshot, skipping");
+            let removed = self.store.delete_search_doc_if_inactive(workspace_id, doc_id).await?;
+            debug!(%workspace_id, %doc_id, removed, "doc metadata not found for deferred snapshot; cleaned stale index");
             Ok(())
           }
           Err(e) => Err(e),
@@ -833,6 +1002,11 @@ impl SearchIndexerService {
       SearchIndexJobPayload::DeleteDoc { workspace_id, doc_id } => {
         self.store.delete_search_doc(workspace_id, doc_id).await?;
         info!(%workspace_id, %doc_id, "deleted document from search content");
+        Ok(())
+      }
+      SearchIndexJobPayload::DeleteDocIfInactive { workspace_id, doc_id } => {
+        let removed = self.store.delete_search_doc_if_inactive(workspace_id, doc_id).await?;
+        info!(%workspace_id, %doc_id, removed, "processed restore-safe document search index deletion");
         Ok(())
       }
       SearchIndexJobPayload::DeleteWorkspace { workspace_id } => {

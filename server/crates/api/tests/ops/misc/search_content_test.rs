@@ -636,7 +636,7 @@ async fn inv_native_document_search_outbox_retries_without_opening_a_page() {
     Arc::new(DocService::new(Arc::new(SqlxDocStore::new(pool.clone())))),
   )
   .with_field_source(Arc::new(state));
-  let mut events = Vec::new();
+  let mut events: Vec<Uuid> = Vec::new();
   let result = std::panic::AssertUnwindSafe(async {
     sqlx::query("INSERT INTO document_status_schema(id,key,label,complexity) VALUES($1,$2,'Search fixture','custom')")
       .bind(schema_id).bind(format!("search-{schema_id}")).execute(&pool).await.unwrap();
@@ -802,6 +802,262 @@ async fn inv_native_document_search_outbox_retries_without_opening_a_page() {
     .await
     .unwrap();
   if let Err(panic) = result {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn search_index_lifecycle_outbox_reconciliation_and_race_guards() {
+  use futures_util::FutureExt;
+  use myoxus_api::runtime::workers::indexer::IndexerQueueHandler;
+  use myoxus_application::doc::DocService;
+  use myoxus_application::search::{SearchIndexJobPayload, SearchIndexerService};
+  use myoxus_application::worker::WorkQueuePort;
+  use myoxus_domain::entities::SearchDocument;
+  use myoxus_domain::repositories::SearchRepository;
+  use myoxus_infrastructure::doc::SqlxDocStore;
+  use myoxus_infrastructure::outbox::SqlxOutboxRepository;
+  use myoxus_infrastructure::search::SqlxSearchRepository;
+  use myoxus_worker::{Job, JobHandler, JobOptions};
+  use std::sync::{Arc, Mutex};
+
+  #[derive(Default)]
+  struct RecordingQueue {
+    jobs: Mutex<Vec<(String, String, serde_json::Value)>>,
+  }
+
+  #[async_trait::async_trait]
+  impl WorkQueuePort for RecordingQueue {
+    async fn add_job(
+      &self,
+      queue: &str,
+      job: &str,
+      data: serde_json::Value,
+      _: Option<u32>,
+      _: Option<i64>,
+    ) -> myoxus_application::auth::AuthResult<String> {
+      self
+        .jobs
+        .lock()
+        .unwrap()
+        .push((queue.to_string(), job.to_string(), data));
+      Ok(Uuid::new_v4().to_string())
+    }
+  }
+
+  let (_, pool, _, state) = helpers::setup_app_with_state().await;
+  let (user, workspace, doc_live) = seed_document(&pool, "reconcile-live").await;
+  let doc_trashed_a = Uuid::new_v4();
+  let doc_trashed_b = Uuid::new_v4();
+  let doc_restored = Uuid::new_v4();
+  for (id, title) in [
+    (doc_trashed_a, "Trashed A"),
+    (doc_trashed_b, "Trashed B"),
+    (doc_restored, "Restored Doc"),
+  ] {
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, external_id, title, is_workspace_root, created_by, updated_by)
+       VALUES ($1, $2, $3, $4, false, $5, $5)",
+    )
+    .bind(id)
+    .bind(workspace)
+    .bind(id.to_string())
+    .bind(title)
+    .bind(user)
+    .execute(&pool)
+    .await
+    .expect("seed extra docs");
+  }
+
+  let queue = Arc::new(RecordingQueue::default());
+  let search_repo = Arc::new(SqlxSearchRepository::new(pool.clone()));
+  let doc_service = Arc::new(DocService::new(Arc::new(SqlxDocStore::new(pool.clone()))));
+  let outbox_repo = SqlxOutboxRepository::new(pool.clone());
+  let indexer = Arc::new(
+    SearchIndexerService::new(queue.clone(), search_repo.clone(), doc_service.clone())
+      .with_field_source(Arc::new(state)),
+  );
+  let mut events: Vec<Uuid> = Vec::new();
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    // Index all four docs first.
+    for (id, title) in [
+      (doc_live, "Live Doc"),
+      (doc_trashed_a, "Trashed A"),
+      (doc_trashed_b, "Trashed B"),
+      (doc_restored, "Restored Doc"),
+    ] {
+      SearchRepository::upsert_search_doc(
+        search_repo.as_ref(),
+        &SearchDocument {
+          workspace_id: workspace,
+          doc_id: id,
+          title: title.to_string(),
+          plain_text: format!("body for {title}"),
+          workspace_tags: Vec::new(),
+          search_vector: None,
+          updated_at: chrono::Utc::now(),
+        },
+      )
+      .await
+      .expect("seed search_content");
+    }
+
+    // 1. Soft-delete doc_trashed_a -> durable outbox event enqueues indexer.deleteDoc.
+    doc_service
+      .soft_delete_doc(doc_trashed_a)
+      .await
+      .expect("soft delete doc_trashed_a");
+    let outbox_ids: Vec<Uuid> = sqlx::query_scalar(
+      "SELECT id FROM outbox_events WHERE event_type = 'doc_updated' AND payload->>'docId' = $1 AND processed_at IS NULL",
+    )
+    .bind(doc_trashed_a.to_string())
+    .fetch_all(&pool)
+    .await
+    .expect("read soft-delete outbox event");
+    assert_eq!(outbox_ids.len(), 1, "soft_delete_doc must record a durable doc_updated outbox event");
+    events.extend(&outbox_ids);
+    outbox_repo
+      .process_document_search_update(outbox_ids[0], indexer.as_ref())
+      .await
+      .expect("process soft-delete outbox event");
+    {
+      let expected_doc_id = doc_trashed_a.to_string();
+      let jobs = queue.jobs.lock().unwrap();
+      assert!(
+        jobs.iter().any(|(q, name, data)| {
+          q == "indexer"
+            && name == "indexer.deleteDoc"
+            && data["docId"].as_str() == Some(expected_doc_id.as_str())
+        }),
+        "outbox must enqueue indexer.deleteDoc for trashed doc with search_content: {jobs:?}"
+      );
+    }
+
+    // 2. Delayed Snapshot / Delta / DeferredSnapshot after trash must NOT re-insert doc_trashed_a
+    //    and DeferredSnapshot must clean up its stale search_content row.
+    indexer
+      .process_payload(SearchIndexJobPayload::Snapshot {
+        workspace_id: workspace,
+        doc_id: doc_trashed_a,
+        title: "Stale Snapshot".to_string(),
+        plain_text: "must not reappear".to_string(),
+      })
+      .await
+      .expect("delayed snapshot after trash must succeed cleanly without re-inserting");
+    let remaining_a: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM search_content WHERE doc_id = $1")
+      .bind(doc_trashed_a)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(remaining_a, 0, "delayed snapshot after trash must clean stale index and not re-insert");
+
+    // Re-seed stale row to also verify DeferredSnapshot cleans up on missing active metadata.
+    sqlx::query(
+      "INSERT INTO search_content (workspace_id, doc_id, title, plain_text, workspace_tags, search_vector, updated_at)
+       VALUES ($1, $2, 'Stale', 'stale body', '[]'::jsonb, to_tsvector('simple', 'stale'), now())",
+    )
+    .bind(workspace)
+    .bind(doc_trashed_a)
+    .execute(&pool)
+    .await
+    .unwrap();
+    indexer
+      .process_payload(SearchIndexJobPayload::DeferredSnapshot {
+        workspace_id: workspace,
+        doc_id: doc_trashed_a,
+      })
+      .await
+      .expect("deferred snapshot on trashed doc must clean stale row");
+    let remaining_a_after_deferred: i64 =
+      sqlx::query_scalar("SELECT COUNT(*) FROM search_content WHERE doc_id = $1")
+        .bind(doc_trashed_a)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(remaining_a_after_deferred, 0, "deferred snapshot must delete stale search_content for trashed doc");
+
+    // 3. Delayed lifecycle DeleteDocIfInactive after concurrent restore must NOT wipe active doc_restored.
+    indexer
+      .process_payload(SearchIndexJobPayload::DeleteDocIfInactive {
+        workspace_id: workspace,
+        doc_id: doc_restored,
+      })
+      .await
+      .expect("delayed deleteDoc on live restored doc must be safe");
+    let restored_present: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM search_content WHERE doc_id = $1")
+      .bind(doc_restored)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(restored_present, 1, "delayed deleteDoc must preserve active/restored document index");
+
+    // 4. Pre-existing stale row without new outbox event: periodic `indexer.autoIndexWorkspaces`
+    //    cleans it in bounded batches, updates reconciliation stats, is idempotent, and leaves `docs` intact.
+    sqlx::query("UPDATE docs SET deleted_at = now() WHERE id = $1")
+      .bind(doc_trashed_b)
+      .execute(&pool)
+      .await
+      .unwrap();
+    let handler = IndexerQueueHandler {
+      search_indexer: indexer.clone(),
+    };
+    let auto_job = Job {
+      id: "auto-reconcile-1".to_string(),
+      name: "indexer.autoIndexWorkspaces".to_string(),
+      data: serde_json::json!({ "reconcileBatchSize": 50 }),
+      opts: JobOptions::default(),
+      timestamp: chrono::Utc::now().timestamp_millis(),
+      attempts_made: 0,
+      finished_on: None,
+      failed_reason: None,
+      heartbeat: None,
+      return_value: None,
+    };
+    handler
+      .process(&auto_job)
+      .await
+      .expect("periodic autoIndexWorkspaces reconciliation must succeed");
+    // Repeat to prove idempotency.
+    handler
+      .process(&auto_job)
+      .await
+      .expect("repeated reconciliation must be idempotent");
+
+    let stale_b: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM search_content WHERE doc_id = $1")
+      .bind(doc_trashed_b)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(stale_b, 0, "periodic reconciliation must remove stale search_content for trashed doc");
+    let docs_row_preserved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM docs WHERE id = $1 AND deleted_at IS NOT NULL")
+      .bind(doc_trashed_b)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(docs_row_preserved, 1, "reconciliation must only remove derived search_content, never canonical docs");
+    let live_preserved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM search_content WHERE doc_id = $1")
+      .bind(doc_live)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(live_preserved, 1, "reconciliation must preserve live document search_content");
+
+    let stats = indexer.reconciliation_stats();
+    assert!(stats.last_success_at.is_some(), "reconciliation must record last_success_at");
+    assert!(stats.total_removed >= 1, "reconciliation stats must reflect removed rows: {stats:?}");
+    assert_eq!(stats.total_errors, 0);
+  })
+  .catch_unwind()
+  .await;
+
+  sqlx::query("DELETE FROM outbox_events WHERE id = ANY($1)")
+    .bind(&events)
+    .execute(&pool)
+    .await
+    .expect("clean search reconciliation outbox events");
+  cleanup_document(&pool, user, workspace).await;
+  if let Err(panic) = outcome {
     std::panic::resume_unwind(panic);
   }
 }

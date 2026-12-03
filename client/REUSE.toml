@@ -5861,3 +5861,9 @@ path = [
   "libs/core/src/desktop/pages/workspace/home/favorites-views.spec.ts",
   "libs/core/src/desktop/pages/workspace/home/favorites-views.ts",
 ]
+
+[[annotations]]
+SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin         = "M0"
+path                    = ["libs/core/src/editor/virgultum/doc-editor/page-table.spec.tsx"]

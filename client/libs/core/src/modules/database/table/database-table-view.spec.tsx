@@ -111,6 +111,65 @@ describe("Database Table view", () => {
     const table = screen.getByTestId("database-table-grid");
     expect(table.style.minWidth).toBe("100%");
     expect(table.style.width).toBe("max-content");
+    const scrollContainer = table.closest<HTMLElement>(
+      "[data-myoxus-ui-role='table-scroll-container']",
+    );
+    expect(scrollContainer).not.toBeNull();
+    expect(scrollContainer!.style.contain).toBe("inline-size");
+  });
+
+  test("widens the rightmost column via window pointer drag without triggering column reorder", async () => {
+    const { gql } = renderDatabaseViewHost();
+
+    const resizeHandles = screen.getAllByTestId("database-field-resize-handle");
+    const rightmostHandle = resizeHandles.at(-1)!;
+    const rightmostHeader = rightmostHandle.closest<HTMLElement>(
+      "[role='columnheader']",
+    )!;
+    vi.spyOn(rightmostHeader, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(300, 0, 260, 40),
+    );
+
+    const dragEvent = new Event("dragstart", {
+      bubbles: true,
+      cancelable: true,
+    });
+    rightmostHandle.dispatchEvent(dragEvent);
+    expect(dragEvent.defaultPrevented).toBe(true);
+
+    fireEvent.pointerDown(rightmostHandle, {
+      button: 0,
+      clientX: 560,
+      pointerId: 7,
+    });
+    fireEvent.pointerMove(window, { clientX: 710, pointerId: 7 });
+    expect(rightmostHandle.getAttribute("data-current-width")).toBe("410");
+    expect(rightmostHeader.style.width).toMatch(
+      /^(?:410px|calc\(25\.625rem \* var\(--mantine-scale\)\))$/,
+    );
+    expect(rightmostHeader.style.minWidth).toMatch(
+      /^(?:410px|calc\(25\.625rem \* var\(--mantine-scale\)\))$/,
+    );
+
+    fireEvent.pointerUp(window, { clientX: 710, pointerId: 7 });
+    await waitFor(() => {
+      expect(gql).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: updateDatabaseViewMutation,
+          variables: {
+            input: expect.objectContaining({
+              config: expect.objectContaining({
+                table: expect.objectContaining({
+                  fieldWidths: [{ fieldId: notesField.id, width: 410 }],
+                }),
+              }),
+              databaseId: "database-1",
+              viewId: "view-table",
+            }),
+          },
+        }),
+      );
+    });
   });
 
   test("shows the bulk toolbar and exports selected table rows", async () => {
