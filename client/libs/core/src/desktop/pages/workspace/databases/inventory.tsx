@@ -43,6 +43,7 @@ export function DatabaseInventory({
   isPristine,
   onOpen,
   onPageChange,
+  onPrefetch,
   onScopeChange,
   onSearchChange,
   onSortChange,
@@ -59,6 +60,7 @@ export function DatabaseInventory({
   isPristine: boolean;
   onOpen: (databaseId: string) => void;
   onPageChange: (page: number) => void;
+  onPrefetch?: (databaseId: string) => void;
   onScopeChange?: (scope: DatabaseInventoryScope) => void;
   onSearchChange: (search: string) => void;
   onSortChange: (sort: DatabaseInventorySortValue) => void;
@@ -139,6 +141,9 @@ export function DatabaseInventory({
           >
             {records.map((database) => {
               const favorite = favoriteIds.has(database.id);
+              const prefetchCard = onPrefetch
+                ? () => onPrefetch(database.id)
+                : undefined;
               return (
                 <SurfaceListItem
                   key={database.id}
@@ -146,6 +151,8 @@ export function DatabaseInventory({
                   density="card"
                   fullHeight
                   layout="column"
+                  onMouseEnter={prefetchCard}
+                  onFocus={prefetchCard}
                   data-testid="database-list-row"
                 >
                   <SurfaceListCardHeader>

@@ -683,15 +683,53 @@ export function DatabaseCellEditor({
     editBaselineRef.current = null;
   }
   const revisionOwner = revisionOwnerRef.current;
+  const [optimisticOverlay, setOptimisticOverlay] = useState<{
+    owner: typeof revisionOwner;
+    value: unknown;
+    pending: boolean;
+  } | null>(null);
+  const optimisticTokenRef = useRef(0);
   const previousRevisionOwner = useRef(revisionOwner);
   useEffect(() => {
     // Mounting a targeted editor is not an identity change. Discarding its
     // initial draft would also signal EditEnd and immediately close its owner.
     if (previousRevisionOwner.current === revisionOwner) return;
     previousRevisionOwner.current = revisionOwner;
+    setOptimisticOverlay(null);
     inlineEditRef.current?.discardDraft();
     richTextEditRef.current?.discardDraft();
   }, [revisionOwner]);
+  // Fence optimistic display to the exact revisionOwner object identity so
+  // switching rows or fields clears pending values synchronously during render.
+  const activeOptimisticOverlay =
+    optimisticOverlay && optimisticOverlay.owner === revisionOwner
+      ? optimisticOverlay
+      : null;
+  const optimisticPending = Boolean(activeOptimisticOverlay?.pending);
+  const runOptimisticScalarWrite = useCallback(
+    async (
+      nextValue: unknown,
+      operation: () => Promise<boolean | undefined>,
+    ) => {
+      if (readonly) return;
+      const token = ++optimisticTokenRef.current;
+      const owner = revisionOwner;
+      setOptimisticOverlay({ owner, value: nextValue, pending: true });
+      try {
+        await operation();
+      } catch {
+        // Mutation hooks and DatabaseConflictController own error feedback.
+      } finally {
+        if (
+          revisionOwnerRef.current === owner &&
+          optimisticTokenRef.current === token
+        ) {
+          setOptimisticOverlay(null);
+        }
+      }
+    },
+    [readonly, revisionOwner],
+  );
   const latestEditRevision = useCallback(
     () =>
       Math.max(
@@ -844,6 +882,9 @@ export function DatabaseCellEditor({
     mutation: updateDatabaseRowTitleMutation,
   });
   const primitiveValue = getCellPrimitiveValue(row, field);
+  const optimisticScalarValue = activeOptimisticOverlay
+    ? activeOptimisticOverlay.value
+    : primitiveValue;
   const [progressDraft, setProgressDraft] = useState(
     typeof primitiveValue === "number" ? primitiveValue : 0,
   );
@@ -878,6 +919,7 @@ export function DatabaseCellEditor({
     [field.fieldType, field.id, onChanged, row.row.id],
   );
   const reloadLatest = useCallback(async () => {
+    setOptimisticOverlay(null);
     inlineEditRef.current?.discardDraft();
     richTextEditRef.current?.discardDraft();
     editBaselineRef.current = null;
@@ -1427,13 +1469,20 @@ export function DatabaseCellEditor({
           onInlineEditChange?.(false);
         }}
         trigger={inlineEditTrigger}
-        value={String(primitiveValue ?? "")}
+        value={String(optimisticScalarValue ?? "")}
         placeholder={t["com.myoxus.database.cell.empty"]()}
         onChange={(value) => {
           if (value !== primitiveValue) {
-            void saveValue(value).then((saved) => {
-              if (saved) editBaselineRef.current = null;
-            });
+            const nextDisplayValue =
+              field.fieldType === DatabaseFieldKind.Title
+                ? String(value || t["Untitled"]())
+                : value;
+            void runOptimisticScalarWrite(nextDisplayValue, () =>
+              saveValue(value).then((saved) => {
+                if (saved) editBaselineRef.current = null;
+                return saved;
+              }),
+            );
           } else {
             editBaselineRef.current = null;
           }
@@ -1867,8 +1916,11 @@ export function DatabaseCellEditor({
   if (field.fieldType === DatabaseFieldKind.Checkbox) {
     return (
       <Checkbox
-        checked={Boolean(primitiveValue)}
-        onChange={(_, checked) => void saveValue(checked)}
+        checked={Boolean(optimisticScalarValue)}
+        disabled={readonly || optimisticPending}
+        onChange={(_, checked) =>
+          void runOptimisticScalarWrite(checked, () => saveValue(checked))
+        }
         aria-label={fieldName}
       />
     );
@@ -1925,9 +1977,11 @@ export function DatabaseCellEditor({
           value: option.id,
           label: optionLabel(option),
         }))}
-        value={String(primitiveValue ?? "")}
-        onChange={(value) => void saveValue(value)}
-        onClear={() => void clearValue()}
+        value={optimisticScalarValue ? String(optimisticScalarValue) : null}
+        onChange={(value) =>
+          void runOptimisticScalarWrite(value ?? null, () => saveValue(value))
+        }
+        onClear={() => void runOptimisticScalarWrite(null, () => clearValue())}
         placeholder={t["com.myoxus.database.cell.empty"]()}
         clearable
         block

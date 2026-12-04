@@ -53,6 +53,7 @@ import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
 import { useMutation } from "../../use-mutation";
 import { useQuery } from "../../use-query";
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
+import { useUrlSyncedAdminTab } from "../admin-tabs";
 import { useRevalidateServerConfig } from "../common";
 import { ALL_CONFIG_DESCRIPTORS } from "../settings/config";
 import { AdminConfigFieldDispatcher } from "../settings/config-field-dispatcher";
@@ -745,20 +746,7 @@ const PERFORMANCE_TABS: PerformanceTab[] = [
   },
 ];
 
-const PERFORMANCE_TAB_IDS = new Set(PERFORMANCE_TABS.map((tab) => tab.id));
-
-function resolvePerformanceTabId(raw: string | null): PerformanceTabId {
-  return PERFORMANCE_TAB_IDS.has(raw as PerformanceTabId)
-    ? (raw as PerformanceTabId)
-    : "overview";
-}
-
-function updateCurrentSearchTab(tab: string) {
-  if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  url.searchParams.set("tab", tab);
-  window.history.pushState(null, "", `${url.pathname}${url.search}${url.hash}`);
-}
+const PERFORMANCE_TAB_IDS = PERFORMANCE_TABS.map((tab) => tab.id);
 
 // ---------------------------------------------------------------------------
 // Native inline history; the adjacent percentage columns own absolute rates.
@@ -1063,12 +1051,10 @@ function DocCacheFlushSection() {
 
 export function PerformancePage() {
   const i18n = useI18n();
-  const initialTab = resolvePerformanceTabId(
-    typeof window === "undefined"
-      ? null
-      : new URLSearchParams(window.location.search).get("tab"),
+  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(
+    PERFORMANCE_TAB_IDS,
+    "overview",
   );
-  const [activeTab, setActiveTab] = useState<PerformanceTabId>(initialTab);
   const {
     appConfig,
     patchedAppConfig,
@@ -1338,11 +1324,7 @@ export function PerformancePage() {
       <PageConfigErrorBoundary>
         <Tabs
           value={activeTab}
-          onValueChange={(value) => {
-            const nextTab = resolvePerformanceTabId(value);
-            setActiveTab(nextTab);
-            updateCurrentSearchTab(nextTab);
-          }}
+          onValueChange={setActiveTab}
           layout="page"
           variant="default"
         >

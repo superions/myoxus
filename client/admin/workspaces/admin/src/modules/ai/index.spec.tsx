@@ -68,6 +68,8 @@ let testSchema: any = null;
 let testSaving = false;
 let testCopilotEnabled = true;
 let testSupportsTools = false;
+let testCopilotOverrides: Record<string, any> | undefined;
+let testAiLoading = false;
 
 function makeBaseConfig(copilotOverrides?: any) {
   return {
@@ -180,12 +182,16 @@ let testFieldStates: Record<string, any> | undefined;
 
 vi.mock("../settings/use-app-config", () => ({
   useAppConfig: () => {
-    const [cfg, setConfig] = useState<Record<string, any>>(makeBaseConfig);
+    const initialConfig = testAiLoading
+      ? {}
+      : makeBaseConfig(testCopilotOverrides);
+    const [cfg, setConfig] = useState<Record<string, any>>(initialConfig);
     const [version, setVersion] = useState(0);
     return {
-      appConfig: makeBaseConfig(),
+      appConfig: initialConfig,
       patchedAppConfig: cfg,
       schema: testSchema,
+      isLoading: testAiLoading,
       update: (path: string, value: unknown) => {
         mockUpdate(path, value);
         setConfig((current) => {
@@ -242,6 +248,8 @@ describe("AiPage — P100-H-03", () => {
     testSaving = false;
     testCopilotEnabled = true;
     testSupportsTools = false;
+    testCopilotOverrides = undefined;
+    testAiLoading = false;
     window.history.replaceState({}, "", "/adminfrontend/ai");
   });
 
@@ -663,4 +671,47 @@ describe("AiPage — P100-H-03", () => {
   // Old JSON textarea storage fields not rendered
 
   // Indexer + MCP still present
+  test("keeps persistent 3-row AI status summary mounted across all tabs with active, disabled, and warning states", () => {
+    renderWithFacade(<AiPage />);
+
+    for (const tabId of [
+      "copilot",
+      "transcription",
+      "indexer",
+      "mcp",
+    ] as const) {
+      fireEvent.click(screen.getByTestId(`ai-tab-${tabId}`));
+      const summary = screen.getByTestId("ai-status-summary");
+      expect(summary.textContent).toContain("Active (1 · openai)");
+      expect(summary.textContent).toContain("Indexer");
+      expect(summary.textContent).toContain("MCP");
+      expect(summary.textContent).toContain("Disabled");
+    }
+
+    // Copilot disabled state
+    cleanup();
+    testCopilotEnabled = false;
+    renderWithFacade(<AiPage />);
+    const disabledSummary = screen.getByTestId("ai-status-summary");
+    expect(disabledSummary.textContent).not.toContain("Active (");
+    expect(disabledSummary.textContent).toContain("Disabled");
+
+    // Copilot enabled with inactive default provider -> error badge
+    cleanup();
+    testCopilotEnabled = true;
+    testCopilotOverrides = { default_provider: "anthropic" };
+    renderWithFacade(<AiPage />);
+    expect(screen.getByTestId("ai-status-summary").textContent).toContain(
+      "Default inactive (anthropic)",
+    );
+
+    // Cold loading -> em-dash, never falsely reporting Disabled
+    cleanup();
+    testCopilotOverrides = undefined;
+    testAiLoading = true;
+    renderWithFacade(<AiPage />);
+    const loadingSummary = screen.getByTestId("ai-status-summary");
+    expect(loadingSummary.textContent).not.toContain("Disabled");
+    expect(loadingSummary.textContent).toContain("—");
+  });
 });

@@ -31,7 +31,7 @@
         "capabilities": ["Interactive", "Read", "Write"],
         "websiteURL": "https://github.com/superions/myoxus/blob/main/docs/ops/integrations/mcp/README.md",
         "supportURL": "https://github.com/superions/myoxus/issues",
-        "privacyPolicyURL": "https://github.com/superions/myoxus/blob/main/docs/ops/security/privacy.md",
+        "privacyPolicyURL": "https://github.com/superions/myoxus/blob/main/docs/user/privacy/README.md",
         "termsOfServiceURL": "https://github.com/superions/myoxus/blob/main/LICENSE",
         "defaultPrompt": [
           "Connect Codex to my self-hosted Myoxus server and list my workspaces.",

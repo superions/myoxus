@@ -128,6 +128,9 @@ function renderWithProvider(node: ReactElement) {
 const MOCK_GIT_SYNC_CONFIG = {
   git_sync: {
     enabled: true,
+    default_branch: "main",
+    auto_sync_allowed: true,
+    webhook_allowed: false,
     defaultDirection: "bidirectional",
   },
   serverTuning: {
@@ -201,5 +204,61 @@ describe("GitSyncPage", () => {
     expect(discardLocalChanges).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByTestId("admin-confirm-modal-confirm"));
     expect(discardLocalChanges).toHaveBeenCalledOnce();
+  });
+
+  test("renders truthful active, disabled, and loading status summary across all tabs", () => {
+    renderWithProvider(<GitSyncPage />);
+
+    for (const tab of screen.getAllByRole("tab")) {
+      fireEvent.click(tab);
+      const summary = screen.getByTestId("git-sync-status-summary");
+      expect(summary.textContent).toContain("Active");
+      expect(summary.textContent).toContain("main");
+      expect(summary.textContent).toContain("Auto-sync");
+    }
+
+    cleanup();
+    const disabledConfig = {
+      git_sync: {
+        enabled: false,
+        default_branch: "develop",
+        auto_sync_allowed: false,
+        webhook_allowed: false,
+      },
+    };
+    useAppConfigMock.mockReturnValue({
+      appConfig: disabledConfig,
+      patchedAppConfig: disabledConfig,
+      update: vi.fn(),
+      saveGroup: vi.fn().mockResolvedValue(undefined),
+      resetGroup: vi.fn(),
+      isGroupDirty: vi.fn().mockReturnValue(false),
+      isGroupSaving: vi.fn().mockReturnValue(false),
+      getGroupVersion: vi.fn().mockReturnValue(0),
+      isLoading: false,
+    });
+    renderWithProvider(<GitSyncPage />);
+    const disabledSummary = screen.getByTestId("git-sync-status-summary");
+    expect(disabledSummary.textContent).toContain("Disabled");
+    expect(disabledSummary.textContent).not.toContain("Active");
+    expect(disabledSummary.textContent).toContain("develop");
+    expect(disabledSummary.textContent).toContain("Manual only");
+
+    cleanup();
+    useAppConfigMock.mockReturnValue({
+      appConfig: {},
+      patchedAppConfig: {},
+      update: vi.fn(),
+      saveGroup: vi.fn().mockResolvedValue(undefined),
+      resetGroup: vi.fn(),
+      isGroupDirty: vi.fn().mockReturnValue(false),
+      isGroupSaving: vi.fn().mockReturnValue(false),
+      getGroupVersion: vi.fn().mockReturnValue(0),
+      isLoading: true,
+    });
+    renderWithProvider(<GitSyncPage />);
+    const loadingSummary = screen.getByTestId("git-sync-status-summary");
+    expect(loadingSummary.textContent).toContain("Loading...");
+    expect(loadingSummary.textContent).toContain("—");
   });
 });

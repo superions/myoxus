@@ -66,6 +66,7 @@ import {
   useTaskDestinations,
   useTaskIdentity,
 } from "./use-workspace-tasks";
+import { useWorkspaceTaskBoard } from "./use-workspace-task-board";
 import { useTaskFreshness } from "./use-task-freshness";
 
 function wrapper({ children }: PropsWithChildren) {
@@ -342,6 +343,98 @@ describe("workspace Tasks query identity", () => {
     await waitFor(() =>
       expect(result.current.page?.rows[0].title).toBe("Workspace B Task"),
     );
+  });
+
+  it("retains same-owner tasks during filter/search refreshes and drops immediately on error or owner change", async () => {
+    state.gql.mockResolvedValueOnce(response("Initial Mine Task"));
+    let resolveFiltered!: (value: unknown) => void;
+    state.gql.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFiltered = resolve;
+        }),
+    );
+    const { result, rerender } = renderHook(
+      ({ search }) => useWorkspaceTasks({ ...input, search }, 20),
+      { initialProps: { search: undefined as string | undefined }, wrapper },
+    );
+
+    await waitFor(() =>
+      expect(result.current.page?.rows[0].title).toBe("Initial Mine Task"),
+    );
+    expect(result.current.isRefreshing).toBe(false);
+
+    // Same-workspace, same-actor search change retains rows with isRefreshing=true.
+    rerender({ search: "urgent" });
+    expect(result.current.page?.rows[0].title).toBe("Initial Mine Task");
+    expect(result.current.isRefreshing).toBe(true);
+
+    await act(async () => {
+      resolveFiltered(response("Urgent Task"));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(result.current.page?.rows[0].title).toBe("Urgent Task"),
+    );
+    expect(result.current.isRefreshing).toBe(false);
+
+    // Query error clears retained rows immediately.
+    state.gql.mockRejectedValueOnce(new Error("MIX_DATABASE_FORBIDDEN"));
+    rerender({ search: "forbidden" });
+    await waitFor(() => expect(result.current.error).toBeDefined());
+    expect(result.current.page).toBeUndefined();
+    expect(result.current.isRefreshing).toBe(false);
+
+    // Board read also retains same-owner rows during filter changes and drops on actor change.
+    state.gql.mockReset();
+    state.gql.mockResolvedValueOnce({
+      workspace: {
+        databaseTasks: {
+          rows: [{ databaseId: "db-1", rowId: "r-1", title: "Board Task" }],
+          totalCount: 1,
+          projectCount: 1,
+          nextCursor: null,
+        },
+      },
+    });
+    let resolveBoardFiltered!: (value: unknown) => void;
+    state.gql.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveBoardFiltered = resolve;
+        }),
+    );
+    const board = renderHook(
+      ({ scope }) => useWorkspaceTaskBoard({ ...input, scope }),
+      { initialProps: { scope: DatabaseTaskScope.Mine }, wrapper },
+    );
+    await waitFor(() =>
+      expect(board.result.current.page?.rows[0].title).toBe("Board Task"),
+    );
+    board.rerender({ scope: DatabaseTaskScope.All });
+    expect(board.result.current.page?.rows[0].title).toBe("Board Task");
+    expect(board.result.current.isRefreshing).toBe(true);
+
+    // Actor switch drops retained board data synchronously.
+    state.gql.mockImplementationOnce(() => new Promise(() => {}));
+    state.account.value = { id: "actor-c" };
+    board.rerender({ scope: DatabaseTaskScope.All });
+    expect(board.result.current.page).toBeUndefined();
+    expect(board.result.current.isRefreshing).toBe(false);
+
+    await act(async () => {
+      resolveBoardFiltered({
+        workspace: {
+          databaseTasks: {
+            rows: [],
+            totalCount: 0,
+            projectCount: 0,
+            nextCursor: null,
+          },
+        },
+      });
+      await Promise.resolve();
+    });
   });
 });
 

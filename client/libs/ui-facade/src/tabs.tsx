@@ -4,6 +4,8 @@ import { type RoleBoxProps } from "./helpers/ui-role";
 import {
   type ComponentProps,
   type CSSProperties,
+  type FocusEventHandler,
+  type MouseEventHandler,
   type ReactNode,
   forwardRef,
   useState,
@@ -125,6 +127,8 @@ export type TabsTriggerProps = RoleBoxProps & {
   leftSection?: ReactNode;
   rightSection?: ReactNode;
   title?: string;
+  onMouseEnter?: MouseEventHandler<HTMLButtonElement>;
+  onFocus?: FocusEventHandler<HTMLButtonElement>;
   /**
    * Keeps user-authored labels from monopolizing a wrapping tab list. The
    * ratio remains container-relative so product routes need no width rules or
@@ -148,6 +152,8 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
       title,
       truncate = false,
       onKeyDown,
+      onMouseEnter,
+      onFocus,
       "aria-describedby": ariaDescribedBy,
       "data-myoxus-ui-role": uiRole,
       "data-testid": dataTestId,
@@ -187,6 +193,8 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
         data-myoxus-ui-variant={variant === "default" ? undefined : variant}
         title={title}
         onKeyDown={onKeyDown}
+        onMouseEnter={onMouseEnter}
+        onFocus={onFocus}
         aria-describedby={ariaDescribedBy}
       >
         {children}
@@ -213,6 +221,8 @@ export interface OverflowTabsListProps {
   items: OverflowTabItem[];
   moreLabel: string;
   onValueChange: (value: string) => void;
+  /** Signals hover or keyboard-focus intent on a tab or overflow menu item. */
+  onTabIntent?: (value: string) => void;
   variant?: "default" | "page" | "panel";
   endControl?: ReactNode;
   onReorder?: (orderedValues: string[]) => Promise<void> | void;
@@ -307,6 +317,7 @@ function OverflowTabSlot({
   onPointerReorder,
   onKeyboardReorder,
   onMeasure,
+  onTabIntent,
   reorderInstructionId,
   variant,
 }: {
@@ -321,6 +332,7 @@ function OverflowTabSlot({
   ) => void;
   onKeyboardReorder?: (value: string, delta: -1 | 1) => void;
   onMeasure: (value: string, node: HTMLDivElement | null) => void;
+  onTabIntent?: (value: string) => void;
   reorderInstructionId?: string;
   variant: "default" | "page" | "panel";
 }) {
@@ -412,6 +424,16 @@ function OverflowTabSlot({
         data-testid={item.testId}
         data-myoxus-ui-role="overflow-tabs-trigger"
         aria-describedby={reorderInstructionId}
+        onMouseEnter={
+          onTabIntent && !item.disabled
+            ? () => onTabIntent(item.value)
+            : undefined
+        }
+        onFocus={
+          onTabIntent && !item.disabled
+            ? () => onTabIntent(item.value)
+            : undefined
+        }
         onKeyDown={(event) => {
           if (
             !onKeyboardReorder ||
@@ -496,6 +518,7 @@ export function OverflowTabsList({
   items,
   moreLabel,
   onValueChange,
+  onTabIntent,
   variant = "default",
   endControl,
   onReorder,
@@ -677,6 +700,7 @@ export function OverflowTabsList({
             item={item}
             listId={listId}
             onMeasure={setItemElement}
+            onTabIntent={onTabIntent}
             onPointerReorder={onReorder ? pointerReorder : undefined}
             onKeyboardReorder={onReorder ? keyboardReorder : undefined}
             reorderInstructionId={
@@ -717,7 +741,18 @@ export function OverflowTabsList({
               key={item.value}
               prefix={item.leftSection}
               active={item.value === activeValue}
+              disabled={item.disabled}
               onSelect={() => onValueChange(item.value)}
+              onMouseEnter={
+                onTabIntent && !item.disabled
+                  ? () => onTabIntent(item.value)
+                  : undefined
+              }
+              onFocus={
+                onTabIntent && !item.disabled
+                  ? () => onTabIntent(item.value)
+                  : undefined
+              }
               data-testid={`overflow-tab-item-${item.value}`}
             >
               {item.label}
@@ -778,10 +813,12 @@ export function TabsContent({
   padding,
   scroll = false,
   style,
+  "aria-busy": ariaBusy,
   "data-testid": dataTestId,
   forceMount,
 }: RoleBoxProps & {
   value: string;
+  "aria-busy"?: boolean;
   forceMount?: boolean;
   fill?: boolean;
   gap?: CSSProperties["gap"];
@@ -809,6 +846,7 @@ export function TabsContent({
         width: layout === "stack" || fill ? "100%" : undefined,
         ...style,
       }}
+      aria-busy={ariaBusy}
       data-testid={dataTestId}
       data-myoxus-ui-role="tabs-content"
     >

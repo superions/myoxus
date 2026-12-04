@@ -1505,6 +1505,14 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.summary.active-providers"](): string;
   /** Default provider */
   ["admin.ai.summary.default-provider"](): string;
+  /** Active ({{count}}) */
+  ["admin.ai.summary.copilot-active"](options: { readonly ["count"]: string; }): string;
+  /** Active ({{count}} · {{provider}}) */
+  ["admin.ai.summary.copilot-active-with-default"](options: { readonly ["count"]: string; readonly ["provider"]: string; }): string;
+  /** Default inactive ({{provider}}) */
+  ["admin.ai.summary.copilot-default-inactive"](options: { readonly ["provider"]: string; }): string;
+  /** No active provider */
+  ["admin.ai.summary.copilot-no-provider"](): string;
   /** AI */
   ["admin.ai.title"](): string;
   /** A provider with this ID already exists */
@@ -4219,6 +4227,18 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.storage.usage.title"](): string;
   /** {{usedMb}} MB / {{maxStorageMb}} MB used ({{usagePercent}}%) */
   ["admin.git-sync.storage.usage.used"](options: { readonly ["usedMb"]: string; readonly ["maxStorageMb"]: string; readonly ["usagePercent"]: string; }): string;
+  /** Automation */
+  ["admin.git-sync.summary.automation"](): string;
+  /** Auto-sync */
+  ["admin.git-sync.summary.automation-auto-sync"](): string;
+  /** Auto-sync & Webhooks */
+  ["admin.git-sync.summary.automation-both"](): string;
+  /** Manual only */
+  ["admin.git-sync.summary.automation-manual"](): string;
+  /** Webhooks only */
+  ["admin.git-sync.summary.automation-webhooks"](): string;
+  /** Default branch */
+  ["admin.git-sync.summary.default-branch"](): string;
   /** Activity */
   ["admin.git-sync.tab.activity"](): string;
   /** Workspace runtime state, conflicts, bindings and recent runs. */
@@ -5505,6 +5525,14 @@ export interface MyoxusI18nFunctions {
   ["admin.pdf-export.status.active"](): string;
   /** Archived */
   ["admin.pdf-export.status.deleted"](): string;
+  /** Active templates */
+  ["admin.pdf-export.summary.active-templates"](): string;
+  /** {{count}} running */
+  ["admin.pdf-export.summary.jobs-active"](options: { readonly ["count"]: string; }): string;
+  /** {{count}} failed */
+  ["admin.pdf-export.summary.jobs-failed"](options: { readonly ["count"]: string; }): string;
+  /** {{count}} recent */
+  ["admin.pdf-export.summary.jobs-recent"](options: { readonly ["count"]: string; }): string;
   /** Document branding */
   ["admin.pdf-export.tab.brand"](): string;
   /** Manage document logos, footer and legal text, and document color policy for workspace PDF exports. */
@@ -6699,6 +6727,12 @@ export interface MyoxusI18nFunctions {
   ["admin.security.oauth.user-id-field"](): string;
   /** UserInfo URL */
   ["admin.security.oauth.userinfo-url"](): string;
+  /** Sign-up */
+  ["admin.security.summary.signup"](): string;
+  /** Open */
+  ["admin.security.summary.signup-open"](): string;
+  /** Restricted */
+  ["admin.security.summary.signup-restricted"](): string;
   /** Authentication */
   ["admin.security.tab.auth"](): string;
   /** Captcha */
@@ -6787,6 +6821,50 @@ export interface MyoxusI18nFunctions {
   ["admin.shared.feature-filter.title"](): string;
   /** No configurable features. */
   ["admin.shared.feature-toggle.empty"](): string;
+  /** Admin settings search */
+  ["admin.spotlight.dialog-label"](): string;
+  /** No matching admin settings found. */
+  ["admin.spotlight.empty"](): string;
+  /** LLM OpenAI Anthropic Gemini Ollama local provider model */
+  ["admin.spotlight.keywords.ai-copilot"](): string;
+  /** embeddings vector search semantic index */
+  ["admin.spotlight.keywords.ai-indexer"](): string;
+  /** MCP Model Context Protocol API key tools */
+  ["admin.spotlight.keywords.ai-mcp"](): string;
+  /** audit history config changes compliance events */
+  ["admin.spotlight.keywords.audit-log"](): string;
+  /** Git repository branch webhook auto-sync SSH */
+  ["admin.spotlight.keywords.git-sync-policy"](): string;
+  /** ICC CMYK RGB color profile print */
+  ["admin.spotlight.keywords.pdf-icc"](): string;
+  /** Typst PDF layout templates print */
+  ["admin.spotlight.keywords.pdf-templates"](): string;
+  /** rate limit throttle timeout quota HTTP */
+  ["admin.spotlight.keywords.performance-limits"](): string;
+  /** login signup password session TLS certificates CA */
+  ["admin.spotlight.keywords.security-auth"](): string;
+  /** CAPTCHA Turnstile bot protection challenge */
+  ["admin.spotlight.keywords.security-captcha"](): string;
+  /** CORS origins cross-origin headers */
+  ["admin.spotlight.keywords.security-cors"](): string;
+  /** OIDC SSO OpenID Google GitHub Apple identity provider */
+  ["admin.spotlight.keywords.security-oauth"](): string;
+  /** S3 bucket object storage files uploads */
+  ["admin.spotlight.keywords.storage-blob"](): string;
+  /** orphaned workspaces cleanup reclaim storage */
+  ["admin.spotlight.keywords.storage-orphaned"](): string;
+  /** logs log level runtime diagnostics */
+  ["admin.spotlight.keywords.system-logging"](): string;
+  /** SMTP email sender TLS STARTTLS relay fallback */
+  ["admin.spotlight.keywords.system-mail"](): string;
+  /** Prometheus metrics retention cardinality */
+  ["admin.spotlight.keywords.system-metrics"](): string;
+  /** telemetry events retention privacy sampling */
+  ["admin.spotlight.keywords.system-telemetry"](): string;
+  /** Search admin routes, tabs, or settings… */
+  ["admin.spotlight.placeholder"](): string;
+  /** Search… */
+  ["admin.spotlight.trigger"](): string;
   /** active */
   ["admin.state.active"](): string;
   /** Nothing here yet */

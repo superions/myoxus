@@ -11,7 +11,7 @@ import {
   databaseTasksQuery,
 } from "@myoxus/graphql";
 import { useLiveData, useService } from "@myoxus/infra";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import useSWR from "swr";
 import useSWRInfinite, {
   type SWRInfiniteConfiguration,
@@ -125,17 +125,54 @@ export function useWorkspaceTasks(
     undefined,
     enabled,
   );
+  const livePage = query.data?.workspace?.databaseTasks;
+  const retainedRef = useRef<{
+    ownerIdentity: string;
+    page: NonNullable<typeof livePage>;
+  } | null>(null);
+  // Drop retained tasks synchronously on owner/actor/workspace change, disable,
+  // or query error so foreign or revoked task lists can never render.
+  if (
+    retainedRef.current &&
+    (!enabled ||
+      !identity ||
+      retainedRef.current.ownerIdentity !== identity ||
+      Boolean(query.error))
+  ) {
+    retainedRef.current = null;
+  }
+  useEffect(() => {
+    if (!enabled || !identity || query.error) {
+      retainedRef.current = null;
+      return;
+    }
+    if (livePage) {
+      retainedRef.current = { ownerIdentity: identity, page: livePage };
+    } else if (retainedRef.current?.ownerIdentity !== identity) {
+      retainedRef.current = null;
+    }
+  }, [enabled, identity, livePage, query.error]);
+  const retainedPage =
+    enabled &&
+    !query.error &&
+    !livePage &&
+    identity &&
+    retainedRef.current?.ownerIdentity === identity
+      ? retainedRef.current.page
+      : undefined;
+  const page = livePage ?? retainedPage;
+  const isRefreshing = Boolean(
+    retainedPage && (query.isLoading || query.isValidating),
+  );
   return {
     ...freshness,
     ...query,
     refresh,
-    page: query.data?.workspace?.databaseTasks,
+    page,
+    isRefreshing,
     // A joined room cannot make a failed canonical read healthy. SWR may resolve
     // a revalidation without throwing while retaining its error separately.
-    live:
-      freshness.live &&
-      !query.error &&
-      Boolean(query.data?.workspace?.databaseTasks),
+    live: freshness.live && !query.error && Boolean(page),
     availability,
     identity,
     workspaceId: workspace.id,

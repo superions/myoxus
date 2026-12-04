@@ -1105,20 +1105,23 @@ central relay or manual API key required:
    `/.well-known/oauth-authorization-server` to the API upstream.
 2. Install the plugin (`agy plugin install ./plugins/myoxus` locally or via the
    Antigravity plugin list). Because `mcp_config.json` declares the required
-   `MYOXUS_INSTANCE_URL` variable, the plugin starts disabled until configured.
-3. Enable the **Myoxus** plugin and set **`MYOXUS_INSTANCE_URL`** to your
-   Myoxus base HTTPS origin **without a trailing slash** (for example,
-   `https://myoxus.example.com`). Trailing slashes or mismatched origins fail
-   closed against RFC 8707 `resource` validation.
+   `MYOXUS_HOST` variable, the plugin starts disabled until configured.
+3. Enable the **Myoxus** plugin and set **`MYOXUS_HOST`** to the hostname (or
+   `host:port`) of your Myoxus server **without `https://` and without a
+   trailing slash** (for example, `myoxus.example.com`). Antigravity connects
+   over HTTPS to `https://${MYOXUS_HOST}/mcp`; trailing slashes or mismatched
+   origins fail closed against RFC 8707 `resource` validation.
 4. Complete browser sign-in and consent directly on your Myoxus server:
    - Leave the write checkbox unchecked for the default **read-only** grant
      (`read:workspaces`, `read:docs`).
    - Check **Allow creating and editing documents (`write:docs`)** to allow
      creating and patching documents.
 5. To revoke access or switch scopes/instances, disconnect the client at
-   `<your-instance>/api/auth/mcp/oauth/connections` (available even if
+   `https://<your-host>/api/auth/mcp/oauth/connections` (available even if
    `mcp.oauth.enabled` is later turned off) and use Antigravity's native
    **Sign out** action to clear cached local tokens before re-authorizing.
+   For the user- and plugin-facing GDPR privacy notice, see
+   [Privacy & data control](../../../user/privacy/README.md).
 
 ## Codex CLI configuration
 

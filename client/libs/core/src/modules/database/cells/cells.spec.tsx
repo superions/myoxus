@@ -12,6 +12,7 @@ import { MemberSearchService } from "@myoxus/core/modules/permissions";
 import {
   clearDatabaseCellValueMutation,
   DatabaseFieldKind,
+  DatabaseStatusGroup,
   ServerDeploymentType,
   DatabaseProfileKind,
   DatabaseManagedSchemaReadiness,
@@ -2321,3 +2322,257 @@ test.each([true])(
     );
   },
 );
+
+describe("DatabaseCellEditor optimistic scalar feedback", () => {
+  function renderScalarCell({
+    cellField,
+    cellRow,
+    gql,
+    onChanged = vi.fn(async () => {}),
+  }: {
+    cellField: DatabaseField;
+    cellRow: DatabaseRowRecord;
+    gql: ReturnType<typeof vi.fn>;
+    onChanged?: () => Promise<void>;
+  }) {
+    const graphql = { gql };
+    const servers = { server$: undefined };
+    const framework = {
+      get(token: unknown) {
+        if (token === GraphQLService) return graphql;
+        if (token === WorkspaceServerService) return servers;
+        throw new Error(`Unexpected scalar cell service ${String(token)}`);
+      },
+    } as unknown as FrameworkProvider;
+    const cellRecord: DatabaseRecord = {
+      ...record,
+      fields: [
+        ...record.fields.filter((entry) => entry.id !== cellField.id),
+        cellField,
+      ],
+    };
+    const build = (nextRow: DatabaseRowRecord, nextField = cellField) => (
+      <FrameworkRoot framework={framework}>
+        <SWRConfigProvider>
+          <MyoxusUIProvider env="test">
+            <DatabaseConflictProvider>
+              <DatabaseCellEditor
+                databaseId={record.database.id}
+                field={nextField}
+                record={cellRecord}
+                row={nextRow}
+                rows={[nextRow]}
+                onChanged={onChanged}
+              />
+            </DatabaseConflictProvider>
+          </MyoxusUIProvider>
+        </SWRConfigProvider>
+      </FrameworkRoot>
+    );
+    const rendered = render(build(cellRow));
+    return {
+      ...rendered,
+      rerenderCell: (nextRow: DatabaseRowRecord, nextField = cellField) =>
+        rendered.rerender(build(nextRow, nextField)),
+    };
+  }
+
+  test("updates Checkbox, Select, Status, and Title optimistically before mutation resolves and rolls back on failure or conflict", async () => {
+    // 1. Checkbox: optimistic checked + disabled while pending, rollback on rejection and conflict, isolated across rows.
+    const checkboxField = field(
+      "field-done",
+      DatabaseFieldKind.Checkbox,
+      "Done",
+      2,
+    );
+    const rowA: DatabaseRowRecord = {
+      ...rows[0]!,
+      row: { ...rows[0]!.row, id: "row-a" },
+      cells: [],
+      cellRevisions: [],
+    };
+    const rowB: DatabaseRowRecord = {
+      ...rows[0]!,
+      row: { ...rows[0]!.row, id: "row-b" },
+      cells: [],
+      cellRevisions: [],
+    };
+    let rejectCheckbox!: (error: unknown) => void;
+    const checkboxGql = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          rejectCheckbox = reject;
+        }),
+    );
+    const checkboxView = renderScalarCell({
+      cellField: checkboxField,
+      cellRow: rowA,
+      gql: checkboxGql,
+    });
+    const checkbox = screen.getByRole("checkbox", {
+      name: "Done",
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+    expect(checkbox.disabled).toBe(true);
+
+    // Switching row identity must immediately drop rowA's pending optimistic value.
+    checkboxView.rerenderCell(rowB);
+    expect(
+      (screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement)
+        .checked,
+    ).toBe(false);
+    expect(
+      (screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement)
+        .disabled,
+    ).toBe(false);
+
+    // Reject rowA's in-flight write while on rowB, then switch back to rowA and test conflict rollback.
+    await act(async () => {
+      rejectCheckbox(new Error("network failure"));
+      await Promise.resolve();
+    });
+    checkboxView.rerenderCell(rowA);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+    expect(
+      (screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    await act(async () => {
+      rejectCheckbox({
+        extensions: { code: "MIX_DATABASE_CELL_CONFLICT" },
+      });
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("checkbox", { name: "Done" }) as HTMLInputElement)
+          .checked,
+      ).toBe(false),
+    );
+    checkboxView.unmount();
+
+    // 2. Select and Status dropdowns: immediate optimistic display + rollback on rejection.
+    for (const kind of [DatabaseFieldKind.Select, DatabaseFieldKind.Status]) {
+      const optionField: DatabaseField = {
+        ...field(
+          `field-${kind}`,
+          kind,
+          kind === DatabaseFieldKind.Status ? "Status" : "Category",
+          3,
+        ),
+        config:
+          kind === DatabaseFieldKind.Status
+            ? {
+                ...field("f", kind, "Status", 3).config,
+                status: {
+                  defaultOptionId: "opt-open",
+                  options: [
+                    {
+                      colorRole: "database.status.todo",
+                      group: DatabaseStatusGroup.NotStarted,
+                      id: "opt-open",
+                      name: "Open",
+                      position: 0,
+                    },
+                    {
+                      colorRole: "database.status.done",
+                      group: DatabaseStatusGroup.Complete,
+                      id: "opt-done",
+                      name: "Done",
+                      position: 1,
+                    },
+                  ],
+                },
+              }
+            : {
+                ...field("f", kind, "Category", 3).config,
+                select: {
+                  options: [
+                    {
+                      colorRole: "blue",
+                      id: "opt-open",
+                      name: "Open",
+                      position: 0,
+                    },
+                    {
+                      colorRole: "green",
+                      id: "opt-done",
+                      name: "Done",
+                      position: 1,
+                    },
+                  ],
+                },
+              },
+      };
+      let rejectSelect!: (error: unknown) => void;
+      const selectGql = vi.fn(
+        () =>
+          new Promise((_, reject) => {
+            rejectSelect = reject;
+          }),
+      );
+      const selectView = renderScalarCell({
+        cellField: optionField,
+        cellRow: rowA,
+        gql: selectGql,
+      });
+      const user = userEvent.setup();
+      const combobox = screen.getByRole("combobox", {
+        name: optionField.name,
+      }) as HTMLInputElement;
+      await user.click(combobox);
+      await user.click(await screen.findByRole("option", { name: "Done" }));
+      expect(combobox.value).toBe("Done");
+
+      await act(async () => {
+        rejectSelect(new Error("permission denied"));
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(combobox.value).toBe(
+          kind === DatabaseFieldKind.Status ? "Open" : "",
+        ),
+      );
+      selectView.unmount();
+    }
+
+    // 3. Title inline edit: immediate optimistic text + rollback on rejection.
+    const titleCellField = record.fields.find(
+      (entry) => entry.fieldType === DatabaseFieldKind.Title,
+    )!;
+    let rejectTitle!: (error: unknown) => void;
+    const titleGql = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          rejectTitle = reject;
+        }),
+    );
+    const titleView = renderScalarCell({
+      cellField: titleCellField,
+      cellRow: rowA,
+      gql: titleGql,
+    });
+    fireEvent.doubleClick(screen.getByText(rowA.row.title));
+    const input = screen.getByRole("textbox", { name: titleCellField.name });
+    fireEvent.change(input, { target: { value: "Optimistic title" } });
+    fireEvent.blur(input);
+
+    expect(screen.getByText("Optimistic title").isConnected).toBe(true);
+    expect(titleGql).toHaveBeenCalledWith(
+      expect.objectContaining({ query: updateDatabaseRowTitleMutation }),
+    );
+
+    await act(async () => {
+      rejectTitle(new Error("write failed"));
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.getByText(rowA.row.title).isConnected).toBe(true),
+    );
+    expect(screen.queryByText("Optimistic title")).toBeNull();
+    titleView.unmount();
+  });
+});

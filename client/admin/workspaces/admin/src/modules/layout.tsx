@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useI18n } from "@myoxus/i18n";
-import { SidebarIcon } from "@myoxus/icons/react";
+import { SearchIcon, SidebarIcon } from "@myoxus/icons/react";
 import {
   AppShellRoot,
   Badge,
+  NavigationLink,
+  SidebarNavPinned,
   Splitter,
   type SplitterPaneSize,
   shellPanelSizes,
@@ -16,16 +18,40 @@ import {
   ShellSidebarPanel,
   ShellSidebarToggle,
 } from "@myoxus/ui-facade";
-import { type PropsWithChildren, useCallback, useState } from "react";
+import {
+  type PropsWithChildren,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
+import { useLocation } from "react-router";
 
+import { ADMIN_TAB_SYNC_EVENT } from "./admin-tabs";
 import { Nav } from "./nav/nav";
+import {
+  AdminSpotlight,
+  getSpotlightShortcutHint,
+  openAdminSpotlight,
+} from "./spotlight/admin-spotlight";
+
+const SEARCH_TRIGGER_ICON_SIZE =
+  "calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))";
 
 export function Layout({ children }: PropsWithChildren) {
+  const location = useLocation();
   const [sizes, setSizes] = useState<SplitterPaneSize[]>([
     shellPanelSizes.navigationExpanded,
     85,
   ]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Programmatic router navigation (e.g. Spotlight jumps) updates window.location
+  // without firing popstate; include location.key so returning to a default route
+  // after direct history.pushState tab clicks also resynchronizes active tabs.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(new Event(ADMIN_TAB_SYNC_EVENT));
+  }, [location.key, location.pathname, location.search]);
 
   const openSidebar = useCallback(() => {
     setSizes(([, main]) => [shellPanelSizes.navigationExpanded, main]);
@@ -38,6 +64,7 @@ export function Layout({ children }: PropsWithChildren) {
 
   return (
     <AppShellRoot>
+      <AdminSpotlight />
       <Splitter sizes={sizes} onSizeChange={setSizes}>
         <ShellSidebarPanel
           defaultSize={sizes[0]}
@@ -70,6 +97,8 @@ function AdminNavigationPanel({
 }) {
   const i18n = useI18n();
   const toggleLabel = i18n.t("admin.common.toggle-sidebar");
+  const searchLabel = i18n.t("admin.spotlight.trigger");
+  const shortcutHint = getSpotlightShortcutHint();
 
   return (
     <ShellSidebarInner>
@@ -99,6 +128,24 @@ function AdminNavigationPanel({
           <SidebarIcon />
         </ShellSidebarToggle>
       </ShellSidebarBrand>
+      <SidebarNavPinned collapsed={collapsed}>
+        <NavigationLink
+          component="button"
+          type="button"
+          variant="sidebar"
+          collapsed={collapsed}
+          leftSection={
+            <SearchIcon size={SEARCH_TRIGGER_ICON_SIZE} aria-hidden="true" />
+          }
+          label={searchLabel}
+          title={collapsed ? searchLabel : undefined}
+          rightSection={
+            collapsed ? undefined : <Badge tone="neutral">{shortcutHint}</Badge>
+          }
+          onClick={openAdminSpotlight}
+          data-testid="admin-spotlight-trigger"
+        />
+      </SidebarNavPinned>
       <Nav isCollapsed={collapsed} />
     </ShellSidebarInner>
   );

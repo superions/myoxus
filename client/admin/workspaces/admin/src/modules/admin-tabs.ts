@@ -2,8 +2,17 @@
 import { useCallback, useEffect, useState } from "react";
 
 /**
- * Syncs validated top-level tabs with bookmarks and browser history, preserving
- * unrelated query parameters and anchors. Re-selecting a tab adds no history.
+ * Window event dispatched by the Admin layout whenever React Router changes
+ * location, allowing routerless `useUrlSyncedAdminTab` consumers to react to
+ * programmatic `navigate()` calls that do not emit `popstate`.
+ */
+export const ADMIN_TAB_SYNC_EVENT = "myoxus:admin-tab-sync";
+
+/**
+ * Syncs validated top-level tabs with bookmarks, browser history, and
+ * programmatic router navigation, preserving unrelated query parameters and
+ * anchors. Intentionally avoids React Router hooks so standalone page tests
+ * without a router remain compatible. Re-selecting a tab adds no history.
  */
 export function useUrlSyncedAdminTab<T extends string>(
   tabIds: readonly T[],
@@ -33,7 +42,11 @@ export function useUrlSyncedAdminTab<T extends string>(
     // A retained panel can reactivate after history changed while it was hidden.
     syncFromUrl();
     window.addEventListener("popstate", syncFromUrl);
-    return () => window.removeEventListener("popstate", syncFromUrl);
+    window.addEventListener(ADMIN_TAB_SYNC_EVENT, syncFromUrl);
+    return () => {
+      window.removeEventListener("popstate", syncFromUrl);
+      window.removeEventListener(ADMIN_TAB_SYNC_EVENT, syncFromUrl);
+    };
   }, [resolve]);
 
   const setSyncedTab = useCallback(

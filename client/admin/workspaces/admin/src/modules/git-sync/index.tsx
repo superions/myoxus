@@ -9,7 +9,14 @@
  * admin config APIs; the skin must not introduce a separate API root.
  */
 import { useI18n } from "@myoxus/i18n";
-import { Stack, StatusDot, Tabs, TabsContent } from "@myoxus/ui-facade";
+import {
+  Badge,
+  MetricStack,
+  Stack,
+  StatusDot,
+  Tabs,
+  TabsContent,
+} from "@myoxus/ui-facade";
 import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
@@ -19,6 +26,7 @@ import { type AppConfig } from "../settings/config";
 import type { AdminConfigSchemaSnapshot } from "../settings/use-admin-config-contract";
 import type { AdminConfigFieldState } from "../settings/use-admin-config-contract";
 import { useAppConfig } from "../settings/use-app-config";
+import { getByPath } from "../settings/utils";
 import { ActivityTab } from "./activity-tab";
 import { createGitSyncDiagnosis, reportGitSyncDiagnosis } from "./diagnostics";
 import {
@@ -209,20 +217,72 @@ export function GitSyncPage() {
     [discardLocalChanges, reloadServerState],
   );
 
+  const gitSyncConfig = appConfig.git_sync as
+    Record<string, unknown> | undefined;
+  const hasLoadedGitSyncConfig =
+    !configQueryFailed && !isLoading && Boolean(gitSyncConfig);
+  const gitSyncEnabled = Boolean(getByPath(gitSyncConfig, "enabled"));
+  const rawDefaultBranch = getByPath(gitSyncConfig, "default_branch");
+  const defaultBranch =
+    typeof rawDefaultBranch === "string" && rawDefaultBranch.trim().length > 0
+      ? rawDefaultBranch.trim()
+      : "—";
+  const autoSyncAllowed = Boolean(
+    getByPath(gitSyncConfig, "auto_sync_allowed"),
+  );
+  const webhookAllowed = Boolean(getByPath(gitSyncConfig, "webhook_allowed"));
+
+  const statusDot = configQueryFailed ? (
+    <StatusDot tone="error" label={i18n.t("admin.git-sync.recovery.title")} />
+  ) : isLoading && !gitSyncConfig ? (
+    <StatusDot tone="warning" label={i18n.t("admin.common.loading")} />
+  ) : gitSyncEnabled ? (
+    <StatusDot tone="success" label={i18n.t("admin.common.active")} />
+  ) : (
+    <StatusDot tone="neutral" label={i18n.t("admin.common.disabled")} />
+  );
+
+  const automationBadge = !hasLoadedGitSyncConfig ? (
+    "—"
+  ) : autoSyncAllowed && webhookAllowed ? (
+    <Badge tone="info">
+      {i18n.t("admin.git-sync.summary.automation-both")}
+    </Badge>
+  ) : autoSyncAllowed ? (
+    <Badge tone="info">
+      {i18n.t("admin.git-sync.summary.automation-auto-sync")}
+    </Badge>
+  ) : webhookAllowed ? (
+    <Badge tone="info">
+      {i18n.t("admin.git-sync.summary.automation-webhooks")}
+    </Badge>
+  ) : (
+    <Badge tone="neutral">
+      {i18n.t("admin.git-sync.summary.automation-manual")}
+    </Badge>
+  );
+
   return (
     <AdminPageFrame
       title={i18n.t("admin.git-sync.title")}
       routeAnchor="admin-route-git-sync"
       actions={
-        <StatusDot
-          tone={configQueryFailed ? "error" : isLoading ? "warning" : "success"}
-          label={
-            configQueryFailed
-              ? i18n.t("admin.git-sync.recovery.title")
-              : isLoading
-                ? i18n.t("admin.common.loading")
-                : i18n.t("admin.state.active")
-          }
+        <MetricStack
+          data-testid="git-sync-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.git-sync.title"),
+              value: statusDot,
+            },
+            {
+              label: i18n.t("admin.git-sync.summary.default-branch"),
+              value: hasLoadedGitSyncConfig ? defaultBranch : "—",
+            },
+            {
+              label: i18n.t("admin.git-sync.summary.automation"),
+              value: automationBadge,
+            },
+          ]}
         />
       }
     >

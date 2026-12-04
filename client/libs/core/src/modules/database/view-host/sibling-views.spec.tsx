@@ -444,4 +444,33 @@ describe("Database sibling view dispatch", () => {
     renderDatabaseViewHost({ initialRowId: "missing-row", rows: p9gRows });
     expect(screen.queryByTestId("database-row-detail-content")).toBeNull();
   });
+
+  test("renders calm WorkspaceListSkeleton on cold load rather than flashing empty", () => {
+    renderDatabaseViewHost({
+      activeViewId: tableView.id,
+      effectiveStatePending: true,
+      record: p9gRecord,
+      rows: [],
+      rowsLoading: true,
+    });
+    expect(screen.queryByTestId("database-view-toolbar")).toBeNull();
+    expect(
+      document.querySelector('[data-myoxus-ui-role="settings-skeleton"]'),
+    ).not.toBeNull();
+
+    cleanup();
+    renderDatabaseViewHost({
+      activeViewId: tableView.id,
+      record: p9gRecord,
+      rows: [],
+      rowsLoading: true,
+    });
+    const loadingContainer = screen.getByTestId("database-rows-loading");
+    expect(
+      loadingContainer.querySelector(
+        '[data-myoxus-ui-role="settings-skeleton"]',
+      ),
+    ).not.toBeNull();
+    expect(screen.queryByTestId("database-table-view")).toBeNull();
+  });
 });

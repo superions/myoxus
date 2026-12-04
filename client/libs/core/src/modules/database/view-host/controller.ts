@@ -75,21 +75,30 @@ import {
 } from "../view-controls";
 import type { DatabaseViewHostProps } from "./contracts";
 
-/** A cold view has no effective permissions or settings until this read is
- * confirmed. Its loading boundary stays inside the Database, including embeds. */
+/**
+ * Reads the effective view state and retains the last confirmed response strictly
+ * within the same `(actor, server, workspace, database)` owner so same-database
+ * view switches keep the host layout mounted while cross-owner switches and
+ * errors reset immediately.
+ */
 export function useEffectiveViewRead({
   workspaceId,
   databaseId,
   record,
   activeViewId,
 }: DatabaseViewHostProps) {
-  return useQuery(
+  const taskOwner = useTaskIdentity();
+  const requestedViewId = getPrimaryView(record, activeViewId).id;
+  const ownerKey = taskOwner.identity
+    ? JSON.stringify([taskOwner.identity, workspaceId, databaseId])
+    : null;
+  const query = useQuery(
     {
       query: databaseEffectiveViewStateQuery,
       variables: {
         workspaceId,
         databaseId,
-        viewId: getPrimaryView(record, activeViewId).id,
+        viewId: requestedViewId,
       },
     },
     {
@@ -98,6 +107,56 @@ export function useEffectiveViewRead({
       suppressErrorNotification: true,
     },
   );
+  const retainedRef = useRef<{
+    ownerKey: string;
+    data: NonNullable<typeof query.data>;
+  } | null>(null);
+
+  // Drop retained state synchronously when owner/database changes or an error
+  // arrives so foreign permissions or filters can never render for another DB.
+  if (
+    retainedRef.current &&
+    (retainedRef.current.ownerKey !== ownerKey || Boolean(query.error))
+  ) {
+    retainedRef.current = null;
+  }
+
+  const liveEffectiveState = query.data?.workspace?.databaseEffectiveViewState;
+  const hasLiveConfirmedState = Boolean(
+    query.data && liveEffectiveState && !query.error,
+  );
+
+  useEffect(() => {
+    if (query.error || !ownerKey) {
+      retainedRef.current = null;
+      return;
+    }
+    if (query.data && query.data.workspace?.databaseEffectiveViewState) {
+      retainedRef.current = { ownerKey, data: query.data };
+    } else if (retainedRef.current?.ownerKey !== ownerKey) {
+      retainedRef.current = null;
+    }
+  }, [ownerKey, query.data, query.error]);
+
+  const data = hasLiveConfirmedState
+    ? query.data
+    : !query.error &&
+        !query.data &&
+        ownerKey &&
+        retainedRef.current?.ownerKey === ownerKey
+      ? retainedRef.current.data
+      : query.data;
+  const loadedViewId = data?.workspace?.databaseEffectiveViewState?.viewId;
+  const isTransitioning = Boolean(
+    loadedViewId && loadedViewId !== requestedViewId,
+  );
+
+  return {
+    ...query,
+    data,
+    isTransitioning,
+    ownerKey,
+  };
 }
 
 export function useDatabaseViewHostController(
@@ -325,7 +384,7 @@ export function useDatabaseViewHostController(
   }, [activeView.id, activeView.editRevision, mutateEffectiveState, t]);
 
   const serverEffectiveState =
-    effectiveStateQuery.data.workspace?.databaseEffectiveViewState;
+    effectiveStateQuery.data?.workspace?.databaseEffectiveViewState;
   const capabilities = databaseManagedCapabilities(record);
   const effectiveState = useMemo(
     () =>

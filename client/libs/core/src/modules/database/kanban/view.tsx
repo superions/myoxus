@@ -27,7 +27,7 @@ import {
   notify,
   Stack,
 } from "@myoxus/ui-facade";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   createCellValueInput,
@@ -136,6 +136,34 @@ export function DatabaseKanbanView({
     record.database.workspaceId,
   );
   const groupField = getKanbanGroupField(record, view);
+  const boardScopeKey = groupField
+    ? `${databaseId}:${view.id}:${groupField.id}`
+    : null;
+  const [optimisticMoves, setOptimisticMoves] = useState<
+    Record<
+      string,
+      {
+        scopeKey: string;
+        targetGroupId: string;
+        targetPosition: number;
+        token: number;
+      }
+    >
+  >({});
+  const moveTokenRef = useRef(0);
+  useEffect(() => {
+    setOptimisticMoves((current) => {
+      const entries = Object.entries(current);
+      if (!entries.length) return current;
+      if (!boardScopeKey) return {};
+      const scoped = entries.filter(
+        ([, entry]) => entry.scopeKey === boardScopeKey,
+      );
+      return scoped.length === entries.length
+        ? current
+        : Object.fromEntries(scoped);
+    });
+  }, [boardScopeKey]);
   const titleField = getTitleField(record);
   const visibleFields = getVisibleFields(record, view).filter(
     (field) =>
@@ -170,10 +198,27 @@ export function DatabaseKanbanView({
     groups.map((group) => [group.id, []]),
   );
   rowsByGroup.set("", []);
-  if (groupField)
+  if (groupField && boardScopeKey)
     for (const row of visibleRows) {
-      const groupId = String(getCellPrimitiveValue(row, groupField) ?? "");
-      (rowsByGroup.get(groupId) ?? rowsByGroup.get(""))!.push(row);
+      const optimistic = optimisticMoves[row.row.id];
+      const activeMove =
+        optimistic && optimistic.scopeKey === boardScopeKey
+          ? optimistic
+          : undefined;
+      const groupId = activeMove
+        ? activeMove.targetGroupId
+        : String(getCellPrimitiveValue(row, groupField) ?? "");
+      // Project a shallow row copy with the optimistic position so props stay immutable.
+      const projectedRow = activeMove
+        ? {
+            ...row,
+            row: {
+              ...row.row,
+              position: activeMove.targetPosition,
+            },
+          }
+        : row;
+      (rowsByGroup.get(groupId) ?? rowsByGroup.get(""))!.push(projectedRow);
     }
   const visibleGroups = [
     ...groups,
@@ -257,6 +302,18 @@ export function DatabaseKanbanView({
         move.targetCardId ?? targetRows.at(-1)?.row.id,
         move.edge === "before" ? "top" : "bottom",
       );
+      const moveToken = ++moveTokenRef.current;
+      if (boardScopeKey) {
+        setOptimisticMoves((current) => ({
+          ...current,
+          [move.cardId]: {
+            scopeKey: boardScopeKey,
+            targetGroupId,
+            targetPosition,
+            token: moveToken,
+          },
+        }));
+      }
       let acknowledged = false;
       try {
         if (sourceGroupId !== targetGroupId) {
@@ -308,9 +365,18 @@ export function DatabaseKanbanView({
         // A partial group/rank write is not an accepted complete move.
         if (acknowledged) void onChanged();
         return false;
+      } finally {
+        setOptimisticMoves((current) => {
+          const existing = current[move.cardId];
+          if (!existing || existing.token !== moveToken) return current;
+          const next = { ...current };
+          delete next[move.cardId];
+          return next;
+        });
       }
     },
     [
+      boardScopeKey,
       conflicts,
       databaseId,
       detail?.canEdit,

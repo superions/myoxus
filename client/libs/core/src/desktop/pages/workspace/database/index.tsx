@@ -16,6 +16,7 @@ import {
   classifyDatabaseError,
   DatabaseConflictProvider,
   type DatabaseChangeInput,
+  type DatabaseDetailRetainedSnapshot,
   type DatabaseRecord,
   type DatabaseView,
   type DatabaseRouteStatus,
@@ -28,6 +29,7 @@ import {
   getPrimaryViewOrNull,
   inflateDatabaseViewSummary,
   openDatabaseDialogAfterMenuClose,
+  resolveDatabaseDetailSnapshot,
   useDatabaseConflictController,
   useDatabaseImportController,
   WORKSPACE_DATABASE_PAGE_SIZE,
@@ -413,8 +415,12 @@ const DatabasePageContent = ({
       : undefined,
     WORKSPACE_DATABASE_ROUTE_QUERY_CONFIG,
   );
-  const activeViewRecord = databaseViewData?.workspace?.databaseView ?? null;
-  const record = useMemo(
+  const activeViewRecord =
+    activeViewSummary &&
+    databaseViewData?.workspace?.databaseView?.id === activeViewSummary.id
+      ? databaseViewData.workspace.databaseView
+      : null;
+  const liveRecord = useMemo(
     () =>
       schemaRecord && viewsRecord && activeViewRecord
         ? ({
@@ -426,34 +432,36 @@ const DatabasePageContent = ({
         : undefined,
     [activeViewRecord, schemaRecord, summaryViews, viewsRecord],
   );
-  const activeView = record ? getPrimaryViewOrNull(record, activeViewId) : null;
+  const liveActiveView = liveRecord
+    ? getPrimaryViewOrNull(liveRecord, activeViewId)
+    : null;
   const scheduleWindow =
-    activeView &&
+    liveActiveView &&
     (![DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
-      activeView.viewKind,
+      liveActiveView.viewKind,
     ) ||
-      (record &&
+      (liveRecord &&
         databaseScheduleFieldsValid(
-          record,
-          activeView.viewKind === DatabaseViewKind.Timeline
-            ? activeView.config.timeline?.startFieldId
-            : activeView.config.gantt?.startFieldId,
-          activeView.viewKind === DatabaseViewKind.Timeline
-            ? activeView.config.timeline?.endFieldId
-            : activeView.config.gantt?.endFieldId,
+          liveRecord,
+          liveActiveView.viewKind === DatabaseViewKind.Timeline
+            ? liveActiveView.config.timeline?.startFieldId
+            : liveActiveView.config.gantt?.startFieldId,
+          liveActiveView.viewKind === DatabaseViewKind.Timeline
+            ? liveActiveView.config.timeline?.endFieldId
+            : liveActiveView.config.gantt?.endFieldId,
         )))
-      ? databaseScheduleWindow(activeView, scheduleDate, t.language)
+      ? databaseScheduleWindow(liveActiveView, scheduleDate, t.language)
       : null;
-  const isScheduleView =
-    activeView?.viewKind === DatabaseViewKind.Calendar ||
-    activeView?.viewKind === DatabaseViewKind.Gantt ||
-    activeView?.viewKind === DatabaseViewKind.Timeline;
+  const liveIsScheduleView =
+    liveActiveView?.viewKind === DatabaseViewKind.Calendar ||
+    liveActiveView?.viewKind === DatabaseViewKind.Gantt ||
+    liveActiveView?.viewKind === DatabaseViewKind.Timeline;
   const {
     data: rowData,
     error: rowError,
     isLoading: isRowsLoading,
   } = useQuery(
-    workspaceId && activeView && !isScheduleView
+    workspaceId && liveActiveView && !liveIsScheduleView
       ? {
           query: databaseRowsQuery,
           variables: {
@@ -462,41 +470,116 @@ const DatabasePageContent = ({
             first: WORKSPACE_DATABASE_PAGE_SIZE,
             offset: rowPage * WORKSPACE_DATABASE_PAGE_SIZE,
             search:
-              activeView.viewKind === DatabaseViewKind.Table
+              liveActiveView.viewKind === DatabaseViewKind.Table
                 ? deferredRowSearch.trim() || null
                 : null,
             scheduleWindow,
-            viewId: activeView.id,
+            viewId: liveActiveView.id,
           },
         }
       : undefined,
     WORKSPACE_DATABASE_ROUTE_QUERY_CONFIG,
   );
   const scheduleRows = useScheduleWindowRows({
-    view: activeView,
+    view: liveActiveView,
     date: scheduleDate,
     locale: t.language,
-    active: isScheduleView,
+    active: liveIsScheduleView,
     grouped:
-      activeView?.viewKind === DatabaseViewKind.Gantt &&
-      Boolean(activeView.config.gantt?.group),
+      liveActiveView?.viewKind === DatabaseViewKind.Gantt &&
+      Boolean(liveActiveView.config.gantt?.group),
     databaseId,
-    editRevision: activeView?.editRevision ?? 0,
+    editRevision: liveActiveView?.editRevision ?? 0,
     scheduleWindowEnd: scheduleWindow?.end ?? null,
     scheduleWindowEndFieldId: scheduleWindow?.endFieldId ?? null,
     scheduleWindowFieldId: scheduleWindow?.fieldId ?? null,
     scheduleWindowStart: scheduleWindow?.start ?? null,
     search: deferredRowSearch.trim() || null,
-    viewId: activeView?.id ?? null,
+    viewId: liveActiveView?.id ?? null,
     workspaceId,
   });
-  const rowsConnection = isScheduleView
-    ? scheduleRows.connection
+  const liveRowsConnection = liveIsScheduleView
+    ? scheduleRows.view?.id === liveActiveView?.id
+      ? scheduleRows.connection
+      : undefined
     : rowData?.workspace?.databaseRows;
-  const effectiveRowError = isScheduleView ? scheduleRows.error : rowError;
-  const effectiveRowsLoading = isScheduleView
-    ? scheduleRows.isLoading
-    : isRowsLoading;
+  const effectiveRowError = liveIsScheduleView ? scheduleRows.error : rowError;
+  const databaseError =
+    databaseSchemaError ?? databaseViewsError ?? databaseViewError;
+  const routeRowError =
+    liveIsScheduleView &&
+    liveRowsConnection &&
+    effectiveRowError &&
+    ["offline", "unavailable"].includes(
+      classifyDatabaseError(effectiveRowError),
+    )
+      ? undefined
+      : effectiveRowError;
+  const isLiveDatabaseLoading =
+    isDatabaseSchemaLoading ||
+    isDatabaseViewsLoading ||
+    Boolean(activeViewSummary && isDatabaseViewLoading);
+  const isLiveScheduleRowsPending = Boolean(
+    liveIsScheduleView &&
+    liveActiveView &&
+    !liveRowsConnection &&
+    !effectiveRowError,
+  );
+  const effectiveRowsLoading =
+    (liveIsScheduleView ? scheduleRows.isLoading : isRowsLoading) ||
+    isLiveScheduleRowsPending;
+  const ownerKey =
+    setupOwner.identity && workspaceId && databaseId
+      ? JSON.stringify([setupOwner.identity, workspaceId, databaseId])
+      : null;
+  const retainedSnapshotRef = useRef<DatabaseDetailRetainedSnapshot<
+    DatabaseRecord,
+    DatabaseView,
+    DatabaseRowsConnection | DatabaseScheduleWindowConnection
+  > | null>(null);
+  // Clear retained snapshot synchronously on owner/workspace/database switch
+  // before deriving routeStatus so cross-owner data can never render.
+  if (
+    retainedSnapshotRef.current &&
+    retainedSnapshotRef.current.ownerKey !== ownerKey
+  ) {
+    retainedSnapshotRef.current = null;
+  }
+  const resolvedSnapshot = resolveDatabaseDetailSnapshot({
+    ownerKey,
+    retained: retainedSnapshotRef.current,
+    liveRecord,
+    liveActiveView,
+    liveActiveViewId: liveActiveView?.id ?? null,
+    liveRowsConnection,
+    liveIsScheduleView,
+    liveRowsScheduleDate: liveIsScheduleView ? scheduleRows.date : undefined,
+    liveRowsScheduleView: liveIsScheduleView ? scheduleRows.view : undefined,
+    hasDatabaseError: Boolean(databaseError),
+    hasRowError: Boolean(routeRowError),
+    hasAnyQueryError: Boolean(databaseError || effectiveRowError),
+    isDatabaseLoading: isLiveDatabaseLoading,
+    isRowsLoading: effectiveRowsLoading,
+    isTransitioning: Boolean(
+      isDatabaseViewLoading ||
+      effectiveRowsLoading ||
+      (summaryRecord && activeViewSummary && !databaseViewData),
+    ),
+  });
+  useEffect(() => {
+    retainedSnapshotRef.current = resolvedSnapshot.nextRetained;
+  }, [resolvedSnapshot.nextRetained]);
+  const record = resolvedSnapshot.activeSnapshot?.record;
+  const activeView = resolvedSnapshot.activeSnapshot?.activeView ?? null;
+  const rowsConnection = resolvedSnapshot.activeSnapshot?.rowsConnection;
+  const isScheduleView =
+    resolvedSnapshot.activeSnapshot?.isScheduleView ?? liveIsScheduleView;
+  const displayRowsLoading =
+    resolvedSnapshot.isRetainingPrevious || effectiveRowsLoading;
+  const displayRowGroups: DatabaseScheduleWindowConnection["groups"] =
+    isScheduleView && rowsConnection && "groups" in rowsConnection
+      ? (rowsConnection as DatabaseScheduleWindowConnection).groups
+      : undefined;
   const {
     data: linkedRowData,
     error: linkedRowError,
@@ -523,51 +606,28 @@ const DatabasePageContent = ({
     availability.status === "available"
       ? getDatabaseDetailRouteStatus({
           databaseDataLoaded: Boolean(
-            databaseSchemaData &&
-            databaseViewsData &&
-            (!activeViewSummary || databaseViewData),
+            resolvedSnapshot.isRetainingPrevious ||
+            (databaseSchemaData &&
+              databaseViewsData &&
+              (!activeViewSummary || databaseViewData)),
           ),
-          databaseError:
-            databaseSchemaError ?? databaseViewsError ?? databaseViewError,
+          databaseError,
           hasActiveView: Boolean(activeView),
           hasDatabase: Boolean(record),
           hasRowsConnection: Boolean(rowsConnection),
           hasWorkspace: Boolean(
-            databaseSchemaData?.workspace && databaseViewsData?.workspace,
+            resolvedSnapshot.isRetainingPrevious ||
+            (databaseSchemaData?.workspace && databaseViewsData?.workspace),
           ),
-          // A schedule readback keeps the last complete server snapshot mounted.
-          // Query errors still replace the route; refreshing must not destroy
-          // an opening-revision draft or its durable focus target.
+          // Same-owner view switches, searches, and pagination retain the last
+          // atomic confirmed snapshot while queries settle. Errors still replace
+          // the route immediately.
           isDatabaseLoading:
-            !(
-              activeView &&
-              [DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
-                activeView.viewKind,
-              ) &&
-              record
-            ) &&
-            (isDatabaseSchemaLoading ||
-              isDatabaseViewsLoading ||
-              Boolean(activeViewSummary && isDatabaseViewLoading)),
+            !resolvedSnapshot.isRetainingPrevious && isLiveDatabaseLoading,
           isRowsLoading:
-            effectiveRowsLoading &&
-            !(
-              activeView &&
-              [DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
-                activeView.viewKind,
-              ) &&
-              rowsConnection
-            ),
+            !resolvedSnapshot.isRetainingPrevious && effectiveRowsLoading,
           rowDataLoaded: Boolean(rowsConnection),
-          rowError:
-            isScheduleView &&
-            rowsConnection &&
-            effectiveRowError &&
-            ["offline", "unavailable"].includes(
-              classifyDatabaseError(effectiveRowError),
-            )
-              ? undefined
-              : effectiveRowError,
+          rowError: routeRowError,
         })
       : getDatabaseUnavailableWorkspaceRouteStatus({
           reason: availability.reason,
@@ -640,7 +700,7 @@ const DatabasePageContent = ({
 
   useEffect(() => {
     setRowPage(0);
-  }, [activeView?.id, databaseId]);
+  }, [liveActiveView?.id, databaseId]);
 
   const selectActiveView = useCallback(
     (viewId: string | null) => {
@@ -684,9 +744,9 @@ const DatabasePageContent = ({
   );
 
   useEffect(() => {
-    if (!activeView || routeViewId === activeView.id) return;
-    selectActiveView(activeView.id);
-  }, [activeView, routeViewId, selectActiveView]);
+    if (!liveActiveView || routeViewId === liveActiveView.id) return;
+    selectActiveView(liveActiveView.id);
+  }, [liveActiveView, routeViewId, selectActiveView]);
 
   const openImportedDatabase = useCallback(
     (importedDatabaseId: string, importedViewId: string | null) => {
@@ -1139,8 +1199,8 @@ const DatabasePageContent = ({
             record={record}
             rowTemplates={rowTemplates}
             rows={rows}
-            rowGroups={scheduleRows.connection?.groups}
-            rowsLoading={effectiveRowsLoading}
+            rowGroups={displayRowGroups}
+            rowsLoading={displayRowsLoading}
             rowsError={
               effectiveRowError
                 ? classifyDatabaseError(effectiveRowError) === "offline"
@@ -1155,8 +1215,8 @@ const DatabasePageContent = ({
                 }),
               )
             }
-            rowsScheduleDate={scheduleRows.date}
-            rowsScheduleView={scheduleRows.view}
+            rowsScheduleDate={resolvedSnapshot.activeSnapshot?.rowsScheduleDate}
+            rowsScheduleView={resolvedSnapshot.activeSnapshot?.rowsScheduleView}
             scheduleDate={scheduleDate}
             search={rowSearch}
             workspaceId={workspaceId}
@@ -1329,13 +1389,15 @@ function useScheduleWindowRows({
   workspaceId: string | null;
 }) {
   const graphqlService = useService(GraphQLService);
+  const scopeKey = `${workspaceId ?? ""}:${databaseId}`;
   const [state, setState] = useState<{
+    scopeKey?: string;
     connection?: DatabaseScheduleWindowConnection;
     date?: string;
     view?: DatabaseView | null;
     error?: unknown;
     isLoading: boolean;
-  }>({ isLoading: false });
+  }>({ scopeKey, isLoading: false });
   const [reloadRevision, setReloadRevision] = useState(0);
   const requestedReadbackRevision = useRef(0);
   const readbackWaiters = useRef<
@@ -1377,10 +1439,14 @@ function useScheduleWindowRows({
 
   useEffect(() => {
     if (!active) {
-      // Deep-link changes briefly leave the active View unresolved. Keep both
-      // the last complete page and its readback waiters until the new View is
-      // resolved; a normal View creation must not reject its own readback.
-      // Non-schedule Views are read back by the ordinary Rows query instead.
+      // Reset retained schedule rows immediately when workspace or database
+      // changes while keeping same-database readback waiters intact during
+      // transient deep-link view resolution.
+      setState((current) =>
+        current.scopeKey === scopeKey
+          ? current
+          : { scopeKey, isLoading: false },
+      );
       if (view) settleReadback(reloadRevision);
       return;
     }
@@ -1392,6 +1458,7 @@ function useScheduleWindowRows({
       !scheduleWindowStart
     ) {
       setState({
+        scopeKey,
         connection: { endCursor: null, rows: [], totalCount: 0 },
         date,
         view,
@@ -1402,11 +1469,19 @@ function useScheduleWindowRows({
     }
 
     const controller = new AbortController();
-    setState((current) => ({
-      ...current,
-      error: undefined,
-      isLoading: true,
-    }));
+    setState((current) =>
+      current.scopeKey === scopeKey
+        ? {
+            ...current,
+            error: undefined,
+            isLoading: true,
+          }
+        : {
+            scopeKey,
+            error: undefined,
+            isLoading: true,
+          },
+    );
     void loadScheduleWindowRows({
       locale,
       grouped,
@@ -1431,13 +1506,17 @@ function useScheduleWindowRows({
     }).then(
       (connection) => {
         if (!controller.signal.aborted) {
-          setState({ connection, date, view, isLoading: false });
+          setState({ scopeKey, connection, date, view, isLoading: false });
           settleReadback(reloadRevision);
         }
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
-          setState((current) => ({ ...current, error, isLoading: false }));
+          setState((current) =>
+            current.scopeKey === scopeKey
+              ? { ...current, error, isLoading: false }
+              : { scopeKey, error, isLoading: false },
+          );
           settleReadback(reloadRevision, error);
         }
       },
@@ -1452,6 +1531,7 @@ function useScheduleWindowRows({
     grouped,
     locale,
     reloadRevision,
+    scopeKey,
     settleReadback,
     scheduleWindowEnd,
     scheduleWindowEndFieldId,
@@ -1463,7 +1543,18 @@ function useScheduleWindowRows({
     workspaceId,
   ]);
 
-  return { ...state, reload };
+  const scopedState =
+    state.scopeKey === scopeKey
+      ? state
+      : {
+          connection: undefined,
+          date: undefined,
+          view: undefined,
+          error: undefined,
+          isLoading: active,
+        };
+
+  return { ...scopedState, reload };
 }
 
 export const DatabasePage = () => (

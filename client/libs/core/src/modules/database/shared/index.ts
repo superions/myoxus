@@ -22,6 +22,7 @@ export {
   databaseFileMetadata,
   DatabaseFilePreview,
 } from "./file-preview";
+export { useDatabasePrefetch } from "./prefetch";
 export {
   databaseScheduleEvent,
   databaseScheduleViewLevel,

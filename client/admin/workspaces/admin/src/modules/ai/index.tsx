@@ -695,6 +695,9 @@ export function AiPage() {
     getGroupVersion,
     configFieldStates,
     fieldErrorsByPath = {},
+    isLoading = false,
+    schemaError,
+    valuesError,
   } = config;
 
   const { fieldErrors, hasFieldError, onFieldErrorChange } = useFieldErrors();
@@ -830,38 +833,96 @@ export function AiPage() {
   const cloudProviders = COPILOT_PROVIDERS.filter((p) => p.id !== "local");
   const localProviders = COPILOT_PROVIDERS.filter((p) => p.id === "local");
   const enabledProviderCount = activeProviderIds.length;
+  const effectiveSummaryConfig =
+    Object.keys(patchedAppConfig ?? {}).length > 0
+      ? patchedAppConfig
+      : appConfig;
+  // Keep header metrics truthful while cold-loading or when config queries fail.
+  const hasLoadedAiSummary =
+    !schemaError &&
+    !valuesError &&
+    Object.keys(effectiveSummaryConfig ?? {}).length > 0 &&
+    !(isLoading && Object.keys(appConfig ?? {}).length === 0);
+  const indexerEnabled = Boolean(
+    getByPath(effectiveSummaryConfig.indexer, "enabled"),
+  );
+  const mcpEnabled = Boolean(getByPath(effectiveSummaryConfig.mcp, "enabled"));
+
+  const copilotSummaryValue = !hasLoadedAiSummary ? (
+    "—"
+  ) : !masterEnabled ? (
+    <Badge tone="neutral">{i18n.t("admin.common.disabled")}</Badge>
+  ) : defaultProviderIsInactive ? (
+    <Badge tone="error">
+      {i18n.t("admin.ai.summary.copilot-default-inactive", {
+        provider: defaultProvider,
+      })}
+    </Badge>
+  ) : noActiveProvider ? (
+    <Badge tone="warning">
+      {i18n.t("admin.ai.summary.copilot-no-provider")}
+    </Badge>
+  ) : defaultProvider ? (
+    <Badge tone="success">
+      {i18n.t("admin.ai.summary.copilot-active-with-default", {
+        count: new Intl.NumberFormat(i18n.language).format(
+          enabledProviderCount,
+        ),
+        provider: defaultProvider,
+      })}
+    </Badge>
+  ) : (
+    <Badge tone="success">
+      {i18n.t("admin.ai.summary.copilot-active", {
+        count: new Intl.NumberFormat(i18n.language).format(
+          enabledProviderCount,
+        ),
+      })}
+    </Badge>
+  );
 
   return (
     <AdminPageFrame
       title={i18n.t("admin.ai.title")}
       routeAnchor="admin-route-ai"
       actions={
-        activeTab === "copilot" ? (
-          <MetricStack
-            rows={[
-              {
-                label: i18n.t("admin.ai.summary.active-providers"),
-                value: (
-                  <Badge
-                    tone={enabledProviderCount > 0 ? "success" : "neutral"}
-                  >
-                    {enabledProviderCount}
-                  </Badge>
-                ),
-              },
-              {
-                label: i18n.t("admin.ai.summary.default-provider"),
-                value: defaultProvider ? (
-                  <Badge tone={defaultProviderIsInactive ? "error" : "info"}>
-                    {defaultProvider}
-                  </Badge>
-                ) : (
-                  "-"
-                ),
-              },
-            ]}
-          />
-        ) : undefined
+        <MetricStack
+          data-testid="ai-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.ai.copilot"),
+              value: copilotSummaryValue,
+            },
+            {
+              label: i18n.t("admin.ai.indexer"),
+              value: hasLoadedAiSummary ? (
+                <Badge tone={indexerEnabled ? "success" : "neutral"}>
+                  {i18n.t(
+                    indexerEnabled
+                      ? "admin.common.active"
+                      : "admin.common.disabled",
+                  )}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.ai.mcp"),
+              value: hasLoadedAiSummary ? (
+                <Badge tone={mcpEnabled ? "success" : "neutral"}>
+                  {i18n.t(
+                    mcpEnabled
+                      ? "admin.common.active"
+                      : "admin.common.disabled",
+                  )}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+          ]}
+        />
       }
     >
       <PageConfigErrorBoundary>

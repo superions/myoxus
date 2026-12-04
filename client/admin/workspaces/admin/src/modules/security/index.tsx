@@ -2015,6 +2015,12 @@ function GlobalTlsTrust() {
 }
 
 const SECURITY_TABS = ["auth", "oauth", "cors", "captcha"] as const;
+const SECURITY_OAUTH_SUMMARY_PROVIDERS = [
+  "google",
+  "github",
+  "oidc",
+  "apple",
+] as const;
 
 export function SecurityPage() {
   const i18n = useI18n();
@@ -2030,6 +2036,9 @@ export function SecurityPage() {
     isGroupSaving,
     getGroupVersion,
     fieldErrorsByPath = {},
+    isLoading = false,
+    schemaError,
+    valuesError,
   } = useAppConfig();
   const revalidateServerConfig = useRevalidateServerConfig();
 
@@ -2054,10 +2063,80 @@ export function SecurityPage() {
     fieldErrorsByPath,
   };
 
+  // Avoid reporting "Disabled" before server config arrives or after a query failure.
+  const hasLoadedSummaryConfig =
+    !schemaError &&
+    !valuesError &&
+    Object.keys(appConfig ?? {}).length > 0 &&
+    !isLoading;
+  const authConfig = appConfig.auth as Record<string, unknown> | undefined;
+  const oauthProviders = (
+    appConfig.oauth as { providers?: Record<string, unknown> } | undefined
+  )?.providers;
+  const captchaConfig = appConfig.captcha as
+    Record<string, unknown> | undefined;
+  const allowSignup = Boolean(getByPath(authConfig, "allow_signup"));
+  const allowOauthSignup = Boolean(
+    getByPath(authConfig, "allow_signup_for_oauth"),
+  );
+  const configuredOauthCount = SECURITY_OAUTH_SUMMARY_PROVIDERS.filter(
+    (provider) => oauthProviders?.[provider] != null,
+  ).length;
+  const captchaEnabled = Boolean(getByPath(captchaConfig, "enabled"));
+
+  const signupSummaryValue = !hasLoadedSummaryConfig ? (
+    "—"
+  ) : allowSignup ? (
+    <Badge tone="info">{i18n.t("admin.security.summary.signup-open")}</Badge>
+  ) : allowOauthSignup ? (
+    <Badge tone="neutral">
+      {i18n.t("admin.security.summary.signup-restricted")}
+    </Badge>
+  ) : (
+    <Badge tone="neutral">{i18n.t("admin.common.disabled")}</Badge>
+  );
+
   return (
     <AdminPageFrame
       title={i18n.t("admin.security.title")}
       routeAnchor="admin-route-security"
+      actions={
+        <MetricStack
+          data-testid="security-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.security.summary.signup"),
+              value: signupSummaryValue,
+            },
+            {
+              label: i18n.t("admin.security.oauth.title"),
+              value: hasLoadedSummaryConfig ? (
+                <Badge tone={configuredOauthCount > 0 ? "success" : "neutral"}>
+                  {new Intl.NumberFormat(i18n.language).format(
+                    configuredOauthCount,
+                  )}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.security.tab.captcha"),
+              value: hasLoadedSummaryConfig ? (
+                <Badge tone={captchaEnabled ? "success" : "neutral"}>
+                  {i18n.t(
+                    captchaEnabled
+                      ? "admin.common.active"
+                      : "admin.common.disabled",
+                  )}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+          ]}
+        />
+      }
     >
       <Tabs
         value={activeTab}

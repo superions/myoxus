@@ -618,13 +618,16 @@ export interface PdfExportJobsFilters {
   limit?: number;
 }
 
-export function useAdminPdfExportJobsQuery(filters: PdfExportJobsFilters) {
+export function useAdminPdfExportJobsQuery(
+  filters: PdfExportJobsFilters,
+  options?: { refreshInterval?: number },
+) {
   const response = useQuery(
     {
       query: adminPdfExportJobsQuery,
       variables: { filter: filters },
     },
-    { refreshInterval: 5000 },
+    { refreshInterval: options?.refreshInterval ?? 5000 },
   );
   return {
     ...response,

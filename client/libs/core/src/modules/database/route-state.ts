@@ -151,3 +151,133 @@ export function getDatabaseDetailRouteStatus({
   }
   return "ready";
 }
+
+export interface DatabaseDetailRetainedSnapshot<TRecord, TView, TRows> {
+  /** Composite identity fencing retention to one `(actor, server, workspace, database)`. */
+  ownerKey: string;
+  record: TRecord;
+  activeView: TView;
+  activeViewId: string;
+  rowsConnection: TRows;
+  isScheduleView: boolean;
+  rowsScheduleDate?: string;
+  rowsScheduleView?: TView | null;
+}
+
+export interface ResolveDatabaseDetailSnapshotInput<TRecord, TView, TRows> {
+  ownerKey: string | null;
+  retained: DatabaseDetailRetainedSnapshot<TRecord, TView, TRows> | null;
+  liveRecord?: TRecord;
+  liveActiveView?: TView | null;
+  liveActiveViewId?: string | null;
+  liveRowsConnection?: TRows;
+  liveIsScheduleView: boolean;
+  liveRowsScheduleDate?: string;
+  liveRowsScheduleView?: TView | null;
+  hasDatabaseError: boolean;
+  hasRowError: boolean;
+  /** True for any query error, including transient schedule errors that keep the route mounted. */
+  hasAnyQueryError: boolean;
+  isDatabaseLoading: boolean;
+  isRowsLoading: boolean;
+  /** True only while a same-owner view switch, search, pagination, or schedule read is in flight. */
+  isTransitioning: boolean;
+}
+
+export interface ResolvedDatabaseDetailSnapshot<TRecord, TView, TRows> {
+  /** Snapshot to persist for subsequent same-owner transitions; null clears retention. */
+  nextRetained: DatabaseDetailRetainedSnapshot<TRecord, TView, TRows> | null;
+  /** Coherent `(record, activeView, rowsConnection)` tuple for rendering, or null when unavailable. */
+  activeSnapshot: DatabaseDetailRetainedSnapshot<TRecord, TView, TRows> | null;
+  /** True when serving the prior confirmed same-owner tuple while the next view/rows load. */
+  isRetainingPrevious: boolean;
+}
+
+/**
+ * Resolves an atomic same-owner Database detail snapshot so same-database view
+ * switches, searches, and pagination stay mounted without ever leaking data
+ * across database, workspace, or account boundaries or pairing one view's
+ * metadata with another view's rows.
+ */
+export function resolveDatabaseDetailSnapshot<TRecord, TView, TRows>({
+  ownerKey,
+  retained,
+  liveRecord,
+  liveActiveView,
+  liveActiveViewId,
+  liveRowsConnection,
+  liveIsScheduleView,
+  liveRowsScheduleDate,
+  liveRowsScheduleView,
+  hasDatabaseError,
+  hasRowError,
+  hasAnyQueryError,
+  isDatabaseLoading,
+  isRowsLoading,
+  isTransitioning,
+}: ResolveDatabaseDetailSnapshotInput<
+  TRecord,
+  TView,
+  TRows
+>): ResolvedDatabaseDetailSnapshot<TRecord, TView, TRows> {
+  const scopedRetained =
+    ownerKey && retained && retained.ownerKey === ownerKey ? retained : null;
+
+  if (hasDatabaseError || hasRowError) {
+    return {
+      nextRetained: null,
+      activeSnapshot: null,
+      isRetainingPrevious: false,
+    };
+  }
+
+  const liveComplete = Boolean(
+    liveRecord &&
+    liveActiveView &&
+    liveActiveViewId &&
+    liveRowsConnection &&
+    !isDatabaseLoading &&
+    !isRowsLoading,
+  );
+
+  if (
+    liveComplete &&
+    liveRecord &&
+    liveActiveView &&
+    liveActiveViewId &&
+    liveRowsConnection
+  ) {
+    const liveSnapshot: DatabaseDetailRetainedSnapshot<TRecord, TView, TRows> =
+      {
+        ownerKey: ownerKey ?? "",
+        record: liveRecord,
+        activeView: liveActiveView,
+        activeViewId: liveActiveViewId,
+        rowsConnection: liveRowsConnection,
+        isScheduleView: liveIsScheduleView,
+        rowsScheduleDate: liveRowsScheduleDate,
+        rowsScheduleView: liveRowsScheduleView,
+      };
+    return {
+      // Only promote error-free snapshots bound to a confirmed owner identity.
+      nextRetained:
+        ownerKey && !hasAnyQueryError ? liveSnapshot : scopedRetained,
+      activeSnapshot: liveSnapshot,
+      isRetainingPrevious: false,
+    };
+  }
+
+  if (isTransitioning && scopedRetained) {
+    return {
+      nextRetained: scopedRetained,
+      activeSnapshot: scopedRetained,
+      isRetainingPrevious: true,
+    };
+  }
+
+  return {
+    nextRetained: null,
+    activeSnapshot: null,
+    isRetainingPrevious: false,
+  };
+}

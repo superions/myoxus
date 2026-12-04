@@ -75,10 +75,24 @@ export function TaskKanban({
     reorder: { enabled: false },
     remove: { enabled: false },
   };
+  const optimisticTarget = statusAction.pending
+    ? statusAction.optimisticTarget
+    : null;
   for (const row of page.rows) {
+    const optimisticSelection =
+      optimisticTarget &&
+      optimisticTarget.databaseId === row.databaseId &&
+      optimisticTarget.rowId === row.rowId
+        ? optimisticTarget.selection
+        : null;
+    const projectedStatusId =
+      typeof optimisticSelection === "string"
+        ? optimisticSelection
+        : row.status?.id;
     const column =
       columns.find(
-        (column) => row.status && column.id === `status:${row.status.id}`,
+        (column) =>
+          projectedStatusId && column.id === `status:${projectedStatusId}`,
       ) ?? unknown;
     const due = presentTaskDue(row.due, t.language, timeZone);
     const subtask = row.isSubtask

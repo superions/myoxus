@@ -44,6 +44,7 @@ import {
 } from "../../api/runtime-status-api";
 import { PageConfigErrorBoundary } from "../../components/page-config-error-boundary";
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
+import { useUrlSyncedAdminTab } from "../admin-tabs";
 import { useServerConfig } from "../common";
 import { ALL_CONFIG_DESCRIPTORS, type AppConfig } from "../settings/config";
 import { AdminConfigFieldDispatcher } from "../settings/config-field-dispatcher";
@@ -753,20 +754,7 @@ const SECTIONS: SystemSection[] = [
   },
 ];
 
-const SYSTEM_TAB_IDS = new Set(SECTIONS.map((section) => section.id));
-
-function resolveSystemTabId(raw: string | null): SystemSection["id"] {
-  return SYSTEM_TAB_IDS.has(raw as SystemSection["id"])
-    ? (raw as SystemSection["id"])
-    : "overview";
-}
-
-function updateCurrentSearchTab(tab: string) {
-  if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  url.searchParams.set("tab", tab);
-  window.history.pushState(null, "", `${url.pathname}${url.search}${url.hash}`);
-}
+const SYSTEM_TAB_IDS = SECTIONS.map((section) => section.id);
 
 // ---------------------------------------------------------------------------
 // Page component
@@ -774,12 +762,10 @@ function updateCurrentSearchTab(tab: string) {
 
 export function SystemPage() {
   const i18n = useI18n();
-  const initialTab = resolveSystemTabId(
-    typeof window === "undefined"
-      ? null
-      : new URLSearchParams(window.location.search).get("tab"),
+  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(
+    SYSTEM_TAB_IDS,
+    "overview",
   );
-  const [activeTab, setActiveTab] = useState<SystemSection["id"]>(initialTab);
   const serverInfo = useServerConfig();
   const health = useSystemHealth();
   const {
@@ -974,11 +960,7 @@ export function SystemPage() {
       <PageConfigErrorBoundary>
         <Tabs
           value={activeTab}
-          onValueChange={(value) => {
-            const nextTab = resolveSystemTabId(value);
-            setActiveTab(nextTab);
-            updateCurrentSearchTab(nextTab);
-          }}
+          onValueChange={setActiveTab}
           layout="page"
           variant="default"
         >

@@ -5,7 +5,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { useUrlSyncedAdminTab } from "./admin-tabs";
+import { ADMIN_TAB_SYNC_EVENT, useUrlSyncedAdminTab } from "./admin-tabs";
 
 const TABS = ["overview", "colors", "branding"] as const;
 
@@ -36,5 +36,28 @@ describe("useUrlSyncedAdminTab", () => {
     act(() => result.current[1]("overview"));
     expect(result.current[0]).toBe("overview");
     expect(window.location.search).toBe("");
+  });
+
+  test("reacts to programmatic ADMIN_TAB_SYNC_EVENT and popstate transitions", () => {
+    const { result } = renderHook(() => useUrlSyncedAdminTab(TABS, "overview"));
+    expect(result.current[0]).toBe("overview");
+
+    act(() => {
+      window.history.pushState({}, "", "/adminfrontend/design?tab=colors");
+      window.dispatchEvent(new Event(ADMIN_TAB_SYNC_EVENT));
+    });
+    expect(result.current[0]).toBe("colors");
+
+    act(() => {
+      window.history.pushState({}, "", "/adminfrontend/design?tab=branding");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(result.current[0]).toBe("branding");
+
+    act(() => {
+      window.history.pushState({}, "", "/adminfrontend/design");
+      window.dispatchEvent(new Event(ADMIN_TAB_SYNC_EVENT));
+    });
+    expect(result.current[0]).toBe("overview");
   });
 });

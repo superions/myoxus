@@ -175,10 +175,14 @@ vi.mock("../operational-readiness-notice", () => ({
   OperationalReadinessNotice: () => null,
 }));
 
-vi.mock("../settings/use-app-config", () => ({
-  useAppConfig: () => ({
+let securityConfigOverride: Record<string, unknown> | null = null;
+
+function createDefaultSecurityAppConfig() {
+  return {
     appConfig: {
       auth: {
+        allow_signup: true,
+        allow_signup_for_oauth: true,
         allowSignup: true,
         allowSignupForOauth: true,
         requireEmailVerification: false,
@@ -223,12 +227,21 @@ vi.mock("../settings/use-app-config", () => ({
     isGroupSaving: () => false,
     getGroupVersion: () => 0,
     fieldErrorsByPath: {},
+    isLoading: false,
+  };
+}
+
+vi.mock("../settings/use-app-config", () => ({
+  useAppConfig: () => ({
+    ...createDefaultSecurityAppConfig(),
+    ...securityConfigOverride,
   }),
 }));
 
 describe("SecurityPage", () => {
   afterEach(() => {
     cleanup();
+    securityConfigOverride = null;
     oauthMutationMock.mockClear();
     oidcTestMutationMock.mockClear();
     vi.unstubAllGlobals();
@@ -940,5 +953,48 @@ describe("SecurityPage", () => {
         }),
       );
     });
+  });
+
+  test("renders persistent 3-row security status summary across all tabs and honest loading/disabled states", () => {
+    renderWithFacade(<SecurityPage />);
+
+    for (const tabId of ["auth", "oauth", "cors", "captcha"] as const) {
+      fireEvent.click(screen.getByTestId(`security-tab-trigger-${tabId}`));
+      const summary = screen.getByTestId("security-status-summary");
+      expect(summary.textContent).toContain(
+        "admin.security.summary.signup-open",
+      );
+      expect(summary.textContent).toContain("2");
+      expect(summary.textContent).toContain("admin.common.active");
+    }
+
+    cleanup();
+    securityConfigOverride = {
+      appConfig: {
+        auth: { allow_signup: false, allow_signup_for_oauth: true },
+        oauth: {
+          providers: { google: null, github: null, oidc: null, apple: null },
+        },
+        captcha: { enabled: false },
+      },
+      isLoading: false,
+    };
+    renderWithFacade(<SecurityPage />);
+    const restrictedSummary = screen.getByTestId("security-status-summary");
+    expect(restrictedSummary.textContent).toContain(
+      "admin.security.summary.signup-restricted",
+    );
+    expect(restrictedSummary.textContent).toContain("0");
+    expect(restrictedSummary.textContent).toContain("admin.common.disabled");
+
+    cleanup();
+    securityConfigOverride = {
+      appConfig: {},
+      isLoading: true,
+    };
+    renderWithFacade(<SecurityPage />);
+    const loadingSummary = screen.getByTestId("security-status-summary");
+    expect(loadingSummary.textContent).not.toContain("admin.common.disabled");
+    expect(loadingSummary.textContent).toContain("—");
   });
 });

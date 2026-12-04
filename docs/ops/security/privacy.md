@@ -4,6 +4,13 @@
 
 [Documentation](../../README.md) / [Operations](../README.md) / [Security operations](./README.md)
 
+> [!IMPORTANT]
+> **Looking for the Myoxus & plugin privacy notice?**
+> The Myoxus project and plugin authors collect and process **zero** personal
+> data or document content; every self-hosted instance is operated exclusively
+> by its own administrator. Read the user- and plugin-facing GDPR notice in
+> five languages on [Privacy and data control](../../user/privacy/README.md).
+
 This guide maps current Myoxus controls to common privacy operations. It is a
 technical inventory, not a certification or legal opinion. The operator is the
 owner of legal basis, notices, data-processing agreements, retention, legal
@@ -44,8 +51,8 @@ backups according to the fields actually collected in the deployed system.
 
 ### External MCP OAuth clients and AI providers
 
-Instance-local MCP OAuth (for example via the Google Antigravity plugin) connects
-the user's AI client **directly** to the configured self-hosted Myoxus instance
+Instance-local MCP OAuth (for example via the official Google Antigravity and
+OpenAI Codex plugins) connects the user's AI client **directly** to the configured self-hosted Myoxus instance
 over HTTPS without a central Myoxus relay or shared token broker. Direct
 transport means Myoxus does not route credentials or document payloads through a
 third-party Myoxus service; however, any document titles, excerpts, metadata, or

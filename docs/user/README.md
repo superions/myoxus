@@ -28,5 +28,6 @@ Screenshots use the light theme and match each edition’s interface language.
 | [**Why you should replace your wiki**](why-you-should-replace-your-wiki.md) | Compare knowledge workflows with MediaWiki, DokuWiki and Confluence                        |
 | [**Web and rich clients**](web-and-rich-clients.md)                         | Choose a client and understand desktop integration and limited offline work                |
 | [**Downloads and release channels**](downloads.md)                          | Select the release and installation instructions for your platform                         |
+| [**Privacy and data control**](privacy/README.md)                           | Zero data processing by Myoxus, who is responsible, and privacy notices (EN/DE/FR/ES/IT)   |
 
 Running an installation? Continue with the [Operations manual](../ops/README.md).

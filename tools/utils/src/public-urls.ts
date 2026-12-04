@@ -12,6 +12,7 @@ export const PUBLIC_PROJECT_URLS = Object.freeze({
   issues: `${repository}/issues`,
   license: repositoryFile("LICENSE"),
   operatorGuide: repositoryFile("docs/ops/README.md"),
+  privacy: repositoryFile("docs/user/privacy/README.md"),
   pullRequests: `${repository}/pulls`,
   releases: `${repository}/releases`,
   repository,

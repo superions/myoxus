@@ -115,7 +115,7 @@ export function useWorkspaceTaskBoard(
   const pages =
     enabled && !denied
       ? (query.data?.flatMap((response) =>
-          response.workspace ? [response.workspace.databaseTasks] : [],
+          response?.workspace ? [response.workspace.databaseTasks] : [],
         ) ?? [])
       : [];
   const rows = new Map<string, WorkspaceTaskPage["rows"][number]>();
@@ -125,23 +125,71 @@ export function useWorkspaceTaskBoard(
       if (!rows.has(key)) rows.set(key, row);
     }
   const first = pages[0];
-  const page = first
+  const livePage = first
     ? {
         ...first,
         rows: [...rows.values()],
         nextCursor: pages.at(-1)?.nextCursor ?? null,
       }
     : undefined;
+  const retainedRef = useRef<{
+    ownerIdentity: string;
+    queryIdentity: string;
+    page: WorkspaceTaskPage;
+  } | null>(null);
+  // Drop retained board pages synchronously on owner/actor/workspace change,
+  // disable, or query error so foreign or revoked cards can never render.
+  if (
+    retainedRef.current &&
+    (!enabled ||
+      !owner.identity ||
+      retainedRef.current.ownerIdentity !== owner.identity ||
+      Boolean(query.error))
+  ) {
+    retainedRef.current = null;
+  }
+  useEffect(() => {
+    if (!enabled || !owner.identity || query.error) {
+      retainedRef.current = null;
+      return;
+    }
+    if (livePage) {
+      retainedRef.current = {
+        ownerIdentity: owner.identity,
+        queryIdentity: identity,
+        page: livePage,
+      };
+    } else if (retainedRef.current?.ownerIdentity !== owner.identity) {
+      retainedRef.current = null;
+    }
+  }, [enabled, identity, livePage, owner.identity, query.error]);
+  const retainedEntry =
+    enabled &&
+    !query.error &&
+    !livePage &&
+    owner.identity &&
+    retainedRef.current?.ownerIdentity === owner.identity
+      ? retainedRef.current
+      : undefined;
+  const page = livePage ?? retainedEntry?.page;
+  const isRefreshing = Boolean(
+    retainedEntry && (query.isLoading || query.isValidating),
+  );
+  const displayQueryIdentity = livePage
+    ? identity
+    : (retainedEntry?.queryIdentity ?? identity);
   return {
     ...query,
     refresh,
     ...freshness,
     live: freshness.live && !query.error && Boolean(page),
     page,
-    loaded: rows.size,
-    total: first?.totalCount ?? 0,
+    isRefreshing,
+    loaded: page?.rows.length ?? 0,
+    total: page?.totalCount ?? 0,
     identity: owner.identity,
     queryIdentity: identity,
+    displayQueryIdentity,
     availability: owner.availability,
     workspaceId: owner.workspace.id,
     loadMore: () =>
@@ -149,6 +197,6 @@ export function useWorkspaceTaskBoard(
         ? query.setSize(query.size + 1)
         : Promise.resolve(undefined),
     retry: () => query.mutate(),
-    isLoadingMore: query.isValidating && Boolean(page),
+    isLoadingMore: query.isValidating && Boolean(livePage),
   };
 }

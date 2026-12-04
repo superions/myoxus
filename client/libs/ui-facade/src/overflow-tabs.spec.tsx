@@ -182,4 +182,44 @@ describe("OverflowTabsList", () => {
       "Quarterly roadmap with a deliberately long active name moved to 11 of 12",
     );
   });
+
+  test("invokes onTabIntent on hover and focus for visible tabs and overflow menu items", async () => {
+    const user = userEvent.setup();
+    const onTabIntent = vi.fn();
+    const items = Array.from({ length: 6 }, (_, index) => ({
+      label: `View ${index + 1}`,
+      textLabel: `View ${index + 1}`,
+      value: `view-${index + 1}`,
+      testId: `tab-view-${index + 1}`,
+    }));
+
+    render(
+      <MyoxusUIProvider>
+        <Tabs value="view-1">
+          <OverflowTabsList
+            activeValue="view-1"
+            items={items}
+            moreLabel="More views"
+            onTabIntent={onTabIntent}
+            onValueChange={() => undefined}
+          />
+        </Tabs>
+      </MyoxusUIProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("tab", { name: "View 4" })).toBeNull();
+    });
+
+    const visibleTab = screen.getByTestId("tab-view-2");
+    fireEvent.mouseEnter(visibleTab);
+    fireEvent.focus(visibleTab);
+    expect(onTabIntent).toHaveBeenCalledWith("view-2");
+
+    await user.click(screen.getByRole("button", { name: "More views" }));
+    const overflowItem = await screen.findByTestId("overflow-tab-item-view-4");
+    fireEvent.mouseEnter(overflowItem);
+    fireEvent.focus(overflowItem);
+    expect(onTabIntent).toHaveBeenCalledWith("view-4");
+  });
 });

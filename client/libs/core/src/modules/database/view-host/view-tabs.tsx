@@ -77,6 +77,7 @@ interface DatabaseViewTabsProps {
   onRename: (view: DatabaseView, name: string) => Promise<boolean>;
   onReorder: (orderedViewIds: string[]) => Promise<void> | void;
   onViewChange: (viewId: string) => void;
+  onViewIntent?: (view: DatabaseView) => void;
   activeViewId: string;
   variant: "page" | "panel";
   views: DatabaseView[];
@@ -103,6 +104,7 @@ export function DatabaseViewTabs({
   onRename,
   onReorder,
   onViewChange,
+  onViewIntent,
   variant,
   views,
 }: DatabaseViewTabsProps) {
@@ -116,22 +118,32 @@ export function DatabaseViewTabs({
   if (variant === "panel") {
     return (
       <TabsList variant={variant}>
-        {orderedViews.map((view) => (
-          <TabsTrigger
-            ref={view.id === activeViewId ? detailFallbackFocusRef : undefined}
-            key={view.id}
-            value={view.id}
-            variant={variant}
-            leftSection={
-              <DatabaseViewIcon icon={view.icon} kind={view.viewKind} />
-            }
-            title={view.name}
-            truncate
-            data-testid={`database-view-tab-${view.id}`}
-          >
-            {view.name}
-          </TabsTrigger>
-        ))}
+        {orderedViews.map((view) => {
+          const handleIntent =
+            onViewIntent && view.id !== activeViewId
+              ? () => onViewIntent(view)
+              : undefined;
+          return (
+            <TabsTrigger
+              ref={
+                view.id === activeViewId ? detailFallbackFocusRef : undefined
+              }
+              key={view.id}
+              value={view.id}
+              variant={variant}
+              leftSection={
+                <DatabaseViewIcon icon={view.icon} kind={view.viewKind} />
+              }
+              title={view.name}
+              truncate
+              onMouseEnter={handleIntent}
+              onFocus={handleIntent}
+              data-testid={`database-view-tab-${view.id}`}
+            >
+              {view.name}
+            </TabsTrigger>
+          );
+        })}
       </TabsList>
     );
   }
@@ -193,6 +205,15 @@ export function DatabaseViewTabs({
         }))}
         moreLabel={labels.more}
         onValueChange={onViewChange}
+        onTabIntent={
+          onViewIntent
+            ? (viewId) => {
+                if (viewId === activeViewId) return;
+                const target = orderedViews.find((view) => view.id === viewId);
+                if (target) onViewIntent(target);
+              }
+            : undefined
+        }
         onReorder={canEditStructure ? onReorder : undefined}
         reorderInstruction={labels.reorderInstruction}
         reorderAnnouncement={(item, index, total) =>

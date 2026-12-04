@@ -25,6 +25,11 @@ import { useTaskIdentity } from "./use-workspace-tasks";
 type Target = { databaseId: string; rowId: string; title?: string };
 type Undo = Target & { fieldId: string; value: string; revision: number };
 export type TaskStatusOutcome = "applied" | "rejected" | "uncertain";
+export type OptimisticTaskStatusTarget = {
+  databaseId: string;
+  rowId: string;
+  selection: boolean | string;
+};
 
 /** Mount above inventory membership: a completed Row can disappear before its
  * ACK/readback, conflict or Undo is resolved. Summary revisions are Row revisions;
@@ -61,6 +66,10 @@ export function useTaskStatusAction(
   latest.current = { onChanged, canEdit };
   const locked = useRef(false);
   const [pending, setPending] = useState<Target | null>(null);
+  const [optimisticState, setOptimisticState] = useState<{
+    session: typeof session;
+    target: OptimisticTaskStatusTarget;
+  } | null>(null);
   const [uncertain, setUncertain] = useState<Target | null>(null);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [failed, setFailed] = useState(false);
@@ -89,6 +98,7 @@ export function useTaskStatusAction(
   }, [session, conflicts, scope]);
   useEffect(() => {
     setPending(null);
+    setOptimisticState(null);
     setUncertain(null);
     setUndo(null);
     setFailed(false);
@@ -174,6 +184,14 @@ export function useTaskStatusAction(
     if (uncertain) return "uncertain";
     locked.current = true;
     setPending(target);
+    setOptimisticState({
+      session,
+      target: {
+        databaseId: target.databaseId,
+        rowId: target.rowId,
+        selection: revert ? revert.value : selection,
+      },
+    });
     setFailed(false);
     setRefreshFailed(false);
     let dispatched = false;
@@ -282,13 +300,22 @@ export function useTaskStatusAction(
       }
     } finally {
       if (lifetime.current === session) locked.current = false;
-      if (current()) setPending(null);
+      if (current()) {
+        setPending(null);
+        setOptimisticState(null);
+      }
     }
     return current() ? (applied ? "applied" : outcome) : "rejected";
   };
+  // Synchronously fence optimistic UI state to the active actor/workspace session.
+  const optimisticTarget =
+    optimisticState && optimisticState.session === session
+      ? optimisticState.target
+      : null;
   return {
     canEdit,
     pending,
+    optimisticTarget,
     uncertain,
     undo,
     failed,

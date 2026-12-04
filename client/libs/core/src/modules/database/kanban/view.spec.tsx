@@ -24,7 +24,13 @@ import {
   updateDatabaseRowPositionMutation,
   updateDatabaseViewMutation,
 } from "@myoxus/graphql";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { LiveData } from "@myoxus/infra";
 
@@ -1095,3 +1101,102 @@ test.each([{ layout: "page" as const, managed: true, commands: true }])(
     expect(screen.queryByTestId("context-document-assistance")).toBeNull();
   },
 );
+
+test("projects kanban moves optimistically, rolls back on error or conflict, and clears on view or database switch", async () => {
+  const columnCards = (label: string) => {
+    const column = screen
+      .getByText(label)
+      .closest("[data-testid='database-kanban-column']") as HTMLElement;
+    return within(column)
+      .queryAllByTestId("database-kanban-card")
+      .map((card) => card.getAttribute("data-row-id"));
+  };
+
+  let rejectMove!: (error: unknown) => void;
+  const gql = vi.fn(
+    ({ query }) =>
+      new Promise((_, reject) => {
+        if (query === updateDatabaseCellValueMutation) {
+          rejectMove = reject;
+        }
+      }),
+  );
+
+  const secondKanbanView: DatabaseView = {
+    ...kanbanView,
+    id: "view-kanban-secondary",
+    name: "Kanban 2",
+  };
+  const multiViewRecord = {
+    ...kanbanRecord,
+    views: [kanbanView, secondKanbanView],
+  };
+
+  const rendered = renderDatabaseViewHost({
+    activeViewId: kanbanView.id,
+    databaseId: "database-1",
+    gql,
+    record: multiViewRecord,
+    rows: kanbanRows,
+  });
+
+  expect(columnCards("Todo")).toContain("todo-1");
+  expect(columnCards("Doing")).not.toContain("todo-1");
+
+  const triggerMoveRight = () => {
+    const card = screen
+      .getByText("Todo first")
+      .closest("[data-testid='database-kanban-card']") as HTMLElement;
+    const handle = within(card).getByRole("button", { name: "Drag row" });
+    handle.focus();
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+  };
+
+  // 1. Optimistic move appears in target column before GraphQL resolves, then rolls back on error.
+  triggerMoveRight();
+  await waitFor(() => expect(columnCards("Doing")).toContain("todo-1"));
+  expect(columnCards("Todo")).not.toContain("todo-1");
+
+  await act(async () => {
+    rejectMove(new Error("network failure"));
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(columnCards("Todo")).toContain("todo-1"));
+  expect(columnCards("Doing")).not.toContain("todo-1");
+
+  // 2. Revision conflict rolls back cleanly to server column.
+  triggerMoveRight();
+  await waitFor(() => expect(columnCards("Doing")).toContain("todo-1"));
+
+  await act(async () => {
+    rejectMove({ extensions: { code: "MIX_DATABASE_CELL_CONFLICT" } });
+    await Promise.resolve();
+  });
+  await waitFor(() => expect(columnCards("Todo")).toContain("todo-1"));
+  expect(columnCards("Doing")).not.toContain("todo-1");
+
+  // 3. Switching view.id or databaseId discards pending optimistic moves immediately.
+  triggerMoveRight();
+  await waitFor(() => expect(columnCards("Doing")).toContain("todo-1"));
+
+  rendered.rerender(multiViewRecord, kanbanRows, secondKanbanView.id, {
+    databaseId: "database-1",
+  });
+  expect(columnCards("Todo")).toContain("todo-1");
+  expect(columnCards("Doing")).not.toContain("todo-1");
+
+  triggerMoveRight();
+  await waitFor(() => expect(columnCards("Doing")).toContain("todo-1"));
+
+  rendered.rerender(
+    {
+      ...multiViewRecord,
+      database: { ...multiViewRecord.database, id: "database-2" },
+    },
+    kanbanRows,
+    secondKanbanView.id,
+    { databaseId: "database-2" },
+  );
+  expect(columnCards("Todo")).toContain("todo-1");
+  expect(columnCards("Doing")).not.toContain("todo-1");
+});

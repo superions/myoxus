@@ -864,9 +864,10 @@ export const myoxusMantineTheme = createTheme({
         title: modalTitleStyle,
       },
     }),
+    // Inherit container foreground color (overriding Text's default c) so selected Spotlight actions keep readable contrast.
     Highlight: Highlight.extend({
       defaultProps: {
-        c: "myoxus-text-primary",
+        c: "inherit",
         color: "myoxus",
       },
     }),

@@ -2,17 +2,24 @@
 /** @vitest-environment happy-dom */
 
 import {
+  databasesQuery,
   type DatabaseSummaryFragment,
   DatabaseProfileKind,
 } from "@myoxus/graphql";
+import { Framework, FrameworkRoot } from "@myoxus/infra";
+import { GraphQLService } from "@myoxus/core/modules/server/services/graphql";
+import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { SWRConfig } from "swr";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@myoxus/i18n", async () => {
@@ -20,6 +27,32 @@ vi.mock("@myoxus/i18n", async () => {
     await import("../../../../modules/database/test-i18n-mock");
   return createDatabaseTestI18nModule();
 });
+
+vi.mock("@myoxus/core/modules/app-sidebar/views", () => ({
+  AddPageButton: () => null,
+  MenuLinkItem: ({
+    children,
+    onMouseEnter,
+    onFocus,
+    "data-testid": testId,
+  }: {
+    children?: ReactNode;
+    onMouseEnter?: () => void;
+    onFocus?: () => void;
+    "data-testid"?: string;
+  }) => (
+    <a
+      href="#databases"
+      data-testid={testId}
+      onMouseEnter={onMouseEnter}
+      onFocus={onFocus}
+    >
+      {children}
+    </a>
+  ),
+}));
+
+import { DatabasesLink } from "../../../../components/root-app-sidebar/primary-navigation";
 
 import {
   DatabaseInventory,
@@ -86,6 +119,7 @@ function renderInventory({
   const callbacks = {
     onOpen: vi.fn(),
     onPageChange: vi.fn(),
+    onPrefetch: vi.fn(),
     onSearchChange: vi.fn(),
     onSortChange: vi.fn(),
     onToggleFavorite: vi.fn(),
@@ -197,5 +231,72 @@ describe("DatabaseInventory", () => {
       (screen.getByRole("button", { name: "Next" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+  });
+
+  test("triggers onPrefetch on card hover and focus", () => {
+    const callbacks = renderInventory();
+    const cards = screen.getAllByTestId("database-list-row");
+
+    fireEvent.mouseEnter(cards[0]!);
+    expect(callbacks.onPrefetch).toHaveBeenLastCalledWith("project-1");
+
+    fireEvent.focus(cards[1]!);
+    expect(callbacks.onPrefetch).toHaveBeenLastCalledWith("database-1");
+  });
+
+  test("preloads inventory from DatabasesLink on cloud workspaces and suppresses local workspaces", async () => {
+    const cloudGql = vi.fn(async () => ({ workspace: { databases: [] } }));
+    const cloudFramework = new Framework();
+    cloudFramework.service(WorkspaceService, {
+      workspace: { id: "workspace-cloud", flavour: "myoxus-cloud" },
+    } as unknown as WorkspaceService);
+    cloudFramework.service(GraphQLService, {
+      gql: cloudGql,
+    } as unknown as GraphQLService);
+
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <FrameworkRoot framework={cloudFramework.provider()}>
+          <DatabasesLink active={false} />
+        </FrameworkRoot>
+      </SWRConfig>,
+    );
+
+    const link = screen.getByTestId("databases-sidebar-link");
+    fireEvent.mouseEnter(link);
+    fireEvent.focus(link);
+    await waitFor(() =>
+      expect(cloudGql).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: databasesQuery,
+          variables: expect.objectContaining({
+            workspaceId: "workspace-cloud",
+          }),
+        }),
+      ),
+    );
+    expect(cloudGql).toHaveBeenCalledTimes(1);
+
+    cleanup();
+
+    const localGql = vi.fn(async () => ({ workspace: { databases: [] } }));
+    const localFramework = new Framework();
+    localFramework.service(WorkspaceService, {
+      workspace: { id: "workspace-local", flavour: "local" },
+    } as unknown as WorkspaceService);
+    localFramework.service(GraphQLService, {
+      gql: localGql,
+    } as unknown as GraphQLService);
+
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <FrameworkRoot framework={localFramework.provider()}>
+          <DatabasesLink active={false} />
+        </FrameworkRoot>
+      </SWRConfig>,
+    );
+
+    expect(screen.queryByTestId("databases-sidebar-link")).toBeNull();
+    expect(localGql).not.toHaveBeenCalled();
   });
 });

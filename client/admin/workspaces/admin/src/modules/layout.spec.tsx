@@ -49,13 +49,16 @@ test("two-pane shell preserves main content across sidebar toggles without a glo
   fireEvent.change(screen.getByRole("textbox", { name: "Route draft" }), {
     target: { value: "Unsaved" },
   });
+  expect(screen.getByTestId("admin-spotlight-trigger")).toBeTruthy();
   fireEvent.click(screen.getByTestId("shell-sidebar-toggle-expanded"));
+  expect(screen.getByTestId("admin-spotlight-trigger")).toBeTruthy();
   expect(screen.getByRole("navigation").textContent).toBe("Icons");
   expect(
     screen.getByRole<HTMLInputElement>("textbox", { name: "Route draft" })
       .value,
   ).toBe("Unsaved");
   fireEvent.click(screen.getByTestId("shell-sidebar-toggle-collapsed"));
+  expect(screen.getByTestId("admin-spotlight-trigger")).toBeTruthy();
   expect(screen.getByRole("navigation").textContent).toBe(
     "Git synchronisation",
   );

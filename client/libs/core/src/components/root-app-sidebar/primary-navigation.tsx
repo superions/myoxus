@@ -7,6 +7,7 @@ import {
   MenuLinkItem,
 } from "@myoxus/core/modules/app-sidebar/views";
 import { canUseServerBackedDatabases } from "@myoxus/core/modules/database/availability";
+import { useDatabasePrefetch } from "@myoxus/core/modules/database/shared/prefetch";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { JournalService } from "@myoxus/core/modules/journal";
@@ -84,20 +85,40 @@ function JournalLink() {
   );
 }
 
-function DatabasesLink({ active }: { active: boolean }) {
+function ServerBackedDatabasesLink({
+  active,
+  workspaceId,
+}: {
+  active: boolean;
+  workspaceId: string;
+}) {
   const t = useI18n();
-  const workspace = useService(WorkspaceService).workspace;
-  if (!canUseServerBackedDatabases(workspace)) return null;
+  const { prefetchDatabaseInventory } = useDatabasePrefetch();
+  const prepareInventory = useCallback(() => {
+    prefetchDatabaseInventory(workspaceId);
+  }, [prefetchDatabaseInventory, workspaceId]);
 
   return (
     <MenuLinkItem
       icon={<DatabaseIcon />}
       active={active}
       to="/databases"
+      onMouseEnter={prepareInventory}
+      onFocus={prepareInventory}
       data-testid="databases-sidebar-link"
     >
       {t["com.myoxus.workspaceSubPath.databases"]()}
     </MenuLinkItem>
+  );
+}
+
+export function DatabasesLink({ active }: { active: boolean }) {
+  const workspace = useService(WorkspaceService).workspace;
+  // Guard before reading GraphQLService so local workspaces never preload or mount cloud links.
+  if (!canUseServerBackedDatabases(workspace)) return null;
+
+  return (
+    <ServerBackedDatabasesLink active={active} workspaceId={workspace.id} />
   );
 }
 

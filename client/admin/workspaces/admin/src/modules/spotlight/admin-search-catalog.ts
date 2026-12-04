@@ -1,0 +1,467 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { ROUTES } from "@myoxus/routes";
+
+export const ADMIN_SEARCH_SECTION_IDS = [
+  "overview",
+  "governance",
+  "content",
+  "operations",
+  "appearance",
+] as const;
+
+export type AdminSearchSectionId = (typeof ADMIN_SEARCH_SECTION_IDS)[number];
+
+export const ADMIN_SEARCH_SECTION_LABEL_KEYS = {
+  overview: "admin.nav.group.overview",
+  governance: "admin.nav.group.governance",
+  content: "admin.nav.group.content",
+  operations: "admin.nav.group.operations",
+  appearance: "admin.nav.group.appearance",
+} as const satisfies Record<AdminSearchSectionId, string>;
+
+export type AdminSearchIconId =
+  | "dashboard"
+  | "system"
+  | "security"
+  | "organization"
+  | "audit-log"
+  | "workspaces"
+  | "storage"
+  | "templates"
+  | "documents"
+  | "pdf-export"
+  | "queue"
+  | "git-sync"
+  | "performance"
+  | "ai"
+  | "design"
+  | "typography";
+
+export interface AdminSearchTabDef {
+  readonly id: string;
+  readonly labelKey: string;
+  readonly keywordsKey?: string;
+}
+
+export interface AdminSearchRouteDef {
+  readonly id: string;
+  readonly section: AdminSearchSectionId;
+  readonly to: string;
+  readonly icon: AdminSearchIconId;
+  readonly labelKey: string;
+  readonly keywordsKey?: string;
+  readonly tabs?: readonly AdminSearchTabDef[];
+}
+
+/**
+ * Authoritative client-side catalog of all 16 Admin sidebar routes and their
+ * verified URL-synced `?tab=...` destinations, grouped by the 5 sidebar
+ * sections. Reuses existing `admin.nav.*` and page tab i18n keys.
+ */
+export const ADMIN_SEARCH_ROUTES: readonly AdminSearchRouteDef[] = [
+  // Overview
+  {
+    id: "dashboard",
+    section: "overview",
+    to: ROUTES.admin.dashboard,
+    icon: "dashboard",
+    labelKey: "admin.nav.dashboard",
+  },
+  {
+    id: "system",
+    section: "overview",
+    to: ROUTES.admin.system,
+    icon: "system",
+    labelKey: "admin.nav.system",
+    tabs: [
+      { id: "overview", labelKey: "admin.system.tab.overview" },
+      {
+        id: "mail",
+        labelKey: "admin.system.tab.mail",
+        keywordsKey: "admin.spotlight.keywords.system-mail",
+      },
+      {
+        id: "telemetry",
+        labelKey: "admin.system.tab.telemetry",
+        keywordsKey: "admin.spotlight.keywords.system-telemetry",
+      },
+      {
+        id: "metrics",
+        labelKey: "admin.system.tab.metrics",
+        keywordsKey: "admin.spotlight.keywords.system-metrics",
+      },
+      { id: "localization", labelKey: "admin.system.tab.localization" },
+      { id: "frontend", labelKey: "admin.system.tab.frontend" },
+      {
+        id: "logging",
+        labelKey: "admin.system.tab.logging",
+        keywordsKey: "admin.spotlight.keywords.system-logging",
+      },
+    ],
+  },
+
+  // Governance
+  {
+    id: "security",
+    section: "governance",
+    to: ROUTES.admin.security,
+    icon: "security",
+    labelKey: "admin.nav.security",
+    tabs: [
+      {
+        id: "auth",
+        labelKey: "admin.security.tab.auth",
+        keywordsKey: "admin.spotlight.keywords.security-auth",
+      },
+      {
+        id: "oauth",
+        labelKey: "admin.security.tab.oauth",
+        keywordsKey: "admin.spotlight.keywords.security-oauth",
+      },
+      {
+        id: "cors",
+        labelKey: "admin.security.tab.cors",
+        keywordsKey: "admin.spotlight.keywords.security-cors",
+      },
+      {
+        id: "captcha",
+        labelKey: "admin.security.tab.captcha",
+        keywordsKey: "admin.spotlight.keywords.security-captcha",
+      },
+    ],
+  },
+  {
+    id: "organization",
+    section: "governance",
+    to: ROUTES.admin.organization.index,
+    icon: "organization",
+    labelKey: "admin.nav.organization",
+    tabs: [
+      { id: "overview", labelKey: "admin.organization.tab.overview" },
+      { id: "units", labelKey: "admin.organization.tab.units" },
+      { id: "unit-types", labelKey: "admin.organization.tab.unit-types" },
+      { id: "organigram", labelKey: "admin.organization.tab.organigram" },
+      { id: "members", labelKey: "admin.organization.tab.members" },
+      { id: "policy", labelKey: "admin.organization.tab.policy" },
+      { id: "requests", labelKey: "admin.organization.tab.requests" },
+      { id: "import-export", labelKey: "admin.organization.tab.import-export" },
+    ],
+  },
+  {
+    id: "audit-log",
+    section: "governance",
+    to: ROUTES.admin.auditLog,
+    icon: "audit-log",
+    labelKey: "admin.nav.audit-log",
+    keywordsKey: "admin.spotlight.keywords.audit-log",
+  },
+
+  // Content
+  {
+    id: "workspaces",
+    section: "content",
+    to: ROUTES.admin.workspaces,
+    icon: "workspaces",
+    labelKey: "admin.nav.workspaces",
+  },
+  {
+    id: "storage",
+    section: "content",
+    to: ROUTES.admin.storage,
+    icon: "storage",
+    labelKey: "admin.nav.storage",
+    tabs: [
+      {
+        id: "workspace-storage",
+        labelKey: "admin.storage.tab.workspace-storage",
+      },
+      {
+        id: "blob-storage",
+        labelKey: "admin.storage.tab.blob-storage",
+        keywordsKey: "admin.spotlight.keywords.storage-blob",
+      },
+      {
+        id: "orphaned",
+        labelKey: "admin.storage.tab.orphaned-workspaces",
+        keywordsKey: "admin.spotlight.keywords.storage-orphaned",
+      },
+    ],
+  },
+  {
+    id: "templates",
+    section: "content",
+    to: ROUTES.admin.templates,
+    icon: "templates",
+    labelKey: "admin.nav.templates",
+    tabs: [
+      { id: "catalog", labelKey: "admin.templates.tab.catalog" },
+      {
+        id: "default-policies",
+        labelKey: "admin.templates.tab.default-policies",
+      },
+      { id: "import", labelKey: "admin.templates.tab.import" },
+      { id: "versions", labelKey: "admin.templates.tab.versions" },
+      { id: "assignments", labelKey: "admin.templates.tab.assignments" },
+      { id: "jobs", labelKey: "admin.templates.tab.jobs" },
+      { id: "archive", labelKey: "admin.templates.tab.archive" },
+      { id: "settings", labelKey: "admin.templates.tab.settings" },
+    ],
+  },
+  {
+    id: "documents",
+    section: "content",
+    to: ROUTES.admin.documents,
+    icon: "documents",
+    labelKey: "admin.nav.documents",
+    tabs: [
+      { id: "overview", labelKey: "admin.documents.tab.overview" },
+      { id: "metadata", labelKey: "admin.documents.tab.metadata" },
+      { id: "status", labelKey: "admin.documents.tab.status" },
+      { id: "types", labelKey: "admin.documents.tab.types" },
+      { id: "values", labelKey: "admin.documents.tab.value-lists" },
+      { id: "versioning", labelKey: "admin.documents.tab.versioning" },
+      {
+        id: "audit",
+        labelKey: "admin.documents.tab.audit",
+        keywordsKey: "admin.spotlight.keywords.audit-log",
+      },
+    ],
+  },
+  {
+    id: "pdf-export",
+    section: "content",
+    to: ROUTES.admin.pdfExport,
+    icon: "pdf-export",
+    labelKey: "admin.nav.pdf-export",
+    tabs: [
+      {
+        id: "templates",
+        labelKey: "admin.pdf-export.tab.templates",
+        keywordsKey: "admin.spotlight.keywords.pdf-templates",
+      },
+      { id: "workspaces", labelKey: "admin.pdf-export.tab.workspaces" },
+      { id: "brand", labelKey: "admin.pdf-export.tab.brand" },
+      {
+        id: "icc",
+        labelKey: "admin.pdf-export.tab.icc",
+        keywordsKey: "admin.spotlight.keywords.pdf-icc",
+      },
+      { id: "jobs", labelKey: "admin.pdf-export.tab.jobs" },
+      { id: "settings", labelKey: "admin.pdf-export.tab.settings" },
+    ],
+  },
+
+  // Operations
+  {
+    id: "queue",
+    section: "operations",
+    to: ROUTES.admin.queue,
+    icon: "queue",
+    labelKey: "admin.nav.queue",
+    tabs: [
+      { id: "queues", labelKey: "admin.queue.tab.queues" },
+      { id: "settings", labelKey: "admin.queue.tab.settings" },
+    ],
+  },
+  {
+    id: "git-sync",
+    section: "operations",
+    to: ROUTES.admin.gitSync,
+    icon: "git-sync",
+    labelKey: "admin.nav.git-sync",
+    tabs: [
+      {
+        id: "policy",
+        labelKey: "admin.git-sync.tab.policy",
+        keywordsKey: "admin.spotlight.keywords.git-sync-policy",
+      },
+      { id: "activity", labelKey: "admin.git-sync.tab.activity" },
+      { id: "operations", labelKey: "admin.git-sync.tab.operations" },
+      { id: "storage", labelKey: "admin.git-sync.tab.storage" },
+      { id: "profiles", labelKey: "admin.git-sync.tab.profiles" },
+    ],
+  },
+  {
+    id: "performance",
+    section: "operations",
+    to: ROUTES.admin.performance,
+    icon: "performance",
+    labelKey: "admin.nav.performance",
+    tabs: [
+      { id: "overview", labelKey: "admin.performance.tab.overview" },
+      { id: "server-tuning", labelKey: "admin.performance.tab.server-tuning" },
+      { id: "websockets", labelKey: "admin.performance.tab.websockets" },
+      { id: "sync-pipeline", labelKey: "admin.performance.tab.sync-pipeline" },
+      {
+        id: "limits",
+        labelKey: "admin.performance.tab.limits",
+        keywordsKey: "admin.spotlight.keywords.performance-limits",
+      },
+      { id: "previews", labelKey: "admin.performance.tab.previews" },
+    ],
+  },
+  {
+    id: "ai",
+    section: "operations",
+    to: ROUTES.admin.ai,
+    icon: "ai",
+    labelKey: "admin.nav.ai",
+    tabs: [
+      {
+        id: "copilot",
+        labelKey: "admin.ai.copilot",
+        keywordsKey: "admin.spotlight.keywords.ai-copilot",
+      },
+      { id: "transcription", labelKey: "admin.transcription.title" },
+      {
+        id: "indexer",
+        labelKey: "admin.ai.indexer",
+        keywordsKey: "admin.spotlight.keywords.ai-indexer",
+      },
+      {
+        id: "mcp",
+        labelKey: "admin.ai.mcp",
+        keywordsKey: "admin.spotlight.keywords.ai-mcp",
+      },
+    ],
+  },
+
+  // Appearance
+  {
+    id: "design",
+    section: "appearance",
+    to: ROUTES.admin.design,
+    icon: "design",
+    labelKey: "admin.nav.design",
+    tabs: [
+      { id: "overview", labelKey: "admin.design.tab.overview" },
+      { id: "colors", labelKey: "admin.design.tab.colors" },
+      { id: "branding", labelKey: "admin.design.tab.branding" },
+    ],
+  },
+  {
+    id: "typography",
+    section: "appearance",
+    to: ROUTES.admin.typography,
+    icon: "typography",
+    labelKey: "admin.nav.typography",
+    tabs: [
+      { id: "font-library", labelKey: "admin.typography.tab.font-library" },
+      { id: "editor-fonts", labelKey: "admin.typography.tab.editor-fonts" },
+      { id: "hierarchy", labelKey: "admin.typography.tab.hierarchy" },
+      { id: "body", labelKey: "admin.typography.tab.body" },
+      { id: "inline", labelKey: "admin.typography.tab.inline" },
+      { id: "styles", labelKey: "admin.typography.tab.styles" },
+      { id: "presets", labelKey: "admin.typography.tab.presets" },
+    ],
+  },
+] as const;
+
+export interface AdminSearchEntry {
+  readonly id: string;
+  readonly section: AdminSearchSectionId;
+  readonly group: string;
+  readonly label: string;
+  readonly description: string;
+  readonly to: string;
+  readonly icon: AdminSearchIconId;
+  readonly keywords: readonly string[];
+}
+
+export interface AdminSearchGroup {
+  readonly section: AdminSearchSectionId;
+  readonly group: string;
+  readonly entries: readonly AdminSearchEntry[];
+}
+
+function splitKeywords(raw: string): string[] {
+  return raw
+    .split(/[\s,]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Projects `ADMIN_SEARCH_ROUTES` into localized section groups suitable for
+ * Mantine `<Spotlight actions={...} />`.
+ */
+export function buildAdminSearchGroups(
+  translate: (key: string) => string,
+): AdminSearchGroup[] {
+  const bySection = new Map<AdminSearchSectionId, AdminSearchEntry[]>(
+    ADMIN_SEARCH_SECTION_IDS.map((section) => [section, []]),
+  );
+
+  for (const route of ADMIN_SEARCH_ROUTES) {
+    const groupLabel = translate(
+      ADMIN_SEARCH_SECTION_LABEL_KEYS[route.section],
+    );
+    const routeLabel = translate(route.labelKey);
+    const routeKeywords = route.keywordsKey
+      ? splitKeywords(translate(route.keywordsKey))
+      : [];
+    const bucket = bySection.get(route.section)!;
+
+    bucket.push({
+      id: `route:${route.id}`,
+      section: route.section,
+      group: groupLabel,
+      label: routeLabel,
+      description: groupLabel,
+      to: route.to,
+      icon: route.icon,
+      keywords: [groupLabel, route.id, ...routeKeywords],
+    });
+
+    for (const tab of route.tabs ?? []) {
+      const tabLabel = translate(tab.labelKey);
+      const tabKeywords = tab.keywordsKey
+        ? splitKeywords(translate(tab.keywordsKey))
+        : [];
+      bucket.push({
+        id: `${route.id}:${tab.id}`,
+        section: route.section,
+        group: groupLabel,
+        label: tabLabel,
+        description: `${routeLabel} · ${tabLabel}`,
+        to: `${route.to}?tab=${tab.id}`,
+        icon: route.icon,
+        keywords: [groupLabel, routeLabel, route.id, tab.id, ...tabKeywords],
+      });
+    }
+  }
+
+  return ADMIN_SEARCH_SECTION_IDS.map((section) => ({
+    section,
+    group: translate(ADMIN_SEARCH_SECTION_LABEL_KEYS[section]),
+    entries: bySection.get(section) ?? [],
+  }));
+}
+
+/**
+ * Pure mirror of Mantine Spotlight's built-in filter (`label`, `description`,
+ * and `keywords` substring matching) for deterministic catalog tests.
+ */
+export function filterAdminSearchGroups(
+  rawQuery: string,
+  groups: readonly AdminSearchGroup[],
+): AdminSearchGroup[] {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return [...groups];
+
+  const filtered: AdminSearchGroup[] = [];
+  for (const group of groups) {
+    const entries = group.entries.filter(
+      (entry) =>
+        entry.label.toLowerCase().includes(query) ||
+        entry.description.toLowerCase().includes(query) ||
+        entry.keywords.join(",").toLowerCase().includes(query),
+    );
+    if (entries.length > 0) {
+      filtered.push({ ...group, entries });
+    }
+  }
+  return filtered;
+}

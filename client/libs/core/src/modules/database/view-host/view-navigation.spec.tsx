@@ -12,10 +12,13 @@ import {
   AssistantContext,
   AssistantInputTarget,
   createDatabaseViewMutation,
+  databaseEffectiveViewStateQuery,
   databaseRowQuery,
+  databaseRowsQuery,
   databaseTaskParentQuery,
   databaseTaskChildrenQuery,
   databaseTaskReferencesQuery,
+  databaseViewQuery,
   createDatabaseRowMutation,
   DatabaseProfileKind,
   DatabaseSortDirection,
@@ -1156,3 +1159,115 @@ test("two editors observing absent personal state both fence their first search 
     ),
   );
 });
+
+test("keeps tabs, toolbar, and search mounted across same-DB view switches and resets on cross-DB switch", () => {
+  const searchableRecord = {
+    ...p9gRecord,
+    views: [
+      {
+        ...tableView,
+        config: {
+          ...tableView.config,
+          table: {
+            ...tableView.config.table!,
+            searchFieldIds: [titleField.id],
+          },
+        },
+      },
+      listView,
+    ],
+  };
+
+  const rendered = renderDatabaseViewHost({
+    activeViewId: tableView.id,
+    databaseId: "database-1",
+    layout: "page",
+    record: searchableRecord,
+    rows: p9gRows,
+  });
+
+  const tabsNode = screen.getByTestId("database-view-navigation");
+  const toolbarNode = screen.getByTestId("database-view-toolbar");
+  const searchNode = screen.getByTestId("database-table-search");
+
+  // Same-DB search refresh on Table keeps tabs, toolbar, and search input mounted.
+  rendered.rerender(searchableRecord, p9gRows, tableView.id, {
+    databaseId: "database-1",
+    rowsLoading: true,
+  });
+  expect(screen.getByTestId("database-view-navigation")).toBe(tabsNode);
+  expect(screen.getByTestId("database-view-toolbar")).toBe(toolbarNode);
+  expect(screen.getByTestId("database-table-search")).toBe(searchNode);
+  const inlineLoading = screen.getByTestId("database-rows-loading");
+  expect(inlineLoading.isConnected).toBe(true);
+  expect(
+    inlineLoading.querySelector('[data-myoxus-ui-role="settings-skeleton"]'),
+  ).toBeNull();
+  expect(screen.queryByTestId("database-view-context-toolbar")).toBeNull();
+  expect(screen.getByRole("tabpanel").getAttribute("aria-busy")).toBe("true");
+
+  // Same-DB view switch while target effectiveViewState and rows are still loading.
+  rendered.rerender(searchableRecord, p9gRows, listView.id, {
+    databaseId: "database-1",
+    effectiveStatePending: true,
+    rowsLoading: true,
+  });
+  expect(screen.getByTestId("database-view-navigation")).toBe(tabsNode);
+  expect(screen.getByTestId("database-view-toolbar")).toBe(toolbarNode);
+  expect(screen.getByTestId("database-rows-loading").isConnected).toBe(true);
+  expect(screen.getByRole("tabpanel").getAttribute("aria-busy")).toBe("true");
+
+  // Cross-DB switch must drop retained effectiveViewState immediately.
+  rendered.rerender(
+    {
+      ...searchableRecord,
+      database: { ...searchableRecord.database, id: "database-2" },
+    },
+    [],
+    tableView.id,
+    {
+      databaseId: "database-2",
+      effectiveStatePending: true,
+      rowsLoading: true,
+    },
+  );
+  expect(screen.queryByTestId("database-view-toolbar")).toBeNull();
+  expect(
+    document.querySelector('[data-myoxus-ui-role="settings-skeleton"]'),
+  ).not.toBeNull();
+});
+
+test.each(["page", "embedded"] as const)(
+  "preloads inactive view queries on hover and focus in %s layout without prefetching the active view",
+  async (layout) => {
+    const { gql } = renderDatabaseViewHost({
+      activeViewId: tableView.id,
+      layout,
+      record: { ...p9gRecord, views: [tableView, listView] },
+      rows: p9gRows,
+    });
+    gql.mockClear();
+
+    fireEvent.mouseEnter(
+      screen.getByTestId(`database-view-tab-${tableView.id}`),
+    );
+    expect(gql).not.toHaveBeenCalled();
+
+    const inactiveTab = screen.getByTestId(`database-view-tab-${listView.id}`);
+    fireEvent.mouseEnter(inactiveTab);
+    fireEvent.focus(inactiveTab);
+
+    await waitFor(() =>
+      expect(gql.mock.calls.map(([request]) => request.query)).toEqual(
+        expect.arrayContaining([
+          databaseViewQuery,
+          databaseEffectiveViewStateQuery,
+          databaseRowsQuery,
+        ]),
+      ),
+    );
+    expect(
+      gql.mock.calls.filter(([request]) => request.query === databaseViewQuery),
+    ).toHaveLength(1);
+  },
+);

@@ -26,12 +26,13 @@ for full server setup details.
 ## Setup in Antigravity
 
 1. Install the **Myoxus** plugin. Because it declares the required
-   `MYOXUS_INSTANCE_URL` configuration variable, it starts disabled until you
-   configure your server URL.
-2. Enable the plugin and enter **`MYOXUS_INSTANCE_URL`**: the base HTTPS origin
-   of your Myoxus server **without a trailing slash** (for example,
-   `https://myoxus.example.com`).
-3. When Antigravity connects to `${MYOXUS_INSTANCE_URL}/mcp`, complete sign-in
+   `MYOXUS_HOST` configuration variable, it starts disabled until you configure
+   your server hostname.
+2. Enable the plugin and enter **`MYOXUS_HOST`**: the domain (or `host:port`) of
+   your self-hosted Myoxus server **without `https://` and without a trailing
+   slash** (for example, `myoxus.example.com`). Antigravity automatically
+   connects over HTTPS to `https://${MYOXUS_HOST}/mcp`.
+3. When Antigravity connects to `https://${MYOXUS_HOST}/mcp`, complete sign-in
    and consent directly on your Myoxus instance in the browser.
 
 ## Permissions and write opt-in
@@ -46,19 +47,23 @@ for full server setup details.
 
 ## Disconnecting and revoking access
 
-- **In Myoxus:** Open `<your-instance>/api/auth/mcp/oauth/connections` (available
-  even if `mcp.oauth.enabled` is later disabled) and click **Disconnect** next
-  to **Google Antigravity**. Access and refresh tokens are invalidated
-  immediately.
+- **In Myoxus:** Open `https://<your-host>/api/auth/mcp/oauth/connections`
+  (available even if `mcp.oauth.enabled` is later disabled) and click
+  **Disconnect** next to **Google Antigravity**. Access and refresh tokens are
+  invalidated immediately.
 - **In Antigravity:** Use the native **Sign out** control on the Myoxus MCP
   server to clear cached local tokens before re-authorizing (for example, when
   upgrading from read-only to `write:docs` or switching instances).
 
 ## Privacy and license
 
-- Requests go directly between Antigravity and your configured Myoxus instance.
-  Retrieved document content you use in chat is shared with your selected AI
-  model provider according to your Antigravity settings. See the
-  [Myoxus privacy documentation](https://github.com/superions/myoxus/blob/main/docs/ops/security/privacy.md).
+- **Zero data collection by Myoxus:** The Myoxus project and plugin authors do
+  not operate a central server and never receive, store, or process your
+  personal data, credentials, or documents. Your self-hosted instance operator
+  is the sole data controller; requests travel directly between Antigravity and
+  your instance. Retrieved document content you use in chat is processed by
+  your selected AI model provider under that provider's terms. See the
+  [Myoxus Privacy & Data Control notice](https://github.com/superions/myoxus/blob/main/docs/user/privacy/README.md)
+  (available in English, Deutsch, Français, Español, and Italiano).
 - Licensed under [`AGPL-3.0-or-later`](./LICENSE)
   ([full text](https://github.com/superions/myoxus/blob/main/LICENSE)).

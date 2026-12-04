@@ -13,6 +13,7 @@ import {
   getDatabaseUnavailableWorkspaceRouteStatus,
   getDatabaseWorkspaceAvailability,
   useDatabaseImportController,
+  useDatabasePrefetch,
   WORKSPACE_DATABASE_PAGE_SIZE,
 } from "@myoxus/core/modules/database";
 import { FavoriteService } from "@myoxus/core/modules/favorite";
@@ -173,6 +174,14 @@ export const DatabasesPage = () => {
   const databasePagesService = useService(DatabasePagesService);
   const availability = getDatabaseWorkspaceAvailability(workspace);
   const workspaceId = availability.serverWorkspaceId;
+  const { prefetchDatabaseDetail } = useDatabasePrefetch();
+  const handlePrefetchDatabase = useCallback(
+    (databaseId: string) => {
+      if (!workspaceId) return;
+      prefetchDatabaseDetail(workspaceId, databaseId);
+    },
+    [prefetchDatabaseDetail, workspaceId],
+  );
   const workbench = useService(WorkbenchService).workbench;
   const [searchParams] = useSearchParams();
   const favoriteList = useService(FavoriteService).favoriteList;
@@ -537,6 +546,7 @@ export const DatabasesPage = () => {
             }
             onOpen={openDatabase}
             onPageChange={setPage}
+            onPrefetch={workspaceId ? handlePrefetchDatabase : undefined}
             onScopeChange={changeInventoryScope}
             onSearchChange={changeInventorySearch}
             onSortChange={changeInventorySort}

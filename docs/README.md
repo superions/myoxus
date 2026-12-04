@@ -11,8 +11,9 @@ Choose the guide that matches what you want to do.
 
 ## Project references
 
-| Reference                                                   | Purpose                                                    |
-| ----------------------------------------------------------- | ---------------------------------------------------------- |
-| [Source provenance and licenses](./provenance-inventory.md) | Reviewed origins, component notices and license boundaries |
-| [Documentation standards](./documentation-standards.md)     | Language, structure, navigation and contribution checks    |
-| [Project overview](../README.md)                            | What Myoxus brings together and how to get involved        |
+| Reference                                                   | Purpose                                                          |
+| ----------------------------------------------------------- | ---------------------------------------------------------------- |
+| [Source provenance and licenses](./provenance-inventory.md) | Reviewed origins, component notices and license boundaries       |
+| [Privacy and data control](./user/privacy/README.md)        | Zero data processing by Myoxus and privacy notices (5 languages) |
+| [Documentation standards](./documentation-standards.md)     | Language, structure, navigation and contribution checks          |
+| [Project overview](../README.md)                            | What Myoxus brings together and how to get involved              |

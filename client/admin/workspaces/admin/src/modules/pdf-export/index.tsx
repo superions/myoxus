@@ -27,6 +27,8 @@
  */
 import { useI18n } from "@myoxus/i18n";
 import {
+  Badge,
+  MetricStack,
   SettingsDetailHeader,
   Stack,
   Tabs,
@@ -35,6 +37,11 @@ import {
 
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
+import {
+  useAdminPdfExportJobsQuery,
+  usePdfIccProfilesQuery,
+  usePdfTemplatesQuery,
+} from "./api";
 import { BrandAssetsTab } from "./components/brand-assets-tab";
 import { IccProfilesTab } from "./components/icc-profiles-tab";
 import { JobsTab } from "./components/jobs-tab";
@@ -71,12 +78,95 @@ const TAB_LABEL_KEYS: Record<(typeof TAB_IDS)[number], string> = {
 export function PdfExportPage() {
   const i18n = useI18n();
   const [activeTab, setActiveTab] = useUrlSyncedAdminTab(TAB_IDS, "templates");
+  const templatesQuery = usePdfTemplatesQuery(false);
+  const iccProfilesQuery = usePdfIccProfilesQuery();
+  // Match JobsTab's `{ limit: 100 }` SWR key without starting background polling on non-Jobs tabs.
+  const jobsQuery = useAdminPdfExportJobsQuery(
+    { limit: 100 },
+    { refreshInterval: 0 },
+  );
+
+  const formatNumber = (value: number) =>
+    new Intl.NumberFormat(i18n.language).format(value);
+
+  const templatesReady = !templatesQuery.error && !templatesQuery.isLoading;
+  const iccReady = !iccProfilesQuery.error && !iccProfilesQuery.isLoading;
+  const jobsReady = !jobsQuery.error && !jobsQuery.isLoading;
+
+  const failedJobs = jobsQuery.jobs.filter(
+    (job) => job.status === "failed",
+  ).length;
+  const activeJobs = jobsQuery.jobs.filter(
+    (job) => job.status === "queued" || job.status === "running",
+  ).length;
+  const recentJobs = jobsQuery.jobs.length;
+
+  const jobsSummaryValue = !jobsReady ? (
+    "—"
+  ) : failedJobs > 0 ? (
+    <Badge tone="error">
+      {i18n.t("admin.pdf-export.summary.jobs-failed", {
+        count: formatNumber(failedJobs),
+      })}
+    </Badge>
+  ) : activeJobs > 0 ? (
+    <Badge tone="info">
+      {i18n.t("admin.pdf-export.summary.jobs-active", {
+        count: formatNumber(activeJobs),
+      })}
+    </Badge>
+  ) : (
+    <Badge tone={recentJobs > 0 ? "success" : "neutral"}>
+      {i18n.t("admin.pdf-export.summary.jobs-recent", {
+        count: formatNumber(recentJobs),
+      })}
+    </Badge>
+  );
 
   return (
     <AdminPageFrame
       title={i18n.t("admin.pdf-export.title")}
       routeAnchor="admin-route-pdf-export"
       testId="pdf-export-admin-module"
+      actions={
+        <MetricStack
+          data-testid="pdf-export-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.pdf-export.summary.active-templates"),
+              value: templatesReady ? (
+                <Badge
+                  tone={
+                    templatesQuery.templates.length > 0 ? "success" : "neutral"
+                  }
+                >
+                  {formatNumber(templatesQuery.templates.length)}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.pdf-export.tab.icc"),
+              value: iccReady ? (
+                <Badge
+                  tone={
+                    iccProfilesQuery.profiles.length > 0 ? "info" : "neutral"
+                  }
+                >
+                  {formatNumber(iccProfilesQuery.profiles.length)}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.pdf-export.tab.jobs"),
+              value: jobsSummaryValue,
+            },
+          ]}
+        />
+      }
     >
       <Tabs
         value={activeTab}

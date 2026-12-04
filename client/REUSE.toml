@@ -3138,6 +3138,7 @@ path = [
   "libs/core/src/modules/database/tasks/use-create-task.spec.tsx",
   "libs/core/src/modules/database/tasks/use-create-task.ts",
   "libs/core/src/modules/database/tasks/use-task-freshness.ts",
+  "libs/core/src/modules/database/tasks/use-task-status-action.spec.tsx",
   "libs/core/src/modules/database/tasks/use-task-status-action.ts",
   "libs/core/src/modules/database/tasks/use-workspace-task-board.ts",
   "libs/core/src/modules/database/tasks/use-workspace-tasks.spec.tsx",
@@ -5867,3 +5868,16 @@ SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin         = "M0"
 path                    = ["libs/core/src/editor/virgultum/doc-editor/page-table.spec.tsx"]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "admin/workspaces/admin/src/modules/spotlight/admin-search-catalog.spec.ts",
+  "admin/workspaces/admin/src/modules/spotlight/admin-search-catalog.ts",
+  "admin/workspaces/admin/src/modules/spotlight/admin-spotlight.spec.tsx",
+  "admin/workspaces/admin/src/modules/spotlight/admin-spotlight.tsx",
+  "libs/core/src/modules/database/shared/prefetch.spec.tsx",
+  "libs/core/src/modules/database/shared/prefetch.ts",
+]

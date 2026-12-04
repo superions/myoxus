@@ -29,6 +29,7 @@ import {
 import {
   Badge,
   Alert,
+  Box,
   Button,
   FilterBar,
   FilterChip,
@@ -47,8 +48,9 @@ import {
   Stack,
   Tabs,
   TabsContent,
+  WorkspaceListSkeleton,
 } from "@myoxus/ui-facade";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { DatabaseCalendarView } from "../calendar";
 import { FieldSettingsModal } from "../field-settings";
@@ -96,6 +98,7 @@ import {
   type DatabaseWorkbenchContextSection,
 } from "../workbench-context";
 import type { DatabaseViewHostProps } from "./contracts";
+import { useDatabasePrefetch } from "../shared/prefetch";
 import { databaseScheduleNavigationDate } from "../shared/schedule";
 import {
   useDatabaseViewHostController,
@@ -223,6 +226,45 @@ function DatabaseViewHostLayout({
     },
     [layout, openDatabaseContext, openViewControl],
   );
+  const rowsOwnerScope = read.ownerKey;
+  const confirmedRowsScopeRef = useRef<string | null>(null);
+  // Drop confirmed-rows state synchronously on owner/database changes so cold
+  // loads and cross-database switches render WorkspaceListSkeleton immediately.
+  if (
+    confirmedRowsScopeRef.current &&
+    confirmedRowsScopeRef.current !== rowsOwnerScope
+  ) {
+    confirmedRowsScopeRef.current = null;
+  }
+  const hasConfirmedRowsForOwner =
+    Boolean(
+      rowsOwnerScope && confirmedRowsScopeRef.current === rowsOwnerScope,
+    ) ||
+    (!rowsLoading && !rowsError);
+  useEffect(() => {
+    if (!rowsOwnerScope) {
+      confirmedRowsScopeRef.current = null;
+      return;
+    }
+    if (!rowsLoading && !rowsError) {
+      confirmedRowsScopeRef.current = rowsOwnerScope;
+    } else if (confirmedRowsScopeRef.current !== rowsOwnerScope) {
+      confirmedRowsScopeRef.current = null;
+    }
+  }, [rowsError, rowsLoading, rowsOwnerScope]);
+  const isGanttOrTimeline =
+    activeView.viewKind === DatabaseViewKind.Gantt ||
+    activeView.viewKind === DatabaseViewKind.Timeline;
+  const isRefreshingRows =
+    (rowsLoading || read.isTransitioning) && hasConfirmedRowsForOwner;
+  const isColdRowsLoading = rowsLoading && !hasConfirmedRowsForOwner;
+  const { prefetchDatabaseView } = useDatabasePrefetch();
+  const handleViewIntent = useCallback(
+    (view: (typeof navigationViews)[number]) => {
+      prefetchDatabaseView(workspaceId, databaseId, view);
+    },
+    [databaseId, prefetchDatabaseView, workspaceId],
+  );
   const viewNavigation = (
     <DatabaseViewTabs
       activeViewId={activeView.id}
@@ -268,6 +310,7 @@ function DatabaseViewHostLayout({
       onRename={renameView}
       onReorder={reorderDatabaseViews}
       onViewChange={onActiveViewChange}
+      onViewIntent={handleViewIntent}
       variant={tabVariant}
       views={navigationViews}
     />
@@ -566,16 +609,17 @@ function DatabaseViewHostLayout({
                   ) : undefined
                 }
                 meta={
-                  rowsLoading &&
-                  [DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
-                    activeView.viewKind,
-                  ) ? (
+                  isGanttOrTimeline && (rowsLoading || read.isTransitioning) ? (
                     <Group
                       align="center"
                       gap="xs"
                       wrap="wrap"
                       data-testid="database-view-context-toolbar"
                     >
+                      <Loading />
+                    </Group>
+                  ) : !isGanttOrTimeline && isRefreshingRows ? (
+                    <Group data-testid="database-rows-loading">
                       <Loading />
                     </Group>
                   ) : undefined
@@ -706,19 +750,13 @@ function DatabaseViewHostLayout({
                 </Group>
               </Alert>
             ) : null}
-            {/* Schedule refresh must not unmount drafts or focus targets.
-            The loader retains its last complete server snapshot until readback. */}
-            {rowsLoading &&
-            ![DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
-              activeView.viewKind,
-            ) ? (
-              <Group justify="center" data-testid="database-rows-loading">
-                <Loading />
-              </Group>
-            ) : rowsError &&
-              ![DatabaseViewKind.Gantt, DatabaseViewKind.Timeline].includes(
-                activeView.viewKind,
-              ) ? (
+            {/* Cold loads and cross-database switches clear the body into a
+            calm skeleton; same-owner refreshes keep TabsContent mounted. */}
+            {isColdRowsLoading && !isGanttOrTimeline ? (
+              <Box data-testid="database-rows-loading">
+                <WorkspaceListSkeleton />
+              </Box>
+            ) : rowsError && !isGanttOrTimeline ? (
               <Group data-testid={`database-rows-${rowsError}`}>
                 <MyoxusText>
                   {rowsError === "offline"
@@ -739,6 +777,7 @@ function DatabaseViewHostLayout({
                   fill={layout === "page"}
                   layout="stack"
                   scroll={layout === "page"}
+                  aria-busy={isRefreshingRows || undefined}
                 >
                   {view.viewKind === DatabaseViewKind.Kanban ? (
                     <DatabaseKanbanView
@@ -1133,7 +1172,7 @@ function DatabaseViewReadBoundary(props: DatabaseViewHostProps) {
         <Button onClick={() => void read.mutate()}>{t.Retry()}</Button>
       </Notice>
     );
-  if (!read.data) return <Loading />;
+  if (!read.data) return <WorkspaceListSkeleton />;
   return <DatabaseViewHostLayout {...props} read={read} />;
 }
 

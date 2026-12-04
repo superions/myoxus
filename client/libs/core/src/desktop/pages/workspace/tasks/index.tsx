@@ -314,6 +314,7 @@ function TasksPage() {
     page,
     error,
     isLoading,
+    isRefreshing,
     mutate,
     availability,
     identity,
@@ -596,7 +597,7 @@ function TasksPage() {
             !["forbidden", "missing"].includes(classifyDatabaseError(error))
           )
         ? classifyDatabaseError(error)
-        : isLoading || !page
+        : (isLoading && !isRefreshing) || !page
           ? "loading"
           : "ready";
   const emptyLabel =
@@ -901,7 +902,7 @@ function TasksPage() {
                 })}
         </MyoxusText>
         {kanban ? (
-          <>
+          <Stack aria-busy={isRefreshing || undefined}>
             {!page.rows.length ? (
               <EmptyState
                 title={t["com.myoxus.database.tasks.no-matches"]()}
@@ -915,7 +916,7 @@ function TasksPage() {
               />
             ) : null}
             <TaskKanban
-              key={boardRead.queryIdentity}
+              key={boardRead.displayQueryIdentity}
               page={page}
               timeZone={actorTimeZone}
               defaultDatabaseId={
@@ -961,7 +962,7 @@ function TasksPage() {
                 onLoadMore={() => void boardRead.loadMore()}
               />
             ) : null}
-          </>
+          </Stack>
         ) : !page.rows.length ? (
           <EmptyState
             title={t["com.myoxus.database.tasks.no-matches"]()}
@@ -988,7 +989,7 @@ function TasksPage() {
             }
           />
         ) : (
-          <>
+          <Stack aria-busy={isRefreshing || undefined}>
             <TableScrollContainer containInlineSize>
               <Table highlightOnHover data-testid="tasks-table">
                 <TableHeader>
@@ -1020,8 +1021,20 @@ function TasksPage() {
                     const selected =
                       row.rowId === selectedRowId &&
                       row.databaseId === selectedDatabaseId;
-                    const complete =
-                      row.status?.group === DatabaseStatusGroup.Complete;
+                    const optimisticMatch =
+                      statusAction.pending &&
+                      statusAction.optimisticTarget?.databaseId ===
+                        row.databaseId &&
+                      statusAction.optimisticTarget?.rowId === row.rowId
+                        ? statusAction.optimisticTarget
+                        : null;
+                    const complete = optimisticMatch
+                      ? typeof optimisticMatch.selection === "boolean"
+                        ? optimisticMatch.selection
+                        : page.statusOptions.find(
+                            (option) => option.id === optimisticMatch.selection,
+                          )?.group === DatabaseStatusGroup.Complete
+                      : row.status?.group === DatabaseStatusGroup.Complete;
                     return (
                       <TableRow
                         key={row.rowId}
@@ -1218,7 +1231,7 @@ function TasksPage() {
                 }}
               />
             ) : null}
-          </>
+          </Stack>
         )}
       </>
     );
@@ -1782,6 +1795,13 @@ function TasksPage() {
                                         await refresh();
                                       }}
                                     />
+                                  }
+                                  meta={
+                                    isRefreshing ? (
+                                      <Group data-testid="tasks-refreshing">
+                                        <Loading />
+                                      </Group>
+                                    ) : undefined
                                   }
                                   activeFilters={
                                     activeFilterChips.length

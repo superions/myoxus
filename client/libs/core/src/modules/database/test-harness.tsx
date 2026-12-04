@@ -135,7 +135,9 @@ export function renderDatabaseViewHost(
   options: {
     activeViewId?: string;
     contextPanelOpen?: boolean;
+    databaseId?: string;
     effectiveState?: Record<string, unknown>;
+    effectiveStatePending?: boolean;
     record?: DatabaseRecord;
     gql?: (request: { mutation?: unknown; query?: unknown }) => unknown;
     initialRowId?: string | null;
@@ -157,6 +159,7 @@ export function renderDatabaseViewHost(
     };
     rows?: DatabaseRowRecord[];
     rowGroups?: DatabaseViewHostProps["rowGroups"];
+    rowsLoading?: boolean;
     scheduleDate?: string;
     search?: string;
     tagService?: unknown;
@@ -206,7 +209,9 @@ export function renderDatabaseViewHost(
     };
   };
   const effectiveStateResponse = effectiveStateForView(selectedView);
-  effectiveStateOverride.current = effectiveStateResponse;
+  effectiveStateOverride.current = options.effectiveStatePending
+    ? undefined
+    : effectiveStateResponse;
   const customGql = options.gql;
   const account$ = new LiveData({ id: "database-test-actor" });
   const personalStateAcknowledgements: number[] = [];
@@ -455,6 +460,10 @@ export function renderDatabaseViewHost(
     nextRecord: DatabaseRecord,
     nextRows: DatabaseRowRecord[],
     nextActiveViewId = options.activeViewId ?? selectedView.id,
+    nextOverrides?: {
+      databaseId?: string;
+      rowsLoading?: boolean;
+    },
   ) => (
     <SWRConfig value={{ provider: () => queryCache, dedupingInterval: 0 }}>
       <FrameworkRoot framework={framework}>
@@ -467,7 +476,11 @@ export function renderDatabaseViewHost(
                 />
                 <DatabaseViewHost
                   activeViewId={nextActiveViewId}
-                  databaseId="database-1"
+                  databaseId={
+                    nextOverrides?.databaseId ??
+                    options.databaseId ??
+                    "database-1"
+                  }
                   initialRowId={options.initialRowId}
                   initialRowLoadState={options.initialRowLoadState}
                   layout={options.layout ?? "embedded"}
@@ -486,6 +499,9 @@ export function renderDatabaseViewHost(
                   rowTemplates={options.rowTemplates}
                   rows={nextRows}
                   rowGroups={options.rowGroups}
+                  rowsLoading={
+                    nextOverrides?.rowsLoading ?? options.rowsLoading
+                  }
                   scheduleDate={options.scheduleDate}
                   search={options.search}
                   workspaceId="workspace-1"
@@ -516,12 +532,21 @@ export function renderDatabaseViewHost(
       nextRecord: DatabaseRecord,
       nextRows: DatabaseRowRecord[],
       nextActiveViewId = options.activeViewId ?? selectedView.id,
+      nextOverrides?: {
+        databaseId?: string;
+        effectiveStatePending?: boolean;
+        rowsLoading?: boolean;
+      },
     ) => {
       const nextView =
         nextRecord.views.find((view) => view.id === nextActiveViewId) ??
         nextRecord.views[0]!;
-      effectiveStateOverride.current = effectiveStateForView(nextView);
-      rendered.rerender(createSurface(nextRecord, nextRows, nextActiveViewId));
+      effectiveStateOverride.current = nextOverrides?.effectiveStatePending
+        ? undefined
+        : effectiveStateForView(nextView);
+      rendered.rerender(
+        createSurface(nextRecord, nextRows, nextActiveViewId, nextOverrides),
+      );
     },
   };
 }
