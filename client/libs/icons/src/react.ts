@@ -180,6 +180,7 @@ import {
   DeletePermanentlyIcon as SourceDeletePermanentlyIcon,
   DeleteTemporarilyIcon as SourceDeleteTemporarilyIcon,
   Diagonally_2LinesIcon as SourceDiagonally_2LinesIcon,
+  DiagramIcon as SourceDiagramIcon,
   DiamondIcon as SourceDiamondIcon,
   DirectionPanelIcon as SourceDirectionPanelIcon,
   DirectionSign2PanelIcon as SourceDirectionSign2PanelIcon,
@@ -1782,6 +1783,12 @@ export const Diagonally_2LinesIcon = /*#__PURE__*/ createMyoxusIcon(
   "Diagonally_2LinesIcon",
 );
 export const Diagonally_2Lines = Diagonally_2LinesIcon;
+
+export const DiagramIcon = /*#__PURE__*/ createMyoxusIcon(
+  SourceDiagramIcon,
+  "DiagramIcon",
+);
+export const Diagram = DiagramIcon;
 
 export const DiamondIcon = /*#__PURE__*/ createMyoxusIcon(
   SourceDiamondIcon,

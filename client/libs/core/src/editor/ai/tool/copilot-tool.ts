@@ -10,6 +10,7 @@ import {
   BaseTool,
   type GfxModel,
   MouseButton,
+  type ToolOptionWithType,
 } from "@virgultum/editor/std/gfx";
 import { Subject } from "rxjs";
 
@@ -30,6 +31,12 @@ export class CopilotTool extends BaseTool {
   dragLastPoint: Point2D = [0, 0];
 
   private dragging = false;
+  private previousToolOption: ToolOptionWithType | null = null;
+  private _lastCompletedDragAt = 0;
+
+  get lastCompletedDragAt(): number {
+    return this._lastCompletedDragAt;
+  }
 
   override get allowDragWithRightButton() {
     return true;
@@ -64,9 +71,19 @@ export class CopilotTool extends BaseTool {
     return event.button === MouseButton.MAIN && primaryModifier;
   }
 
+  private restorePreviousTool(): void {
+    const prev = this.previousToolOption;
+    this.previousToolOption = null;
+    if (prev?.toolType && prev.toolType.toolName !== CopilotTool.toolName) {
+      this.gfx.tool.setTool(prev.toolType, prev.options);
+      return;
+    }
+    this.gfx.tool.setTool(DefaultTool);
+  }
+
   abort(): void {
     this.resetDragState();
-    this.gfx.tool.setTool(DefaultTool);
+    this.restorePreviousTool();
   }
 
   override activate(): void {
@@ -109,11 +126,25 @@ export class CopilotTool extends BaseTool {
   override dragEnd(): void {
     if (!this.dragging) return;
     this.dragging = false;
+    this._lastCompletedDragAt = Date.now();
     this.draggingAreaUpdated.next(true);
   }
 
   override mounted(): void {
     this.addHook("pointerDown", (downEvent) => {
+      if (this.gfx.selection.editing || this.gfx.std.store.readonly) {
+        return;
+      }
+
+      if (!this.isCopilotGesture(downEvent.raw)) {
+        return;
+      }
+
+      const active = this.controller.currentToolOption$.peek();
+      if (active?.toolType?.toolName !== CopilotTool.toolName) {
+        this.previousToolOption = active;
+      }
+
       const dispose = on(document, "pointerup", (upEvent) => {
         if (
           this.isCopilotGesture(upEvent) &&
@@ -124,13 +155,9 @@ export class CopilotTool extends BaseTool {
         dispose();
       });
 
-      if (this.isCopilotGesture(downEvent.raw)) {
-        this.resetDragState();
-        this.controller.setTool(CopilotTool);
-        return false;
-      }
-
-      return;
+      this.resetDragState();
+      this.controller.setTool(CopilotTool);
+      return false;
     });
   }
 
@@ -139,7 +166,7 @@ export class CopilotTool extends BaseTool {
       e.raw.stopPropagation();
       return;
     }
-    this.gfx.tool.setTool(DefaultTool);
+    this.restorePreviousTool();
   }
 
   updateDragPointsWith(selectedElements: GfxModel[], padding = 0): void {

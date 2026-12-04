@@ -3,11 +3,12 @@
 
 import type { MyoxusIconExportName } from "@myoxus/icons/names";
 import type {
+  ToolbarAction,
   ToolbarActions,
   ToolbarContext,
 } from "@virgultum/editor/shared/services";
 
-import type { AIItemGroupConfig } from "../conversation/types";
+import type { AIItemGroupConfig, AISubItemConfig } from "../conversation/types";
 import { AIPanelControllerIdentifier } from "../widgets/ai-panel/controller";
 
 /** Present the existing AI catalogue; handlers remain the only command authority. */
@@ -24,6 +25,20 @@ export function aiToolbarActions(
     }
     handler?.(context.host);
   };
+  const mapSubItems = (subs: AISubItemConfig[]): ToolbarAction[] =>
+    subs.map((sub) => ({
+      id: sub.testId ?? sub.type,
+      label: sub.type,
+      icon: sub.iconName,
+      ...(sub.subItem?.length
+        ? {
+            control: {
+              type: "menu" as const,
+              items: mapSubItems(sub.subItem),
+            },
+          }
+        : { run: () => run(sub.handler) }),
+    }));
   return groups
     .map((group, index) => ({
       id: group.testId ?? `ai-group-${index}`,
@@ -44,11 +59,7 @@ export function aiToolbarActions(
             ? {
                 control: {
                   type: "menu" as const,
-                  items: item.subItem.map((sub) => ({
-                    id: sub.testId ?? sub.type,
-                    label: sub.type,
-                    run: () => run(sub.handler),
-                  })),
+                  items: mapSubItems(item.subItem),
                 },
               }
             : { run: () => run(item.handler) }),

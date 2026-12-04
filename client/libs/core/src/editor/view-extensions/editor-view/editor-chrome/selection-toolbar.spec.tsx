@@ -17,8 +17,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import de from "../../../../../../i18n/src/resources/de.json";
 import fr from "../../../../../../i18n/src/resources/fr.json";
 import { EditorFrameNavigator } from "./frame-navigator";
+import { EditorCanvasTool } from "./canvas-toolbar";
 import { renderControl } from "./selection-toolbar";
 import { SelectionActions } from "./selection-toolbar/block-actions";
+import { buildMermaidSeniorTool } from "../../../../../../../../virgultum/editor/blocks/mermaid/src/edgeless-toolbar/mermaid-edgeless-toolbar";
 
 vi.unmock("@myoxus/i18n");
 afterEach(cleanup);
@@ -160,4 +162,59 @@ it("suppresses trailing click after drag-reorder in EditorFrameNavigator and gua
   fireEvent.compositionEnd(input);
   fireEvent.keyDown(input, { key: "Enter" });
   expect(renameFrame).toHaveBeenCalledWith("frame-1", "Frame 1");
+});
+
+it("renders Diagram templates through the uniform Canvas dock MenuTrigger without CSS scale overrides", async () => {
+  const block = {
+    store: { readonly: false },
+    std: {
+      getOptional: () => undefined,
+      provider: { getAll: () => new Map() },
+    },
+  };
+  const built = buildMermaidSeniorTool({
+    block: block as never,
+    gfx: {} as never,
+    closeActivePopover: vi.fn(),
+  });
+  expect(built.content.type).toBe("control");
+  if (built.content.type !== "control") return;
+
+  expect(built.content.controls.action.icon).toBe("DiagramIcon");
+  expect(built.content.controls.nativeArtwork).toBeUndefined();
+  expect(built.content.controls.artworkBounds).toBeUndefined();
+
+  render(
+    <MyoxusUIProvider>
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <EditorCanvasTool
+          action={{
+            id: "canvas-template",
+            icon: "LayoutTemplateIcon",
+            label: "Template",
+            disabled: false,
+          }}
+          expanded={false}
+        />
+        <EditorCanvasTool {...built.content.controls} />
+      </I18nextProvider>
+    </MyoxusUIProvider>,
+  );
+
+  const templateBtn = screen.getByTestId("canvas-template");
+  const diagramBtn = screen.getByTestId(
+    "myoxus-mermaid-edgeless-toolbar-button",
+  );
+  // Both render through MenuTrigger (leading 20×20 icon + trailing chevron, zero CSS scale hacks).
+  expect(diagramBtn.tagName).toBe("BUTTON");
+  expect(diagramBtn.querySelectorAll("svg").length).toBe(
+    templateBtn.querySelectorAll("svg").length,
+  );
+  expect(diagramBtn.querySelectorAll("svg").length).toBe(2);
+  expect(diagramBtn.innerHTML).not.toContain("scale(");
+
+  fireEvent.click(diagramBtn);
+  expect(
+    (await screen.findByRole("menuitem", { name: "Processes" })).tagName,
+  ).toBeDefined();
 });

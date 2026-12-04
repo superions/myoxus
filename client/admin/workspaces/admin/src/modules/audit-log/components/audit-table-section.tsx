@@ -54,7 +54,7 @@ export function AuditPaginatedTable({
   const pageNum = Math.floor(offset / pageSize);
 
   return (
-    <Stack data-testid={dataTestId}>
+    <Stack component="section" data-testid={dataTestId}>
       <SettingsToolbar justify="space-between">
         <SettingsListItemMeta>
           {rangeStart}-{rangeEnd} / {totalCount}

@@ -32,6 +32,22 @@ Its [Homebrew installation and update route](../../user/downloads.md#macos-insta
 downloads checksum-pinned GitHub assets. No native macOS updater, Developer ID
 signature or notarization is claimed.
 
+Starting with the release that attaches agent plugin packaging to the `server-v`
+release checkpoint, self-hosting GitHub releases also carry two reproducible
+plugin archives and their checksum sidecars:
+
+- `myoxus-antigravity-plugin-<version>.zip` and `.sha256`
+- `myoxus-codex-plugin-<version>.zip` and `.sha256`
+
+They are built directly from the tagged `server-v<version>` source revision
+without coupling to Electron desktop builds and are covered by both their
+individual `.sha256` files and `GITHUB-SHA256SUMS`. OAuth 2.0 MCP connections
+require a Myoxus server running **0.42.9 or newer** over HTTPS with
+`mcp.enabled` and `mcp.oauth.enabled` enabled. See
+[AI agent plugins](../../user/downloads.md#ai-agent-plugins) for local-unpacked
+Antigravity installation (`agy plugin install <unpacked-dir>`) and Codex
+desktop/CLI prerequisites.
+
 ## Source, checksums and legal material
 
 The release links its corresponding public source commit and source download,

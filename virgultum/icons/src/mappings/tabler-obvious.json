@@ -7,9 +7,9 @@
     "license": "MIT"
   },
   "scope": {
-    "publicIconCount": 722,
+    "publicIconCount": 723,
     "previouslyReviewedGlyphCount": 197,
-    "acceptedObviousGlyphCount": 467,
+    "acceptedObviousGlyphCount": 468,
     "remainingAfterObviousCount": 58
   },
   "methodology": {
@@ -602,6 +602,12 @@
     {
       "myoxus": "Diagonally_2LinesIcon",
       "tabler": "IconArrowsDiagonal2",
+      "classification": "semantic-alias",
+      "status": "accepted"
+    },
+    {
+      "myoxus": "DiagramIcon",
+      "tabler": "IconSitemap",
       "classification": "semantic-alias",
       "status": "accepted"
     },

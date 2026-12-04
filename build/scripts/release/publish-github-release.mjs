@@ -190,6 +190,23 @@ async function request(
   return Buffer.concat(chunks);
 }
 
+function expectedAgentPluginAssets(version) {
+  const antigravity = `myoxus-antigravity-plugin-${version}.zip`;
+  const codex = `myoxus-codex-plugin-${version}.zip`;
+  return {
+    pairs: [
+      {
+        target: "antigravity",
+        zip: antigravity,
+        sidecar: `${antigravity}.sha256`,
+      },
+      { target: "codex", zip: codex, sidecar: `${codex}.sha256` },
+    ],
+    zips: new Set([antigravity, codex]),
+    sidecars: new Set([`${antigravity}.sha256`, `${codex}.sha256`]),
+  };
+}
+
 function validateInput(input) {
   if (
     !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(input.version ?? "") ||
@@ -205,6 +222,9 @@ function validateInput(input) {
     input.assets.length > 100
   )
     throw new Error("An explicit asset allowlist is required");
+  const expectedPlugins = expectedAgentPluginAssets(input.version);
+  const seenPluginZips = new Set();
+  const seenPluginSidecars = new Set();
   const names = new Set(["GITHUB-SHA256SUMS"]);
   for (const asset of input.assets) {
     if (
@@ -220,17 +240,54 @@ function validateInput(input) {
       );
     if (!asset.url || new URL(asset.url).origin !== "https://git.blume29.de")
       throw new Error("Release payloads must come from Forgejo");
+    if (asset.kind === "agent-plugin") {
+      if (input.scope !== "selfhost")
+        throw new Error(
+          "Agent plugin archives are only admitted on self-hosting releases",
+        );
+      if (!expectedPlugins.zips.has(asset.name))
+        throw new Error(
+          `Agent plugin archive does not match the release version allowlist: ${asset.name}`,
+        );
+      seenPluginZips.add(asset.name);
+    }
+    if (asset.kind === "agent-plugin-checksum") {
+      if (input.scope !== "selfhost")
+        throw new Error(
+          "Agent plugin checksum sidecars are only admitted on self-hosting releases",
+        );
+      if (!expectedPlugins.sidecars.has(asset.name))
+        throw new Error(
+          `Agent plugin checksum sidecar does not match the release version allowlist: ${asset.name}`,
+        );
+      seenPluginSidecars.add(asset.name);
+    }
     const serverPackage =
       asset.kind === "server-package" && /\.(?:deb|rpm)$/i.test(asset.name);
+    const agentPluginZip =
+      asset.kind === "agent-plugin" && expectedPlugins.zips.has(asset.name);
+    const agentPluginSidecar =
+      asset.kind === "agent-plugin-checksum" &&
+      expectedPlugins.sidecars.has(asset.name);
     if (
       input.scope === "selfhost" &&
-      ((/\.(?:deb|rpm|flatpak|dmg|exe|nupkg)$/i.test(asset.name) &&
-        !serverPackage) ||
+      ((/\.(?:deb|rpm|flatpak|dmg|exe|nupkg|zip)$/i.test(asset.name) &&
+        !serverPackage &&
+        !agentPluginZip) ||
+        (/\.zip\.sha256$/i.test(asset.name) && !agentPluginSidecar) ||
         /^(?:latest.*\.ya?ml|RELEASES)$/i.test(asset.name))
     )
       throw new Error(
         "The self-hosting beta must not contain desktop binaries or update metadata",
       );
+  }
+  if (seenPluginZips.size > 0 || seenPluginSidecars.size > 0) {
+    for (const { zip, sidecar } of expectedPlugins.pairs) {
+      if (!seenPluginZips.has(zip) || !seenPluginSidecars.has(sidecar))
+        throw new Error(
+          `Incomplete agent plugin asset set: expected both ${zip} and ${sidecar}`,
+        );
+    }
   }
   for (const kind of ["provenance"])
     if (input.assets.filter((a) => a.kind === kind).length !== 1)
@@ -441,6 +498,50 @@ export async function prepareRelease({
     source = readSourceProvenance(provenanceFile, revision);
     if (report.summary?.inReleaseBlocked?.length !== 0)
       throw new Error("Release provenance is not qualified");
+    const hasPluginAssets = input.assets.some(
+      (a) => a.kind === "agent-plugin" || a.kind === "agent-plugin-checksum",
+    );
+    if (hasPluginAssets) {
+      const expectedPlugins = expectedAgentPluginAssets(input.version);
+      const boundary = (report.boundaries ?? []).find(
+        (b) => b.id === "agent-plugins",
+      );
+      if (
+        !boundary ||
+        boundary.status !== "ready" ||
+        boundary.producer !==
+          "build/scripts/release/package-agent-plugins.mjs" ||
+        boundary.revision !== revision ||
+        boundary.version !== input.version
+      )
+        throw new Error(
+          "Agent plugin assets require a matching ready agent-plugins provenance boundary",
+        );
+      for (const { target, zip, sidecar } of expectedPlugins.pairs) {
+        const zipAsset = assets.find((a) => a.name === zip);
+        const sidecarAsset = assets.find((a) => a.name === sidecar);
+        const sidecarText = fs.readFileSync(
+          path.join(output, "assets", sidecar),
+          "utf8",
+        );
+        if (sidecarText !== `${zipAsset.sha256}  ${zip}\n`)
+          throw new Error(
+            `Agent plugin sidecar checksum does not match ${zip}`,
+          );
+        const recorded = (boundary.artifacts ?? []).find(
+          (entry) => entry.target === target && entry.filename === zip,
+        );
+        if (
+          !recorded ||
+          recorded.sha256 !== zipAsset.sha256 ||
+          recorded.sidecar !== sidecar ||
+          recorded.sidecarSha256 !== sidecarAsset.sha256
+        )
+          throw new Error(
+            `Agent plugin provenance checksum differs for ${zip}`,
+          );
+      }
+    }
   }
   if (!source.tree)
     throw new Error(

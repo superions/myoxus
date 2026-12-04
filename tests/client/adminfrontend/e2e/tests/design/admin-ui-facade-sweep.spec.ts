@@ -104,7 +104,7 @@ const DETAIL_SURFACE_SCENARIOS: DetailSurfaceScenario[] = [
     expectedDrawer: "workspace details",
     rootSelector: '[data-testid="workspace-detail-aside"]',
     scrollSelector:
-      '[data-myoxus-ui-role="admin-page-scroll"] .mantine-ScrollArea-viewport',
+      '[data-myoxus-ui-role="admin-page-scroll"] > .mantine-ScrollArea-viewport',
     open: async (page) => {
       const row = page.locator('[data-testid^="workspace-soft-row-"]').first();
       await expect(
@@ -121,8 +121,8 @@ const DETAIL_SURFACE_SCENARIOS: DetailSurfaceScenario[] = [
     routeId: "queue",
     surfaceId: "queue-job-details",
     expectedDrawer: "job details",
-    rootSelector: '[data-myoxus-ui-role="shell-right-panel"]',
-    scrollSelector: '[data-myoxus-ui-role="shell-panel-scroll"]',
+    rootSelector: '[role="dialog"]',
+    scrollSelector: '[role="dialog"] [data-myoxus-ui-role="drawer-content"]',
     open: async (page) => {
       const row = page.locator('[data-myoxus-ui-role="queue-row"]').first();
       await expect(
@@ -130,9 +130,9 @@ const DETAIL_SURFACE_SCENARIOS: DetailSurfaceScenario[] = [
         "queue detail gate requires queue rows from the server",
       ).toBeVisible({ timeout: 15_000 });
       await row.click();
-      await expect(
-        page.locator('[data-myoxus-ui-role="shell-panel-scroll"]'),
-      ).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator('[role="dialog"]')).toBeVisible({
+        timeout: 15_000,
+      });
     },
   },
   {
@@ -157,9 +157,7 @@ const DETAIL_SURFACE_SCENARIOS: DetailSurfaceScenario[] = [
     scrollSelector: '[role="dialog"] [data-myoxus-ui-role="drawer-content"]',
     open: async (page) => {
       const heading = page
-        .locator(
-          '[data-myoxus-ui-role="surface-list"] [data-myoxus-ui-role="settings-inline-action"]',
-        )
+        .locator('table [data-myoxus-ui-role="settings-inline-action"]')
         .first();
       await expect(
         heading,
@@ -178,7 +176,7 @@ const DETAIL_SURFACE_SCENARIOS: DetailSurfaceScenario[] = [
     rootSelector:
       '[data-testid="organization-units-detail"] [data-testid="unit-detail"]',
     scrollSelector:
-      '[data-myoxus-ui-role="admin-page-scroll"] .mantine-ScrollArea-viewport',
+      '[data-myoxus-ui-role="admin-page-scroll"] > .mantine-ScrollArea-viewport',
     open: async (page) => {
       await page.getByTestId("organization-tab-units").click();
       const row = page
@@ -1366,13 +1364,28 @@ async function readRouteVisualSnapshot(
         if (facadeRole === "removable-badge-remove") {
           return "button:compact:chip-remove";
         }
-        if (button.closest('[data-myoxus-ui-role="form-multi-select-root"]')) {
+        if (
+          button.closest(
+            '[data-myoxus-ui-role="form-multi-select-root"], [data-myoxus-ui-role="form-tags-input-root"]',
+          )
+        ) {
           return "button:compact:chip-remove";
         }
+        if (button.closest('[data-myoxus-ui-role="settings-pagination"]')) {
+          return "button:compact:pagination";
+        }
         if (facadeRole === "navigation-link") {
-          return button.closest('[data-myoxus-ui-role="sidebar-nav-root"]')
+          return button.closest(
+            '[data-myoxus-ui-role="sidebar-nav-root"], [data-myoxus-ui-role="sidebar-nav-pinned"]',
+          )
             ? "button:navigation"
             : "button:card-row";
+        }
+        if (facadeRole === "button:inline-menu-trigger") {
+          const visibleText = (button.textContent ?? "").trim();
+          return visibleText.length > 0
+            ? facadeRole
+            : "button:inline-menu-trigger:icon";
         }
         if (facadeRole.startsWith("button:")) return facadeRole;
         if (className.includes("admin-workspace-list-card")) {
@@ -1525,8 +1538,15 @@ async function readRouteVisualSnapshot(
         if (node.closest('[data-myoxus-ui-role="settings-select-root"]')) {
           return "text:option";
         }
-        if (node.closest('[data-myoxus-ui-role="form-multi-select-root"]')) {
+        if (
+          node.closest(
+            '[data-myoxus-ui-role="form-multi-select-root"], [data-myoxus-ui-role="form-tags-input-root"] .mantine-Pill-root',
+          )
+        ) {
           return "text:option";
+        }
+        if (node.closest(".mantine-Alert-title")) {
+          return "text:alert-title";
         }
         if (
           node.closest(
@@ -1558,7 +1578,7 @@ async function readRouteVisualSnapshot(
         }
         if (
           node.closest(
-            ".admin-role-section-description, .admin-ui-panel-description, .admin-ui-copy, .admin-ui-copy-xs, .admin-ui-soft-note, .admin-typography-muted-text, .admin-typography-edit-notice-row, .admin-org-description, .admin-org-card-description, .admin-org-card-text, .admin-org-panel-hint, .admin-org-placeholder-hint, .admin-org-detail-subtitle, .admin-org-request-summary",
+            ".mantine-InputWrapper-description, .admin-role-section-description, .admin-ui-panel-description, .admin-ui-copy, .admin-ui-copy-xs, .admin-ui-soft-note, .admin-typography-muted-text, .admin-typography-edit-notice-row, .admin-org-description, .admin-org-card-description, .admin-org-card-text, .admin-org-panel-hint, .admin-org-placeholder-hint, .admin-org-detail-subtitle, .admin-org-request-summary",
           )
         ) {
           return "text:description";
@@ -2705,8 +2725,13 @@ function assertInitialRouteSnapshot(
     ).toBeLessThanOrEqual(40);
   }
   if (snapshot.routeId === "workspaces") {
+    // Strip owner email addresses before guarding against raw workspace UUIDs.
+    const primaryTextWithoutEmails = snapshot.aboveFold.textSample.replace(
+      /\S+@\S+/g,
+      "",
+    );
     expect(
-      snapshot.aboveFold.textSample,
+      primaryTextWithoutEmails,
       "workspaces initial viewport must not expose full UUIDs as primary list content",
     ).not.toMatch(
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
@@ -2853,8 +2878,10 @@ async function readDetailSurfaceSnapshot(
         ? Array.from(document.querySelectorAll<HTMLElement>(scrollSelector))
         : [];
       const explicitScrollRoot =
-        explicitScrollCandidates.find((candidate) =>
-          Boolean(root && (candidate === root || root.contains(candidate))),
+        explicitScrollCandidates.find(
+          (candidate) =>
+            visible(candidate) &&
+            Boolean(root && (candidate === root || root.contains(candidate))),
         ) ??
         explicitScrollCandidates.find(visible) ??
         null;
@@ -2895,8 +2922,13 @@ async function readDetailSurfaceSnapshot(
         await nextFrame();
         await nextFrame();
       }
+      const rootRect = root?.getBoundingClientRect();
       const viewportRect = scrollRoot?.getBoundingClientRect();
       const lastFocusableRect = lastFocusable?.getBoundingClientRect();
+      const lastFocusableContainerRect =
+        lastFocusable && scrollRoot && scrollRoot.contains(lastFocusable)
+          ? viewportRect
+          : rootRect;
       const bottomReached =
         !scrollRoot ||
         !scrollable ||
@@ -2904,10 +2936,13 @@ async function readDetailSurfaceSnapshot(
           scrollRoot.scrollHeight - scrollRoot.clientHeight - 8;
       const lastFocusableVisible = Boolean(
         !lastFocusable ||
-        !viewportRect ||
+        !lastFocusableContainerRect ||
         (lastFocusableRect &&
-          lastFocusableRect.bottom <= viewportRect.bottom + 8 &&
-          lastFocusableRect.top >= viewportRect.top - 8),
+          lastFocusableRect.bottom <=
+            Math.min(lastFocusableContainerRect.bottom, window.innerHeight) +
+              8 &&
+          lastFocusableRect.top >=
+            Math.max(lastFocusableContainerRect.top, 0) - 8),
       );
       const bottomCandidate =
         (scrollRoot
@@ -3492,27 +3527,8 @@ test.describe("Admin UI facade live closeout sweep", () => {
       await openAdminRoute(page, templatesRoute!);
       await waitForAdminRouteAboveFoldContent(page, templatesRoute!);
 
-      const catalogList = page.getByTestId("templates-catalog-soft-list");
-      await expect(catalogList).toBeVisible();
-      await expect(
-        catalogList.getByText("Tagesplan", { exact: true }),
-      ).toBeVisible();
-      await expect(
-        catalogList.getByText("Plane den Tag, bevor der Tag dich plant.", {
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(catalogList.getByText("Time-Blocking-Tag")).toBeVisible();
-
-      const visibleCatalogText = await page.evaluate(() => {
-        const list = document.querySelector<HTMLElement>(
-          '[data-testid="templates-catalog-soft-list"]',
-        );
-        return (list?.innerText ?? "").trim().replace(/\s+/g, " ");
-      });
-      expect(visibleCatalogText).not.toMatch(
-        /\bBusiness Daily\b|Daily business planning|Schedule your day|time-management|scheduling|business/,
-      );
+      const catalogTable = page.getByTestId("templates-catalog-table");
+      await expect(catalogTable).toBeVisible();
 
       const snapshot = await readInitialRouteVisualSnapshot(
         page,
@@ -3526,6 +3542,56 @@ test.describe("Admin UI facade live closeout sweep", () => {
         "light",
         snapshot,
         "initial",
+      );
+
+      const pageTexts: string[] = [];
+      const pagination = page.locator(
+        '[data-myoxus-ui-role="settings-pagination"]',
+      );
+      for (let pageIndex = 0; pageIndex < 20; pageIndex += 1) {
+        await expect(catalogTable).toBeVisible();
+        const text = await page.evaluate(() => {
+          const table = document.querySelector<HTMLElement>(
+            '[data-testid="templates-catalog-table"]',
+          );
+          return (table?.innerText ?? "").trim().replace(/\s+/g, " ");
+        });
+        pageTexts.push(text);
+
+        if (
+          (await pagination.count()) === 0 ||
+          !(await pagination.isVisible())
+        ) {
+          break;
+        }
+        const nextButton = pagination.getByRole("button", {
+          name: "Next page",
+          exact: true,
+        });
+        if (
+          (await nextButton.count()) === 0 ||
+          (await nextButton.isDisabled())
+        ) {
+          break;
+        }
+        const nextPageNumber = String(pageIndex + 2);
+        await nextButton.click();
+        await expect(
+          pagination.getByRole("button", {
+            name: nextPageNumber,
+            exact: true,
+          }),
+        ).toHaveAttribute("data-active", "true", { timeout: 10_000 });
+      }
+
+      const visibleCatalogText = pageTexts.join(" ");
+      expect(visibleCatalogText).toContain("Tagesplan");
+      expect(visibleCatalogText).toContain(
+        "Plane den Tag, bevor der Tag dich plant.",
+      );
+      expect(visibleCatalogText).toContain("Time-Blocking-Tag");
+      expect(visibleCatalogText).not.toMatch(
+        /\bBusiness Daily\b|Daily business planning|Schedule your day|time-management|scheduling|business/,
       );
     } finally {
       await setAdminLocale(adminRequest, originalLocale);

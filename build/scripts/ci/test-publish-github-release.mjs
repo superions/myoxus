@@ -646,3 +646,205 @@ test("GHCR dispatch stages only missing OCI images in an ephemeral draft and cle
 
   await runScenario({ conclusion: "failure" });
 });
+
+test("selfhost copy admits paired agent plugin ZIPs and .sha256 sidecars with exact provenance and fails closed on drift", async (t) => {
+  const f = fixture(t);
+  const antigravityName = `myoxus-antigravity-plugin-${version}.zip`;
+  const codexName = `myoxus-codex-plugin-${version}.zip`;
+  const antigravityBytes = Buffer.from("deterministic antigravity zip bytes");
+  const codexBytes = Buffer.from("deterministic codex zip bytes");
+  const antigravitySha = digest(antigravityBytes);
+  const codexSha = digest(codexBytes);
+  const antigravitySidecar = Buffer.from(
+    `${antigravitySha}  ${antigravityName}\n`,
+  );
+  const codexSidecar = Buffer.from(`${codexSha}  ${codexName}\n`);
+
+  const setProvenance = (mutate) => {
+    const prov = {
+      schemaVersion: 1,
+      revision,
+      publicSource: {
+        repository,
+        commit,
+        tree: "3".repeat(40),
+      },
+      boundaries: [
+        { id: "server", status: "ready" },
+        { id: "frontends", status: "ready" },
+        {
+          id: "agent-plugins",
+          status: "ready",
+          producer: "build/scripts/release/package-agent-plugins.mjs",
+          revision,
+          version,
+          artifacts: [
+            {
+              target: "antigravity",
+              filename: antigravityName,
+              sha256: antigravitySha,
+              sidecar: `${antigravityName}.sha256`,
+              sidecarSha256: digest(antigravitySidecar),
+            },
+            {
+              target: "codex",
+              filename: codexName,
+              sha256: codexSha,
+              sidecar: `${codexName}.sha256`,
+              sidecarSha256: digest(codexSidecar),
+            },
+          ],
+        },
+      ],
+      summary: {
+        inReleaseBlocked: [],
+        inReleaseReady: ["server", "frontends", "agent-plugins"],
+      },
+    };
+    if (mutate) mutate(prov);
+    const bytes = Buffer.from(JSON.stringify(prov));
+    const entry = f.input.assets.find((a) => a.kind === "provenance");
+    f.bodies.set(entry.url, bytes);
+    entry.sha256 = digest(bytes);
+    entry.size = bytes.length;
+  };
+
+  setProvenance();
+  f.asset(antigravityName, "agent-plugin", antigravityBytes);
+  f.asset(
+    `${antigravityName}.sha256`,
+    "agent-plugin-checksum",
+    antigravitySidecar,
+  );
+  f.asset(codexName, "agent-plugin", codexBytes);
+  f.asset(`${codexName}.sha256`, "agent-plugin-checksum", codexSidecar);
+  f.save();
+
+  const prepared = await prepareRelease({
+    inputFile: f.inputFile,
+    outputDir: path.join(f.root, "prepared-plugins"),
+    fetchImpl: f.fetchImpl,
+  });
+  // 4 direct plugin assets + legal-provenance.tar.gz + GITHUB-SHA256SUMS
+  assert.equal(prepared.plan.assets.length, 6);
+  for (const name of [
+    antigravityName,
+    `${antigravityName}.sha256`,
+    codexName,
+    `${codexName}.sha256`,
+  ]) {
+    assert.ok(
+      prepared.plan.assets.some((a) => a.name === name),
+      `expected direct release asset ${name}`,
+    );
+  }
+  const sums = fs.readFileSync(
+    path.join(prepared.output, "assets", "GITHUB-SHA256SUMS"),
+    "utf8",
+  );
+  assert.ok(sums.includes(`${antigravitySha}  ${antigravityName}\n`));
+  assert.ok(sums.includes(`${codexSha}  ${codexName}\n`));
+  assert.match(prepared.plan.body, /\*\*AI agent plugins\*\*/);
+  assert.ok(prepared.plan.body.includes(antigravityName));
+  assert.ok(prepared.plan.body.includes(codexName));
+
+  f.state.expectedAssets = prepared.plan.assets.length;
+  const published = await publishPreparedRelease({
+    planFile: path.join(prepared.output, "github-release-plan.json"),
+    expectedSha256: prepared.sha256,
+    token,
+    fetchImpl: f.fetchImpl,
+    copyContainers: async () => {},
+  });
+  assert.equal(published.alreadyPublished, false);
+  assert.equal(f.state.assets.length, 6);
+
+  // Negative 1: sidecar content disagrees with paired ZIP SHA-256
+  const codexSidecarAsset = f.input.assets.find(
+    (a) => a.name === `${codexName}.sha256`,
+  );
+  const badSidecarBytes = Buffer.from(`${"0".repeat(64)}  ${codexName}\n`);
+  f.bodies.set(codexSidecarAsset.url, badSidecarBytes);
+  codexSidecarAsset.sha256 = digest(badSidecarBytes);
+  codexSidecarAsset.size = badSidecarBytes.length;
+  f.save();
+  await assert.rejects(
+    prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "bad-sidecar"),
+      fetchImpl: f.fetchImpl,
+    }),
+    /sidecar checksum does not match/i,
+  );
+  // Restore valid sidecar
+  f.bodies.set(codexSidecarAsset.url, codexSidecar);
+  codexSidecarAsset.sha256 = digest(codexSidecar);
+  codexSidecarAsset.size = codexSidecar.length;
+
+  // Negative 2: provenance omits or mismatches agent-plugins boundary
+  setProvenance((prov) => {
+    prov.boundaries = prov.boundaries.filter((b) => b.id !== "agent-plugins");
+  });
+  f.save();
+  await assert.rejects(
+    prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "missing-plugin-boundary"),
+      fetchImpl: f.fetchImpl,
+    }),
+    /agent-plugins provenance boundary/i,
+  );
+  setProvenance((prov) => {
+    prov.boundaries.find((b) => b.id === "agent-plugins").artifacts[0].sha256 =
+      "f".repeat(64);
+  });
+  f.save();
+  await assert.rejects(
+    prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "wrong-plugin-provenance-sha"),
+      fetchImpl: f.fetchImpl,
+    }),
+    /provenance checksum differs/i,
+  );
+  setProvenance();
+
+  // Negative 3: incomplete pair (missing one sidecar)
+  const removed = f.input.assets.pop();
+  f.save();
+  await assert.rejects(
+    prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "incomplete-plugins"),
+      fetchImpl: f.fetchImpl,
+    }),
+    /Incomplete agent plugin asset set/,
+  );
+  f.input.assets.push(removed);
+
+  // Negative 4: wrong version in plugin filename
+  const agAsset = f.input.assets.find((a) => a.name === antigravityName);
+  agAsset.name = "myoxus-antigravity-plugin-9.9.9.zip";
+  f.save();
+  await assert.rejects(
+    prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "wrong-plugin-version"),
+      fetchImpl: f.fetchImpl,
+    }),
+    /release version allowlist/,
+  );
+  agAsset.name = antigravityName;
+
+  // Negative 5: arbitrary desktop/foreign .zip under selfhost scope is blocked
+  f.asset(`myoxus-${version}-stable-macos-arm64.zip`, "notice", "foreign zip");
+  f.save();
+  await assert.rejects(
+    prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "foreign-zip"),
+      fetchImpl: f.fetchImpl,
+    }),
+    /must not contain desktop/,
+  );
+});

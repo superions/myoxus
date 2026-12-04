@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { AIToolsConfig } from "@myoxus/core/modules/ai-button";
+import type { I18nFuncs } from "@myoxus/i18n";
 import type {
   ContextWorkspaceEmbeddingStatus,
   getCopilotHistoriesQuery,
@@ -234,11 +235,18 @@ export type CopilotActionScope = "canvas" | "note" | "image" | "selection";
 export type CopilotOutputMode =
   "stream-text" | "mindmap" | "slides" | "html" | "replace" | "insert";
 
+export type CopilotI18nKey = keyof I18nFuncs;
+
+export type CopilotActionGroup =
+  "review" | "edit" | "draft" | "generate" | "others";
+
 export interface CopilotActionSpec {
   readonly id: string;
-  readonly group: "review" | "edit" | "draft" | "generate" | "others";
+  readonly group: CopilotActionGroup;
   readonly scopes: readonly CopilotActionScope[];
+  /** English fallback label; UI surfaces localize through `labelKey`. */
   readonly label: string;
+  readonly labelKey: CopilotI18nKey;
   readonly testId: string;
   readonly icon: MyoxusIconExportName;
   readonly actionKey: keyof VirgultumPresets.AIActions;
@@ -249,6 +257,7 @@ export interface CopilotActionSpec {
   readonly subChoices?: readonly {
     readonly key: string;
     readonly label: string;
+    readonly labelKey: CopilotI18nKey;
     readonly testId?: string;
     readonly paramKey: "lang" | "tone";
   }[];

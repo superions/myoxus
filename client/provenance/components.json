@@ -40,8 +40,8 @@
         "client/apps/electron",
         "client/apps/electron-renderer"
       ],
-      "pathCount": 5068,
-      "pathSha256": "397c9ca044fff45f1eb9846b3e38d416a8a1202b94df48079929d4093fb86f9b"
+      "pathCount": 5071,
+      "pathSha256": "366eeca50b5ab129b92ddff71d17de111b8d01817aa12e0d74f56c3ff29b3f7f"
     },
     "bundledAssets": {
       "extensions": [
@@ -111,7 +111,9 @@
   "components": [
     {
       "id": "client-web-forkline",
-      "paths": ["client/web/**"],
+      "paths": [
+        "client/web/**"
+      ],
       "origin": "F1/F2/M0",
       "licenseExpression": "MIT AND AGPL-3.0-or-later",
       "copyrightNotices": [
@@ -130,13 +132,17 @@
     },
     {
       "id": "client-admin-forkline",
-      "paths": ["client/admin/**"],
+      "paths": [
+        "client/admin/**"
+      ],
       "origin": "M0",
       "licenseExpression": "AGPL-3.0-or-later",
       "copyrightNotices": [
         "2026-present Daniel Scharf and Myoxus contributors"
       ],
-      "noticePaths": ["client/REUSE.toml"],
+      "noticePaths": [
+        "client/REUSE.toml"
+      ],
       "rationale": "The Admin frontend is independently implemented Myoxus source; path-exact REUSE evidence contains no retained AFFiNE expression."
     },
     {
@@ -373,29 +379,39 @@
     },
     {
       "id": "client-libs-crypto",
-      "paths": ["client/libs/crypto/**"],
+      "paths": [
+        "client/libs/crypto/**"
+      ],
       "origin": "M0",
       "licenseExpression": "AGPL-3.0-or-later",
       "copyrightNotices": [
         "2026-present Daniel Scharf and Myoxus contributors"
       ],
-      "noticePaths": ["client/REUSE.toml"],
+      "noticePaths": [
+        "client/REUSE.toml"
+      ],
       "rationale": "Myoxus clean-room Rust and N-API implementation."
     },
     {
       "id": "client-libs-doc-indexer",
-      "paths": ["client/libs/doc-indexer/**"],
+      "paths": [
+        "client/libs/doc-indexer/**"
+      ],
       "origin": "M0/C0",
       "licenseExpression": "AGPL-3.0-or-later",
       "copyrightNotices": [
         "2026-present Daniel Scharf and Myoxus contributors"
       ],
-      "noticePaths": ["client/REUSE.toml"],
+      "noticePaths": [
+        "client/REUSE.toml"
+      ],
       "rationale": "Myoxus clean-room parser; persisted affine-prefixed identifiers are compatibility markers and do not create upstream copyright."
     },
     {
       "id": "client-libs-local-store",
-      "paths": ["client/libs/local-store/**"],
+      "paths": [
+        "client/libs/local-store/**"
+      ],
       "origin": "F1/F2/M0",
       "licenseExpression": "MIT AND AGPL-3.0-or-later",
       "copyrightNotices": [
@@ -414,7 +430,9 @@
     },
     {
       "id": "client-libs-media-capture-inner",
-      "paths": ["client/libs/media-capture/media_capture/**"],
+      "paths": [
+        "client/libs/media-capture/media_capture/**"
+      ],
       "origin": "F1/F2/M0",
       "licenseExpression": "MIT AND AGPL-3.0-or-later",
       "copyrightNotices": [
@@ -455,13 +473,18 @@
     },
     {
       "id": "client-libs-icons-facade",
-      "paths": ["client/libs/icons/**"],
+      "paths": [
+        "client/libs/icons/**"
+      ],
       "origin": "M0",
       "licenseExpression": "AGPL-3.0-or-later",
       "copyrightNotices": [
         "2026-present Daniel Scharf and Myoxus contributors"
       ],
-      "noticePaths": ["client/REUSE.toml", "client/libs/icons/PROVENANCE.md"],
+      "noticePaths": [
+        "client/REUSE.toml",
+        "client/libs/icons/PROVENANCE.md"
+      ],
       "rationale": "Myoxus facade and native assets. Tabler geometry is owned and attributed in the separate Virgultum icon source, not falsely assigned to this facade."
     },
     {
@@ -483,18 +506,25 @@
         ],
         "deterministic": true
       },
-      "noticePaths": ["client/REUSE.toml", "client/libs/icons/PROVENANCE.md"],
+      "noticePaths": [
+        "client/REUSE.toml",
+        "client/libs/icons/PROVENANCE.md"
+      ],
       "rationale": "Deterministic indices generated from the checked-in Myoxus-owned SVG asset set."
     },
     {
       "id": "client-branding-runtime",
-      "paths": ["client/branding/**"],
+      "paths": [
+        "client/branding/**"
+      ],
       "origin": "M0",
       "licenseExpression": "AGPL-3.0-or-later",
       "copyrightNotices": [
         "2026-present Daniel Scharf and Myoxus contributors"
       ],
-      "noticePaths": ["client/REUSE.toml"],
+      "noticePaths": [
+        "client/REUSE.toml"
+      ],
       "rationale": "Myoxus runtime branding, generated fallbacks and their focused tests."
     },
     {
@@ -994,7 +1024,9 @@
     },
     {
       "id": "client-bpmn-third-party-notices",
-      "paths": ["client/libs/bpmn-editor/THIRD-PARTY-NOTICES"],
+      "paths": [
+        "client/libs/bpmn-editor/THIRD-PARTY-NOTICES"
+      ],
       "origin": "T1",
       "licenseExpression": "LicenseRef-OMG-BPMN AND W3C-20150513",
       "copyrightNotices": [
@@ -2326,7 +2358,9 @@
     },
     {
       "id": "client-electron-appstream",
-      "paths": ["client/apps/electron/resources/templates/linux.metainfo.xml"],
+      "paths": [
+        "client/apps/electron/resources/templates/linux.metainfo.xml"
+      ],
       "origin": "F1",
       "licenseExpression": "CC0-1.0",
       "copyrightNotices": [

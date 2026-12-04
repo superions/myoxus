@@ -12,6 +12,7 @@ import {
 import { BlockSelection, type EditorHost } from "@virgultum/editor/std";
 
 import { continueInChat, reviewCodeActions } from "../../_common/code-actions";
+import { chatI18n } from "../../components/chat-i18n";
 import type { AIItemGroupConfig } from "../../conversation/types";
 import { executeCopilotAction } from "../../engine/action-runner";
 import { extractSelectedContent } from "../../engine/editor-context";
@@ -28,6 +29,7 @@ const CODE_SPECS: Record<
     group: "review",
     scopes: ["selection"],
     label: "Explain this code",
+    labelKey: "com.myoxus.ai.action.explain-code",
     testId: "action-explain-code",
     icon: "ExplainIcon",
     actionKey: "explainCode",
@@ -39,6 +41,7 @@ const CODE_SPECS: Record<
     group: "review",
     scopes: ["selection"],
     label: "Check code error",
+    labelKey: "com.myoxus.ai.action.check-code-error",
     testId: "action-check-code-error",
     icon: "ExplainIcon",
     actionKey: "checkCodeErrors",
@@ -47,13 +50,19 @@ const CODE_SPECS: Record<
   },
 };
 
+const CODE_ACTION_LABEL_KEYS = {
+  explainCode: "com.myoxus.ai.action.explain-code",
+  checkCodeErrors: "com.myoxus.ai.action.check-code-error",
+} as const;
+
 export function buildAICodeItemGroups(): AIItemGroupConfig[] {
+  const t = chatI18n();
   return [
     {
-      name: "review with ai",
+      name: t["com.myoxus.ai.action-group.review-code"](),
       testId: "ai-code-review-group",
       items: reviewCodeActions.map((item) => ({
-        name: item.name,
+        name: t[CODE_ACTION_LABEL_KEYS[item.command]](),
         testId: item.testId,
         iconName: item.iconName,
         handler: (host: EditorHost) => {
@@ -62,11 +71,11 @@ export function buildAICodeItemGroups(): AIItemGroupConfig[] {
       })),
     },
     {
-      name: "others",
+      name: t["com.myoxus.ai.action-group.chat"](),
       testId: "ai-code-others-group",
       items: [
         {
-          name: continueInChat.name,
+          name: t["com.myoxus.ai.action.continue-in-chat"](),
           testId: continueInChat.testId,
           iconName: continueInChat.iconName,
           handler: (host: EditorHost) => {

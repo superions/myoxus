@@ -37,6 +37,31 @@ const wrapperPattern = /\b(?:FlexWrapper|StackWrapper)\b/g;
 const visualFormattingPattern =
   /\b(?:style=\{\{|className=|padding=|gap=|width=|height=|minWidth=|maxWidth=|radius=|shadow=|fz=|fw=|lh=)/g;
 const hardPixelPattern = /\b\d+px\b/g;
+// Forbid CSS `transform: ... scale(...)` hacks in product/Facade UI chrome
+// (e.g. shrinking raw SVGs inside IconButton/MenuTrigger). Only explicit
+// canvas/image zoom renderers may use CSS scale transforms.
+const cssTransformScalePattern =
+  /\btransform\s*:\s*[^;\n}]*\bscale(?:X|Y|3d)?\(/g;
+const allowedCssTransformScaleFiles = new Set([
+  "client/libs/core/src/editor/ai/blocks/ai-chat-block/ai-chat-edgeless-block.ts",
+  "client/libs/core/src/editor/view-extensions/code-block-preview/preview.tsx",
+  "client/libs/core/src/modules/peek-view/view/image-preview/lightbox.tsx",
+]);
+// `artworkBounds` in EditorCanvasTool is reserved exclusively for full
+// illustrated senior dock cards (Note, Pen, Eraser, Shape). All icon and menu
+// dock triggers must use canonical `@myoxus/icons` names at `DOCK_PRIMARY_TOOL_SIZE`.
+const artworkBoundsPattern = /\bartworkBounds\b/g;
+const artworkBoundsScanRoots = [
+  "client/libs/core/src",
+  "client/web/workspaces/web/src",
+  "client/admin/workspaces/admin/src",
+  "virgultum",
+];
+const allowedArtworkBoundsFiles = new Set([
+  "client/libs/core/src/editor/view-extensions/editor-view/editor-chrome/canvas-dock-tools.tsx",
+  "client/libs/core/src/editor/view-extensions/editor-view/editor-chrome/canvas-toolbar.tsx",
+  "virgultum/core/src/services/editor-chrome-host.ts",
+]);
 
 // Post-REF-B12 monotonic ratchet ceilings across Web, Admin, Core, and ui-facade.
 // Retired legacy sidebar/property stylesheets stay pinned to 0 so they cannot return.
@@ -217,6 +242,41 @@ function collect() {
         actual,
         max,
         overBy: actual - max,
+      });
+    }
+  }
+
+  for (const file of [...sourceFiles, ...facadeCss.map((r) => r.file)]) {
+    if (allowedCssTransformScaleFiles.has(file)) continue;
+    const matches = countMatches(read(file), cssTransformScalePattern);
+    if (matches > 0) {
+      findings.push({
+        rule: "forbidden-ui-css-scale",
+        file,
+        metric: "cssTransformScale",
+        actual: matches,
+        max: 0,
+        overBy: matches,
+      });
+    }
+  }
+
+  const artworkBoundsFiles = artworkBoundsScanRoots
+    .flatMap(walk)
+    .filter((file, index, files) => files.indexOf(file) === index)
+    .filter((file) => tsxPattern.test(file))
+    .filter((file) => !isTestFile(file));
+  for (const file of artworkBoundsFiles) {
+    if (allowedArtworkBoundsFiles.has(file)) continue;
+    const matches = countMatches(read(file), artworkBoundsPattern);
+    if (matches > 0) {
+      findings.push({
+        rule: "canvas-dock-artwork-bounds",
+        file,
+        metric: "artworkBounds",
+        actual: matches,
+        max: 0,
+        overBy: matches,
       });
     }
   }

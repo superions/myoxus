@@ -6,10 +6,12 @@ import { describe, expect, test } from "vitest";
 
 import type { CatalogEntryViewModel } from "./format-adapters";
 import {
+  templateCatalogCardCode,
   templateDisplayDescription,
   templateDisplayLabel,
   templateDisplayTags,
   templateDisplayTitle,
+  translateTemplateCategory,
 } from "./localized-builtins";
 
 function i18nWith(values: Record<string, string>) {
@@ -64,18 +66,45 @@ describe("localized builtin template display", () => {
     );
   });
 
-  test("does not translate imported bundle metadata", () => {
+  test("uses locale resources for shipped native-bundle templates", () => {
+    const i18n = i18nWith({
+      "com.myoxus.journal.template.title.business-daily": "Tagesplan",
+      "com.myoxus.journal.template.subtitle.business-daily":
+        "Plane den Tag, bevor der Tag dich plant.",
+      "admin.templates.tag.daily": "Täglich",
+      "admin.templates.tag.planning": "Planung",
+      "admin.templates.tag.business": "Geschäft",
+    });
+    const shippedBundle = entry({
+      source: TemplateSourceType.Bundle,
+    });
+
+    expect(templateCatalogCardCode(shippedBundle)).toBeNull();
+    expect(templateDisplayTitle(i18n, shippedBundle)).toBe("Tagesplan");
+    expect(templateDisplayDescription(i18n, shippedBundle)).toBe(
+      "Plane den Tag, bevor der Tag dich plant.",
+    );
+    expect(templateDisplayTags(i18n, shippedBundle)).toEqual([
+      "Täglich",
+      "Planung",
+      "Geschäft",
+    ]);
+  });
+
+  test("does not translate custom imported bundle metadata", () => {
     const i18n = i18nWith({
       "com.myoxus.journal.template.title.business-daily": "Tagesplan",
       "admin.templates.tag.daily": "Täglich",
     });
     const bundle = entry({
+      slug: "custom-team-brief",
       source: TemplateSourceType.Bundle,
-      title: "Business Daily",
+      title: "Team Brief",
       description: "Imported bundle copy",
     });
 
-    expect(templateDisplayTitle(i18n, bundle)).toBe("Business Daily");
+    expect(templateCatalogCardCode(bundle)).toBe("custom-team-brief");
+    expect(templateDisplayTitle(i18n, bundle)).toBe("Team Brief");
     expect(templateDisplayDescription(i18n, bundle)).toBe(
       "Imported bundle copy",
     );
@@ -84,5 +113,21 @@ describe("localized builtin template display", () => {
       "planning",
       "business",
     ]);
+  });
+
+  test("translates shipped catalog categories and falls back to raw slug for unknown ones", () => {
+    const i18n = i18nWith({
+      "admin.templates.category.business": "Geschäft",
+      "admin.templates.category.database-row-template":
+        "Datenbankzeilen-Vorlage",
+    });
+
+    expect(translateTemplateCategory(i18n, "business")).toBe("Geschäft");
+    expect(translateTemplateCategory(i18n, "database-row-template")).toBe(
+      "Datenbankzeilen-Vorlage",
+    );
+    expect(translateTemplateCategory(i18n, "custom-unknown")).toBe(
+      "custom-unknown",
+    );
   });
 });

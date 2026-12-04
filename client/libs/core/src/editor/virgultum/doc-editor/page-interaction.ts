@@ -492,6 +492,179 @@ export class PageInteraction {
         if (!signal.aborted) console.error(error);
       });
   }
+  /**
+   * Aligns `this.current` to a right-clicked body block when there is no
+   * non-collapsed text range, preserving any active text selection.
+   */
+  ensureContextBlock(blockId: string | null) {
+    const range = this.current && resolveBookmark(this.page, this.current);
+    const hasExpandedRange = Boolean(
+      range &&
+      (range.anchor.id !== range.focus.id ||
+        range.anchor.offset !== range.focus.offset),
+    );
+    if (hasExpandedRange || !blockId) return;
+    const line = this.lines().find(
+      (entry) => entry.model.id === blockId && entry.kind !== "title",
+    );
+    if (!line) return;
+    const point = { id: line.model.id, offset: 0 };
+    this.current =
+      bookmark(this.lines(), { anchor: point, focus: point }) ?? undefined;
+  }
+  selectAllBody(): boolean {
+    const bodyLines = this.lines().filter((line) => line.kind !== "title");
+    if (!bodyLines.length) return false;
+    const first = bodyLines[0];
+    const last = bodyLines.at(-1)!;
+    const range: PageRange = {
+      anchor: { id: first.model.id, offset: 0 },
+      focus: { id: last.model.id, offset: last.text.length },
+    };
+    this.current = bookmark(this.lines(), range) ?? undefined;
+    restorePageRange(this.root, range);
+    return true;
+  }
+  async copyContext(fallbackBlockId?: string | null): Promise<boolean> {
+    const text = this.selectedText();
+    if (text) {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+      return false;
+    }
+    const ids = this.selectedBlocks();
+    const targetIds = ids.length
+      ? ids
+      : fallbackBlockId
+        ? [fallbackBlockId]
+        : [];
+    const models = targetIds
+      .map((id) => this.page.getModelById(id))
+      .filter((m): m is BlockModel => !!m && m.flavour !== "myoxus:page");
+    if (!models.length) return false;
+    const { copyPageBlocks } = await import("./page-block-copy");
+    await copyPageBlocks(models, this.framework, this.stop.signal);
+    return true;
+  }
+  async cutContext(fallbackBlockId?: string | null): Promise<boolean> {
+    if (!this.canWrite()) return false;
+    const range = this.current && resolveBookmark(this.page, this.current);
+    const hasExpandedRange = Boolean(
+      range &&
+      (range.anchor.id !== range.focus.id ||
+        range.anchor.offset !== range.focus.offset),
+    );
+    const copied = await this.copyContext(fallbackBlockId);
+    if (!copied) return false;
+    if (hasExpandedRange && range) {
+      return this.write(range, "");
+    }
+    if (fallbackBlockId) {
+      return this.deleteBlockOrSelection(fallbackBlockId);
+    }
+    return false;
+  }
+  pastePlainText(text: string, fallbackBlockId?: string | null): boolean {
+    if (!this.canWrite() || !text) return false;
+    const lines = this.lines();
+    let range =
+      readPageRange(this.root) ??
+      (this.current ? resolveBookmark(this.page, this.current) : undefined);
+    const hasExpandedRange = Boolean(
+      range &&
+      (range.anchor.id !== range.focus.id ||
+        range.anchor.offset !== range.focus.offset),
+    );
+    if (
+      !hasExpandedRange &&
+      fallbackBlockId &&
+      range?.focus.id !== fallbackBlockId
+    ) {
+      const line = lines.find(
+        (entry) => entry.model.id === fallbackBlockId && entry.kind !== "title",
+      );
+      if (line) {
+        const point = { id: line.model.id, offset: line.text.length };
+        range = { anchor: point, focus: point };
+      }
+    }
+    if (!range) {
+      const lastBody = lines.filter((l) => l.kind !== "title").at(-1);
+      if (!lastBody) return false;
+      const point = { id: lastBody.model.id, offset: lastBody.text.length };
+      range = { anchor: point, focus: point };
+    }
+    if (this.write(range, text)) return true;
+    const focusLine = lines.find((line) => line.model.id === range.focus.id);
+    if (!focusLine || this.page.hasFixedText(focusLine.model)) return false;
+    const singleLine = text.replace(/\r?\n/g, " ");
+    const from = Math.min(range.anchor.offset, range.focus.offset);
+    const to =
+      range.anchor.id === range.focus.id
+        ? Math.max(range.anchor.offset, range.focus.offset)
+        : from;
+    this.page.captureSync();
+    this.page.transact(() => {
+      if (to > from) focusLine.text.delete(from, to - from);
+      focusLine.text.insert(from, singleLine, this.marks);
+    });
+    this.page.captureSync();
+    this.after = {
+      anchor: { id: focusLine.model.id, offset: from + singleLine.length },
+      focus: { id: focusLine.model.id, offset: from + singleLine.length },
+    };
+    this.refresh();
+    return true;
+  }
+  duplicateBlockOrSelection(fallbackBlockId?: string | null): boolean {
+    if (!this.canWrite()) return false;
+    if (this.selectedBlocks().length > 0) {
+      return this.duplicateSelectedBlocks();
+    }
+    if (!fallbackBlockId) return false;
+    const model = this.page.getModelById(fallbackBlockId);
+    if (!model || model.flavour === "myoxus:page") return false;
+    const createdId = duplicatePageBlock(model);
+    if (createdId) {
+      this.refresh();
+      if (this.page.getModelById(createdId)?.text) {
+        this.focusPoint(createdId, 0);
+      }
+    }
+    return Boolean(createdId);
+  }
+  deleteBlockOrSelection(fallbackBlockId?: string | null): boolean {
+    if (!this.canWrite()) return false;
+    const range = this.current && resolveBookmark(this.page, this.current);
+    const hasExpandedRange = Boolean(
+      range &&
+      (range.anchor.id !== range.focus.id ||
+        range.anchor.offset !== range.focus.offset),
+    );
+    if (hasExpandedRange) {
+      return this.deleteSelectedBlocks();
+    }
+    if (!fallbackBlockId) return false;
+    const model = this.page.getModelById(fallbackBlockId);
+    if (
+      !model ||
+      model.flavour === "myoxus:page" ||
+      this.page.hasFixedText(model)
+    ) {
+      return false;
+    }
+    this.page.captureSync();
+    this.page.transact(() => {
+      if (this.page.getModelById(model.id) === model) {
+        this.page.deleteBlock(model);
+      }
+    });
+    this.page.captureSync();
+    this.refresh();
+    return true;
+  }
   private selectedDivider() {
     const el = this.root.ownerDocument.activeElement;
     const id =

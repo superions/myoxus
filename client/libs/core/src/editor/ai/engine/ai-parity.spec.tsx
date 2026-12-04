@@ -3,16 +3,22 @@
 /** @vitest-environment happy-dom */
 
 import { ContextEmbedStatus } from "@myoxus/graphql";
-import type { I18nInstance } from "@myoxus/i18n";
+import { type I18nInstance, SUPPORTED_LANGUAGES } from "@myoxus/i18n";
 import { signal } from "@preact/signals-core";
 import type { EditorHost } from "@virgultum/editor/std";
 import { TextSelection } from "@virgultum/editor/std";
+import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
 import { isValidElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { ConversationSessionStore } from "../conversation/conversation-store";
 import type { DocDisplayConfig } from "../conversation/types";
-import { COPILOT_ACTION_CATALOG } from "./action-catalog";
+import { CopilotTool } from "../tool/copilot-tool";
+import { filterAIItemGroup } from "../widgets/ai-panel/utils";
+import {
+  buildActionGroupsForScope,
+  COPILOT_ACTION_CATALOG,
+} from "./action-catalog";
 import { extractStreamDeltaText } from "./action-runner";
 import {
   ADD_TO_EDGELESS_AS_NOTE,
@@ -622,5 +628,196 @@ describe("FIX-B6 AI parity contracts", () => {
     expect(receivedFirst).toEqual(["Follow up on answer"]);
     expect(receivedSecond).toEqual([]);
     expect(AIProvider.slots.requestOpenWithChat.value).toBeNull();
+  });
+
+  test("buildActionGroupsForScope localizes all groups, actions, tones and languages in German", async () => {
+    const deResModule =
+      typeof SUPPORTED_LANGUAGES.de.resource === "function"
+        ? (await SUPPORTED_LANGUAGES.de.resource()).default
+        : SUPPORTED_LANGUAGES.de.resource;
+    const deI18n = new Proxy(
+      {},
+      {
+        get: (_target, prop) => () =>
+          (deResModule as Record<string, string>)[String(prop)] ?? String(prop),
+      },
+    ) as unknown as I18nInstance;
+
+    const canvasGroups = buildActionGroupsForScope("canvas", null, deI18n);
+    expect(canvasGroups.map((g) => g.name)).toEqual([
+      "Prüfen & erklären",
+      "Text bearbeiten",
+      "Erstellen",
+      "Chat",
+    ]);
+
+    const editGroup = canvasGroups.find((g) => g.testId === "ai-group-edit")!;
+    const editTextItem = editGroup.items.find(
+      (i) => i.testId === "action-edit-text",
+    );
+    expect(editTextItem?.name).toBe("Überarbeiten & korrigieren");
+    expect(editTextItem?.subItem?.map((s) => s.type)).toEqual([
+      "Formulierung verbessern",
+      "Grammatik korrigieren",
+      "Rechtschreibung korrigieren",
+      "Ausführlicher formulieren",
+      "Kürzen",
+    ]);
+
+    const translateItem = editGroup.items.find(
+      (i) => i.testId === "action-translate",
+    )!;
+    expect(translateItem.name).toBe("Übersetzen in");
+    expect(translateItem.subItem?.map((s) => s.type)).toContain("Deutsch");
+    expect(translateItem.subItem?.map((s) => s.type)).toContain("Französisch");
+    expect(translateItem.subItem?.map((s) => s.type)).not.toContain("German");
+
+    const toneItem = editGroup.items.find(
+      (i) => i.testId === "action-change-tone",
+    )!;
+    expect(toneItem.name).toBe("Tonfall ändern");
+    expect(toneItem.subItem?.map((s) => s.type)).toEqual([
+      "Professionell",
+      "Locker",
+      "Freundlich",
+      "Kritisch",
+      "Humorvoll",
+    ]);
+
+    const chatGroup = canvasGroups.find((g) => g.testId === "ai-group-chat")!;
+    expect(chatGroup.items[0]?.name).toBe("KI im Chat fragen");
+  });
+
+  test("Canvas AI scope excludes Page-only drafting actions and filters by active Canvas selection", () => {
+    const canvasGroups = buildActionGroupsForScope("canvas");
+    const allCanvasTestIds = canvasGroups.flatMap((g) =>
+      g.items.flatMap((i) => [
+        i.testId,
+        ...(i.subItem?.map((s) => s.testId ?? "") ?? []),
+      ]),
+    );
+
+    // Page-only drafting items must never appear in Canvas scope.
+    for (const pageOnly of [
+      "action-write-poem",
+      "action-write-twitter-post",
+      "action-write-blog-post",
+      "action-write-article",
+      "action-continue-writing",
+      "action-write-outline",
+      "action-create-headings",
+      "action-brainstorm",
+    ]) {
+      expect(allCanvasTestIds).not.toContain(pageOnly);
+    }
+
+    const makeCanvasHost = (selectedElements: unknown[]) => {
+      const edgelessRoot = document.createElement("myoxus-edgeless-root");
+      const hostEl = document.createElement("div");
+      hostEl.append(edgelessRoot);
+      return Object.assign(hostEl, {
+        command: { chain: () => ({}) },
+        selection: { filter: () => [] },
+        store: { getModelById: () => null },
+        std: {
+          getOptional: (id: unknown) =>
+            id === GfxControllerIdentifier
+              ? {
+                  selection: { selectedElements },
+                  getElementsByBound: () => [],
+                }
+              : null,
+        },
+      }) as unknown as EditorHost;
+    };
+
+    // 1. Empty Canvas drag shows only canvas-native generation + chat (3 items).
+    const emptyIds = filterAIItemGroup(
+      makeCanvasHost([]),
+      canvasGroups,
+    ).flatMap((g) => g.items.map((i) => i.testId));
+    expect(emptyIds).toEqual([
+      "action-brainstorm-mindmap",
+      "action-create-slides",
+      "action-continue-in-chat",
+    ]);
+
+    // 2. Selected Note reveals review + compact text edit + make-it-real, hides image/mindmap-expand.
+    const noteIds = filterAIItemGroup(
+      makeCanvasHost([{ flavour: "myoxus:note" }]),
+      canvasGroups,
+    ).flatMap((g) => g.items.map((i) => i.testId));
+    expect(noteIds).toContain("action-summary");
+    expect(noteIds).toContain("action-edit-text");
+    expect(noteIds).toContain("action-translate");
+    expect(noteIds).toContain("action-make-it-real");
+    expect(noteIds).not.toContain("action-explain-image");
+    expect(noteIds).not.toContain("action-expand-mindmap");
+
+    // 3. Selected Image reveals image actions and hides text-edit actions.
+    const imageIds = filterAIItemGroup(
+      makeCanvasHost([{ flavour: "myoxus:image" }]),
+      canvasGroups,
+    ).flatMap((g) => g.items.map((i) => i.testId));
+    expect(imageIds).toContain("action-explain-image");
+    expect(imageIds).toContain("action-generate-caption");
+    expect(imageIds).not.toContain("action-edit-text");
+    expect(imageIds).not.toContain("action-summary");
+  });
+
+  test("CopilotTool restores previous tool on abort and ignores right-click while editing", () => {
+    const panToolCtor = { toolName: "pan" };
+    const setTool = vi.fn();
+    let editing = false;
+    const hooks: Record<string, (evt: { raw: PointerEvent }) => unknown> = {};
+
+    const gfx = {
+      selection: {
+        get editing() {
+          return editing;
+        },
+        selectedElements: [],
+      },
+      std: {
+        store: { readonly: false },
+        getOptional: () => null,
+      },
+      viewport: { locked: false },
+      tool: {
+        currentToolOption$: {
+          peek: () => ({ toolType: panToolCtor, options: { panning: false } }),
+        },
+        setTool,
+      },
+    };
+
+    const tool = new CopilotTool(gfx as any);
+    (tool as any).eventTarget = {
+      addHook: (name: string, fn: (evt: { raw: PointerEvent }) => unknown) => {
+        hooks[name] = fn;
+      },
+    };
+    tool.mounted();
+
+    // While editing a note, secondary pointerDown must not hijack into CopilotTool.
+    editing = true;
+    expect(
+      hooks.pointerDown?.({
+        raw: new PointerEvent("pointerdown", { button: 2 }),
+      }),
+    ).toBeUndefined();
+    expect(setTool).not.toHaveBeenCalled();
+
+    // Outside editing, plain right-click activates CopilotTool and restores PanTool on abort.
+    editing = false;
+    expect(
+      hooks.pointerDown?.({
+        raw: new PointerEvent("pointerdown", { button: 2 }),
+      }),
+    ).toBe(false);
+    expect(setTool).toHaveBeenNthCalledWith(1, CopilotTool);
+
+    document.dispatchEvent(new PointerEvent("pointerup", { button: 2 }));
+    expect(setTool).toHaveBeenNthCalledWith(2, panToolCtor, { panning: false });
   });
 });

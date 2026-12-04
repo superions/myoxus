@@ -73,18 +73,30 @@ function isBuiltin(entry: { source?: unknown }) {
   return String(entry.source) === TemplateSourceType.Builtin;
 }
 
+/** Shipped Myoxus templates keep localized metadata after moving to native bundles. */
+function isLocalizedShippedTemplate(entry: {
+  source?: unknown;
+  slug?: string;
+}) {
+  return (
+    isBuiltin(entry) ||
+    (typeof entry.slug === "string" &&
+      Object.hasOwn(BUILTIN_METADATA_KEYS, entry.slug))
+  );
+}
+
 export function templateCatalogCardCode(entry: {
   source?: unknown;
   slug: string;
 }) {
-  return isBuiltin(entry) ? null : entry.slug;
+  return isLocalizedShippedTemplate(entry) ? null : entry.slug;
 }
 
 export function templateDisplayTitle(
   i18n: I18nLike,
   entry: { source?: unknown; slug: string; title: string },
 ) {
-  if (!isBuiltin(entry)) return entry.title;
+  if (!isLocalizedShippedTemplate(entry)) return entry.title;
   return (
     translateOrFallback(
       i18n,
@@ -98,7 +110,7 @@ export function templateDisplayDescription(
   i18n: I18nLike,
   entry: { source?: unknown; slug: string; description?: string | null },
 ) {
-  if (!isBuiltin(entry)) return entry.description ?? null;
+  if (!isLocalizedShippedTemplate(entry)) return entry.description ?? null;
   return translateOrFallback(
     i18n,
     BUILTIN_METADATA_KEYS[entry.slug]?.description,
@@ -108,9 +120,9 @@ export function templateDisplayDescription(
 
 export function templateDisplayTags(
   i18n: I18nLike,
-  entry: { source?: unknown; tags: string[] },
+  entry: { source?: unknown; slug?: string; tags: string[] },
 ) {
-  if (!isBuiltin(entry)) return entry.tags;
+  if (!isLocalizedShippedTemplate(entry)) return entry.tags;
   return entry.tags.map((tag) => {
     const key = `admin.templates.tag.${tag}`;
     const translated = i18n.t(key);

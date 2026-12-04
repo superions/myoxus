@@ -312,9 +312,11 @@ function selfTest() {
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : "";
 if (invokedPath === fileURLToPath(import.meta.url)) {
   if (process.argv.includes("--self-test")) selfTest();
+  const rootFlagIndex = process.argv.indexOf("--root");
   const root = path.resolve(
-    process.argv[process.argv.indexOf("--root") + 1] ??
-      fileURLToPath(new URL("../../..", import.meta.url)),
+    rootFlagIndex >= 0 && process.argv[rootFlagIndex + 1]
+      ? process.argv[rootFlagIndex + 1]
+      : fileURLToPath(new URL("../../..", import.meta.url)),
   );
   const findings = verifyPublicUrlOwnership(root);
   if (findings.length > 0) {

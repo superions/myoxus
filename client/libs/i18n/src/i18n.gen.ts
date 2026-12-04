@@ -7515,6 +7515,12 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.catalog.toast.toggle-failed"](options: { readonly ["action"]: string; }): string;
   /** Building blocks */
   ["admin.templates.category.building-blocks"](): string;
+  /** Business */
+  ["admin.templates.category.business"](): string;
+  /** Database row template */
+  ["admin.templates.category.database-row-template"](): string;
+  /** General */
+  ["admin.templates.category.general"](): string;
   /** Hybrid */
   ["admin.templates.category.hybrid"](): string;
   /** Daily Journal */
@@ -7525,10 +7531,16 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.category.notebook"](): string;
   /** Onboarding */
   ["admin.templates.category.onboarding"](): string;
+  /** Project management */
+  ["admin.templates.category.project-management"](): string;
+  /** Research */
+  ["admin.templates.category.research"](): string;
   /** Sprint Review */
   ["admin.templates.category.review-sprint"](): string;
   /** Weekly Review */
   ["admin.templates.category.review-weekly"](): string;
+  /** Team */
+  ["admin.templates.category.team"](): string;
   /** Default rollout policy for new workspaces. */
   ["admin.templates.default-policies.card.subtitle"](): string;
   /** Apply to new workspaces */
@@ -22549,6 +22561,128 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.state.wait-for-upload"](): string;
   /** Offline */
   ["com.myoxus.settings.workspace.state.offline"](): string;
+  /** Review & explain */
+  ["com.myoxus.ai.action-group.review"](): string;
+  /** Edit text */
+  ["com.myoxus.ai.action-group.edit"](): string;
+  /** Draft & write */
+  ["com.myoxus.ai.action-group.draft"](): string;
+  /** Generate */
+  ["com.myoxus.ai.action-group.generate"](): string;
+  /** Chat */
+  ["com.myoxus.ai.action-group.chat"](): string;
+  /** Use result */
+  ["com.myoxus.ai.action-group.responses"](): string;
+  /** Review with AI */
+  ["com.myoxus.ai.action-group.review-code"](): string;
+  /** Summarize */
+  ["com.myoxus.ai.action.summary"](): string;
+  /** Explain this */
+  ["com.myoxus.ai.action.explain"](): string;
+  /** Explain this image */
+  ["com.myoxus.ai.action.explain-image"](): string;
+  /** Generate caption */
+  ["com.myoxus.ai.action.generate-caption"](): string;
+  /** Improve writing */
+  ["com.myoxus.ai.action.improve-writing"](): string;
+  /** Refine & proofread */
+  ["com.myoxus.ai.action.refine-text"](): string;
+  /** Fix grammar */
+  ["com.myoxus.ai.action.fix-grammar"](): string;
+  /** Fix spelling */
+  ["com.myoxus.ai.action.fix-spelling"](): string;
+  /** Create headings */
+  ["com.myoxus.ai.action.create-headings"](): string;
+  /** Make it longer */
+  ["com.myoxus.ai.action.make-longer"](): string;
+  /** Make it shorter */
+  ["com.myoxus.ai.action.make-shorter"](): string;
+  /** Translate to */
+  ["com.myoxus.ai.action.translate"](): string;
+  /** Change tone to */
+  ["com.myoxus.ai.action.change-tone"](): string;
+  /** Continue writing */
+  ["com.myoxus.ai.action.continue-writing"](): string;
+  /** Write outline */
+  ["com.myoxus.ai.action.write-outline"](): string;
+  /** Write an article */
+  ["com.myoxus.ai.action.write-article"](): string;
+  /** Write a short post */
+  ["com.myoxus.ai.action.write-twitter-post"](): string;
+  /** Write a poem */
+  ["com.myoxus.ai.action.write-poem"](): string;
+  /** Write a blog post */
+  ["com.myoxus.ai.action.write-blog-post"](): string;
+  /** Brainstorm ideas */
+  ["com.myoxus.ai.action.brainstorm"](): string;
+  /** Find action items */
+  ["com.myoxus.ai.action.find-actions"](): string;
+  /** Brainstorm mind map */
+  ["com.myoxus.ai.action.brainstorm-mindmap"](): string;
+  /** Expand mind map */
+  ["com.myoxus.ai.action.expand-mindmap"](): string;
+  /** Regenerate mind map */
+  ["com.myoxus.ai.action.regenerate-mindmap"](): string;
+  /** Create presentation */
+  ["com.myoxus.ai.action.create-slides"](): string;
+  /** Make it real */
+  ["com.myoxus.ai.action.make-it-real"](): string;
+  /** Check code error */
+  ["com.myoxus.ai.action.check-code-error"](): string;
+  /** Explain this code */
+  ["com.myoxus.ai.action.explain-code"](): string;
+  /** Ask AI in chat */
+  ["com.myoxus.ai.action.ask-in-chat"](): string;
+  /** Continue in chat */
+  ["com.myoxus.ai.action.continue-in-chat"](): string;
+  /** Ask Myoxus AI */
+  ["com.myoxus.ai.action.slash-description"](): string;
+  /** {{action}} from above */
+  ["com.myoxus.ai.action.from-above"](options: { readonly ["action"]: string; }): string;
+  /** More actions on text above */
+  ["com.myoxus.ai.action.action-with-above"](): string;
+  /** Create slides */
+  ["com.myoxus.ai.response.create-slides"](): string;
+  /** Insert mind map */
+  ["com.myoxus.ai.response.insert-mindmap"](): string;
+  /** Replace selection */
+  ["com.myoxus.ai.response.replace-selection"](): string;
+  /** Insert below */
+  ["com.myoxus.ai.response.insert-below"](): string;
+  /** Add as note */
+  ["com.myoxus.ai.response.add-as-note"](): string;
+  /** Use as caption */
+  ["com.myoxus.ai.response.use-as-caption"](): string;
+  /** Regenerate */
+  ["com.myoxus.ai.response.regenerate"](): string;
+  /** Professional */
+  ["com.myoxus.ai.tone.professional"](): string;
+  /** Informal */
+  ["com.myoxus.ai.tone.informal"](): string;
+  /** Friendly */
+  ["com.myoxus.ai.tone.friendly"](): string;
+  /** Critical */
+  ["com.myoxus.ai.tone.critical"](): string;
+  /** Humorous */
+  ["com.myoxus.ai.tone.humorous"](): string;
+  /** Canvas menu */
+  ["com.myoxus.editor.context-menu.canvas"](): string;
+  /** Document menu */
+  ["com.myoxus.editor.context-menu.page"](): string;
+  /** Arrange */
+  ["com.myoxus.editor.context-menu.arrange"](): string;
+  /** Unlock */
+  ["com.myoxus.editor.context-menu.unlock"](): string;
+  /** Format */
+  ["com.myoxus.editor.context-menu.format"](): string;
+  /** Use Ctrl+V or Cmd+V to paste. */
+  ["com.myoxus.editor.context-menu.clipboard-read-blocked"](): string;
+  /** Hand tool (Pan) */
+  ["com.myoxus.editor.context-menu.canvas-tool-hand"](): string;
+  /** Select tool */
+  ["com.myoxus.editor.context-menu.canvas-tool-select"](): string;
+  /** Insert */
+  ["com.myoxus.editor.context-menu.insert-content"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {

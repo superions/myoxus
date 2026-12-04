@@ -180,6 +180,7 @@ export const iconNames = [
   "DeletePermanentlyIcon",
   "DeleteTemporarilyIcon",
   "Diagonally_2LinesIcon",
+  "DiagramIcon",
   "DiamondIcon",
   "DirectionPanelIcon",
   "DirectionSign2PanelIcon",

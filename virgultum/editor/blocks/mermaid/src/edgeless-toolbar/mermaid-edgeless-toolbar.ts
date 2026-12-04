@@ -25,7 +25,6 @@ import {
   resolveEditorMessage,
   type SelectionAction,
 } from "@virgultum/core/services";
-import { mermaidToolbarSymbol } from "./mermaid-toolbar-symbol.js";
 
 const titleMessage = editorMessage(
   "com.myoxus.editor.toolbar.diagram-templates",
@@ -207,6 +206,7 @@ export const buildMermaidSeniorTool: ToolBuilder<SeniorTool> = ({
     controls: {
       action: {
         id: "myoxus-mermaid-edgeless-toolbar-button",
+        icon: "DiagramIcon",
         label: resolveEditorMessage(
           titleMessage,
           block.std.getOptional(EditorI18nProvider) ?? undefined,
@@ -220,8 +220,6 @@ export const buildMermaidSeniorTool: ToolBuilder<SeniorTool> = ({
         },
         actions: (query) => buildMermaidEdgelessToolbarMenuItems(block, query),
       },
-      nativeArtwork: mermaidToolbarSymbol(),
-      artworkBounds: { width: 64, height: 64 },
     },
   },
 });

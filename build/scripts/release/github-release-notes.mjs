@@ -21,6 +21,17 @@ export function renderContainerReleaseNotes({
     if (name.endsWith(".rpm")) return [`[RPM for Fedora](${assetUrl(name)})`];
     return [];
   });
+  const assetNames = new Set(assets.map(({ name }) => name));
+  const agentPlugins = [
+    ["Antigravity plugin ZIP", `myoxus-antigravity-plugin-${version}.zip`],
+    ["Codex plugin ZIP", `myoxus-codex-plugin-${version}.zip`],
+  ].flatMap(([label, zipName]) => {
+    if (!assetNames.has(zipName)) return [];
+    const sidecar = `${zipName}.sha256`;
+    return assetNames.has(sidecar)
+      ? [`[${label}](${assetUrl(zipName)}) ([SHA-256](${assetUrl(sidecar)}))`]
+      : [`[${label}](${assetUrl(zipName)})`];
+  });
   const bundle = `myoxus-${version}-legal-provenance.tar.gz`;
 
   return [
@@ -44,6 +55,9 @@ export function renderContainerReleaseNotes({
     `| **Containers** | [Self-hosting guide](${publicRepo}/blob/${source.commit}/docs/ops/deployment/docker.md) |`,
     ...(packages.length
       ? [`| **Native Linux · x86_64** | ${packages.join(" · ")} |`]
+      : []),
+    ...(agentPlugins.length
+      ? [`| **AI agent plugins** | ${agentPlugins.join(" · ")} |`]
       : []),
     "",
     "### Container images",

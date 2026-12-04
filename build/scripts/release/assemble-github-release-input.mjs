@@ -306,6 +306,77 @@ for (const file of [
     path.join(sourceRoot, "snapshot", file),
     "legal",
   );
+const agentPluginFiles = [];
+let agentPluginsBoundary = null;
+const hasAgentPluginsSource =
+  fs.existsSync(
+    path.join(sourceRoot, "snapshot", "plugins/myoxus/plugin.json"),
+  ) &&
+  fs.existsSync(path.join(sourceRoot, "snapshot", "plugins/codex/plugin.json"));
+if (hasAgentPluginsSource) {
+  const pluginDir = select(
+    "agent-plugins",
+    "agent-plugins-manifest.json",
+    revision,
+  );
+  run("bash", ["build/scripts/ci/verify-sha256sums.sh", pluginDir], {
+    stdio: "inherit",
+  });
+  const pluginManifest = json(
+    path.join(pluginDir, "agent-plugins-manifest.json"),
+  );
+  if (
+    pluginManifest.producer !==
+      "build/scripts/release/package-agent-plugins.mjs" ||
+    pluginManifest.revision !== revision ||
+    pluginManifest.version !== version
+  ) {
+    throw new Error(
+      "Staged agent-plugins manifest does not match release producer/revision/version",
+    );
+  }
+  const boundArtifacts = [];
+  for (const target of ["antigravity", "codex"]) {
+    const zipName = `myoxus-${target}-plugin-${version}.zip`;
+    const sidecarName = `${zipName}.sha256`;
+    const zipFile = path.join(pluginDir, zipName);
+    const sidecarFile = path.join(pluginDir, sidecarName);
+    const zipBytes = fs.readFileSync(zipFile);
+    const zipSha = sha(zipBytes);
+    const sidecarText = fs.readFileSync(sidecarFile, "utf8");
+    if (sidecarText !== `${zipSha}  ${zipName}\n`) {
+      throw new Error(`Agent plugin sidecar mismatch: ${sidecarName}`);
+    }
+    const recorded = (pluginManifest.artifacts ?? []).find(
+      (entry) => entry.target === target && entry.filename === zipName,
+    );
+    if (!recorded || recorded.sha256 !== zipSha) {
+      throw new Error(`Agent plugin manifest digest mismatch for ${zipName}`);
+    }
+    agentPluginFiles.push(
+      { name: zipName, file: zipFile, kind: "agent-plugin" },
+      { name: sidecarName, file: sidecarFile, kind: "agent-plugin-checksum" },
+    );
+    boundArtifacts.push({
+      target,
+      filename: zipName,
+      sha256: zipSha,
+      sidecar: sidecarName,
+      sidecarSha256: sha(Buffer.from(sidecarText, "utf8")),
+    });
+  }
+  agentPluginsBoundary = {
+    id: "agent-plugins",
+    status: "ready",
+    producer: pluginManifest.producer,
+    revision: pluginManifest.revision,
+    version: pluginManifest.version,
+    artifacts: boundArtifacts,
+  };
+}
+for (const entry of agentPluginFiles) {
+  add(entry.name, entry.file, entry.kind);
+}
 const provenance = path.join(work, "release-provenance.json");
 const identities = Object.fromEntries(
   fs
@@ -343,9 +414,14 @@ fs.writeFileSync(
             .filter((c) => c.role !== "server")
             .map((c) => c.coordinate),
         },
+        ...(agentPluginsBoundary ? [agentPluginsBoundary] : []),
       ],
       summary: {
-        inReleaseReady: ["server", "frontends"],
+        inReleaseReady: [
+          "server",
+          "frontends",
+          ...(agentPluginsBoundary ? ["agent-plugins"] : []),
+        ],
         inReleaseBlocked: [],
       },
     },

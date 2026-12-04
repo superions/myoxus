@@ -303,18 +303,10 @@ test.describe("INV-TPL-E2E-06: Archive tab renders", () => {
       page.getByRole("heading", { name: "Archived Templates" }),
     ).toBeVisible({ timeout: 8_000 });
 
-    // Wait for Suspense boundary to settle
-    await page.waitForTimeout(500);
-    // Empty state or table — no crash
-    const emptyState = page.locator("text=No archived templates").first();
-    const tableBody = page.locator("tbody");
-    const hasEmpty = await emptyState
-      .isVisible({ timeout: 8_000 })
-      .catch(() => false);
-    const hasTable = await tableBody
-      .isVisible({ timeout: 8_000 })
-      .catch(() => false);
-    expect(hasEmpty || hasTable).toBe(true);
+    const panel = page.getByRole("tabpanel", { name: "Archive", exact: true });
+    const emptyState = panel.getByText("No archived templates").first();
+    const archiveList = panel.getByTestId("templates-archive-soft-list");
+    await expect(emptyState.or(archiveList)).toBeVisible({ timeout: 8_000 });
   });
 });
 

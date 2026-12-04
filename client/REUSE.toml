@@ -2783,7 +2783,9 @@ path = [
 precedence = "override"
 
 [[annotations]]
-SPDX-FileCopyrightText = ["2026-present Daniel Scharf and Myoxus contributors"]
+SPDX-FileCopyrightText = [
+  "2026-present Daniel Scharf and Myoxus contributors",
+]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
@@ -3346,7 +3348,9 @@ path = [
 precedence = "override"
 
 [[annotations]]
-SPDX-FileCopyrightText = ["2026-present Daniel Scharf and Myoxus contributors"]
+SPDX-FileCopyrightText = [
+  "2026-present Daniel Scharf and Myoxus contributors",
+]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
@@ -3488,7 +3492,9 @@ path = [
 precedence = "override"
 
 [[annotations]]
-SPDX-FileCopyrightText = ["2023-2026 The Apache Software Foundation"]
+SPDX-FileCopyrightText = [
+  "2023-2026 The Apache Software Foundation",
+]
 SPDX-License-Identifier = "Apache-2.0"
 X-Myoxus-Origin = "T1"
 path = [
@@ -3712,7 +3718,9 @@ path = [
 precedence = "override"
 
 [[annotations]]
-SPDX-FileCopyrightText = ["2026-present Daniel Scharf and Myoxus contributors"]
+SPDX-FileCopyrightText = [
+  "2026-present Daniel Scharf and Myoxus contributors",
+]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
@@ -3859,11 +3867,15 @@ SPDX-FileCopyrightText = [
 ]
 SPDX-License-Identifier = "LicenseRef-OMG-BPMN AND W3C-20150513"
 X-Myoxus-Origin = "T1"
-path = ["libs/bpmn-editor/THIRD-PARTY-NOTICES"]
+path = [
+  "libs/bpmn-editor/THIRD-PARTY-NOTICES",
+]
 precedence = "override"
 
 [[annotations]]
-SPDX-FileCopyrightText = ["2026-present Daniel Scharf and Myoxus contributors"]
+SPDX-FileCopyrightText = [
+  "2026-present Daniel Scharf and Myoxus contributors",
+]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
@@ -4111,7 +4123,9 @@ X-Myoxus-LicenseException = "component-declared"
 X-Myoxus-Origin = "F1"
 X-Myoxus-UpstreamCutoff = "e31cca33540af2737dc9e520b70acac170c0709e"
 X-Myoxus-UpstreamCutoffDate = "2026-03-04"
-path = ["apps/electron/resources/templates/linux.metainfo.xml"]
+path = [
+  "apps/electron/resources/templates/linux.metainfo.xml",
+]
 precedence = "override"
 
 [[annotations]]
@@ -4122,15 +4136,19 @@ SPDX-License-Identifier = "MIT"
 X-Myoxus-Origin = "F1"
 X-Myoxus-UpstreamCutoff = "e31cca33540af2737dc9e520b70acac170c0709e"
 X-Myoxus-UpstreamCutoffDate = "2026-03-04"
-path = ["apps/electron/scripts/package.json"]
+path = [
+  "apps/electron/scripts/package.json",
+]
 precedence = "override"
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/notifications/src/index.ts"]
-precedence              = "override"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/notifications/src/index.ts",
+]
+precedence = "override"
 
 [[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
@@ -4903,7 +4921,9 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText = ["2026-present Daniel Scharf and Myoxus contributors"]
+SPDX-FileCopyrightText = [
+  "2026-present Daniel Scharf and Myoxus contributors",
+]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
@@ -4978,7 +4998,9 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText = ["2026-present Daniel Scharf and Myoxus contributors"]
+SPDX-FileCopyrightText = [
+  "2026-present Daniel Scharf and Myoxus contributors",
+]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
@@ -5055,10 +5077,12 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/core/src/editor/ai/components/ai-tools/doc-edit-result-view.tsx"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/ai/components/ai-tools/doc-edit-result-view.tsx",
+]
 
 [[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
@@ -5132,10 +5156,12 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/core/src/editor/virgultum/doc-editor/page-citation.tsx"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/virgultum/doc-editor/page-citation.tsx",
+]
 
 [[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
@@ -5167,34 +5193,44 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/core/src/editor/ai/chat-panel/message/assistant.tsx"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/ai/chat-panel/message/assistant.tsx",
+]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/core/src/editor/virgultum/doc-editor/page-text-run.ts"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/virgultum/doc-editor/page-text-run.ts",
+]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/core/src/editor/virgultum/doc-editor/page-block-copy.ts"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/virgultum/doc-editor/page-block-copy.ts",
+]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/core/src/editor/portal.tsx"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/portal.tsx",
+]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/core/src/editor/virgultum/doc-editor/page-remote-presence.tsx"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/virgultum/doc-editor/page-remote-presence.tsx",
+]
 
 [[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
@@ -5271,10 +5307,12 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/core/src/editor/ai/slides/slide-builder.ts"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/ai/slides/slide-builder.ts",
+]
 
 [[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
@@ -5509,10 +5547,12 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/ui-facade/src/selection-control.spec.tsx"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/ui-facade/src/selection-control.spec.tsx",
+]
 
 [[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
@@ -5806,16 +5846,20 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/i18n/src/json-modules.d.ts"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/i18n/src/json-modules.d.ts",
+]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/graphql/src/__tests__/graphql-hygiene.spec.ts"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/graphql/src/__tests__/graphql-hygiene.spec.ts",
+]
 
 [[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
@@ -5864,10 +5908,12 @@ path = [
 ]
 
 [[annotations]]
-SPDX-FileCopyrightText  = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
-X-Myoxus-Origin         = "M0"
-path                    = ["libs/core/src/editor/virgultum/doc-editor/page-table.spec.tsx"]
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/virgultum/doc-editor/page-table.spec.tsx",
+]
 
 [[annotations]]
 SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
@@ -5880,4 +5926,14 @@ path = [
   "admin/workspaces/admin/src/modules/spotlight/admin-spotlight.tsx",
   "libs/core/src/modules/database/shared/prefetch.spec.tsx",
   "libs/core/src/modules/database/shared/prefetch.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/editor/view-extensions/editor-view/editor-chrome/canvas-context-menu.tsx",
+  "libs/core/src/editor/virgultum/doc-editor/page-context-menu.spec.tsx",
+  "libs/core/src/editor/virgultum/doc-editor/page-context-menu.tsx",
 ]

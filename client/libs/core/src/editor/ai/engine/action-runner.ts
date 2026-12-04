@@ -28,6 +28,7 @@ import {
   sourceMindmapOutline,
   sourceMindmapSelection,
 } from "../actions/mindmap-source";
+import { chatI18n } from "../components/chat-i18n";
 import {
   type AIItemGroupConfig,
   StreamObjectSchema,
@@ -229,12 +230,13 @@ function buildResponseGroups(
   retry: () => void,
   hide: () => void,
 ): AIItemGroupConfig[] {
+  const t = chatI18n();
   const edgeless = isHostEdgeless(host);
   const items: AIItemGroupConfig["items"] = [];
 
   if (spec.outputMode === "slides") {
     items.push({
-      name: "Create slides",
+      name: t["com.myoxus.ai.response.create-slides"](),
       testId: "answer-create-slides",
       iconName: "PresentationIcon",
       handler: () => {
@@ -257,10 +259,10 @@ function buildResponseGroups(
     };
     items.push({
       name: isExpand
-        ? "Expand mind map"
+        ? t["com.myoxus.ai.action.expand-mindmap"]()
         : isRegenerate
-          ? "Regenerate mind map"
-          : "Insert mindmap",
+          ? t["com.myoxus.ai.action.regenerate-mindmap"]()
+          : t["com.myoxus.ai.response.insert-mindmap"](),
       testId: isExpand
         ? "answer-expand-mindmap"
         : isRegenerate
@@ -285,7 +287,7 @@ function buildResponseGroups(
     });
   } else if (spec.outputMode === "html") {
     items.push({
-      name: "Insert",
+      name: t["com.myoxus.common.insert"](),
       testId: "answer-insert-html",
       iconName: "InsertBelowIcon",
       handler: () => {
@@ -299,7 +301,7 @@ function buildResponseGroups(
   } else {
     if (!edgeless) {
       items.push({
-        name: "Replace selection",
+        name: t["com.myoxus.ai.response.replace-selection"](),
         testId: "answer-replace",
         iconName: "ReplaceIcon",
         handler: async () => {
@@ -317,7 +319,7 @@ function buildResponseGroups(
         },
       });
       items.push({
-        name: "Insert below",
+        name: t["com.myoxus.ai.response.insert-below"](),
         testId: "answer-insert-below",
         iconName: "InsertBelowIcon",
         handler: async () => {
@@ -329,7 +331,7 @@ function buildResponseGroups(
       });
     } else {
       items.push({
-        name: "Add as note",
+        name: t["com.myoxus.ai.response.add-as-note"](),
         testId: "answer-add-note",
         iconName: "AddTextIcon",
         handler: async () => {
@@ -343,7 +345,7 @@ function buildResponseGroups(
 
     if (spec.actionKey === "generateCaption") {
       items.push({
-        name: "Use as caption",
+        name: t["com.myoxus.ai.response.use-as-caption"](),
         testId: "answer-use-as-caption",
         iconName: "CaptionIcon",
         handler: async () => {
@@ -363,7 +365,7 @@ function buildResponseGroups(
   }
 
   items.push({
-    name: "Continue in chat",
+    name: t["com.myoxus.ai.action.continue-in-chat"](),
     testId: "answer-continue-in-chat",
     iconName: "AiIcon",
     handler: () => {
@@ -384,7 +386,7 @@ function buildResponseGroups(
 
   const secondary: AIItemGroupConfig["items"] = [
     {
-      name: "Regenerate",
+      name: t["com.myoxus.ai.response.regenerate"](),
       testId: "answer-regenerate",
       iconName: "ResetIcon",
       handler: () => {
@@ -393,7 +395,7 @@ function buildResponseGroups(
       },
     },
     {
-      name: "Discard",
+      name: t["com.myoxus.ai.chat-panel.discard-result-action"](),
       testId: "answer-discard",
       iconName: "DeleteIcon",
       handler: () => {
@@ -404,8 +406,8 @@ function buildResponseGroups(
   ];
 
   return [
-    { name: "responses", items },
-    { name: "actions", items: secondary },
+    { name: t["com.myoxus.ai.action-group.responses"](), items },
+    { name: t["com.myoxus.actions"](), items: secondary },
   ];
 }
 
@@ -646,16 +648,18 @@ export function buildPanelConfigForAction(
       cancel: () => panel?.hide(),
       responses: [
         {
-          name: "error-actions",
+          name: chatI18n()["com.myoxus.actions"](),
           items: [
             {
-              name: "Retry",
+              name: chatI18n()["Retry"](),
               testId: "answer-retry",
               iconName: "ResetIcon",
               handler: () => panel?.generate(),
             },
             {
-              name: "Discard",
+              name: chatI18n()[
+                "com.myoxus.ai.chat-panel.discard-result-action"
+              ](),
               testId: "answer-discard",
               iconName: "DeleteIcon",
               handler: () => panel?.hide(),
@@ -706,6 +710,7 @@ const FREE_PROMPT_SPEC: CopilotActionSpec = {
   group: "draft",
   scopes: ["note", "canvas"],
   label: "Ask AI",
+  labelKey: "com.myoxus.editor.toolbar.ask-ai",
   testId: "action-free-prompt",
   icon: "AiIcon",
   actionKey: "chat",

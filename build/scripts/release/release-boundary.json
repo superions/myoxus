@@ -122,6 +122,59 @@
       "owningGate": "build/scripts/ci/verify-client-source-provenance.mjs"
     },
     {
+      "id": "agent-plugins",
+      "kind": "agent-plugins",
+      "inRelease": true,
+      "owner": "plugins/myoxus/ + plugins/codex/ + build/scripts/release/package-agent-plugins.mjs",
+      "producer": "build/scripts/release/package-agent-plugins.mjs",
+      "requiredEvidence": [
+        {
+          "kind": "sourceArchive",
+          "ref": "build/dist/source-export.tar"
+        },
+        {
+          "kind": "manifest",
+          "ref": "plugins/myoxus/plugin.json"
+        },
+        {
+          "kind": "manifest",
+          "ref": "plugins/codex/plugin.json"
+        },
+        {
+          "kind": "legalBundle",
+          "ref": "plugins/myoxus/LICENSE"
+        }
+      ],
+      "artifacts": [
+        {
+          "target": "antigravity",
+          "filenamePattern": "myoxus-antigravity-plugin-<version>.zip",
+          "sha256SidecarPattern": "myoxus-antigravity-plugin-<version>.zip.sha256",
+          "sourcePaths": [
+            "plugins/myoxus/LICENSE",
+            "plugins/myoxus/README.md",
+            "plugins/myoxus/assets/logo.svg",
+            "plugins/myoxus/mcp_config.json",
+            "plugins/myoxus/plugin.json",
+            "plugins/myoxus/skills/myoxus-documents/SKILL.md"
+          ]
+        },
+        {
+          "target": "codex",
+          "filenamePattern": "myoxus-codex-plugin-<version>.zip",
+          "sha256SidecarPattern": "myoxus-codex-plugin-<version>.zip.sha256",
+          "sourcePaths": [
+            "plugins/myoxus/LICENSE",
+            "plugins/myoxus/assets/logo.svg",
+            "plugins/codex/plugin.json",
+            "plugins/myoxus/skills/myoxus-documents/SKILL.md",
+            "plugins/codex/skills/setup/SKILL.md"
+          ]
+        }
+      ],
+      "owningGate": "build/scripts/ci/verify-public-url-ownership.mjs"
+    },
+    {
       "id": "electron-linux",
       "kind": "electron-desktop",
       "inRelease": false,

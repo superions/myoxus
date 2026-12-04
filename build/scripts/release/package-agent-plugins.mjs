@@ -22,7 +22,9 @@
  *     --revision <commit-or-tag> \
  *     --output-dir <dir> \
  *     [--target antigravity|codex|all] \
- *     [--agy-bin <path>]
+ *     [--expected-version <semver>] \
+ *     [--agy-bin <path>] \
+ *     [--allow-missing-agy]
  */
 
 import { execFileSync } from "node:child_process";
@@ -433,10 +435,20 @@ function validateAssembledEntries(targetName, entries) {
 }
 
 function validateAntigravityManifest(manifest) {
+  if (
+    manifest.$schema !== "https://antigravity.google/schemas/v1/plugin.json"
+  ) {
+    throw new Error(
+      "Antigravity plugin.json must declare https://antigravity.google/schemas/v1/plugin.json $schema",
+    );
+  }
   if (manifest.name !== "myoxus") {
     throw new Error(
       `Antigravity plugin.json name must be 'myoxus', got '${manifest.name}'`,
     );
+  }
+  if (manifest.displayName !== "Myoxus") {
+    throw new Error("Antigravity plugin.json displayName must be 'Myoxus'");
   }
   if (manifest.extensions && Object.hasOwn(manifest.extensions, "com.openai")) {
     throw new Error(
@@ -448,7 +460,40 @@ function validateAntigravityManifest(manifest) {
       `Antigravity plugin.json license must be AGPL-3.0-or-later`,
     );
   }
+  if (manifest.logo !== "assets/logo.svg") {
+    throw new Error("Antigravity plugin.json logo must be 'assets/logo.svg'");
+  }
+  if (
+    !Array.isArray(manifest.suggestedPrompts) ||
+    manifest.suggestedPrompts.length < 1
+  ) {
+    throw new Error(
+      "Antigravity plugin.json must declare non-empty suggestedPrompts",
+    );
+  }
   return requireSemver("plugins/myoxus/plugin.json", manifest.version);
+}
+
+function validateAntigravityMcpConfig(config) {
+  const mcpServer = config.mcpServers?.mcp;
+  if (!mcpServer || typeof mcpServer !== "object") {
+    throw new Error(
+      "plugins/myoxus/mcp_config.json must declare mcpServers.mcp",
+    );
+  }
+  if (mcpServer.url !== "https://${MYOXUS_HOST}/mcp") {
+    throw new Error(
+      `plugins/myoxus/mcp_config.json mcpServers.mcp.url must be 'https://\${MYOXUS_HOST}/mcp', got '${mcpServer.url ?? ""}'`,
+    );
+  }
+  const hasHostVar =
+    Array.isArray(mcpServer.variables) &&
+    mcpServer.variables.some((v) => v && v.name === "MYOXUS_HOST");
+  if (!hasHostVar) {
+    throw new Error(
+      "plugins/myoxus/mcp_config.json must declare the MYOXUS_HOST variable",
+    );
+  }
 }
 
 function validateCodexManifest(manifest) {
@@ -491,12 +536,24 @@ function validateCodexManifest(manifest) {
   return requireSemver("plugins/codex/plugin.json", manifest.version);
 }
 
-function validateAntigravityZipWithCli(agyBin, zipPath) {
-  execFileSync(agyBin, ["plugin", "validate", "--strict", zipPath], {
-    stdio: ["ignore", "pipe", "pipe"],
-    encoding: "utf8",
-    timeout: 60_000,
-  });
+function validateAntigravityZipWithCli(
+  agyBin,
+  zipPath,
+  { allowMissingAgy = false, explicitAgyBin = false } = {},
+) {
+  try {
+    execFileSync(agyBin, ["plugin", "validate", "--strict", zipPath], {
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    return true;
+  } catch (err) {
+    if (allowMissingAgy && !explicitAgyBin && err?.code === "ENOENT") {
+      return false;
+    }
+    throw err;
+  }
 }
 
 // ─── Main Packaging API ───────────────────────────────────────────────────────
@@ -506,7 +563,10 @@ export function packageAgentPlugins({
   revision,
   outputDir,
   target = "all",
+  expectedVersion = "",
   agyBin = process.env.MYOXUS_AGY_BIN || "agy",
+  allowMissingAgy = false,
+  explicitAgyBin = Boolean(process.env.MYOXUS_AGY_BIN),
 }) {
   if (!revision) {
     throw new Error("--revision <commit-or-tag> is required");
@@ -518,6 +578,9 @@ export function packageAgentPlugins({
     throw new Error(
       `Unsupported --target '${target}'; expected antigravity, codex, or all`,
     );
+  }
+  if (expectedVersion) {
+    requireSemver("--expected-version", expectedVersion);
   }
 
   const { sha, timestamp } = resolveCommittedRevision(repoRoot, revision);
@@ -531,6 +594,11 @@ export function packageAgentPlugins({
       readGitBlob(repoRoot, sha, "plugins/myoxus/plugin.json"),
     );
     antigravityVersion = validateAntigravityManifest(manifest);
+    const mcpConfig = parseStrictJsonManifest(
+      "plugins/myoxus/mcp_config.json",
+      readGitBlob(repoRoot, sha, "plugins/myoxus/mcp_config.json"),
+    );
+    validateAntigravityMcpConfig(mcpConfig);
   }
   if (target === "codex" || target === "all") {
     const manifest = parseStrictJsonManifest(
@@ -546,11 +614,17 @@ export function packageAgentPlugins({
   }
 
   const version = antigravityVersion ?? codexVersion;
+  if (expectedVersion && version !== expectedVersion) {
+    throw new Error(
+      `Plugin manifest version (${version}) does not match --expected-version (${expectedVersion})`,
+    );
+  }
   const resolvedOutDir = path.resolve(outputDir);
   mkdirSync(resolvedOutDir, { recursive: true });
 
   const targetsToBuild = target === "all" ? ["antigravity", "codex"] : [target];
   const artifacts = [];
+  let agyCliValidated = null;
 
   for (const currentTarget of targetsToBuild) {
     const allowlist =
@@ -593,7 +667,10 @@ export function packageAgentPlugins({
     writeFileSync(sha256Path, `${digest}  ${zipName}\n`, "utf8");
 
     if (currentTarget === "antigravity") {
-      validateAntigravityZipWithCli(agyBin, zipPath);
+      agyCliValidated = validateAntigravityZipWithCli(agyBin, zipPath, {
+        allowMissingAgy,
+        explicitAgyBin,
+      });
     }
 
     artifacts.push({
@@ -608,9 +685,12 @@ export function packageAgentPlugins({
   }
 
   return {
+    schemaVersion: 1,
+    producer: "build/scripts/release/package-agent-plugins.mjs",
     revision: sha,
     commitTimestamp: timestamp,
     version,
+    ...(agyCliValidated !== null ? { agyCliValidated } : {}),
     artifacts,
   };
 }
@@ -622,7 +702,10 @@ function parseArgs(argv) {
     revision: "",
     outputDir: "",
     target: "all",
+    expectedVersion: "",
     agyBin: process.env.MYOXUS_AGY_BIN || "agy",
+    allowMissingAgy: false,
+    explicitAgyBin: Boolean(process.env.MYOXUS_AGY_BIN),
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -632,11 +715,16 @@ function parseArgs(argv) {
       opts.outputDir = argv[++i] ?? "";
     } else if (arg === "--target") {
       opts.target = argv[++i] ?? "";
+    } else if (arg === "--expected-version") {
+      opts.expectedVersion = argv[++i] ?? "";
     } else if (arg === "--agy-bin") {
       opts.agyBin = argv[++i] ?? "";
+      opts.explicitAgyBin = true;
+    } else if (arg === "--allow-missing-agy") {
+      opts.allowMissingAgy = true;
     } else if (arg === "-h" || arg === "--help") {
       console.log(
-        "Usage: node build/scripts/release/package-agent-plugins.mjs --revision <commit-or-tag> --output-dir <dir> [--target antigravity|codex|all] [--agy-bin <path>]",
+        "Usage: node build/scripts/release/package-agent-plugins.mjs --revision <commit-or-tag> --output-dir <dir> [--target antigravity|codex|all] [--expected-version <semver>] [--agy-bin <path>] [--allow-missing-agy]",
       );
       process.exit(0);
     } else {

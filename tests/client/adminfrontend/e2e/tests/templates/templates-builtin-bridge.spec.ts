@@ -1,17 +1,20 @@
 /**
- * E2E: Template Registry Builtin Bridge (P125-TPL-A-09).
+ * E2E: Template Registry Builtin & Native Bundle Policy Contracts.
  *
- * Verifies the admin-frontend extension for code-built ("Builtin") templates
- * end-to-end against a live stack:
+ * Verifies the live admin-frontend and server template-policy lifecycle:
  *
- *  1. Source filter chip "Built-in" narrows the catalog to builtin templates
- *     (server seeds at least one — currently 11 — via the migration / builder).
+ *  1. Source filter "Built-in" narrows the catalog to builtin entries.
  *  2. Detail drawer for a builtin entry shows the read-only banner
- *     (`role="status"`) and the "Bump Builder Version" action.
- *  3. Default Policies tab persists toggle state via
- *     `setTemplateDefaultPolicy` — verified by reloading and observing the
- *     switch keep its new state.  The test restores the original state on
- *     teardown so the dev DB stays clean.
+ *     (`role="status"`, `data-myoxus-ui-role="template-builtin-notice"`) and
+ *     read-only metadata without removed client-builder controls.
+ *  3. Default Policies tab persists toggle state via `setTemplateDefaultPolicy`
+ *     across reload and restores the original state on teardown.
+ *  4. Disabling an active default policy excludes that template from a newly
+ *     provisioned workspace's template assignments while keeping other active
+ *     defaults seeded.
+ *  5. Active default policies seed native-bundle assignments for a newly
+ *     created workspace without returning retired client-builder reconcile slugs.
+ *  6. Retired client-builder compatibility mutations fail closed on the server.
  *
  * Selectors are locale-independent (data-testid + role + UUID) so the test
  * is stable regardless of which language the admin-frontend is rendering in.
@@ -165,7 +168,7 @@ test.describe("INV-TPL-E2E-BB-01: Built-in source filter", () => {
 // ---------------------------------------------------------------------------
 
 test.describe("INV-TPL-E2E-BB-02: Builtin detail drawer read-only", () => {
-  test("opening details on a builtin entry shows banner + bump button", async ({
+  test("opening details on a builtin entry shows read-only notice and metadata", async ({
     page,
     context,
     request,
@@ -190,15 +193,19 @@ test.describe("INV-TPL-E2E-BB-02: Builtin detail drawer read-only", () => {
     await firstRow.getByTestId("templates-row-menu-trigger").click();
     await page.getByTestId("templates-row-menu-details").click();
 
-    // Drawer renders the read-only banner (role=status) and bump button.
-    await expect(page.getByRole("status")).toBeVisible({ timeout: 5_000 });
+    // Drawer renders the read-only banner (role=status) and read-only metadata
+    // without editable form fields or retired builder-bump controls.
+    const drawer = page.getByRole("dialog");
+    await expect(drawer).toBeVisible({ timeout: 5_000 });
     await expect(
-      page.getByTestId("templates-bump-builder-version"),
+      drawer.locator('[data-myoxus-ui-role="template-builtin-notice"]'),
     ).toBeVisible({ timeout: 5_000 });
-
-    // Read-only fields use aria-readonly="true" — at least one must exist.
-    const readOnlyBoxes = page.locator('[aria-readonly="true"]');
-    expect(await readOnlyBoxes.count()).toBeGreaterThan(0);
+    await expect(drawer.getByRole("status")).toBeVisible({ timeout: 5_000 });
+    expect(await drawer.locator("dl dt").count()).toBeGreaterThan(0);
+    await expect(drawer.locator("input, textarea")).toHaveCount(0);
+    await expect(
+      drawer.getByTestId("templates-bump-builder-version"),
+    ).toHaveCount(0);
   });
 });
 
@@ -258,7 +265,9 @@ test.describe("INV-TPL-E2E-BB-03: Default-policy toggle round-trip", () => {
       await page.getByTestId("templates-tab-default-policies").click();
 
       const targetRow = page
-        .locator('[data-myoxus-ui-role="template-soft-list-item"]')
+        .locator(
+          '[data-testid^="default-policy-group-"] [data-myoxus-ui-role="surface-list-item"]',
+        )
         .first();
       await targetRow
         .getByRole("button", { name: "Edit", exact: true })
@@ -301,7 +310,9 @@ test.describe("INV-TPL-E2E-BB-03: Default-policy toggle round-trip", () => {
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.getByTestId("templates-tab-default-policies").click();
       const reloadedRow = page
-        .locator('[data-myoxus-ui-role="template-soft-list-item"]')
+        .locator(
+          '[data-testid^="default-policy-group-"] [data-myoxus-ui-role="surface-list-item"]',
+        )
         .first();
       await expect(reloadedRow).toBeVisible({ timeout: 8_000 });
       const reloadedSwitch = reloadedRow.getByRole("switch");
@@ -322,19 +333,63 @@ test.describe("INV-TPL-E2E-BB-03: Default-policy toggle round-trip", () => {
 });
 
 // ---------------------------------------------------------------------------
-// INV-TPL-E2E-BB-04: Disabled default policy → new workspace reconcile omits
-//   that slug.  Client consequence: sidebar never shows the template doc for
-//   the new workspace because the reconciler receives an empty slot for it.
+// Shared helpers for BB-04/05/06 (native-bundle default policies & retired
+// client-builder compatibility boundaries).
 // ---------------------------------------------------------------------------
 
-test.describe("INV-TPL-E2E-BB-04: Disabled default policy excluded from new-workspace reconcile", () => {
-  test("slug for disabled default policy is absent from reconcile list for a new workspace", async ({
+interface WorkspaceTemplateAssignment {
+  templateId: string;
+  isEnabled: boolean;
+}
+
+async function fetchWorkspaceAssignments(
+  adminRequest: APIRequestContext,
+  workspaceId: string,
+): Promise<WorkspaceTemplateAssignment[]> {
+  const data = await gqlRequest<{
+    admin: { templateAssignments: WorkspaceTemplateAssignment[] };
+  }>(
+    adminRequest,
+    `query AdminWorkspaceTemplateAssignments($workspaceId: String!) {
+       admin {
+         templateAssignments(workspaceId: $workspaceId, skip: 0, take: 200) {
+           templateId
+           isEnabled
+         }
+       }
+     }`,
+    { workspaceId },
+  );
+  return data.admin.templateAssignments ?? [];
+}
+
+async function rawGqlRequest(
+  request: APIRequestContext,
+  query: string,
+  variables?: Record<string, unknown>,
+): Promise<{ status: number; errors?: Array<{ message: string }> }> {
+  const res = await request.post(`${API_BASE}/graphql`, {
+    data: { query, variables },
+    headers: { "Content-Type": "application/json" },
+  });
+  const body = (await res.json()) as {
+    errors?: Array<{ message: string }>;
+  };
+  return { status: res.status(), errors: body.errors };
+}
+
+// ---------------------------------------------------------------------------
+// INV-TPL-E2E-BB-04: Disabled default policy → new workspace provisioning
+//   omits that template while still seeding other active defaults.
+// ---------------------------------------------------------------------------
+
+test.describe("INV-TPL-E2E-BB-04: Disabled default policy excluded from new-workspace provisioning", () => {
+  test("disabled default policy is absent from assignments for a new workspace", async ({
     request,
     adminRequest,
   }) => {
     await ensureAdminUser(adminRequest);
 
-    // Find an active builtin template via the admin catalog.
     const catalogData = await gqlRequest<{
       admin: {
         templateCatalog: Array<{ id: string; slug: string; source: string }>;
@@ -343,7 +398,7 @@ test.describe("INV-TPL-E2E-BB-04: Disabled default policy excluded from new-work
       adminRequest,
       `query {
          admin {
-           templateCatalog(status: Active) {
+           templateCatalog(status: Active, take: 200) {
              id
              slug
              source
@@ -352,20 +407,17 @@ test.describe("INV-TPL-E2E-BB-04: Disabled default policy excluded from new-work
        }`,
     );
 
-    const builtinEntry = catalogData?.admin?.templateCatalog?.find(
-      (e) => e.source === "Builtin",
-    );
-    if (!builtinEntry) {
-      throw new Error("server must seed at least one builtin template");
-    }
-
-    // Find the default policy for this template so we can restore it.
+    const activeCatalog = catalogData?.admin?.templateCatalog ?? [];
+    const activeIds = new Set(activeCatalog.map((entry) => entry.id));
     const policies = await fetchDefaultPolicies(adminRequest);
     const originalPolicy = policies.find(
-      (p) => p.templateId === builtinEntry.id,
+      (policy) =>
+        policy.applyToNewWorkspaces && activeIds.has(policy.templateId),
     );
     if (!originalPolicy) {
-      throw new Error("builtin template must have a default policy");
+      throw new Error(
+        "server must seed at least one active template with an enabled default policy",
+      );
     }
 
     let user: ApiUser | null = null;
@@ -385,13 +437,13 @@ test.describe("INV-TPL-E2E-BB-04: Disabled default policy excluded from new-work
            }
          }`,
         {
-          templateId: builtinEntry.id,
+          templateId: originalPolicy.templateId,
           sel: originalPolicy.selectionMode,
           prov: originalPolicy.provisioningMode,
         },
       );
 
-      // Create a new user — workspace is initialised without the disabled template.
+      // Create a new user — workspace is initialized without the disabled template.
       user = await createTestUser(adminRequest);
 
       const workspaceId = await signInAsUserAndGetWorkspace(
@@ -400,7 +452,93 @@ test.describe("INV-TPL-E2E-BB-04: Disabled default policy excluded from new-work
         user.password,
       );
 
-      // Reconcile list for the new workspace must NOT contain the disabled slug.
+      const assignments = await fetchWorkspaceAssignments(
+        adminRequest,
+        workspaceId,
+      );
+      expect(assignments.length).toBeGreaterThan(0);
+      expect(assignments.map((a) => a.templateId)).not.toContain(
+        originalPolicy.templateId,
+      );
+    } finally {
+      await restoreDefaultPolicy(adminRequest, originalPolicy);
+      if (user) {
+        await deleteTestUser(adminRequest, user.id);
+      }
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// INV-TPL-E2E-BB-05: Active default policies seed native-bundle workspace
+//   assignments while retired client-builder reconcile slugs stay empty.
+// ---------------------------------------------------------------------------
+
+test.describe("INV-TPL-E2E-BB-05: Active default policies seed native bundles without client-builder slugs", () => {
+  test("new workspace receives enabled default assignments and no retired client-builder slugs", async ({
+    request,
+    adminRequest,
+  }) => {
+    await ensureAdminUser(adminRequest);
+
+    const catalogData = await gqlRequest<{
+      admin: {
+        templateCatalog: Array<{ id: string; slug: string; source: string }>;
+      };
+    }>(
+      adminRequest,
+      `query {
+         admin {
+           templateCatalog(status: Active, take: 200) {
+             id
+             slug
+             source
+           }
+         }
+       }`,
+    );
+    const activeCatalogById = new Map(
+      (catalogData?.admin?.templateCatalog ?? []).map((entry) => [
+        entry.id,
+        entry,
+      ]),
+    );
+    const enabledActivePolicies = (
+      await fetchDefaultPolicies(adminRequest)
+    ).filter(
+      (policy) =>
+        policy.applyToNewWorkspaces && activeCatalogById.has(policy.templateId),
+    );
+    expect(enabledActivePolicies.length).toBeGreaterThan(0);
+
+    let user: ApiUser | null = null;
+    try {
+      user = await createTestUser(adminRequest);
+
+      const workspaceId = await signInAsUserAndGetWorkspace(
+        request,
+        user.email,
+        user.password,
+      );
+
+      const assignments = await fetchWorkspaceAssignments(
+        adminRequest,
+        workspaceId,
+      );
+      const assignedIds = new Set(
+        assignments
+          .filter((assignment) => assignment.isEnabled)
+          .map((assignment) => assignment.templateId),
+      );
+      for (const policy of enabledActivePolicies) {
+        expect(
+          assignedIds.has(policy.templateId),
+          `expected enabled default template ${activeCatalogById.get(policy.templateId)?.slug ?? policy.templateId} to be assigned`,
+        ).toBe(true);
+      }
+
+      // All shipped templates are delivered as server-owned native bundles;
+      // the retired client-builder reconcile list remains empty.
       const reconcileData = await gqlRequest<{
         workspaceTemplateReconcileSlugs: Array<{ slug: string }>;
       }>(
@@ -412,15 +550,8 @@ test.describe("INV-TPL-E2E-BB-04: Disabled default policy excluded from new-work
          }`,
         { wid: workspaceId, locale: "en" },
       );
-
-      const slugs = reconcileData.workspaceTemplateReconcileSlugs.map(
-        (e) => e.slug,
-      );
-      expect(slugs).not.toContain(builtinEntry.slug);
+      expect(reconcileData.workspaceTemplateReconcileSlugs).toEqual([]);
     } finally {
-      if (originalPolicy) {
-        await restoreDefaultPolicy(adminRequest, originalPolicy);
-      }
       if (user) {
         await deleteTestUser(adminRequest, user.id);
       }
@@ -429,20 +560,20 @@ test.describe("INV-TPL-E2E-BB-04: Disabled default policy excluded from new-work
 });
 
 // ---------------------------------------------------------------------------
-// INV-TPL-E2E-BB-05: reportTemplateBuilderApplied correctly sets hasInstance.
-//   Client consequence: the Documents-View shows only docs that have been
-//   applied (hasInstance=true) — server tracks which workspace docs exist so
-//   the client knows whether to skip creation or render the existing doc.
+// INV-TPL-E2E-BB-06: Retired client-builder compatibility mutations fail
+//   closed on the server (retirement stays server-owned and applied reports
+//   require a real workspace document ID).
 // ---------------------------------------------------------------------------
 
-test.describe("INV-TPL-E2E-BB-05: reportBuilderApplied sets hasInstance in reconcile response", () => {
-  test("slug has hasInstance=false before apply and hasInstance=true after reportBuilderApplied", async ({
+test.describe("INV-TPL-E2E-BB-06: Retired client-builder compatibility mutations fail closed", () => {
+  test("reportTemplateBuilderTrashed and doc-less reportTemplateBuilderApplied are rejected", async ({
     request,
     adminRequest,
   }) => {
     await ensureAdminUser(adminRequest);
 
     let user: ApiUser | null = null;
+
     try {
       user = await createTestUser(adminRequest);
 
@@ -452,37 +583,19 @@ test.describe("INV-TPL-E2E-BB-05: reportBuilderApplied sets hasInstance in recon
         user.password,
       );
 
-      // Fresh workspace: all instances start as hasInstance=false.
-      const beforeData = await gqlRequest<{
-        workspaceTemplateReconcileSlugs: Array<{
-          slug: string;
-          hasInstance: boolean;
-        }>;
-      }>(
+      const trashedResult = await rawGqlRequest(
         request,
-        `mutation ReconcileSlugs($wid: String!, $locale: String!) {
-           workspaceTemplateReconcileSlugs(workspaceId: $wid, locale: $locale) {
-             slug
-             hasInstance
-           }
+        `mutation ReportTrashed($wid: String!, $slug: String!) {
+           reportTemplateBuilderTrashed(workspaceId: $wid, slug: $slug)
          }`,
-        { wid: workspaceId, locale: "en" },
+        { wid: workspaceId, slug: "business-daily" },
+      );
+      expect(trashedResult.status).toBe(200);
+      expect(trashedResult.errors?.[0]?.message ?? "").toContain(
+        "client-reported retirement is unsupported",
       );
 
-      expect(beforeData.workspaceTemplateReconcileSlugs.length).toBeGreaterThan(
-        0,
-      );
-
-      const entries = beforeData.workspaceTemplateReconcileSlugs;
-      // All entries start without an applied instance.
-      for (const entry of entries) {
-        expect(entry.hasInstance).toBe(false);
-      }
-
-      const target = entries[0];
-
-      // Simulate the client applying the first template.
-      await gqlRequest(
+      const appliedResult = await rawGqlRequest(
         request,
         `mutation ReportApplied($input: ReportBuilderAppliedInput!) {
            reportTemplateBuilderApplied(input: $input)
@@ -490,150 +603,17 @@ test.describe("INV-TPL-E2E-BB-05: reportBuilderApplied sets hasInstance in recon
         {
           input: {
             workspaceId,
-            slug: target.slug,
+            slug: "business-daily",
             appliedHash: "e2e-test-hash",
             locale: "en",
             docId: null,
           },
         },
       );
-
-      // After applying, hasInstance must be true for the target slug.
-      const afterData = await gqlRequest<{
-        workspaceTemplateReconcileSlugs: Array<{
-          slug: string;
-          hasInstance: boolean;
-        }>;
-      }>(
-        request,
-        `mutation ReconcileSlugs($wid: String!, $locale: String!) {
-           workspaceTemplateReconcileSlugs(workspaceId: $wid, locale: $locale) {
-             slug
-             hasInstance
-           }
-         }`,
-        { wid: workspaceId, locale: "en" },
+      expect(appliedResult.status).toBe(200);
+      expect(appliedResult.errors?.[0]?.message ?? "").toContain(
+        "doc_id is required",
       );
-
-      const updated = afterData.workspaceTemplateReconcileSlugs.find(
-        (e) => e.slug === target.slug,
-      );
-      expect(updated?.hasInstance).toBe(true);
-
-      // Other slugs remain unapplied.
-      const others = afterData.workspaceTemplateReconcileSlugs.filter(
-        (e) => e.slug !== target.slug,
-      );
-      for (const entry of others) {
-        expect(entry.hasInstance).toBe(false);
-      }
-    } finally {
-      if (user) {
-        await deleteTestUser(adminRequest, user.id);
-      }
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// INV-TPL-E2E-BB-06: reportTemplateBuilderTrashed retires instance so
-//   reconcile still returns the slug (policy active) but hasInstance=false.
-//   Client consequence: reconciler detects hasInstance=false, checks
-//   userTrashedBuiltinSlugs, and skips re-creation — template does not
-//   return after hard reload.
-// ---------------------------------------------------------------------------
-
-test.describe("INV-TPL-E2E-BB-06: Trashed instance sets hasInstance=false, slug stays in reconcile list", () => {
-  test("after reportBuilderTrashed the slug remains in reconcile list but hasInstance flips to false", async ({
-    request,
-    adminRequest,
-  }) => {
-    await ensureAdminUser(adminRequest);
-
-    let user: ApiUser | null = null;
-
-    try {
-      user = await createTestUser(adminRequest);
-
-      const workspaceId = await signInAsUserAndGetWorkspace(
-        request,
-        user.email,
-        user.password,
-      );
-
-      // Fetch reconcile list and find an active slug.
-      const initialData = await gqlRequest<{
-        workspaceTemplateReconcileSlugs: Array<{ slug: string }>;
-      }>(
-        request,
-        `mutation ReconcileSlugs($wid: String!, $locale: String!) {
-           workspaceTemplateReconcileSlugs(workspaceId: $wid, locale: $locale) {
-             slug
-           }
-         }`,
-        { wid: workspaceId, locale: "en" },
-      );
-
-      expect(
-        initialData.workspaceTemplateReconcileSlugs.length,
-      ).toBeGreaterThan(0);
-
-      const targetSlug = initialData.workspaceTemplateReconcileSlugs[0].slug;
-
-      // Simulate client applying then trashing the template.
-      await gqlRequest(
-        request,
-        `mutation ReportApplied($input: ReportBuilderAppliedInput!) {
-           reportTemplateBuilderApplied(input: $input)
-         }`,
-        {
-          input: {
-            workspaceId,
-            slug: targetSlug,
-            appliedHash: "e2e-trash-test-hash",
-            locale: "en",
-            docId: null,
-          },
-        },
-      );
-
-      await gqlRequest(
-        request,
-        `mutation ReportTrashed($wid: String!, $slug: String!) {
-           reportTemplateBuilderTrashed(workspaceId: $wid, slug: $slug)
-         }`,
-        { wid: workspaceId, slug: targetSlug },
-      );
-
-      // After trashing: slug still present (policy active), but hasInstance=false.
-      const afterData = await gqlRequest<{
-        workspaceTemplateReconcileSlugs: Array<{
-          slug: string;
-          hasInstance: boolean;
-        }>;
-      }>(
-        request,
-        `mutation ReconcileSlugs($wid: String!, $locale: String!) {
-           workspaceTemplateReconcileSlugs(workspaceId: $wid, locale: $locale) {
-             slug
-             hasInstance
-           }
-         }`,
-        { wid: workspaceId, locale: "en" },
-      );
-
-      const slugsAfter = afterData.workspaceTemplateReconcileSlugs.map(
-        (e) => e.slug,
-      );
-      // Slug still appears — policy is still active.
-      expect(slugsAfter).toContain(targetSlug);
-
-      // But hasInstance is false — client will check userTrashedBuiltinSlugs
-      // and skip re-creation (Case 1 of the reconcile algorithm).
-      const trashedEntry = afterData.workspaceTemplateReconcileSlugs.find(
-        (e) => e.slug === targetSlug,
-      );
-      expect(trashedEntry?.hasInstance).toBe(false);
     } finally {
       if (user) {
         await deleteTestUser(adminRequest, user.id);

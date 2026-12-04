@@ -22,6 +22,7 @@ import {
   MyoxusLoader,
   MenuItem,
   Menu,
+  MenuSub,
   MenuTrigger,
   MenuSectionLabel,
   Divider,
@@ -41,7 +42,10 @@ import {
   isValidElement,
   type ComponentProps,
 } from "react";
-import type { AIItemGroupConfig } from "../../conversation/types";
+import type {
+  AIItemGroupConfig,
+  AISubItemConfig,
+} from "../../conversation/types";
 import { AIErrorType } from "../../engine";
 import type {
   MyoxusAIPanelWidgetConfig,
@@ -63,6 +67,43 @@ export function AIActionGroups({
   onChoose,
   compact = false,
 }: ActionProps) {
+  // Subscribe to locale changes so mounted action menus re-render cleanly.
+  useI18n();
+  const visibleGroups = filterAIItemGroup(host, groups);
+  const renderSubItems = (subItems: AISubItemConfig[]) =>
+    subItems.map((sub) => {
+      const subIcon = editorGlyph(sub.iconName);
+      if (sub.subItem?.length) {
+        return (
+          <MenuSub
+            key={sub.testId ?? sub.type}
+            triggerOptions={{
+              prefixIcon: subIcon,
+              "data-testid": sub.testId,
+            }}
+            subContentOptions={{
+              "data-myoxus-ai-action-submenu": "true",
+            }}
+            items={renderSubItems(sub.subItem)}
+          >
+            {sub.type}
+          </MenuSub>
+        );
+      }
+      return (
+        <MenuItem
+          key={sub.testId ?? sub.type}
+          prefixIcon={subIcon}
+          data-testid={sub.testId}
+          onSelect={() => {
+            onChoose?.();
+            sub.handler?.(host);
+          }}
+        >
+          {sub.type}
+        </MenuItem>
+      );
+    });
   const renderItems = (group: AIItemGroupConfig) =>
     group.items.map((item) => {
       const icon =
@@ -85,21 +126,11 @@ export function AIActionGroups({
             contentOptions={{
               side: "right",
               align: "start",
+              "data-myoxus-ai-action-submenu": "true",
               onPointerDown: (event) => event.stopPropagation(),
               onWheel: (event) => event.stopPropagation(),
             }}
-            items={item.subItem.map((sub) => (
-              <MenuItem
-                key={sub.testId ?? sub.type}
-                data-testid={sub.testId}
-                onSelect={() => {
-                  onChoose?.();
-                  sub.handler?.(host);
-                }}
-              >
-                {sub.type}
-              </MenuItem>
-            ))}
+            items={renderSubItems(item.subItem)}
           >
             {compact ? (
               <MenuTrigger
@@ -144,7 +175,7 @@ export function AIActionGroups({
     });
   return compact ? (
     <Group gap="xs">
-      {groups.map((group, index) => (
+      {visibleGroups.map((group, index) => (
         <Fragment key={group.testId ?? index}>
           {index ? <Divider orientation="vertical" /> : null}
           <Group
@@ -160,7 +191,7 @@ export function AIActionGroups({
     </Group>
   ) : (
     <>
-      {groups.map((group, index) => (
+      {visibleGroups.map((group, index) => (
         <Box key={group.testId ?? index} data-testid={group.testId}>
           {index ? <Divider /> : null}
           {group.name ? (

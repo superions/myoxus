@@ -20,10 +20,10 @@ import { useI18n } from "@myoxus/i18n";
 import {
   AllDocsIcon,
   DatabaseIcon,
+  DiagramIcon,
   HomeIcon,
   ListChecksIcon,
   TodayIcon,
-  WorkflowIcon,
 } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import { SidebarNavSection } from "@myoxus/ui-facade";
@@ -151,7 +151,7 @@ function DiagramsLink() {
       data-testid="slider-bar-mermaid-diagrams-button"
       active={isDiagram || location.pathname.startsWith("/diagrams")}
       to="/diagrams"
-      icon={<WorkflowIcon />}
+      icon={<DiagramIcon />}
     >
       {t["com.myoxus.workspaceSubPath.diagrams"]()}
     </MenuLinkItem>

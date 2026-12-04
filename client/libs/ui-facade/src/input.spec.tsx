@@ -25,7 +25,7 @@ afterEach(() => {
 
 test("read-only native tags retain values without removal controls", () => {
   const onChange = vi.fn();
-  render(
+  const { rerender } = render(
     <MyoxusUIProvider>
       <TagsInput
         label="Hosts"
@@ -35,13 +35,33 @@ test("read-only native tags retain values without removal controls", () => {
       />
     </MyoxusUIProvider>,
   );
+  const input = screen.getByRole("combobox", {
+    name: "Hosts",
+  }) as HTMLInputElement;
+  expect(input.readOnly).toBe(true);
   expect(
-    (screen.getByRole("combobox", { name: "Hosts" }) as HTMLInputElement)
-      .readOnly,
-  ).toBe(true);
+    input.closest('[data-myoxus-ui-role="form-tags-input-root"]'),
+  ).not.toBeNull();
   expect(screen.getByText("one.example").textContent).toBe("one.example");
   expect(screen.queryByRole("button")).toBeNull();
   expect(onChange).not.toHaveBeenCalled();
+
+  rerender(
+    <MyoxusUIProvider>
+      <TagsInput
+        label="Hosts"
+        value={["one.example"]}
+        removeLabel={(value) => `Remove ${value}`}
+        onChange={onChange}
+      />
+    </MyoxusUIProvider>,
+  );
+  const removeButton = screen.getByRole("button", {
+    name: "Remove one.example",
+  });
+  expect(removeButton.getAttribute("data-myoxus-ui-role")).toBe(
+    "removable-badge-remove",
+  );
 });
 
 function ControlledOptionalColor({

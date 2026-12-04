@@ -16,6 +16,7 @@ checksums and installation instructions. Myoxus is beta software.
 | **Native Linux server — RPM**                   | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Server package status](../ops/getting-started/installation-decision.md#distribution-packages) | Published for Linux x86_64; follow the selected server release's version and installation instructions.        |
 | **macOS desktop client**                        | [macOS 0.42.1](https://github.com/superions/myoxus/releases/tag/macos-client-v0.42.1) · [Installation and updates](#macos-installation-and-updates)              | Intel and Apple Silicon DMG/ZIP; externally managed Homebrew updates from GitHub.                              |
 | **Linux and Windows desktop clients**           | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Web and rich clients](./web-and-rich-clients.md)                                              | Publication is independent; use only platform versions listed in an actual release.                            |
+| **AI agent plugins (Antigravity & Codex)**      | [GitHub Releases](https://github.com/superions/myoxus/releases) · [Plugin installation](#ai-agent-plugins)                                                       | Packaged as reproducible ZIPs with `.sha256` sidecars alongside self-hosting server releases.                  |
 | **Application source**                          | [Browse the source](https://github.com/superions/myoxus) · [Build from source](../../CONTRIBUTING.md)                                                            | Published for Server, Web/Admin, Electron and Virgultum.                                                       |
 
 Container and native package installations are both distribution targets for
@@ -88,3 +89,50 @@ requests. Cookies are stored without additional cookie encryption in a private
 profile restricted to the macOS user; processes running as the same user remain
 inside that access boundary. Recording/transcription acceptance remains separate
 and is not claimed by this package release.
+
+## AI agent plugins
+
+Self-hosting GitHub releases include two downloadable plugin archives together
+with their `.sha256` checksum files (also listed in `GITHUB-SHA256SUMS`):
+
+- `myoxus-antigravity-plugin-<version>.zip` (+ `.sha256`) for Google Antigravity
+- `myoxus-codex-plugin-<version>.zip` (+ `.sha256`) for OpenAI Codex desktop
+
+Both plugins connect directly from your machine to your own Myoxus server over
+OAuth 2.0 MCP. No central relay or publisher service sits in between; see the
+[privacy information](./privacy/README.md) and
+[MCP integration guide](../ops/integrations/mcp/README.md).
+
+### Server and client prerequisites
+
+- **Myoxus server:** **0.42.9 or newer** served over HTTPS, with `mcp.enabled`
+  and `mcp.oauth.enabled` enabled by your server administrator.
+- **Antigravity:** Antigravity desktop with the `agy` CLI available on your
+  machine.
+- **Codex:** Codex desktop with local execution enabled and the local `codex`
+  CLI installed (`codex mcp add` / `codex mcp login`).
+
+### Install in Antigravity from a release ZIP
+
+Download `myoxus-antigravity-plugin-<version>.zip` and its `.sha256` sidecar
+from the selected GitHub release, verify the checksum, unpack the archive into
+a local directory, and install from that unpacked directory:
+
+```bash
+sha256sum -c myoxus-antigravity-plugin-<version>.zip.sha256
+unzip myoxus-antigravity-plugin-<version>.zip -d myoxus-antigravity-plugin
+agy plugin install ./myoxus-antigravity-plugin
+```
+
+On macOS, use `shasum -a 256 -c myoxus-antigravity-plugin-<version>.zip.sha256`
+if `sha256sum` is not installed. When Antigravity prompts for `MYOXUS_HOST`,
+enter your server hostname without `https://` or a trailing slash (for example,
+`myoxus.example.com`).
+
+### Install in Codex desktop from a release ZIP
+
+Download `myoxus-codex-plugin-<version>.zip` and its `.sha256` sidecar from the
+selected GitHub release, verify the checksum, and unpack the archive into your
+local Codex plugins directory. Start a chat with the plugin enabled so the
+bundled setup skill guides `codex mcp add` and OAuth sign-in against your
+Myoxus server.

@@ -278,7 +278,7 @@ export async function locatorEdgelessToolButton(
 ) {
   const id = {
     default: "canvas-pointer",
-    pan: "canvas-pointer",
+    pan: "canvas-hand",
     shape: "canvas-shape",
     pen: "canvas-pen",
     brush: "canvas-brush",
@@ -351,9 +351,6 @@ export async function setEdgelessTool(
       // Activating the control also exits focused text editing without printable input.
       await button.click();
       await expect(button).toHaveAttribute("aria-pressed", "true");
-      if ((await button.getAttribute("aria-label")) !== label) {
-        await button.click();
-      }
       await expect(button).toHaveAccessibleName(label);
       break;
     }

@@ -302,4 +302,41 @@ describe("PageInteraction native commands (SPE-06)", () => {
     ]);
     expect(store.getParent(mermaidId)?.flavour).toBe("myoxus:surface");
   });
+
+  test("context-menu helpers select all, duplicate, paste and delete collapsed blocks", () => {
+    const { store, paraIds, owner, setCaret, cleanup } = createHarness([
+      "First block",
+      "Second block",
+    ]);
+    try {
+      expect(owner.selectAllBody()).toBe(true);
+      expect(owner.selectedText()).toBe("First block\nSecond block");
+
+      // Collapsed block duplication operates on the right-clicked block.
+      setCaret(paraIds[0], 0);
+      expect(owner.duplicateBlockOrSelection(paraIds[0])).toBe(true);
+      const afterDuplicate = readPageContent(store)!
+        .lines.slice(1)
+        .map((l) => l.text.toString());
+      expect(afterDuplicate).toEqual([
+        "First block",
+        "First block",
+        "Second block",
+      ]);
+
+      // Plain-text paste inserts into the right-clicked block.
+      setCaret(paraIds[1], 12);
+      expect(owner.pastePlainText(" updated", paraIds[1])).toBe(true);
+      expect(store.getModelById(paraIds[1])?.text?.toString()).toBe(
+        "Second block updated",
+      );
+
+      // Deleting a collapsed block removes that block cleanly.
+      setCaret(paraIds[1], 0);
+      expect(owner.deleteBlockOrSelection(paraIds[1])).toBe(true);
+      expect(store.getModelById(paraIds[1])).toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
 });

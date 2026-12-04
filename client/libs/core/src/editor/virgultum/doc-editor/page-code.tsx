@@ -36,6 +36,12 @@ import { duplicatePageBlock } from "./page-block-actions";
 import { resolveInsertParent } from "./page-slash-registry";
 import { ViewService } from "../../../modules/workbench";
 
+const PAGE_CODE_AI_LABEL_KEYS = {
+  "action-explain-code": "com.myoxus.ai.action.explain-code",
+  "action-check-code-error": "com.myoxus.ai.action.check-code-error",
+  "action-continue-with-ai": "com.myoxus.ai.action.continue-in-chat",
+} as const;
+
 const Preview = lazy(async () => ({
   default: (await import("../../view-extensions/code-block-preview/preview"))
     .CodePreview,
@@ -229,15 +235,20 @@ export default function PageCode({
                 items: [reviewCodeActions, [continueInChat]].map(
                   (items, index) => ({
                     id: `ai-group-${index}`,
-                    label: `ai-group-${index}`,
+                    label: "",
                     disabled: false,
-                    actions: items.map(({ testId, name, iconName }) =>
-                      action(testId, name, iconName, () => {
-                        if (writable())
-                          framework
-                            .getOptional(ViewService)
-                            ?.view.showTool("chat");
-                      }),
+                    actions: items.map(({ testId, iconName }) =>
+                      action(
+                        testId,
+                        t[PAGE_CODE_AI_LABEL_KEYS[testId]](),
+                        iconName,
+                        () => {
+                          if (writable())
+                            framework
+                              .getOptional(ViewService)
+                              ?.view.showTool("chat");
+                        },
+                      ),
                     ),
                   }),
                 ),

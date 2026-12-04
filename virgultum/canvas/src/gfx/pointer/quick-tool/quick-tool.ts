@@ -11,7 +11,6 @@ export const defaultQuickTool = QuickToolExtension(
   "default",
   ({ block, gfx, closeActivePopover }) => {
     const mode = gfx.tool.currentToolName$.peek();
-    const hand = mode === "pan";
     return {
       priority: 100,
       type: "default",
@@ -20,29 +19,48 @@ export const defaultQuickTool = QuickToolExtension(
         controls: {
           action: {
             id: "canvas-pointer",
-            icon:
-              localStorage.defaultTool === "pan" ? "HandIcon" : "SelectIcon",
+            icon: "SelectIcon",
             label: resolveEditorMessage(
-              hand
-                ? editorMessage("com.myoxus.keyboardShortcuts.hand", "Hand")
-                : editorMessage(
-                    "com.myoxus.keyboardShortcuts.select",
-                    "Select",
-                  ),
+              editorMessage("com.myoxus.keyboardShortcuts.select", "Select"),
               block.std.getOptional(EditorI18nProvider) ?? undefined,
             ),
-            shortcut: hand ? "H" : "V",
-            active: hand || mode === "default",
+            shortcut: "V",
+            active: mode === "default",
             disabled: false,
             run: () => {
               closeActivePopover();
-              const current = gfx.tool.currentToolName$.peek();
-              if (
-                current === "default" ||
-                (current !== "pan" && localStorage.defaultTool === "pan")
-              )
-                gfx.tool.setTool(PanTool, { panning: false });
-              else gfx.tool.setTool(DefaultTool);
+              gfx.tool.setTool(DefaultTool);
+            },
+          },
+        },
+      },
+    };
+  },
+);
+
+export const handQuickTool = QuickToolExtension(
+  "pan",
+  ({ block, gfx, closeActivePopover }) => {
+    const mode = gfx.tool.currentToolName$.peek();
+    return {
+      priority: 95,
+      type: "pan",
+      content: {
+        type: "control",
+        controls: {
+          action: {
+            id: "canvas-hand",
+            icon: "HandIcon",
+            label: resolveEditorMessage(
+              editorMessage("com.myoxus.keyboardShortcuts.hand", "Hand"),
+              block.std.getOptional(EditorI18nProvider) ?? undefined,
+            ),
+            shortcut: "H",
+            active: mode === "pan",
+            disabled: false,
+            run: () => {
+              closeActivePopover();
+              gfx.tool.setTool(PanTool, { panning: false });
             },
           },
         },

@@ -95,8 +95,11 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
       }
       if (ctx?.images?.length) store.addImages(ctx.images);
     };
-    const matchesDoc = (req: { host?: { store?: { id?: string } } | null }) => {
-      const targetDocId = req.host?.store?.id;
+    const matchesDoc = (req: {
+      docId?: string;
+      host?: { store?: { id?: string } } | null;
+    }) => {
+      const targetDocId = req.docId ?? req.host?.store?.id;
       return !targetDocId || !store.docId || targetDocId === store.docId;
     };
     const subOpen = AIProvider.slots.requestOpenWithChat.subscribe((req) => {

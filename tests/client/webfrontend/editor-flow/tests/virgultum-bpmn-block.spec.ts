@@ -13,6 +13,7 @@ import {
   signInViaApi,
   signOutViaApi,
 } from "../../shared/auth-helper";
+import { assertCanvasDockUniformIcons } from "./toolbar-icon-geometry";
 import {
   getSmokeWorkspaceId,
   smokeGql,
@@ -309,6 +310,7 @@ test("catalog mouse construction and Page/Edgeless entry preserve canonical BPMN
     await expect(
       page.getByTestId("myoxus-bpmn-edgeless-toolbar-button"),
     ).toHaveCount(0);
+    await assertCanvasDockUniformIcons(page);
     await page.getByTestId("myoxus-mermaid-edgeless-toolbar-button").click();
     await page.getByRole("menuitem", { name: /^Processes$/i }).hover();
     await page.getByTestId("myoxus-diagram-edgeless-template-bpmn").click();

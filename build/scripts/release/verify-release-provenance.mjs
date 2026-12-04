@@ -31,6 +31,7 @@ const VALID_KINDS = new Set([
 const KNOWN_BOUNDARY_IDS = new Set([
   "server",
   "frontends",
+  "agent-plugins",
   "electron-linux",
   "electron-macos",
   "electron-windows",
@@ -826,6 +827,48 @@ function assertSelfTest() {
     }
     if (!wrongRevision) {
       throw new Error("wrong-revision did not throw");
+    }
+
+    // --- Positive: agent-plugins boundary is a known channel id ---
+    writeFileSync(
+      join(root, "antigravity-plugin.json"),
+      '{"version":"1.0.0"}\n',
+    );
+    writeFileSync(join(root, "codex-plugin.json"), '{"version":"1.0.0"}\n');
+    writeFileSync(join(root, "plugin-license.txt"), "AGPL-3.0-or-later\n");
+    const withPluginsManifest = {
+      ...minimalBoundary(),
+      boundaries: [
+        ...minimalBoundary().boundaries.map((b) =>
+          b.inRelease ? { ...b, owningGate: passingGate } : b,
+        ),
+        {
+          id: "agent-plugins",
+          kind: "agent-plugins",
+          inRelease: true,
+          owner: "plugins/myoxus/ + plugins/codex/",
+          requiredEvidence: [
+            { kind: "sourceArchive", ref: "export.tar" },
+            { kind: "manifest", ref: "antigravity-plugin.json" },
+            { kind: "manifest", ref: "codex-plugin.json" },
+            { kind: "legalBundle", ref: "plugin-license.txt" },
+          ],
+          owningGate: passingGate,
+        },
+      ],
+    };
+    writeFileSync(
+      join(manifestDir, "release-boundary.json"),
+      `${JSON.stringify(withPluginsManifest, null, 2)}\n`,
+    );
+    const withPlugins = buildReport(repoRoot);
+    if (
+      !withPlugins.summary.inReleaseReady.includes("agent-plugins") ||
+      withPlugins.summary.inReleaseBlocked.length !== 0
+    ) {
+      throw new Error(
+        `agent-plugins boundary fixture was not ready: ${JSON.stringify(withPlugins.summary)}`,
+      );
     }
 
     // --- Negative: unknown boundary id is rejected by the schema validator ---

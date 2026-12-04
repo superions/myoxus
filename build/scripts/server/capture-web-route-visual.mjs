@@ -452,6 +452,76 @@ async function evaluateDom(
         documentTitle: document.title,
         expectZero: parsedExpectZero.map(inspectSelector),
         horizontalOverflow: scrollWidth > documentWidth,
+        iconGeometryAnomalies: (() => {
+          const excluded = new Set([
+            "canvas-note",
+            "canvas-pen",
+            "canvas-eraser",
+            "canvas-shape",
+          ]);
+          const parseMinScale = (transform) => {
+            if (!transform || transform === "none") return 1;
+            const m2d = transform.match(/^matrix\(([^)]+)\)$/);
+            if (m2d) {
+              const [a, b, c, d] = m2d[1].split(",").map(Number);
+              return Math.min(Math.hypot(a, b), Math.hypot(c, d));
+            }
+            const m3d = transform.match(/^matrix3d\(([^)]+)\)$/);
+            if (m3d) {
+              const vals = m3d[1].split(",").map(Number);
+              return Math.min(
+                Math.hypot(vals[0], vals[1], vals[2]),
+                Math.hypot(vals[4], vals[5], vals[6]),
+              );
+            }
+            return 1;
+          };
+          const anomalies = [];
+          const controls = document.querySelectorAll(
+            'edgeless-toolbar-widget button, [role="toolbar"] button, [data-myoxus-ui-role="sidebar-primary-navigation"] a, [data-myoxus-ui-role="sidebar-primary-navigation"] button',
+          );
+          for (const control of controls) {
+            const testid = control.getAttribute("data-testid") || "";
+            if (testid && excluded.has(testid)) continue;
+            const cr = control.getBoundingClientRect();
+            if (cr.width <= 0 || cr.height <= 0) continue;
+            for (const svg of control.querySelectorAll("svg")) {
+              const sr = svg.getBoundingClientRect();
+              if (sr.width <= 0 && sr.height <= 0) continue;
+              let minScale = 1;
+              let node = svg;
+              while (node && node !== control.parentElement) {
+                minScale = Math.min(
+                  minScale,
+                  parseMinScale(window.getComputedStyle(node).transform),
+                );
+                node = node.parentElement;
+              }
+              const vb = (svg.getAttribute("viewBox") || "")
+                .trim()
+                .split(/\s+/)
+                .map(Number);
+              const squareViewBox =
+                vb.length === 4 && vb[2] > 0 && Math.abs(vb[2] - vb[3]) < 0.5;
+              const distorted =
+                squareViewBox &&
+                sr.width > 0 &&
+                sr.height > 0 &&
+                Math.max(sr.width / sr.height, sr.height / sr.width) > 1.5;
+              const undersized = Math.min(sr.width, sr.height) < 11;
+              if (minScale < 0.9 || distorted || undersized) {
+                anomalies.push({
+                  ariaLabel: control.getAttribute("aria-label") || null,
+                  height: Math.round(sr.height * 10) / 10,
+                  minTransformScale: Math.round(minScale * 1000) / 1000,
+                  testid: testid || null,
+                  width: Math.round(sr.width * 10) / 10,
+                });
+              }
+            }
+          }
+          return anomalies;
+        })(),
         probes: parsedProbes.map(inspectSelector),
         requiredExists: parsedRequiredExists.map(inspectSelector),
         requiredProbes: parsedRequiredProbes.map(inspectSelector),
@@ -762,6 +832,14 @@ try {
           } else if (item.count === 0) {
             report.failures.push(
               `${theme}/${viewport.label}: required-exists probe ${item.label} has no matches`,
+            );
+          }
+        }
+        if (capture.dom.iconGeometryAnomalies?.length) {
+          for (const anomaly of capture.dom.iconGeometryAnomalies) {
+            const id = anomaly.testid || anomaly.ariaLabel || "icon";
+            report.failures.push(
+              `${theme}/${viewport.label}: icon geometry anomaly on ${id} (${anomaly.width}x${anomaly.height}px, scale=${anomaly.minTransformScale})`,
             );
           }
         }

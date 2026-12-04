@@ -14,6 +14,9 @@ echo "==> Web/Admin UI framework graph guards"
 yarn frontend:ui-framework-graph:final-check
 yarn frontend:admin-ui-dependency-graph:check
 
+echo "==> Frontend facade reduction and icon-scale guards"
+yarn frontend:facade-reduction:final-check
+
 echo "==> Frontend container isolation guard"
 yarn frontend:container-isolation:check
 

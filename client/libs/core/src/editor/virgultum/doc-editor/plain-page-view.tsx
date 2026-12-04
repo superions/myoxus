@@ -97,6 +97,11 @@ import {
 } from "./document-title-sync";
 import { StarterBar } from "./starter-bar";
 import { PageFormatting } from "./plain-page-formatting";
+import {
+  PageContextMenu,
+  type PageContextMenuAnchor,
+} from "./page-context-menu";
+import { capturePageBuildingBlockTarget } from "./building-block-target";
 import { PageRemotePresence } from "./page-remote-presence";
 import {
   PageBlockCommentIndicator,
@@ -1020,6 +1025,10 @@ function PageView({
   );
   const [selection, setSelection] = useState<DOMRect | null>(null);
   const [selectionLinkOpen, setSelectionLinkOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<PageContextMenuAnchor | null>(
+    null,
+  );
+  const dismissContextMenu = useCallback(() => setContextMenu(null), []);
   const [picker, setPicker] = useState<PickerStart | null>(null);
   const dismissPicker = useCallback(() => setPicker(null), []);
   const [slash, setSlash] = useState<PickerStart | null>(null);
@@ -1207,6 +1216,33 @@ function PageView({
     if (!openDocLink(url, button))
       window.open(url, "_blank", "noopener,noreferrer");
   };
+  const handleBodyContextMenu = useCallback(
+    (event: import("react").MouseEvent<HTMLElement>) => {
+      if (
+        event.defaultPrevented ||
+        event.shiftKey ||
+        !editor ||
+        !controller.current
+      )
+        return;
+      const targetEl = event.target instanceof Element ? event.target : null;
+      if (
+        targetEl?.closest(
+          "[role='menu'], [role='toolbar'], [data-range-sync-exclude], input, textarea, select",
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const blockEl = targetEl?.closest<HTMLElement>("[data-block-id]");
+      setContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        blockId: blockEl?.dataset.blockId ?? null,
+      });
+    },
+    [controller, editor],
+  );
   const bodyStage = (
     <div data-page-body-stage="">
       <div
@@ -1214,6 +1250,7 @@ function PageView({
         data-page-body=""
         contentEditable={!readonly}
         suppressContentEditableWarning
+        onContextMenu={editor ? handleBodyContextMenu : undefined}
       >
         {body.map(function renderItem(line): import("react").ReactNode {
           if (hiddenIds.has(line.model.id)) return null;
@@ -1649,10 +1686,12 @@ function PageView({
           </Stack>
         </PageContentRail>
         {!contentOnly && (
-          <DocumentEditorBlankGap
-            data-testid="page-editor-blank"
-            onClick={() => controller.current?.focusPageEnd()}
-          />
+          <div onContextMenu={editor ? handleBodyContextMenu : undefined}>
+            <DocumentEditorBlankGap
+              data-testid="page-editor-blank"
+              onClick={() => controller.current?.focusPageEnd()}
+            />
+          </div>
         )}
         {!readonly && !journalDate && <StarterBar doc={page} />}
         {link && (
@@ -1703,6 +1742,63 @@ function PageView({
             enableAI={enableAI}
             canComment={Boolean(openThread)}
             initialLinkOpen={selectionLinkOpen}
+          />
+        )}
+        {contextMenu && controller.current && (
+          <PageContextMenu
+            page={page}
+            controller={controller.current}
+            anchor={contextMenu}
+            readonly={readonly}
+            enableAI={enableAI}
+            canComment={Boolean(openThread)}
+            dismiss={dismissContextMenu}
+            changed={repaint}
+            onOpenLink={() => {
+              const rect =
+                selection ?? new DOMRect(contextMenu.x, contextMenu.y, 1, 1);
+              setSelection(rect);
+              setSelectionLinkOpen(true);
+            }}
+            onOpenDocumentFields={() => {
+              const isTemplate = Boolean(
+                templateList?.isTemplate$(page.id).value,
+              );
+              openTemplateVariablePicker({
+                i18n: editorI18n,
+                templateSource: isTemplate,
+                canWrite: () => !props.current.readonly && !page.readonly,
+                insert: (token) => {
+                  controller.current?.insertTemplateToken(token);
+                  repaint();
+                },
+                insertField: (field) => {
+                  controller.current?.insertDocumentField(field);
+                  repaint();
+                },
+                onClose: () => controller.current?.restore(),
+              });
+            }}
+            onOpenBuildingBlock={
+              root.current
+                ? (blockId) => {
+                    if (!root.current) return;
+                    try {
+                      const target = capturePageBuildingBlockTarget(
+                        page,
+                        blockId,
+                        null,
+                        root.current,
+                        (nextId, caret) =>
+                          controller.current?.focusPoint(nextId, caret ?? 0),
+                      );
+                      openBuildingBlockPicker(target);
+                    } catch {
+                      // Ignore blocks that cannot host a building block (e.g. table cells).
+                    }
+                  }
+                : undefined
+            }
           />
         )}
         {templateVariablePicker}

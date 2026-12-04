@@ -42,6 +42,7 @@ import {
   preserveEditorCommandFocus,
 } from "./selection-toolbar/block-actions";
 import { renderControl } from "./selection-toolbar";
+import { EditorCanvasContextMenu } from "./canvas-context-menu";
 import { editorGlyph } from "./glyphs";
 import { EditorPresentationToolbar } from "./presentation-toolbar";
 import { EditorCanvasTemplatesTool } from "./canvas-templates";
@@ -74,8 +75,12 @@ function NativeDomArtwork({
   return <Box component="span" ref={ref} style={{ display: "contents" }} />;
 }
 
-// Primary dock buttons sit next to the 64 px senior-tool rail and use the
-// Facade's larger semantic control scale rather than the compact 28 px default.
+// Canvas dock icon contract:
+// - Primary icon/menu tools (Select, Hand, Frame, Connector, Link, Templates,
+//   Diagram templates) use canonical `@myoxus/icons` names at `DOCK_PRIMARY_TOOL_SIZE`
+//   ("large": 34 px control height, 20×20 px icon) with zero CSS `scale()` overrides.
+// - `artworkBounds` is reserved strictly for full illustrated senior cards
+//   (Note, Pen, Eraser, Shape) owned by `canvas-dock-tools.tsx`.
 const DOCK_PRIMARY_TOOL_SIZE = "large" as const;
 
 export function EditorCanvasTool({
@@ -100,22 +105,8 @@ export function EditorCanvasTool({
   };
   const isExpanded = menu ? opened : expanded;
   const hasArtwork = Boolean(nativeArtwork ?? artworkSvg ?? mountArtwork);
-  // Menu-backed compact artwork triggers (e.g. Diagrams) scale to the same
-  // instrument-bar proportion as sibling outline icons rather than filling 64px.
-  const compactMenuArtwork = Boolean(
-    hasArtwork && menu && artworkBounds && artworkBounds.width <= 64,
-  );
   const glyph = !hasArtwork ? editorGlyph(action.icon) : null;
   const isMenuTrigger = !hasArtwork && isExpanded !== undefined;
-  const artworkStyle = compactMenuArtwork
-    ? {
-        color: artworkColor,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        transform: "scale(0.375)",
-      }
-    : { color: artworkColor };
   const trigger = isMenuTrigger ? (
     <MenuTrigger
       data-testid={action.id}
@@ -134,16 +125,8 @@ export function EditorCanvasTool({
   ) : (
     <IconButton
       data-testid={action.id}
-      size={
-        compactMenuArtwork
-          ? DOCK_PRIMARY_TOOL_SIZE
-          : (artworkBounds?.height ?? DOCK_PRIMARY_TOOL_SIZE)
-      }
-      style={
-        artworkBounds && !compactMenuArtwork
-          ? { width: artworkBounds.width }
-          : undefined
-      }
+      size={artworkBounds?.height ?? DOCK_PRIMARY_TOOL_SIZE}
+      style={artworkBounds ? { width: artworkBounds.width } : undefined}
       tooltip={isExpanded ? undefined : action.label}
       tooltipShortcut={action.shortcut ? [action.shortcut] : undefined}
       aria-label={action.label}
@@ -155,12 +138,7 @@ export function EditorCanvasTool({
       onClick={(event) => action.run?.(event.currentTarget, event.nativeEvent)}
     >
       {hasArtwork ? (
-        <Box
-          component="span"
-          w={compactMenuArtwork ? "1.5rem" : undefined}
-          h={compactMenuArtwork ? "1.5rem" : undefined}
-          style={artworkStyle}
-        >
+        <Box component="span" style={{ color: artworkColor }}>
           {nativeArtwork ? (
             (nativeArtwork as ReactNode)
           ) : (
@@ -276,8 +254,8 @@ function toolbarItemKey(item: EditorCanvasToolbarItem): string {
 
 /**
  * Direct AGPL React Edgeless canvas dock host replacing `EdgelessToolbarWidget`.
- * Owns active-popover mutual exclusion, presentation auto-hide state, default
- * pointer tool persistence, and the global Escape reset hotkey.
+ * Owns active-popover mutual exclusion, presentation auto-hide state, and the
+ * global Escape reset hotkey.
  */
 export function EditorCanvasDock({
   controls,
@@ -320,14 +298,8 @@ export function EditorCanvasDock({
     };
   }, []);
 
-  useEffect(() => {
-    if (
-      (currentToolName === "default" || currentToolName === "pan") &&
-      localStorage.defaultTool !== currentToolName
-    ) {
-      localStorage.defaultTool = currentToolName;
-    }
-  }, [currentToolName]);
+  // Subscribe to tool changes so quick-tool active indicators stay current.
+  void currentToolName;
 
   useEffect(() => {
     const refresh = () => bumpRevision((n) => n + 1);
@@ -375,7 +347,7 @@ export function EditorCanvasDock({
   }, [anchor, enableAutoHide]);
 
   if (readonly && !isPresentMode) {
-    return null;
+    return <EditorCanvasContextMenu edgeless={edgeless} />;
   }
 
   const { quick, senior } = isPresentMode
@@ -384,108 +356,114 @@ export function EditorCanvasDock({
 
   // Tool popovers and retained artwork extend beyond the canvas dock bounds.
   return (
-    <ToolbarSurface
-      compact
-      justify="center"
-      role="toolbar"
-      style={{ overflow: "visible" }}
-    >
-      <Group
-        className="edgeless-toolbar-container"
-        wrap="nowrap"
-        gap="xs"
-        maw="100%"
+    <>
+      <EditorCanvasContextMenu edgeless={edgeless} />
+      <ToolbarSurface
+        compact
+        justify="center"
+        role="toolbar"
+        style={{ overflow: "visible" }}
       >
-        {isPresentMode ? (
-          <Box
-            renderRoot={(props) => createElement("presentation-toolbar", props)}
-          >
-            <EditorPresentationToolbar
-              presentation={{
-                edgeless,
-                settingMenuShow: presentSettingMenuShow,
-                frameMenuShow: presentFrameMenuShow,
-                setSettingMenuShow: setPresentSettingMenuShow,
-                setFrameMenuShow: setPresentFrameMenuShow,
-              }}
-            />
-          </Box>
-        ) : (
-          <>
-            <OverflowList
-              data={[...quick]}
-              gap="xs"
-              getItemKey={toolbarItemKey}
-              renderItem={(content) => (
-                <Box key={toolbarItemKey(content)}>
-                  {renderToolbarItem(content, registerActivePopover)}
-                </Box>
-              )}
-              renderOverflow={(hiddenItems) => {
-                const menuActions = hiddenItems
-                  .map((item) => item.menu)
-                  .filter(
-                    (
-                      action,
-                    ): action is NonNullable<EditorCanvasToolbarItem["menu"]> =>
-                      Boolean(action),
-                  );
-                if (!menuActions.length) return <Box component="span" />;
-                return (
-                  <Box component="span">
-                    <Menu
-                      ref={overflowMenu}
-                      noPortal
-                      items={
-                        <SelectionActions
-                          actions={menuActions}
-                          menu
-                          afterAction={() =>
-                            overflowMenu.current?.changeOpen(false)
-                          }
-                          renderControl={renderControl}
-                        />
-                      }
-                    >
-                      <ActionButton
-                        size={DOCK_PRIMARY_TOOL_SIZE}
-                        action={{
-                          id: "canvas-more-tools",
-                          icon: "MoreHorizontalIcon",
-                          label: t["com.myoxus.editor.toolbar.more-tools"](),
-                          disabled: false,
-                        }}
-                      />
-                    </Menu>
-                  </Box>
-                );
-              }}
-            />
-            <Divider orientation="vertical" />
-            <Group wrap="nowrap" gap={0}>
-              {senior.map((content) => {
-                // Full illustrated cards keep their 96x64 geometry; compact icon
-                // triggers (Templates, Diagrams) stay proportioned to the dock bar.
-                const wideArtwork =
-                  content.type === "popover-tool" &&
-                  (content.tool === "note" ||
-                    content.tool === "pen" ||
-                    content.tool === "shape");
-                return (
-                  <Center
-                    key={toolbarItemKey(content)}
-                    w={wideArtwork ? 96 : undefined}
-                    px={wideArtwork ? undefined : "2xs"}
-                    h={64}
-                  >
+        <Group
+          className="edgeless-toolbar-container"
+          wrap="nowrap"
+          gap="xs"
+          maw="100%"
+        >
+          {isPresentMode ? (
+            <Box
+              renderRoot={(props) =>
+                createElement("presentation-toolbar", props)
+              }
+            >
+              <EditorPresentationToolbar
+                presentation={{
+                  edgeless,
+                  settingMenuShow: presentSettingMenuShow,
+                  frameMenuShow: presentFrameMenuShow,
+                  setSettingMenuShow: setPresentSettingMenuShow,
+                  setFrameMenuShow: setPresentFrameMenuShow,
+                }}
+              />
+            </Box>
+          ) : (
+            <>
+              <OverflowList
+                data={[...quick]}
+                gap="xs"
+                getItemKey={toolbarItemKey}
+                renderItem={(content) => (
+                  <Box key={toolbarItemKey(content)}>
                     {renderToolbarItem(content, registerActivePopover)}
-                  </Center>
-                );
-              })}
-            </Group>
-          </>
-        )}
-      </Group>
-    </ToolbarSurface>
+                  </Box>
+                )}
+                renderOverflow={(hiddenItems) => {
+                  const menuActions = hiddenItems
+                    .map((item) => item.menu)
+                    .filter(
+                      (
+                        action,
+                      ): action is NonNullable<
+                        EditorCanvasToolbarItem["menu"]
+                      > => Boolean(action),
+                    );
+                  if (!menuActions.length) return <Box component="span" />;
+                  return (
+                    <Box component="span">
+                      <Menu
+                        ref={overflowMenu}
+                        noPortal
+                        items={
+                          <SelectionActions
+                            actions={menuActions}
+                            menu
+                            afterAction={() =>
+                              overflowMenu.current?.changeOpen(false)
+                            }
+                            renderControl={renderControl}
+                          />
+                        }
+                      >
+                        <ActionButton
+                          size={DOCK_PRIMARY_TOOL_SIZE}
+                          action={{
+                            id: "canvas-more-tools",
+                            icon: "MoreHorizontalIcon",
+                            label: t["com.myoxus.editor.toolbar.more-tools"](),
+                            disabled: false,
+                          }}
+                        />
+                      </Menu>
+                    </Box>
+                  );
+                }}
+              />
+              <Divider orientation="vertical" />
+              <Group wrap="nowrap" gap={0}>
+                {senior.map((content) => {
+                  // Full illustrated cards keep their 96x64 geometry; compact icon
+                  // triggers (Templates, Diagrams) stay proportioned to the dock bar.
+                  const wideArtwork =
+                    content.type === "popover-tool" &&
+                    (content.tool === "note" ||
+                      content.tool === "pen" ||
+                      content.tool === "shape");
+                  return (
+                    <Center
+                      key={toolbarItemKey(content)}
+                      w={wideArtwork ? 96 : undefined}
+                      px={wideArtwork ? undefined : "2xs"}
+                      h={64}
+                    >
+                      {renderToolbarItem(content, registerActivePopover)}
+                    </Center>
+                  );
+                })}
+              </Group>
+            </>
+          )}
+        </Group>
+      </ToolbarSurface>
+    </>
   );
 }

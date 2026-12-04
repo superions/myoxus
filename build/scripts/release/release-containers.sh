@@ -249,6 +249,12 @@ function updateServerLock(path) {
 }
 
 updatePackage("package.json");
+for (const pluginManifest of [
+  "plugins/myoxus/plugin.json",
+  "plugins/codex/plugin.json",
+]) {
+  if (fs.existsSync(pluginManifest)) updatePackage(pluginManifest);
+}
 updateServerWorkspace("server/Cargo.toml");
 updateServerLock("server/Cargo.lock");
 NODE
@@ -256,7 +262,7 @@ NODE
 }
 
 verify_expected_version_changes() {
-  local allowed='^(package.json|server/Cargo.toml|server/Cargo.lock|SECURITY.md|server/provenance/components.json|client/REUSE.toml|client/provenance/components.json|virgultum/provenance/sources.json|virgultum/provenance/licenses.json)$'
+  local allowed='^(package.json|plugins/myoxus/plugin.json|plugins/codex/plugin.json|server/Cargo.toml|server/Cargo.lock|SECURITY.md|server/provenance/components.json|client/REUSE.toml|client/provenance/components.json|virgultum/provenance/sources.json|virgultum/provenance/licenses.json)$'
   local unexpected
   unexpected="$(git status --porcelain --untracked-files=no | sed -E 's/^.. //' | grep -Ev "$allowed" || true)"
   test -z "$unexpected" || fail "version preparation changed unexpected files:\n$unexpected"

@@ -7,6 +7,7 @@ import {
   type SurfaceBlockModel,
   type SurfaceContext,
 } from "@virgultum/canvas-runtime/surface";
+import type { PanTool, PanToolOption } from "@virgultum/canvas-runtime/tools";
 import {
   ErrorCode,
   VirgultumError,
@@ -147,6 +148,17 @@ export class EdgelessRootService
     disposables.add(
       effect(() => {
         const value = this.gfx.tool.currentToolOption$.value;
+        if (value.toolType?.toolName === "pan") {
+          const currentTool = this.gfx.tool.currentTool$.value;
+          const panTool =
+            currentTool?.toolName === "pan" ? (currentTool as PanTool) : null;
+          const isPanning = Boolean(
+            (value.options as PanToolOption | undefined)?.panning ||
+            panTool?.panning$?.value,
+          );
+          this.gfx.cursor$.value = isPanning ? "grabbing" : "grab";
+          return;
+        }
         this.gfx.cursor$.value = getCursorMode(value);
       }),
     );

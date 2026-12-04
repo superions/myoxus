@@ -25,6 +25,7 @@ import { createElement, type ReactNode } from "react";
 import type { AIItemGroupConfig } from "../conversation/types";
 import { CopilotTool } from "../tool/copilot-tool";
 import { AIPanelControllerIdentifier } from "../widgets/ai-panel/controller";
+import { filterAIItemGroup } from "../widgets/ai-panel/utils";
 import { AIActionMenu } from "../widgets/ai-panel/view";
 import { NativeAIWidgetUI } from "../widgets/native-ui";
 import { buildActionGroupsForScope } from "./action-catalog";
@@ -166,7 +167,10 @@ export class EdgelessCopilotDock extends NativeEditorWidget<RootBlockModel> {
       const panel = this.std.getOptional(AIPanelControllerIdentifier);
       if (!panel) return;
 
-      this.groups = buildActionGroupsForScope("canvas", this.anchorBox);
+      this.groups = filterAIItemGroup(
+        this.host,
+        buildActionGroupsForScope("canvas", this.anchorBox),
+      );
       panel.config = {
         ...buildDefaultPanelConfig(this.host),
         generateAnswer: ({ finish, input }) => {
@@ -251,7 +255,15 @@ export class EdgelessCopilotDock extends NativeEditorWidget<RootBlockModel> {
     const onOutside = (evt: PointerEvent) => {
       const target = evt.target as Node | null;
       if (!target) return;
-      if (layer.contains(target) || referenceEl.contains(target)) return;
+      const targetElement =
+        target instanceof Element ? target : target.parentElement;
+      if (
+        layer.contains(target) ||
+        referenceEl.contains(target) ||
+        Boolean(targetElement?.closest("[data-myoxus-ai-action-submenu]"))
+      ) {
+        return;
+      }
       this.closeDock();
     };
     document.addEventListener("pointerdown", onOutside, true);

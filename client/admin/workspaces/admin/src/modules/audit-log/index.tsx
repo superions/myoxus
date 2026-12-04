@@ -237,7 +237,7 @@ export function AuditLogPage() {
     >
       <AdminPageScroll>
         <Stack>
-          <Stack>
+          <Stack component="section">
             <SettingsSectionHeading>
               {i18n.t("admin.audit-log.filter.title")}
             </SettingsSectionHeading>

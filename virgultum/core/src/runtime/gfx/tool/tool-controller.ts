@@ -537,8 +537,13 @@ export class ToolController extends GfxExtension {
       this.std.event.add("contextMenu", (ctx) => {
         const evt = ctx.get("defaultState");
 
-        // when in editing mode, allow context menu to pop up
-        if (this.gfx.selection.editing) return;
+        // Allow native context menus while text editing or via Shift+Right-click.
+        if (
+          this.gfx.selection.editing ||
+          (evt.event instanceof MouseEvent && evt.event.shiftKey)
+        ) {
+          return;
+        }
 
         evt.event.preventDefault();
       }),

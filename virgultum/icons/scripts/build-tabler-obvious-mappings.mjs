@@ -120,6 +120,7 @@ const safeAliases = {
   DataPanelIcon: "IconDatabase",
   DeleteTemporarilyIcon: "IconTrash",
   Diagonally_2LinesIcon: "IconArrowsDiagonal2",
+  DiagramIcon: "IconSitemap",
   DiscordDuotoneIcon: "IconBrandDiscord",
   DistributeHorizontalIcon: "IconLayoutDistributeHorizontal",
   DistributeVerticalIcon: "IconLayoutDistributeVertical",

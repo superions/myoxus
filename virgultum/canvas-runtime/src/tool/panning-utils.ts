@@ -2,7 +2,6 @@ import type { IVec } from "@virgultum/core/primitives/gfx";
 import type { PointerEventState } from "@virgultum/core/runtime";
 import { createRafCoalescer, type Viewport } from "@virgultum/core/runtime/gfx";
 import { Point } from "@virgultum/core/primitives/gfx";
-import { IS_WINDOWS } from "@virgultum/core/primitives/env";
 import { isTouchPadPinchEvent } from "@virgultum/core/utils";
 import { normalizeWheelDeltaY } from "../utils";
 
@@ -27,7 +26,9 @@ export function wheelCanvas(
       true,
     );
   } else {
-    const horizontal = IS_WINDOWS && e.shiftKey;
+    // Support Shift+Wheel horizontal panning on external mice across platforms
+    // without overriding native horizontal trackpad/macOS Shift+Wheel deltaX.
+    const horizontal = e.shiftKey && e.deltaX === 0 && e.deltaY !== 0;
     const dx = (horizontal ? e.deltaY : e.deltaX) / viewport.zoom,
       dy = horizontal ? 0 : e.deltaY / viewport.zoom;
     viewport.applyDeltaCenter(dx, dy);

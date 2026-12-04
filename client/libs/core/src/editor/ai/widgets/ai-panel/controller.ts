@@ -538,11 +538,21 @@ export class AIPanelController extends LifeCycleWatcher {
   };
 
   private readonly _onDocumentClick = (event: MouseEvent) => {
+    const rawTarget = event.target as Node | null;
+    const targetElement =
+      rawTarget instanceof Element ? rawTarget : rawTarget?.parentElement;
+    if (
+      targetElement?.closest(
+        "[data-myoxus-copilot-dock-menu], [data-myoxus-ai-action-submenu]",
+      )
+    ) {
+      return;
+    }
     if (
       this.state !== "hidden" &&
       !this._discardModalAbort &&
-      event.target !== this.element &&
-      !this.element.contains(event.target as Node)
+      rawTarget !== this.element &&
+      !this.element.contains(rawTarget)
     ) {
       this._clickOutside();
     }

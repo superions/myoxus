@@ -262,7 +262,10 @@ export const TagsInput = forwardRef<
   ComponentProps<typeof MantineTagsInput> & {
     removeLabel?: (value: string) => string;
   }
->(function TagsInput({ renderPill, readOnly, removeLabel, ...props }, ref) {
+>(function TagsInput(
+  { renderPill, readOnly, removeLabel, wrapperProps, ...props },
+  ref,
+) {
   const t = useI18n();
   return (
     <MantineTagsInput
@@ -270,6 +273,11 @@ export const TagsInput = forwardRef<
       readOnly={readOnly}
       ref={ref}
       data-myoxus-ui-role="form-tags-input"
+      wrapperProps={{
+        ...wrapperProps,
+        "data-myoxus-ui-role":
+          wrapperProps?.["data-myoxus-ui-role"] ?? "form-tags-input-root",
+      }}
       renderPill={
         renderPill ??
         (({ value, onRemove, disabled, reorderProps }) => (
@@ -278,11 +286,14 @@ export const TagsInput = forwardRef<
             withRemoveButton={!readOnly}
             disabled={disabled}
             onRemove={onRemove}
-            removeButtonProps={{
-              "aria-label": removeLabel?.(String(value)) ?? t.t("Delete"),
-              "aria-hidden": false,
-              tabIndex: 0,
-            }}
+            removeButtonProps={
+              {
+                "aria-label": removeLabel?.(String(value)) ?? t.t("Delete"),
+                "aria-hidden": false,
+                tabIndex: 0,
+                "data-myoxus-ui-role": "removable-badge-remove",
+              } as ComponentProps<typeof MantinePill>["removeButtonProps"]
+            }
           >
             {value}
           </MantinePill>

@@ -443,17 +443,6 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
       },
       { global: true },
     );
-    this.rootComponent.handleEvent(
-      "keyUp",
-      (ctx) => {
-        const event = ctx.get("keyboardState").raw;
-        if (event.code === "Space" && !event.repeat) {
-          this._space(event);
-        }
-        return false;
-      },
-      { global: true },
-    );
   }
 
   private _delete() {
@@ -552,6 +541,8 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
     );
   }
 
+  private _cleanupSpacePan: (() => void) | null = null;
+
   private _space(event: KeyboardEvent) {
     /*
     Call this function with a check for !event.repeat to consider only the first keydown (not repeat). This way, you can use onPressSpaceBar in a tool to determine if the space bar is pressed or not.
@@ -559,55 +550,76 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
 
     const edgeless = this.rootComponent;
     const selection = edgeless.service.selection;
-    const currentTool = edgeless.gfx.tool.currentTool$.peek()!;
-    const currentSel = selection.surfaceSelections;
+    const currentTool = edgeless.gfx.tool.currentTool$.peek();
+    const currentSel = selection.surfaceSelections.slice();
     const isKeyDown = event.type === "keydown";
 
-    if (edgeless.gfx.tool.dragging$.peek()) {
-      return; // Don't do anything if currently dragging
+    if (!isKeyDown || !currentTool) {
+      return;
     }
 
-    const revertToPrevTool = (ev: KeyboardEvent) => {
-      if (ev.code === "Space") {
-        const toolConstructor = currentTool.constructor as typeof DefaultTool;
-        let finalOptions = currentTool?.activatedOption;
+    if (
+      edgeless.gfx.tool.dragging$.peek() ||
+      hasTextControlEventTarget(event) ||
+      hasOpenMyoxusUiOverlay(event)
+    ) {
+      return;
+    }
 
-        // Handle frameNavigator (PresentTool) restoration after space pan
-        if (currentTool.toolName === "frameNavigator") {
-          finalOptions = {
-            ...currentTool?.activatedOption,
-            restoredAfterPan: true,
-          } as PresentToolOption;
-        }
+    if (
+      currentTool.toolName === "pan" ||
+      (currentTool.toolName === "default" && selection.editing) ||
+      this._cleanupSpacePan
+    ) {
+      return;
+    }
 
-        this._setEdgelessTool(toolConstructor, finalOptions);
-        selection.set(currentSel);
-        document.removeEventListener("keyup", revertToPrevTool, false);
+    event.preventDefault();
+
+    const restore = () => {
+      this._cleanupSpacePan?.();
+      this._cleanupSpacePan = null;
+
+      const toolConstructor = currentTool.constructor as typeof DefaultTool;
+      let finalOptions = currentTool.activatedOption;
+
+      // Handle frameNavigator (PresentTool) restoration after space pan
+      if (currentTool.toolName === "frameNavigator") {
+        finalOptions = {
+          ...currentTool.activatedOption,
+          restoredAfterPan: true,
+        } as PresentToolOption;
       }
+
+      this._setEdgelessTool(toolConstructor, finalOptions);
+      selection.set(currentSel);
     };
 
-    if (isKeyDown) {
-      if (
-        currentTool.toolName === "pan" ||
-        (currentTool.toolName === "default" && selection.editing)
-      ) {
-        return;
+    const onKeyUp = (ev: KeyboardEvent) => {
+      if (ev.code === "Space") {
+        restore();
       }
+    };
+    const onBlur = () => {
+      restore();
+    };
 
-      // If in presentation mode, disable black background during space drag
-      if (currentTool.toolName === "frameNavigator") {
-        this.slots.navigatorSettingUpdated.next({
-          blackBackground: false,
-        });
-      }
-
-      this._setEdgelessTool(PanTool, { panning: false });
-
-      this.std.event.disposables.addFromEvent(
-        document,
-        "keyup",
-        revertToPrevTool,
-      );
+    // If in presentation mode, disable black background during space drag
+    if (currentTool.toolName === "frameNavigator") {
+      this.slots.navigatorSettingUpdated.next({
+        blackBackground: false,
+      });
     }
+
+    this._setEdgelessTool(PanTool, { panning: false });
+
+    document.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    const cleanup = () => {
+      document.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+    this._cleanupSpacePan = cleanup;
+    this.std.event.disposables.add(cleanup);
   }
 }

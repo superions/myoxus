@@ -3,6 +3,7 @@ import { MouseButton } from "@virgultum/core/runtime/gfx";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { PanTool } from "../tools/pan-tool.js";
+import { wheelCanvas } from "../tool/panning-utils.js";
 
 type PointerDownHandler = (event: {
   raw: {
@@ -173,5 +174,37 @@ describe("PanTool", () => {
         restoredAfterPan: true,
       },
     );
+  });
+
+  test("wheelCanvas pans horizontally on Shift+Wheel when deltaX is zero and preserves native deltaX", () => {
+    const applyDeltaCenter = vi.fn();
+    const viewportMoved = { next: vi.fn() };
+    const viewport = {
+      locked: false,
+      zoom: 2,
+      applyDeltaCenter,
+      viewportMoved,
+    } as any;
+    const rect = new DOMRect(0, 0, 1000, 800);
+
+    // External mouse Shift+Wheel emits deltaX=0, deltaY=120 -> horizontal pan.
+    const extEvent = new WheelEvent("wheel", {
+      deltaX: 0,
+      deltaY: 120,
+      shiftKey: true,
+      cancelable: true,
+    });
+    wheelCanvas(viewport, extEvent, rect, false);
+    expect(applyDeltaCenter).toHaveBeenLastCalledWith(60, 0);
+
+    // Native horizontal Shift+Wheel with non-zero deltaX preserves deltaX.
+    const nativeEvent = new WheelEvent("wheel", {
+      deltaX: 40,
+      deltaY: 0,
+      shiftKey: true,
+      cancelable: true,
+    });
+    wheelCanvas(viewport, nativeEvent, rect, false);
+    expect(applyDeltaCenter).toHaveBeenLastCalledWith(20, 0);
   });
 });

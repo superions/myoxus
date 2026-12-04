@@ -188,8 +188,10 @@ test("pan tool shortcut when user is editing", async ({ page }) => {
   await assertRichTexts(page, ["hello"]);
 
   await page.keyboard.down("Space");
-  const defaultButton = await locatorEdgelessToolButton(page, "pan", false);
-  await expect(defaultButton).toHaveAccessibleName("Select");
+  const defaultButton = await locatorEdgelessToolButton(page, "default", false);
+  const panButton = await locatorEdgelessToolButton(page, "pan", false);
+  await expect(defaultButton).toHaveAttribute("aria-pressed", "true");
+  await expect(panButton).toHaveAttribute("aria-pressed", "false");
   await waitNextFrame(page);
 });
 

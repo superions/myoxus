@@ -3,7 +3,7 @@ import {
   ViewExtensionProvider,
 } from "@virgultum/core/extensions";
 
-import { defaultQuickTool } from "./quick-tool/quick-tool";
+import { defaultQuickTool, handQuickTool } from "./quick-tool/quick-tool";
 import { SnapExtension, SnapOverlay } from "@virgultum/canvas-runtime/snap";
 import { EmptyTool, PanTool } from "@virgultum/canvas-runtime/tools";
 
@@ -16,6 +16,7 @@ export class PointerViewExtension extends ViewExtensionProvider {
     context.register(PanTool);
     if (this.isEdgeless(context.scope)) {
       context.register(defaultQuickTool);
+      context.register(handQuickTool);
       context.register(SnapExtension);
       context.register(SnapOverlay);
     }

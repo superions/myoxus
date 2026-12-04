@@ -193,7 +193,9 @@ type VisibilityPredicate = (
 export type AISubItemConfig = {
   type: string;
   testId?: string;
+  iconName?: MyoxusIconExportName;
   handler?: HostCallback;
+  subItem?: AISubItemConfig[];
 };
 
 export type AIItemConfig = Record<"name" | "testId", string> & {

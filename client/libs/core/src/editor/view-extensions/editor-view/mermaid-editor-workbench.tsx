@@ -2,6 +2,7 @@
 
 import { useI18n } from "@myoxus/i18n";
 import {
+  DiagramIcon,
   GridIcon,
   LocateIcon,
   RedoIcon,
@@ -9,7 +10,6 @@ import {
   SelectIcon,
   TrashIcon,
   UndoIcon,
-  WorkflowIcon,
 } from "@myoxus/icons";
 import {
   Alert,
@@ -78,7 +78,7 @@ export function MermaidEmbeddedTitle({
     >
       {titleVisible ? (
         <ThemeIcon>
-          <WorkflowIcon />
+          <DiagramIcon />
         </ThemeIcon>
       ) : null}
       {titleVisible ? (
@@ -558,7 +558,7 @@ function MermaidEditorShellHeader({
     >
       <Group flex={{ base: "1 1 100%", xs: "1 1 auto" }} miw={0} wrap="nowrap">
         <ThemeIcon>
-          <WorkflowIcon />
+          <DiagramIcon />
         </ThemeIcon>
         <Stack flex={1} gap={0} miw={0}>
           {typeLabelVisible ? (

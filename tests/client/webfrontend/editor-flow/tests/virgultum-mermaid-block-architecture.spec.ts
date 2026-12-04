@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, test } from "@playwright/test";
+import { assertCanvasDockUniformIcons } from "./toolbar-icon-geometry";
 
 import {
   DEFAULT_SMOKE_USER_EMAIL,
@@ -283,6 +284,7 @@ test("Architecture direct editing survives Page history and both Edgeless owners
     await page.keyboard.press("Control+Y");
     await expect.poll(() => mermaidBlockSource(page)).toBe(sourceAfterComment);
 
+    await assertCanvasDockUniformIcons(page);
     await page.getByTestId("myoxus-mermaid-edgeless-toolbar-button").click();
     await page
       .getByRole("searchbox", { name: "Diagram type", exact: true })
