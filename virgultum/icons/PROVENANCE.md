@@ -95,7 +95,8 @@ were removed. The guard `yarn workspace @virgultum/icons check:legacy` fails if 
 build scripts, lockfile, CI workflows, or source icon names reintroduce the legacy icon package,
 fetch flow, or removed product-icon export names.
 
-The product icon is exported as `MyoxusIcon` and generated from the repo-owned
-Bilch mascot source in `assets/branding/myoxus_mascot.svg` as original
+The product icon is exported as `MyoxusIcon` from the repo-owned Bilch
+silhouette (`client/libs/icons/src/assets/platform/browser-favicon.svg`,
+companion to `assets/branding/artwork/originals/mascot.png`) as original
 AGPL-licensed vector geometry. Compatibility aliases for the removed product
 icon name and removed abstract line-mark geometry are not allowed.

@@ -4380,6 +4380,7 @@ export enum WorkbenchToolId {
   DatabaseSettings = "DatabaseSettings",
   DocumentInfo = "DocumentInfo",
   Export = "Export",
+  FindReplace = "FindReplace",
   Frame = "Frame",
   GraphDetails = "GraphDetails",
   Outline = "Outline",

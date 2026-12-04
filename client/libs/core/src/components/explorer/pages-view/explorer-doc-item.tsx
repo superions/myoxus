@@ -5,6 +5,7 @@ import { useRegionalFormatters } from "@myoxus/core/components/hooks/myoxus/use-
 import { type DocRecord, DocsService } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
+import { normalizeSearchHandoffQuery } from "@myoxus/core/modules/find-replace";
 import { toDocSearchParams } from "@myoxus/core/modules/navigation";
 import { PeekViewService } from "@myoxus/core/modules/peek-view";
 import { HighlightText } from "@myoxus/core/modules/quicksearch";
@@ -43,10 +44,14 @@ import {
 import { SystemPropertyTypes } from "../../system-property-types";
 import { WorkspacePropertyTypes } from "../../workspace-property-types";
 import { getExplorerPropertyDocListPlacement } from "../docs-view/property-placement";
-import { AllDocsPublicStatusAction } from "../docs-view/public-status-action";
+import {
+  AllDocsPublicStatusAction,
+  ExplorerWorkspaceSettingsPermissionProvider,
+} from "../docs-view/public-status-action";
 import {
   type ExplorerItemComponentProps,
   ExplorerItemsView,
+  ExplorerListDensityContext,
 } from "../explorer-items-view";
 import { ExplorerSelectionToolbar } from "../selection-toolbar";
 import {
@@ -271,19 +276,23 @@ function SystemPropertyCell({
   return Sys ? <Sys doc={doc} /> : null;
 }
 
-function WorkspacePropertyCell({
+const WorkspacePropertyCell = memo(function WorkspacePropertyCell({
   doc,
   property,
 }: {
   doc: DocRecord;
   property: NonNullable<ExplorerPropertyEntry["workspaceProperty"]>;
 }) {
-  const val = useLiveData(doc.customProperty$(property.id));
+  const value$ = useMemo(
+    () => doc.customProperty$(property.id),
+    [doc, property.id],
+  );
+  const val = useLiveData(value$);
   const Custom = WorkspacePropertyTypes[property.type]?.docListProperty;
   return Custom ? (
     <Custom doc={doc} propertyInfo={property} value={val} />
   ) : null;
-}
+});
 
 function PropertyCell({
   doc,
@@ -332,7 +341,7 @@ function listTimestampType(
   return shown.includes(preferred) ? preferred : shown[0];
 }
 
-function DocProperties({
+const DocProperties = memo(function DocProperties({
   density,
   docId,
   view,
@@ -454,7 +463,7 @@ function DocProperties({
       {inlined}
     </>
   );
-}
+});
 
 const DocCardTimestamp = memo(function DocCardTimestamp({
   doc,
@@ -499,7 +508,9 @@ const RawDocIcon = memo(function RawDocIcon({
 });
 const RawDocTitle = memo(function RawDocTitle({ id }: { id: string }) {
   const t = useI18n();
-  const displayTitle = useLiveData(useService(DocDisplayMetaService).title$(id));
+  const displayTitle = useLiveData(
+    useService(DocDisplayMetaService).title$(id),
+  );
   const searchCtx = useLiveData(useContext(DocExplorerContext).searchContext$);
   const resolvedTitle =
     (typeof displayTitle === "string" ? displayTitle : "") ||
@@ -541,8 +552,12 @@ const DocSelectionCheckbox = memo(function DocSelectionCheckbox(p: {
   const ctx = useContext(DocExplorerContext);
   const selectMode = useLiveData(ctx.selectMode$);
   const sel$ = p.selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$;
-  const selected = useLiveData(sel$);
   const key = p.selectionKey ?? p.id ?? "";
+  const isSelected$ = useMemo(
+    () => sel$.selector((list) => list.includes(key)),
+    [key, sel$],
+  );
+  const isSelected = useLiveData(isSelected$);
   if (!p.id || !key) return null;
   return (
     <UI.SurfaceListSelectionSlot
@@ -551,7 +566,7 @@ const DocSelectionCheckbox = memo(function DocSelectionCheckbox(p: {
     >
       <UI.Checkbox
         aria-label={t["com.myoxus.all-docs.quick-action.select"]()}
-        checked={selected.includes(key)}
+        checked={isSelected}
         onChange={() => {
           const next = toggleItem(sel$.value, key);
           sel$.next(next);
@@ -626,6 +641,16 @@ const RawDocPreview = memo(function RawDocPreview({
         variant="image"
       />
     );
+  // Reserve a single line height while cloud list snippets are still loading
+  // so Virtuoso starts near its two-line estimate instead of over-mounting ~50%
+  // extra compact rows and re-measuring when snippets arrive; `emptyFallback`
+  // remains unset so settled preview-less rows still collapse cleanly.
+  const loadingPlaceholder =
+    isCloud && kind === "description" ? (
+      <span aria-hidden="true" data-myoxus-preview-loading="true">
+        {"\u00a0"}
+      </span>
+    ) : undefined;
   return (
     <UI.SurfaceListText
       kind={kind}
@@ -634,6 +659,7 @@ const RawDocPreview = memo(function RawDocPreview({
     >
       <PagePreview
         {...opts}
+        fallback={loadingPlaceholder}
         visibleListSnippet={isCloud && kind === "description"}
       />
     </UI.SurfaceListText>
@@ -685,7 +711,7 @@ const resolveListDensity = (width: number): DocListDensity =>
       ? "medium"
       : "regular";
 
-function QuickActionBar({
+const QuickActionBar = memo(function QuickActionBar({
   actions,
   doc,
   size,
@@ -707,7 +733,7 @@ function QuickActionBar({
         ))}
     </>
   );
-}
+});
 
 function DocRowMenuShell({
   children,
@@ -730,71 +756,92 @@ function DocRowMenuShell({
   );
 }
 
-export const ListViewDoc = ({
+/**
+ * Isolated fallback row for search hits whose document record is not yet
+ * loaded. Keeping `useRegionalFormatters` here avoids subscribing every live
+ * list row to regional preference and `Intl.DateTimeFormat` hooks.
+ */
+const SearchHitFallbackListRow = memo(function SearchHitFallbackListRow({
   docId,
-  groupId,
-  selectionKey,
-}: DocListItemProps) => {
+}: {
+  docId: string;
+}) {
   const t = useI18n();
   const { formatDateTime } = useRegionalFormatters();
-  const doc = useLiveData(useService(DocsService).list.doc$(docId));
-  const ctx = useContext(DocExplorerContext);
-  const searchCtx = useLiveData(ctx.searchContext$);
-  const selected = useLiveData(
-    selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$,
-  );
-  const { ref, width } = UI.useResponsiveElementSize<HTMLDivElement>();
-  if (!doc) {
-    const searchHit = searchCtx?.hitsByDocId.get(docId);
-    if (!searchHit) return null;
-    const hitTitle = searchHit.title || t["Untitled"]();
-    return (
-      <UI.SurfaceListItem
-        {...BASE_ITEM}
-        alignItems="center"
-        density="compact"
-        layout="row"
-      >
-        <UI.SurfaceListItemIcon size="md">
-          <DocsIcon />
-        </UI.SurfaceListItemIcon>
-        <UI.SurfaceListItemMain grow>
-          <UI.SurfaceListText kind="title">
+  const searchCtx = useLiveData(useContext(DocExplorerContext).searchContext$);
+  const searchHit = searchCtx?.hitsByDocId.get(docId);
+  if (!searchHit) return null;
+  const hitTitle = searchHit.title || t["Untitled"]();
+  return (
+    <UI.SurfaceListItem
+      {...BASE_ITEM}
+      alignItems="center"
+      density="compact"
+      layout="row"
+    >
+      <UI.SurfaceListItemIcon size="md">
+        <DocsIcon />
+      </UI.SurfaceListItemIcon>
+      <UI.SurfaceListItemMain grow>
+        <UI.SurfaceListText kind="title">
+          <HighlightText
+            text={hitTitle}
+            highlight={searchCtx?.query}
+            truncate={false}
+          />
+        </UI.SurfaceListText>
+        {searchHit.excerpt ? (
+          <UI.SurfaceListText kind="description">
             <HighlightText
-              text={hitTitle}
+              text={searchHit.excerpt}
               highlight={searchCtx?.query}
               truncate={false}
             />
           </UI.SurfaceListText>
-          {searchHit.excerpt ? (
-            <UI.SurfaceListText kind="description">
-              <HighlightText
-                text={searchHit.excerpt}
-                highlight={searchCtx?.query}
-                truncate={false}
-              />
-            </UI.SurfaceListText>
-          ) : null}
-        </UI.SurfaceListItemMain>
-        <UI.SurfaceListSpacer />
-        {searchHit.updatedAt && Number.isFinite(Date.parse(searchHit.updatedAt)) ? (
-          <UI.SurfaceListMeta layout="inline">
-            <UI.MyoxusText
-              component="time"
-              dateTime={searchHit.updatedAt}
-              tone="secondary"
-              typographySlot="body-small"
-            >
-              {t["com.myoxus.workspace-pages.meta.updated"]({
-                date: formatDateTime(searchHit.updatedAt),
-              })}
-            </UI.MyoxusText>
-          </UI.SurfaceListMeta>
         ) : null}
-      </UI.SurfaceListItem>
-    );
+      </UI.SurfaceListItemMain>
+      <UI.SurfaceListSpacer />
+      {searchHit.updatedAt &&
+      Number.isFinite(Date.parse(searchHit.updatedAt)) ? (
+        <UI.SurfaceListMeta layout="inline">
+          <UI.MyoxusText
+            component="time"
+            dateTime={searchHit.updatedAt}
+            tone="secondary"
+            typographySlot="body-small"
+          >
+            {t["com.myoxus.workspace-pages.meta.updated"]({
+              date: formatDateTime(searchHit.updatedAt),
+            })}
+          </UI.MyoxusText>
+        </UI.SurfaceListMeta>
+      ) : null}
+    </UI.SurfaceListItem>
+  );
+});
+
+const ListViewDocBody = memo(function ListViewDocBody({
+  density,
+  docId,
+  groupId,
+  rowRef,
+  selectionKey,
+}: DocListItemProps & {
+  density: DocListDensity;
+  rowRef?: (node: HTMLDivElement | null) => void;
+}) {
+  const doc = useLiveData(useService(DocsService).list.doc$(docId));
+  const ctx = useContext(DocExplorerContext);
+  const sel$ = selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$;
+  const key = selectionKey ?? docId;
+  const isSelected$ = useMemo(
+    () => sel$.selector((list) => list.includes(key)),
+    [key, sel$],
+  );
+  const isSelected = useLiveData(isSelected$);
+  if (!doc) {
+    return <SearchHitFallbackListRow docId={docId} />;
   }
-  const density = resolveListDensity(width);
   return (
     <DocRowMenuShell
       alignItems="center"
@@ -802,8 +849,8 @@ export const ListViewDoc = ({
       density="compact"
       docId={docId}
       layout="row"
-      ref={ref}
-      selected={selected.includes(selectionKey ?? docId)}
+      ref={rowRef}
+      selected={isSelected}
     >
       <DocDragHandle id={docId} />
       <DocSelectionCheckbox
@@ -832,21 +879,47 @@ export const ListViewDoc = ({
       />
     </DocRowMenuShell>
   );
-};
+});
 
-export const CardViewDoc = ({
+/** Fallback wrapper for standalone `<ListViewDoc>` callers outside `ExplorerItemsView`. */
+const StandaloneMeasuredListViewDoc = memo(
+  function StandaloneMeasuredListViewDoc(props: DocListItemProps) {
+    const { ref, width } = UI.useResponsiveElementSize<HTMLDivElement>();
+    return (
+      <ListViewDocBody
+        {...props}
+        density={resolveListDensity(width)}
+        rowRef={ref}
+      />
+    );
+  },
+);
+
+export const ListViewDoc = memo(function ListViewDoc(props: DocListItemProps) {
+  const sharedDensity = useContext(ExplorerListDensityContext);
+  if (sharedDensity !== undefined) {
+    return <ListViewDocBody {...props} density={sharedDensity} />;
+  }
+  return <StandaloneMeasuredListViewDoc {...props} />;
+});
+
+export const CardViewDoc = memo(function CardViewDoc({
   docId,
   groupId,
   inventoryPreview,
   onReading,
   selectionKey,
-}: DocListItemProps & { onReading?: (el: HTMLElement) => void }) => {
+}: DocListItemProps & { onReading?: (el: HTMLElement) => void }) {
   const t = useI18n();
   const ctx = useContext(DocExplorerContext);
   const selecting = useLiveData(ctx.selectMode$);
-  const selected = useLiveData(
-    selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$,
+  const sel$ = selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$;
+  const key = selectionKey ?? docId;
+  const isSelected$ = useMemo(
+    () => sel$.selector((list) => list.includes(key)),
+    [key, sel$],
   );
+  const isSelected = useLiveData(isSelected$);
   const docsSvc = useService(DocsService);
   const metaSvc = useService(DocumentMetadataCacheService);
   const doc = useLiveData(docsSvc.list.doc$(docId));
@@ -959,7 +1032,7 @@ export const CardViewDoc = ({
       density="card"
       docId={docId}
       layout="column"
-      selected={selected.includes(selectionKey ?? docId)}
+      selected={isSelected}
     >
       <DocDragHandle id={docId} placement="outside-left-top" />
       {inventoryPreview ? (
@@ -998,10 +1071,10 @@ export const CardViewDoc = ({
       )}
     </DocRowMenuShell>
   );
-};
+});
 
 export function applySelectionRange(
-  groups: ReadonlyArray<{ items: string[]; key: string }>,
+  groups: ReadonlyArray<{ items: readonly string[]; key: string }>,
   current: readonly string[],
   anchor: string,
   cursor: string,
@@ -1028,25 +1101,27 @@ export function applySelectionRange(
   return [...next];
 }
 
-export const DocListItem = (props: DocListItemProps) => {
+export const DocListItem = memo(function DocListItem(props: DocListItemProps) {
   const peek = useService(PeekViewService).peekView;
   const ctx = useContext(DocExplorerContext);
   const view = useLiveData(ctx.view$) ?? "list";
-  const allGroups = useLiveData(ctx.groups$);
   const selecting = useLiveData(ctx.selectMode$);
   const sel$ = props.selectionKey ? ctx.selectedItemKeys$ : ctx.selectedDocIds$;
-  const selected = useLiveData(sel$);
   const key = props.selectionKey ?? props.docId;
-  const dragIds = props.dragSelectionDocIds ?? selected;
-  const anchor = useLiveData(ctx.prevCheckAnchorId$);
+  const isSelected$ = useMemo(
+    () => sel$.selector((list) => list.includes(key)),
+    [key, sel$],
+  );
+  const isSelected = useLiveData(isSelected$);
   const onClick = (ev: MouseEvent<Element>) => {
     const cursor = MixId.create(props.groupId, key);
     if (selecting || ev.shiftKey) ev.preventDefault();
     if (selecting) {
+      const anchor = ctx.prevCheckAnchorId$?.value;
       sel$.next(
         ev.shiftKey && anchor
           ? applySelectionRange(
-              props.selectionGroups ?? allGroups,
+              props.selectionGroups ?? ctx.groups$.value,
               sel$.value,
               anchor,
               cursor,
@@ -1069,16 +1144,30 @@ export const DocListItem = (props: DocListItemProps) => {
   const { CustomDragPreview, dragRef } = UI.useDraggable<MyoxusDNDData>(
     () => ({
       canDrag: true,
-      data: {
-        entity: { id: props.docId, type: "doc" },
-        from: { at: "all-docs:list", groupId: props.groupId },
-        selection:
-          dragIds.includes(props.docId) && dragIds.length > 1
-            ? { ids: dragIds, type: "doc" }
-            : undefined,
+      // Resolve multi-selection lazily on drag start so checking one row never
+      // tears down and re-binds Pragmatic DnD across every visible row.
+      data: () => {
+        const dragIds =
+          props.getDragSelectionDocIds?.() ??
+          props.dragSelectionDocIds ??
+          sel$.value;
+        return {
+          entity: { id: props.docId, type: "doc" },
+          from: { at: "all-docs:list", groupId: props.groupId },
+          selection:
+            dragIds.includes(props.docId) && dragIds.length > 1
+              ? { ids: dragIds, type: "doc" }
+              : undefined,
+        };
       },
     }),
-    [dragIds, props.docId, props.groupId],
+    [
+      props.docId,
+      props.dragSelectionDocIds,
+      props.getDragSelectionDocIds,
+      props.groupId,
+      sel$,
+    ],
   );
   const onKeyDown = (ev: React.KeyboardEvent<HTMLAnchorElement>) => {
     const plain =
@@ -1100,12 +1189,35 @@ export const DocListItem = (props: DocListItemProps) => {
     ev.preventDefault();
     openReading(ev.currentTarget);
   };
-  const searchHit = useLiveData(ctx.searchContext$)?.hitsByDocId.get(
-    props.docId,
+  const searchHit$ = useMemo(
+    () =>
+      ctx.searchContext$?.selector((search) =>
+        search?.hitsByDocId.get(props.docId),
+      ) ?? null,
+    [ctx.searchContext$, props.docId],
   );
-  const itemPath = searchHit?.blockId
-    ? `/${encodeURIComponent(props.docId)}?${toDocSearchParams({ blockIds: [searchHit.blockId] })}`
-    : `/${props.docId}`;
+  const searchQuery$ = useMemo(
+    () => ctx.searchContext$?.selector((search) => search?.query ?? "") ?? null,
+    [ctx.searchContext$],
+  );
+  const searchHit = useLiveData(searchHit$);
+  const searchQuery = useLiveData(searchQuery$) ?? "";
+  const itemPath = useMemo(() => {
+    const params = searchHit?.blockId
+      ? (toDocSearchParams({ blockIds: [searchHit.blockId] }) ??
+        new URLSearchParams())
+      : new URLSearchParams();
+    if (searchHit && (searchHit.blockId || searchHit.excerpt)) {
+      const normalizedFind = normalizeSearchHandoffQuery(searchQuery);
+      if (normalizedFind) {
+        params.set("find", normalizedFind);
+      }
+    }
+    const query = params.toString();
+    return query
+      ? `/${encodeURIComponent(props.docId)}?${query}`
+      : `/${props.docId}`;
+  }, [props.docId, searchHit, searchQuery]);
   return (
     <>
       <UI.SurfaceListItemFrame
@@ -1113,7 +1225,7 @@ export const DocListItem = (props: DocListItemProps) => {
         data-doc-id={props.docId}
         data-item-key={props.selectionKey}
         data-myoxus-ui-role="doc-list-row-link"
-        data-selected={selected.includes(key)}
+        data-selected={isSelected}
         data-testid="doc-list-item"
         draggable={false}
         onClick={onClick}
@@ -1147,7 +1259,7 @@ export const DocListItem = (props: DocListItemProps) => {
       </CustomDragPreview>
     </>
   );
-};
+});
 
 export const DocListItemComponent = memo(function DocListItemComponent(
   p: ExplorerItemComponentProps,
@@ -1200,7 +1312,7 @@ export const DocsExplorer = (
   }, [allGroups, excludeTrashed, liveIds, opts.preserveEmptyGroups]);
   useEffect(() => shareService.shareDocs?.revalidate(), [shareService]);
   return (
-    <>
+    <ExplorerWorkspaceSettingsPermissionProvider>
       <ExplorerItemsView
         GroupActionsComponent={ExplorerPropertyGroupActions}
         GroupHeaderComponent={ExplorerPropertyGroupHeader}
@@ -1232,6 +1344,6 @@ export const DocsExplorer = (
         onDelete={opts.onDelete}
         onRestore={opts.onRestore}
       />
-    </>
+    </ExplorerWorkspaceSettingsPermissionProvider>
   );
 };

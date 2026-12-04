@@ -347,7 +347,7 @@ export function PageRemotePresence({
             if (measured) {
               caretRect = toOverlayRect(measured, currentHostRect);
             }
-          } else if (blockSels.length > 0) {
+          } else {
             for (const blockSel of blockSels) {
               const blockEl = currentBody.querySelector<HTMLElement>(
                 `[data-block-id="${CSS.escape(blockSel.blockId)}"]`,

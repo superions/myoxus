@@ -15,6 +15,13 @@ const view = vi.hoisted(() => ({
       { id: "activity", label: "Activity" },
     ],
   },
+  persistedToolLayout$: {
+    value: {
+      orderedToolIds: ["calendar", "agenda", "activity"],
+      visibleToolIds: ["calendar"],
+      collapsedToolIds: [],
+    },
+  },
   toolLayout$: {
     value: {
       orderedToolIds: ["calendar", "agenda", "activity"],
@@ -75,8 +82,19 @@ vi.mock("@myoxus/ui-facade", () => ({
       {items}
     </div>
   ),
-  MenuSub: ({ children, items }: { children: ReactNode; items: ReactNode }) => (
-    <section>
+  MenuSub: ({
+    children,
+    items,
+    triggerOptions,
+  }: {
+    children: ReactNode;
+    items: ReactNode;
+    triggerOptions?: { prefix?: ReactNode; prefixIcon?: ReactNode };
+  }) => (
+    <section
+      data-has-prefix={String(Boolean(triggerOptions?.prefix))}
+      data-has-prefix-icon={String(Boolean(triggerOptions?.prefixIcon))}
+    >
       <span>{children}</span>
       {items}
     </section>
@@ -116,6 +134,7 @@ afterEach(() => {
     { id: "agenda", label: "Agenda" },
     { id: "activity", label: "Activity" },
   ];
+  view.persistedToolLayout$.value.visibleToolIds = ["calendar"];
   view.toolLayout$.value.visibleToolIds = ["calendar"];
   view.hideTool.mockClear();
   view.showTool.mockClear();
@@ -139,7 +158,14 @@ describe("Workbench tools menu", () => {
   test("toggles the registered tool capabilities through the central view", () => {
     render(<WorkbenchToolsMenuSub />);
 
-    expect(screen.getByText("Tools")).toBeTruthy();
+    const toolsLabel = screen.getByText("Tools");
+    expect(toolsLabel).toBeTruthy();
+    expect(
+      toolsLabel.closest("section")?.getAttribute("data-has-prefix-icon"),
+    ).toBe("true");
+    expect(toolsLabel.closest("section")?.getAttribute("data-has-prefix")).toBe(
+      "false",
+    );
     expect(
       screen
         .getByTestId("workbench-tool-menu-calendar")
@@ -164,6 +190,7 @@ describe("Workbench tools menu", () => {
   });
 
   test("keeps the header recovery trigger when all registered tools are hidden", () => {
+    view.persistedToolLayout$.value.visibleToolIds = [];
     view.toolLayout$.value.visibleToolIds = [];
     const rendered = render(<WorkbenchToolsHeaderMenuButton />);
 
@@ -177,5 +204,17 @@ describe("Workbench tools menu", () => {
     view.contextSurfaces$.value = [];
     rendered.rerender(<WorkbenchToolsHeaderMenuButton />);
     expect(screen.queryByTestId("header-dropDownButton")).toBeNull();
+  });
+
+  test("renders transiently open tools unchecked and calls showTool to pin them", () => {
+    view.persistedToolLayout$.value.visibleToolIds = ["calendar"];
+    view.toolLayout$.value.visibleToolIds = ["calendar", "activity"];
+    render(<WorkbenchToolsMenuSub />);
+
+    const transientItem = screen.getByTestId("workbench-tool-menu-activity");
+    expect(transientItem.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(transientItem);
+    expect(view.showTool).toHaveBeenCalledWith("activity");
+    expect(view.hideTool).not.toHaveBeenCalled();
   });
 });

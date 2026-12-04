@@ -1,6 +1,10 @@
 import { useGuard } from "@myoxus/core/components/guard";
 import { PageRegistrationRecovery } from "@myoxus/core/components/page-registration-recovery";
-import { type Doc, DocsService } from "@myoxus/core/modules/doc";
+import {
+  type Doc,
+  DocsService,
+  DocumentLifecycleStore,
+} from "@myoxus/core/modules/doc";
 import { type Editor, EditorsService } from "@myoxus/core/modules/editor";
 import { ViewBody, ViewTitle } from "@myoxus/core/modules/workbench";
 import { ViewService } from "@myoxus/core/modules/workbench/services/view";
@@ -14,6 +18,7 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useState,
 } from "react";
 
@@ -70,7 +75,8 @@ function useLoadDocument(pageId: string) {
     return workspace.engine.doc.addPriority(pageId, 10);
   }, [docRecord, pageId, workspace]);
 
-  const isInTrash = useLiveData(doc?.meta$.map((meta) => meta.trash));
+  const isInTrash$ = useMemo(() => doc?.meta$.map((meta) => meta.trash), [doc]);
+  const isInTrash = useLiveData(isInTrash$);
   useEffect(() => {
     if (doc && isInTrash) {
       doc.virgultumDoc.readonly = true;
@@ -111,16 +117,45 @@ function useLoadDocument(pageId: string) {
 
 function DetailPagePermissionGate({
   pageId,
+  isLocalCreate,
+  lifecycleState,
   children,
   skeleton,
   notFound,
 }: PropsWithChildren<{
   pageId: string;
+  isLocalCreate: boolean;
+  lifecycleState: string;
   skeleton: ReactNode;
   notFound: ReactNode;
 }>) {
   const canAccess = useGuard("Doc_Read", pageId);
+  const canCreateDoc = useGuard("Workspace_CreateDoc", undefined, {
+    revalidate: "if-missing",
+  });
+  // Keep a locally created document mounted across the brief window between
+  // `creating -> available` and the first authoritative `getDocRolePermissions`
+  // response so the editor never unmounts or drops cursor focus.
+  const [admittedDocId, setAdmittedDocId] = useState<string | null>(() =>
+    isLocalCreate ? pageId : null,
+  );
+  useEffect(() => {
+    if (isLocalCreate) {
+      setAdmittedDocId(pageId);
+    } else if (admittedDocId === pageId && lifecycleState === "not-found") {
+      setAdmittedDocId(null);
+    }
+  }, [admittedDocId, isLocalCreate, lifecycleState, pageId]);
+
+  const keepOptimisticCreate =
+    (isLocalCreate || admittedDocId === pageId) &&
+    lifecycleState !== "not-found" &&
+    canCreateDoc;
+
   if (canAccess === undefined) {
+    if (keepOptimisticCreate) {
+      return children;
+    }
     return skeleton;
   }
   if (!canAccess) {
@@ -140,6 +175,15 @@ export function DetailPageWrapper({
   notFound: ReactNode;
 }>) {
   const t = useI18n();
+  const lifecycleStore = useService(DocumentLifecycleStore);
+  const lifecycleState$ = useMemo(
+    () => lifecycleStore.state$(pageId),
+    [lifecycleStore, pageId],
+  );
+  const lifecycleState = useLiveData(lifecycleState$);
+  const isLocalCreate =
+    lifecycleState === "creating" &&
+    !lifecycleStore.isRemoteMembershipPending(pageId);
   const { doc, editor, docListReady, docContentMissing, pageRegistration } =
     useLoadDocument(pageId);
 
@@ -158,7 +202,7 @@ export function DetailPageWrapper({
       </>
     );
   }
-  if (pageRegistration === "pending") {
+  if (pageRegistration === "pending" && !isLocalCreate) {
     return skeleton;
   }
   if (pageRegistration === "deleted") {
@@ -174,6 +218,8 @@ export function DetailPageWrapper({
   return (
     <DetailPagePermissionGate
       pageId={pageId}
+      isLocalCreate={isLocalCreate}
+      lifecycleState={lifecycleState}
       skeleton={skeleton}
       notFound={notFound}
     >

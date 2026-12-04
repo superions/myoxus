@@ -1,6 +1,9 @@
 import { useGuard } from "@myoxus/core/components/guard";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
+import { DocumentLifecycleStore } from "@myoxus/core/modules/doc";
+import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
+import { GuardService } from "@myoxus/core/modules/permissions";
 import { ServerService } from "@myoxus/core/modules/server";
 import { ShareDocsListService } from "@myoxus/core/modules/share-doc";
 import { WorkspaceShareSettingService } from "@myoxus/core/modules/share-setting";
@@ -23,14 +26,23 @@ import {
   LockIcon,
   ViewIcon,
 } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import {
+  useFramework,
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from "@myoxus/infra";
 import track from "@myoxus/track";
 import { Menu, MenuItem, notify } from "@myoxus/ui-facade";
 import {
   type ComponentProps,
+  createContext,
   memo,
   type ReactNode,
   useCallback,
+  useContext,
+  useEffect,
+  useMemo,
   useRef,
 } from "react";
 
@@ -38,16 +50,79 @@ import { PublicStatusTag } from "../../page-list/components/public-status-tag";
 
 const source: PublicControlSource = "all-docs-globe";
 
+const ExplorerWorkspaceSettingsPermissionContext = createContext<
+  boolean | undefined
+>(undefined);
+
+/**
+ * Resolves `Workspace_Settings_Update` once at the explorer container level so
+ * individual `AllDocsPublicStatusAction` rows avoid running a workspace guard
+ * hook per mounted row.
+ */
+export function ExplorerWorkspaceSettingsPermissionProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const guardService = useServiceOptional(GuardService);
+  useEffect(() => {
+    guardService?.revalidateWorkspacePermissionIfMissing(
+      "Workspace_Settings_Update",
+    );
+  }, [guardService]);
+  const canUpdate$ = useMemo(
+    () => guardService?.can$("Workspace_Settings_Update") ?? null,
+    [guardService],
+  );
+  const canUpdate = useLiveData(canUpdate$);
+  const value = guardService ? Boolean(canUpdate) : undefined;
+  return (
+    <ExplorerWorkspaceSettingsPermissionContext.Provider value={value}>
+      {children}
+    </ExplorerWorkspaceSettingsPermissionContext.Provider>
+  );
+}
+
 export const AllDocsPublicStatusAction = memo(
   function AllDocsPublicStatusAction({ docId }: { docId: string }) {
     const t = useI18n();
-    const canPublish = useGuard("Doc_Publish", docId, {
-      revalidate: "if-missing",
-    });
     const serverService = useService(ServerService);
     const workspaceDialogService = useService(WorkspaceDialogService);
     const shareDocsListService = useService(ShareDocsListService);
     const workspaceService = useService(WorkspaceService);
+    const metadataCache = useServiceOptional(DocumentMetadataCacheService);
+    const documentLifecycle = useFramework().getOptional(
+      DocumentLifecycleStore,
+    );
+    const isCloud = workspaceService.workspace.flavour !== "local";
+    // When the server metadata index is ready and does not contain `docId`
+    // (for example, an orphaned rootYDoc entry) and no local creation is in
+    // flight, skip `getDocRolePermissions` instead of firing guaranteed
+    // `doc=NULL` requests on every All-Content mount.
+    const isMissingFromReadyIndex$ = useMemo(
+      () =>
+        isCloud && metadataCache
+          ? metadataCache
+              .watchIndexState()
+              .selector(
+                (state) =>
+                  state.phase === "ready" &&
+                  !metadataCache.getIndexRowByExternalId(docId) &&
+                  !metadataCache.getIndexRowByCanonicalId(docId),
+              )
+          : null,
+      [docId, isCloud, metadataCache],
+    );
+    const isMissingFromReadyIndex = Boolean(
+      useLiveData(isMissingFromReadyIndex$),
+    );
+    const isLocalCreatePending = Boolean(
+      documentLifecycle?.isLocalCreatePending(docId),
+    );
+    const canPublish = useGuard("Doc_Publish", docId, {
+      enabled: !(isMissingFromReadyIndex && !isLocalCreatePending),
+      revalidate: "if-missing",
+    });
     const workspacePublication = useService(
       WorkspaceShareSettingService,
     ).sharePreview;
@@ -63,13 +138,29 @@ export const AllDocsPublicStatusAction = memo(
     );
     const workspacePublic = useLiveData(workspacePublication.public$);
     const enableSharing = useLiveData(workspacePublication.enableSharing$);
-    const canUpdateWorkspaceSettings = useGuard("Workspace_Settings_Update");
+    const hoistedWorkspaceSettings = useContext(
+      ExplorerWorkspaceSettingsPermissionContext,
+    );
+    const fallbackWorkspaceSettings = useGuard(
+      "Workspace_Settings_Update",
+      undefined,
+      {
+        enabled: hoistedWorkspaceSettings === undefined,
+        revalidate: "if-missing",
+      },
+    );
+    const canUpdateWorkspaceSettings =
+      hoistedWorkspaceSettings ?? fallbackWorkspaceSettings;
     const shareDocs = shareDocsListService.shareDocs;
     const statusButtonRef = useRef<HTMLButtonElement>(null);
     const restoreStatusFocus = useCallback(() => {
       statusButtonRef.current?.focus({ preventScroll: true });
     }, []);
-    const mode = useLiveData(shareDocs?.publicMode$(docId) ?? null);
+    const mode$ = useMemo(
+      () => shareDocs?.publicMode$(docId) ?? null,
+      [docId, shareDocs],
+    );
+    const mode = useLiveData(mode$);
     const isLoading = useLiveData(shareDocs?.isLoading$ ?? null);
     const actionDisabled = !shareDocs || !canPublish || Boolean(isLoading);
     const publicationStateUnavailable =

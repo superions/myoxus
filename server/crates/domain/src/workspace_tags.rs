@@ -367,6 +367,19 @@ pub trait WorkspaceTagRepository: Send + Sync {
     workspace_id: WorkspaceId,
     keys: &[DocumentKey],
   ) -> RepoResult<Vec<WorkspaceTagDocumentAssignment>>;
+  /// Trusted server-side bulk assignment lookup for already authorized index
+  /// projections, avoiding sequential 200-key batches on large workspaces.
+  async fn list_document_assignments_unbounded(
+    &self,
+    workspace_id: WorkspaceId,
+    keys: &[DocumentKey],
+  ) -> RepoResult<Vec<WorkspaceTagDocumentAssignment>> {
+    let mut assignments = Vec::with_capacity(keys.len());
+    for batch in keys.chunks(WORKSPACE_TAG_DOCUMENT_BATCH_LIMIT) {
+      assignments.extend(self.list_document_assignments(workspace_id, batch).await?);
+    }
+    Ok(assignments)
+  }
   /// Candidate pagination precedes application-layer bulk ACL filtering.
   async fn list_document_tag_usages(
     &self,

@@ -197,13 +197,15 @@ impl SqlxDocStore {
           .await
           .map_err(Self::map_db_err)?;
         let delta = Self::create_root_page_delta(&root, external_id, &title, created_at)?;
-        root_updates.push(Self::append_lifecycle_delta(tx, workspace_id, workspace_id, delta).await?);
+        root_updates.push(Self::append_lifecycle_delta(tx, workspace_id, workspace_id, delta.clone()).await?);
+        // Merge the newly created root entry in memory so `mark_root_creation`
+        // below does not reload and re-merge the full workspace root doc.
+        root = yjs::merge_updates(vec![root, delta]).map_err(AuthError::Storage)?;
         state = "registered";
       }
       if state == "registered"
         && let Some(intent) = &intent
       {
-        let root = Self::load_full_doc_in_tx(tx, workspace_id, workspace_id).await?;
         let delta =
           yjs::page_registration::mark_root_creation(&root, external_id, intent).map_err(AuthError::Storage)?;
         root_updates.push(Self::append_lifecycle_delta(tx, workspace_id, workspace_id, delta).await?);

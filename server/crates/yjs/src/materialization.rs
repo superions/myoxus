@@ -85,8 +85,14 @@ pub fn decode_update_v1(update: &[u8]) -> Result<DecodedYjsUpdate, YjsUpdateVali
 /// Send-safe handle to one decoded update retained by a bounded blocking
 /// worker. Yrs updates are intentionally not `Send`; this handle preserves the
 /// decode-once invariant without unsafe trait implementations.
+///
+/// The initial decoder semaphore permit is released as soon as wire decoding
+/// completes so database lock waits inside the caller's write transaction never
+/// hold a global decoder slot. Only a slow-path full materialization acquires a
+/// fresh permit from `semaphore` while applying persisted updates.
 pub struct ValidatedYjsUpdate {
   command: std::sync::mpsc::SyncSender<ValidatedYjsUpdateCommand>,
+  semaphore: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 impl std::fmt::Debug for ValidatedYjsUpdate {
@@ -127,6 +133,8 @@ pub struct YjsCandidateSession {
   sender: tokio::sync::mpsc::Sender<Vec<u8>>,
   plan: tokio::sync::oneshot::Receiver<Result<YjsCandidatePlan, YjsDiffMaterializationError>>,
   materialized: tokio::sync::oneshot::Receiver<Result<ClassifiedYjsCandidate, YjsDiffMaterializationError>>,
+  semaphore: std::sync::Arc<tokio::sync::Semaphore>,
+  materialize_permit: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
 impl YjsCandidateSession {
@@ -139,17 +147,37 @@ impl YjsCandidateSession {
   }
 
   pub async fn plan(&mut self) -> Result<YjsCandidatePlan, YjsDiffMaterializationError> {
-    (&mut self.plan)
+    let plan = (&mut self.plan)
       .await
-      .unwrap_or(Err(YjsDiffMaterializationError::WorkerUnavailable))
+      .unwrap_or(Err(YjsDiffMaterializationError::WorkerUnavailable))?;
+    if matches!(plan, YjsCandidatePlan::Materialize) && self.materialize_permit.is_none() {
+      // Re-acquire a bounded decoder slot only for the slow full-materialization
+      // path, after all transaction locks are already held, so DB lock waits
+      // cannot occupy global decoder permits.
+      let permit = self
+        .semaphore
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| YjsDiffMaterializationError::WorkerUnavailable)?;
+      self.materialize_permit = Some(permit);
+    }
+    Ok(plan)
   }
 
   pub async fn finish(self) -> Result<ClassifiedYjsCandidate, YjsDiffMaterializationError> {
-    drop(self.sender);
-    self
-      .materialized
+    let Self {
+      sender,
+      materialized,
+      materialize_permit,
+      ..
+    } = self;
+    drop(sender);
+    let result = materialized
       .await
-      .unwrap_or(Err(YjsDiffMaterializationError::WorkerUnavailable))
+      .unwrap_or(Err(YjsDiffMaterializationError::WorkerUnavailable));
+    drop(materialize_permit);
+    result
   }
 }
 
@@ -191,27 +219,35 @@ impl ValidatedYjsUpdate {
       sender,
       plan,
       materialized,
+      semaphore: self.semaphore,
+      materialize_permit: None,
     })
   }
 }
 
 /// Decode one external update on a bounded blocking worker and retain the Yrs
 /// value on that same thread until persistence classification completes.
+///
+/// The supplied decoder permit bounds the wire decode and is dropped before
+/// returning so callers do not hold a global decoder permit across database
+/// advisory or row lock waits.
 pub async fn decode_update_v1_guarded(
   payload: Vec<u8>,
   permit: tokio::sync::OwnedSemaphorePermit,
 ) -> Result<(Vec<u8>, ValidatedYjsUpdate), YjsGuardedDecodeError> {
+  let semaphore = tokio::sync::OwnedSemaphorePermit::semaphore(&permit).clone();
   let (command, commands) = std::sync::mpsc::sync_channel(1);
   let (validation_sender, validation) = tokio::sync::oneshot::channel();
   tokio::task::spawn_blocking(move || {
-    let _permit = permit;
     let decoded = match decode_update_v1(&payload) {
       Ok(decoded) => decoded,
       Err(_error) => {
+        drop(permit);
         let _ = validation_sender.send(Err(YjsGuardedDecodeError::InvalidUpdate));
         return;
       }
     };
+    drop(permit);
     if validation_sender.send(Ok(payload)).is_err() {
       return;
     }
@@ -284,7 +320,7 @@ pub async fn decode_update_v1_guarded(
   let payload = validation
     .await
     .map_err(|_| YjsGuardedDecodeError::WorkerUnavailable)??;
-  Ok((payload, ValidatedYjsUpdate { command }))
+  Ok((payload, ValidatedYjsUpdate { command, semaphore }))
 }
 
 /// Canonical encoded empty Yjs-v1 state vector for a newly materialized

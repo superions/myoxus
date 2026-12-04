@@ -62,13 +62,19 @@ vi.mock("@myoxus/i18n", async (original) => ({
 }));
 vi.mock("./public-status-action", () => ({
   AllDocsPublicStatusAction: () => null,
+  ExplorerWorkspaceSettingsPermissionProvider: ({
+    children,
+  }: {
+    children: React.ReactNode;
+  }) => children,
 }));
+let previewLoaded = true;
 vi.mock("../../page-list/preview-surface", () => ({
   PagePreview: (props: {
     emptyFallback?: React.ReactNode;
     fallback?: React.ReactNode;
   }) => {
-    return props.emptyFallback ?? props.fallback;
+    return previewLoaded ? props.emptyFallback : props.fallback;
   },
 }));
 vi.mock("../pages-view/explorer-actions", () => {
@@ -98,11 +104,13 @@ vi.mock("../pages-view/explorer-actions", () => {
   };
 });
 afterEach(() => {
+  previewLoaded = true;
   cleanup();
   vi.clearAllMocks();
 });
 
 test("a list row without a preview has no invisible subtitle", () => {
+  previewLoaded = true;
   const context = createDocExplorerContext({
     showDocIcon: false,
     showDocPreview: true,
@@ -119,6 +127,28 @@ test("a list row without a preview has no invisible subtitle", () => {
     "Persisted page",
   );
   expect(container.textContent).not.toContain("\u00a0");
+});
+
+test("reserves one loading line height while a cloud list snippet is pending", () => {
+  previewLoaded = false;
+  const context = createDocExplorerContext({
+    showDocIcon: false,
+    showDocPreview: true,
+    showDragHandle: false,
+  });
+  const { container } = render(
+    <MyoxusUIProvider>
+      <DocExplorerContext.Provider value={context}>
+        <ListViewDoc docId="page" groupId="all" />
+      </DocExplorerContext.Provider>
+    </MyoxusUIProvider>,
+  );
+  const placeholder = container.querySelector(
+    '[data-myoxus-preview-loading="true"]',
+  );
+  expect(placeholder).not.toBeNull();
+  expect(placeholder?.getAttribute("aria-hidden")).toBe("true");
+  expect(placeholder?.textContent).toBe("\u00a0");
 });
 
 test.each([ListViewDoc, CardViewDoc])(

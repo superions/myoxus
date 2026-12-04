@@ -135,7 +135,7 @@ dependencies = [
  "rand 0.10.2",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
 ]
 
@@ -1392,7 +1392,7 @@ dependencies = [
  "craft-xml",
  "log",
  "quick-xml 0.41.0",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "unicode-bidi",
  "zeroize",
@@ -1427,7 +1427,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hmac 0.13.0",
  "sha1 0.11.0",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -2022,7 +2022,7 @@ checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "subtle",
  "zeroize",
 ]
@@ -4037,7 +4037,7 @@ dependencies = [
  "rsa",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "signature",
  "simple_asn1",
  "zeroize",
@@ -4650,7 +4650,7 @@ dependencies = [
  "ryu-js",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "svgtypes",
  "thiserror 2.0.21",
  "unicode-segmentation",
@@ -4842,7 +4842,7 @@ checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 
 [[package]]
 name = "myoxus-api"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "altcha-lib-rs",
  "async-graphql",
@@ -4895,7 +4895,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "socketioxide",
  "sqlx",
  "subtle",
@@ -4919,7 +4919,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-application"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "altcha-lib-rs",
  "argon2",
@@ -4962,7 +4962,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "similar",
  "tempfile",
  "thiserror 2.0.21",
@@ -4986,7 +4986,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-cli"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5010,7 +5010,7 @@ dependencies = [
  "rpassword",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "sqlx",
  "tabled",
  "tempfile",
@@ -5023,7 +5023,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-contracts"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "config",
  "serde",
@@ -5037,7 +5037,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-doc-pipeline"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "html2text",
  "infer",
@@ -5064,7 +5064,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-domain"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5072,7 +5072,7 @@ dependencies = [
  "hex",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tracing",
  "unicode-segmentation",
@@ -5081,7 +5081,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-infrastructure"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5126,7 +5126,7 @@ dependencies = [
  "scraper",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "sqlx",
  "symphonia",
  "tempfile",
@@ -5144,7 +5144,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-mcp"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "async-trait",
  "axum",
@@ -5162,7 +5162,7 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tokio",
  "tower",
  "tracing",
@@ -5173,18 +5173,18 @@ dependencies = [
 
 [[package]]
 name = "myoxus-mermaid-render"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "hex",
  "merman",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "myoxus-pdf-export"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5229,7 +5229,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-public-render"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5240,7 +5240,7 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "syntect",
  "tempfile",
  "tera",
@@ -5258,7 +5258,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-tests"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "myoxus-api",
  "myoxus-application",
@@ -5278,7 +5278,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-worker"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5290,7 +5290,7 @@ dependencies = [
  "redis",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",
@@ -5302,13 +5302,13 @@ dependencies = [
 
 [[package]]
 name = "myoxus-workspace-import"
-version = "0.42.11"
+version = "0.42.12"
 dependencies = [
  "hex",
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
  "url",
@@ -5763,7 +5763,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -5777,7 +5777,7 @@ dependencies = [
  "fiat-crypto",
  "primefield",
  "primeorder",
- "sha2 0.11.2",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -6191,9 +6191,9 @@ checksum = "5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkcs1"
@@ -6833,7 +6833,7 @@ dependencies = [
  "log",
  "percent-encoding",
  "sha1 0.11.0",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "windows-sys 0.61.2",
 ]
 
@@ -6991,7 +6991,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "sse-stream",
  "thiserror 2.0.21",
  "tokio",
@@ -7096,7 +7096,7 @@ dependencies = [
  "pkcs1",
  "pkcs8",
  "rand_core 0.10.1",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "signature",
  "spki",
  "zeroize",
@@ -7665,9 +7665,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
@@ -7946,7 +7946,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "smallvec",
  "thiserror 2.0.21",
  "tokio",
@@ -7985,7 +7985,7 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "sqlx-core",
  "sqlx-mysql",
  "sqlx-postgres",
@@ -8017,7 +8017,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "sha1 0.11.0",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "sqlx-core",
  "thiserror 2.0.21",
  "tracing",
@@ -8051,7 +8051,7 @@ dependencies = [
  "rand 0.10.2",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "smallvec",
  "sqlx-core",
  "stringprep",
@@ -8563,7 +8563,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

@@ -736,6 +736,7 @@ pub enum WorkbenchToolIdType {
   TaskDetails,
   GraphDetails,
   Presence,
+  FindReplace,
 }
 
 impl From<WorkbenchToolId> for WorkbenchToolIdType {
@@ -756,6 +757,7 @@ impl From<WorkbenchToolId> for WorkbenchToolIdType {
       WorkbenchToolId::TaskDetails => Self::TaskDetails,
       WorkbenchToolId::GraphDetails => Self::GraphDetails,
       WorkbenchToolId::Presence => Self::Presence,
+      WorkbenchToolId::FindReplace => Self::FindReplace,
     }
   }
 }
@@ -778,6 +780,7 @@ impl From<WorkbenchToolIdType> for WorkbenchToolId {
       WorkbenchToolIdType::TaskDetails => Self::TaskDetails,
       WorkbenchToolIdType::GraphDetails => Self::GraphDetails,
       WorkbenchToolIdType::Presence => Self::Presence,
+      WorkbenchToolIdType::FindReplace => Self::FindReplace,
     }
   }
 }
@@ -1488,6 +1491,13 @@ pub struct PaginatedDocGrantedUserType {
 /// GraphQL output type for a workspace document (metadata only, no content).
 pub struct WorkspaceDocType {
   pub(super) workspace_access: myoxus_application::permission::WorkspaceAccess,
+  /// Resolved internal SQL document UUID carried from the parent resolver so
+  /// child resolvers (`permissions`, `granted_users_list`) do not repeat
+  /// `resolve_doc_id`.
+  pub(super) doc_uuid: Uuid,
+  /// Effective document role already resolved during parent authorization so
+  /// `WorkspaceDocType::permissions` avoids a duplicate `doc_role_with_access`.
+  pub(super) resolved_role: Option<myoxus_domain::entities::DocRole>,
   /// Document UUID.
   pub id: String,
   /// UUID of the owning workspace.

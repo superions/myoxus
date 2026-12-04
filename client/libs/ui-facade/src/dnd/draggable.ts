@@ -70,9 +70,11 @@ export const useDraggable = <D extends DNDData = DNDData>(
   const enableDragging = useRef(false);
 
   const context = useContext(DNDContext);
+  const getOptionsRef = useRef(getOptions);
+  getOptionsRef.current = getOptions;
 
   const options = useMemo(() => {
-    const opts = getOptions();
+    const opts = getOptionsRef.current();
 
     const toExternalData = opts.toExternalData ?? context.toExternalData;
     return {
@@ -83,8 +85,10 @@ export const useDraggable = <D extends DNDData = DNDData>(
           }
         : undefined,
     };
+    // Callers pass an explicit `deps` array; including `getOptions` would tear
+    // down and re-bind Pragmatic DnD on every render for inline option arrows.
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [...deps, getOptions, context.toExternalData]);
+  }, [...deps, context.toExternalData]);
 
   useEffect(() => {
     if (

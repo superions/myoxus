@@ -215,7 +215,7 @@ fn row_to_metadata_index(row: &sqlx::postgres::PgRow) -> DocumentMetadataIndexRo
 
 const METADATA_INDEX_VERSION_SQL: &str = r#"
   SELECT format(
-    'contract-v2:workspace=%s:rows=%s:global:list_index=%s',
+    'contract-v3:workspace=%s:rows=%s:global:list_index=%s',
     $1::uuid,
     COALESCE(index_revision.revision, 0),
     COALESCE(global_list_index.revision, 0)

@@ -57,6 +57,11 @@ export class EditorSettingDocCreateMiddleware
       this.editorSettingService.editorSetting.get("edgelessDefaultTheme"),
       this.appThemeService.appTheme.theme$.value ?? "light",
     );
-    void doc.setEdgelessColorTheme(edgelessDefaultTheme);
+    // Unset `edgelessColorTheme` defaults to `"system"` across theme, filter,
+    // and group-by consumers; only persist explicit `"dark"`/`"light"` overrides
+    // so blank document creation does not fire a redundant metadata mutation.
+    if (edgelessDefaultTheme !== "system") {
+      void doc.setEdgelessColorTheme(edgelessDefaultTheme);
+    }
   }
 }

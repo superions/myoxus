@@ -10,7 +10,7 @@ $nodeVersion = "26.10.0"
 $nodeArchiveSha256 =
   "9fef7eca6743a6b910989cd8e78712376b394fcb9b6e1e9c44a0799a287f90c5"
 $corepackVersion = "0.36.0"
-$yarnVersion = "4.18.0"
+$yarnVersion = "4.19.0"
 $myoxusTools = Join-Path $env:LOCALAPPDATA "Myoxus"
 $nodeRoot = Join-Path $myoxusTools "Node"
 $nodeCurrent = Join-Path $nodeRoot "current"

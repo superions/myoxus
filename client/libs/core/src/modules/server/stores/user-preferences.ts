@@ -53,7 +53,8 @@ export type WorkbenchToolId =
   | "database-settings"
   | "task-details"
   | "graph-details"
-  | "presence";
+  | "presence"
+  | "find-replace";
 
 export interface WorkbenchToolLayout {
   readonly workspaceId: string;
@@ -143,6 +144,7 @@ const toolIdFromGraphQL: Record<GraphQLWorkbenchToolId, WorkbenchToolId> = {
   TaskDetails: "task-details",
   GraphDetails: "graph-details",
   Presence: "presence",
+  FindReplace: "find-replace",
 };
 
 const toolIdToGraphQL: Record<WorkbenchToolId, GraphQLWorkbenchToolId> = {
@@ -161,6 +163,7 @@ const toolIdToGraphQL: Record<WorkbenchToolId, GraphQLWorkbenchToolId> = {
   "task-details": graphQLToolId("TaskDetails"),
   "graph-details": graphQLToolId("GraphDetails"),
   presence: graphQLToolId("Presence"),
+  "find-replace": graphQLToolId("FindReplace"),
 };
 
 type GraphQLWorkbenchToolLayout = NonNullable<

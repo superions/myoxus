@@ -17,19 +17,19 @@ import {
 function useWorkbenchToolsMenuModel() {
   const view = useService(ViewService).view;
   const registeredSurfaces = useLiveData(view.contextSurfaces$);
-  const toolLayout = useLiveData(view.toolLayout$);
+  const persistedToolLayout = useLiveData(view.persistedToolLayout$);
   const enableAI = useEnableAI();
   const contextSurfaces = registeredSurfaces.filter(
     (surface) => surface.id !== "chat" || enableAI,
   );
   const workbench = useService(WorkbenchService).workbench;
 
-  return { contextSurfaces, toolLayout, view, enableAI, workbench };
+  return { contextSurfaces, persistedToolLayout, view, enableAI, workbench };
 }
 
 function WorkbenchToolsMenuSubContent({
   contextSurfaces,
-  toolLayout,
+  persistedToolLayout,
   view,
   enableAI,
   workbench,
@@ -39,12 +39,14 @@ function WorkbenchToolsMenuSubContent({
   return (
     <MenuSub
       triggerOptions={{
-        prefix: <RightSidebarIcon />,
+        prefixIcon: <RightSidebarIcon />,
       }}
       items={
         <>
           {contextSurfaces.map((surface) => {
-            const visible = toolLayout.visibleToolIds.includes(surface.id);
+            const visible = persistedToolLayout.visibleToolIds.includes(
+              surface.id,
+            );
             return (
               <MenuItem
                 key={surface.id}

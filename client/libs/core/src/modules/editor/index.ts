@@ -1,6 +1,7 @@
 import { type Framework } from "@myoxus/infra";
 
 import { DocScope, DocService } from "../doc";
+import { FindReplaceService } from "../find-replace/session";
 import { WorkspaceScope, WorkspaceService } from "../workspace";
 import { Editor } from "./entities/editor";
 import { EditorScope } from "./scopes/editor";
@@ -20,5 +21,6 @@ export function configureEditorModule(framework: Framework) {
     .service(EditorsService)
     .entity(Editor, [DocService, WorkspaceService])
     .scope(EditorScope)
-    .service(EditorService, [EditorScope]);
+    .service(EditorService, [EditorScope])
+    .service(FindReplaceService, [EditorService]);
 }

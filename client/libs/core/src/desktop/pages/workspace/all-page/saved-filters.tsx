@@ -69,6 +69,45 @@ export const SavedFilterItem = ({
   );
 };
 
+/**
+ * Isolated tag-creation button so `/all` does not subscribe to
+ * `tagService.tagList.catalogState$` (or start its 5-second tag catalog poll)
+ * unless the Tags scope is actually active.
+ */
+const CreateTagToolbarAction = () => {
+  const t = useI18n();
+  const tagService = useService(TagService);
+  const tagCommands = useWorkspaceTagCommands();
+  const catalogState = useLiveData(tagService.tagList.catalogState$);
+  const { openPromptModal } = usePromptModal();
+
+  const handleCreateTag = useCallback(() => {
+    openPromptModal({
+      title: t["com.myoxus.rootAppSidebar.tags.new-tag"](),
+      inputOptions: {
+        "aria-label": t["com.myoxus.rootAppSidebar.tags.new-tag"](),
+        placeholder: t["com.myoxus.tags.create-tag.placeholder"](),
+      },
+      confirmText: t["Create"](),
+      cancelText: t["Cancel"](),
+      onConfirm: async (name) => {
+        await tagCommands.createTag(name, tagService.randomTagColor());
+      },
+    });
+  }, [openPromptModal, t, tagCommands, tagService]);
+
+  return (
+    <Button
+      disabled={catalogState.status !== "ready"}
+      onClick={handleCreateTag}
+      prefix={<AddTagIcon />}
+      variant="secondary"
+    >
+      {t["com.myoxus.rootAppSidebar.tags.new-tag"]()}
+    </Button>
+  );
+};
+
 export const AllDocsSavedFilters = ({
   activeSavedFilterId,
   allActive,
@@ -99,25 +138,6 @@ export const AllDocsSavedFilters = ({
   hiddenAdd?: boolean;
 }) => {
   const t = useI18n();
-  const tagService = useService(TagService);
-  const tagCommands = useWorkspaceTagCommands();
-  const catalogState = useLiveData(tagService.tagList.catalogState$);
-  const { openPromptModal } = usePromptModal();
-
-  const handleCreateTag = useCallback(() => {
-    openPromptModal({
-      title: t["com.myoxus.rootAppSidebar.tags.new-tag"](),
-      inputOptions: {
-        "aria-label": t["com.myoxus.rootAppSidebar.tags.new-tag"](),
-        placeholder: t["com.myoxus.tags.create-tag.placeholder"](),
-      },
-      confirmText: t["Create"](),
-      cancelText: t["Cancel"](),
-      onConfirm: async (name) => {
-        await tagCommands.createTag(name, tagService.randomTagColor());
-      },
-    });
-  }, [openPromptModal, t, tagCommands, tagService]);
 
   const savedFiltersRow =
     savedFilters.length > 0 ? (
@@ -152,18 +172,7 @@ export const AllDocsSavedFilters = ({
 
   return (
     <ListViewToolbar
-      actions={
-        tagsActive ? (
-          <Button
-            disabled={catalogState.status !== "ready"}
-            onClick={handleCreateTag}
-            prefix={<AddTagIcon />}
-            variant="secondary"
-          >
-            {t["com.myoxus.rootAppSidebar.tags.new-tag"]()}
-          </Button>
-        ) : undefined
-      }
+      actions={tagsActive ? <CreateTagToolbarAction /> : undefined}
       activeFilters={savedFiltersRow}
       filters={
         !hiddenAdd ? <AddAdHocFilter onAddFilter={onAddFilter} /> : undefined

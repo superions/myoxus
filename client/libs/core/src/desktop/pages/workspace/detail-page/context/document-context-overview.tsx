@@ -10,7 +10,6 @@ import {
   DocumentMetadataCacheService,
   DocumentMetadataEditorView,
 } from "@myoxus/core/modules/document-metadata";
-import { PdfExportHistoryPanel } from "@myoxus/core/modules/pdf-export/history-panel";
 import { GraphQLService } from "@myoxus/core/modules/server";
 import { useService } from "@myoxus/infra";
 import { Divider, Stack } from "@myoxus/ui-facade";
@@ -26,6 +25,10 @@ import {
 
 const EditorOutlinePanel = lazy(async () => ({
   default: (await import("../sidecards/outline")).EditorOutlinePanel,
+}));
+const PdfExportHistoryPanel = lazy(async () => ({
+  default: (await import("@myoxus/core/modules/pdf-export/history-panel"))
+    .PdfExportHistoryPanel,
 }));
 import { DocumentOrganizationContext } from "./document-organization-context";
 
@@ -158,11 +161,13 @@ export function DocumentPdfExportsToolBody() {
     useDocumentToolContent();
 
   return (
-    <PdfExportHistoryPanel
-      workspaceId={workspaceId}
-      docId={docId}
-      docTitle={docTitle}
-      graphqlService={graphQLService}
-    />
+    <Suspense>
+      <PdfExportHistoryPanel
+        workspaceId={workspaceId}
+        docId={docId}
+        docTitle={docTitle}
+        graphqlService={graphQLService}
+      />
+    </Suspense>
   );
 }

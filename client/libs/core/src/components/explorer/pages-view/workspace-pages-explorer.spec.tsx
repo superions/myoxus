@@ -44,15 +44,19 @@ vi.mock("./explorer-doc-item", () => ({
     docId,
     groupId,
     dragSelectionDocIds,
+    getDragSelectionDocIds,
   }: {
     docId: string;
     groupId: string;
     dragSelectionDocIds?: string[];
+    getDragSelectionDocIds?: () => string[];
   }) => (
     <div
       data-testid="document-page-item"
       data-group-id={groupId}
-      data-drag-selection={dragSelectionDocIds?.join(",")}
+      data-drag-selection={(
+        getDragSelectionDocIds?.() ?? dragSelectionDocIds
+      )?.join(",")}
     >
       {docId}
     </div>

@@ -105,6 +105,7 @@ export interface DocSearchHitPayload {
   readonly docId: string;
   readonly blockId?: string;
   readonly blockContent?: string;
+  readonly query?: string;
 }
 export interface WorkspaceLinkQuickSearchPayload {
   readonly docId: string;
@@ -385,6 +386,7 @@ export class DocsQuickSearchSession
             docId: hit.docId,
             blockId: hit.blockId,
             blockContent: hit.blockContent,
+            query,
           },
         };
       });

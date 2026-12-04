@@ -109,8 +109,8 @@ pub use portable_snapshot::{PortableSnapshotBlock, snapshot_blocks_to_yjs, snaps
 pub use references::{
   DocumentReferenceExtraction, DocumentReferenceLinkKind, DocumentReferenceOccurrence, NativeReferencePosition,
   NativeReferenceReplacement, NativeReferenceRewrite, NativeReferenceRewriteResult, YjsBlockExtractResult,
-  YjsBlockInfo, document_blob_keys, extract_blocks_from_yjs, extract_document_references_from_yjs,
-  extract_portable_asset_references, resolve_flavour, rewrite_native_references,
+  YjsBlockInfo, document_blob_keys, document_blob_keys_from_doc, extract_blocks_from_yjs,
+  extract_document_references_from_yjs, extract_portable_asset_references, resolve_flavour, rewrite_native_references,
 };
 pub use resource_rewrite::{
   ImportedAttachment, append_imported_attachments, collect_yjs_resource_values, extract_workspace_collections,

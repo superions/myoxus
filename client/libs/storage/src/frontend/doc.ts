@@ -2,6 +2,7 @@ import { groupBy } from "lodash-es";
 import { nanoid } from "nanoid";
 import {
   combineLatest,
+  distinctUntilChanged,
   filter,
   first,
   lastValueFrom,
@@ -10,7 +11,6 @@ import {
   ReplaySubject,
   share,
   Subject,
-  throttleTime,
 } from "rxjs";
 import {
   applyUpdate,
@@ -183,11 +183,23 @@ export class DocFrontend {
   }
 
   docState$(docId: string): Observable<DocFrontendDocState> {
+    // Emit discrete per-document state changes immediately instead of stacking
+    // a second 1-second throttle on top of DocSync; callers such as
+    // `confirmServerBackedCreate` and `DetailPageWrapper` depend on prompt
+    // `pageRegistration` and `synced` transitions.
     return this._docState$(docId).pipe(
-      throttleTime(1000, undefined, {
-        trailing: true,
-        leading: true,
-      }),
+      distinctUntilChanged(
+        (prev, next) =>
+          prev.ready === next.ready &&
+          prev.loaded === next.loaded &&
+          prev.updating === next.updating &&
+          prev.remoteMissing === next.remoteMissing &&
+          prev.pageRegistration === next.pageRegistration &&
+          prev.synced === next.synced &&
+          prev.syncing === next.syncing &&
+          prev.syncRetrying === next.syncRetrying &&
+          prev.syncErrorMessage === next.syncErrorMessage,
+      ),
     );
   }
 
@@ -225,11 +237,24 @@ export class DocFrontend {
     }),
   ) satisfies Observable<DocFrontendState>;
 
+  // Workspace-wide sync counts are already throttled at the DocSync boundary;
+  // deduplicate identical snapshots here without stacking a second throttle.
   state$ = this._state$.pipe(
-    throttleTime(1000, undefined, {
-      leading: true,
-      trailing: true,
-    }),
+    distinctUntilChanged(
+      (prev, next) =>
+        prev.total === next.total &&
+        prev.loaded === next.loaded &&
+        prev.updating === next.updating &&
+        prev.syncing === next.syncing &&
+        prev.synced === next.synced &&
+        prev.syncRetrying === next.syncRetrying &&
+        prev.syncErrorMessage === next.syncErrorMessage &&
+        (prev.unregisteredDocs?.length ?? 0) ===
+          (next.unregisteredDocs?.length ?? 0) &&
+        (prev.unregisteredDocs ?? []).every(
+          (id, idx) => id === next.unregisteredDocs?.[idx],
+        ),
+    ),
   );
 
   start() {

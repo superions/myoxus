@@ -60,6 +60,13 @@ export function PageCallout({
   const policy = `${foldable}:${defaultOpen}`;
   const expanded =
     !foldable || (view?.policy === policy ? view.open : defaultOpen);
+  useEffect(() => {
+    const node = el.current;
+    if (!node || !foldable) return;
+    const onExpand = () => setView({ policy, open: true });
+    node.addEventListener("myoxus:find-expand", onExpand);
+    return () => node.removeEventListener("myoxus:find-expand", onExpand);
+  }, [foldable, policy]);
   const writable = () =>
     !readonly &&
     !model.store.readonly &&

@@ -11,6 +11,8 @@ function createService(cloudResult: string | undefined, batterySave = true) {
   const addIndexerPriority = vi.fn(() => vi.fn());
   const addDocPriority = vi.fn(() => vi.fn());
   let deleteListener: ((docId: string) => void) | undefined;
+  let updateListener:
+    ((update: { docId: string }, origin?: string) => void) | undefined;
   const workspace = {
     id: "summary-workspace",
     flavour: "cloud",
@@ -20,7 +22,14 @@ function createService(cloudResult: string | undefined, batterySave = true) {
         addPriority: addDocPriority,
         docState$: () => docState$,
         storage: {
-          subscribeDocUpdate: () => vi.fn(),
+          subscribeDocUpdate: (
+            callback: (update: { docId: string }, origin?: string) => void,
+          ) => {
+            updateListener = callback;
+            return () => {
+              updateListener = undefined;
+            };
+          },
           subscribeDocDelete: (callback: (docId: string) => void) => {
             deleteListener = callback;
             return () => {
@@ -75,6 +84,8 @@ function createService(cloudResult: string | undefined, batterySave = true) {
     addDocPriority,
     addIndexerPriority,
     emitDelete: (docId: string) => deleteListener?.(docId),
+    emitUpdate: (docId: string, origin?: string) =>
+      updateListener?.({ docId }, origin),
     provider,
     service: provider.get(DocSummaryService),
     store,
@@ -173,13 +184,20 @@ test("a missing search row is retried and replaced after indexing catches up", a
       },
     ]);
 
-  const first = service.watchVisibleListSnippet("doc-delayed").subscribe();
-  await vi.waitFor(() =>
-    expect(store.getDocumentSnippets).toHaveBeenCalledTimes(1),
-  );
-  first.unsubscribe();
-
   const observed: Array<string | undefined> = [];
+  const settledStates: boolean[] = [];
+  const settledSub = service
+    .watchVisibleListSnippetSettled("doc-delayed")
+    .subscribe((settled) => settledStates.push(settled));
+  const first = service.watchVisibleListSnippet("doc-delayed").subscribe();
+  expect(settledStates.at(-1)).toBe(false);
+  await vi.waitFor(() => {
+    expect(store.getDocumentSnippets).toHaveBeenCalledTimes(1);
+    expect(settledStates.at(-1)).toBe(true);
+  });
+  first.unsubscribe();
+  settledSub.unsubscribe();
+
   const second = service
     .watchVisibleListSnippet("doc-delayed")
     .subscribe((value) => observed.push(value));
@@ -279,4 +297,47 @@ test("shared batch work aborts only after its last visible demand is released", 
   resolveRequest([]);
 
   provider.dispose();
+});
+
+test("fresh snippets ignore background remote sync pulls and coalesce staggered local updates into one batch", async () => {
+  vi.useFakeTimers();
+  try {
+    const { emitUpdate, provider, service, store } = createService(undefined);
+    const getSnippets = vi
+      .spyOn(store, "getDocumentSnippets")
+      .mockResolvedValue([
+        { docId: "doc-a", snippet: "Alpha", indexedAt: "2026-12-04T10:00:00Z" },
+        { docId: "doc-b", snippet: "Beta", indexedAt: "2026-12-04T10:00:00Z" },
+      ]);
+
+    const subA = service.watchVisibleListSnippet("doc-a").subscribe();
+    const subB = service.watchVisibleListSnippet("doc-b").subscribe();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getSnippets).toHaveBeenCalledTimes(1);
+
+    // Background remote sync pulls right after initial batch fetch must not
+    // trigger individual `documentSnippets(1)` storms.
+    emitUpdate("doc-a", "sync:cloud:peer");
+    emitUpdate("doc-b", "sync:cloud:peer");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(getSnippets).toHaveBeenCalledTimes(1);
+
+    // Staggered local edits across multiple docs coalesce into one batch.
+    emitUpdate("doc-a", "frontend:1");
+    await vi.advanceTimersByTimeAsync(40);
+    emitUpdate("doc-b", "frontend:1");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(getSnippets).toHaveBeenCalledTimes(2);
+    expect(getSnippets).toHaveBeenLastCalledWith(
+      ["doc-a", "doc-b"],
+      expect.any(AbortSignal),
+    );
+
+    subA.unsubscribe();
+    subB.unsubscribe();
+    provider.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
 });

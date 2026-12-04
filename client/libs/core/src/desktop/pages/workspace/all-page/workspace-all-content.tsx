@@ -46,6 +46,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { catchError, map, of } from "rxjs";
 
 import { AllDocsSavedFilters } from "./saved-filters";
 import {
@@ -55,6 +56,8 @@ import {
   tagsGroupBy,
   useAllContentTagScope,
 } from "./tag-scope";
+
+const EMPTY_RAW_GROUPS: Array<{ items: string[]; key: string }> = [];
 
 const DocumentGraphWorkspaceView = lazy(async () => ({
   default: (
@@ -174,9 +177,14 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
   const regional = useRegionalPreferences();
   const { openPromptModal } = UI.usePromptModal();
   const { createPage } = usePageHelper(ws.docCollection);
-  const nav = useLiveData(
-    view.location$.selector((l) => NAV.parseAllDocsNavigationSearch(l.search)),
+  const nav$ = useMemo(
+    () =>
+      view.location$.selector((l) =>
+        NAV.parseAllDocsNavigationSearch(l.search),
+      ),
+    [view.location$],
   );
+  const nav = useLiveData(nav$);
   const colId = nav.kind === "collection" ? nav.collectionId : null;
   const sfId = nav.kind === "savedFilter" ? nav.savedFilterId : null;
   const inTags = nav.kind === "tags";
@@ -185,9 +193,11 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
   const activeSaved = sfId
     ? (savedList.find((x) => x.id === sfId) ?? null)
     : null;
-  const col = useLiveData(
-    colId ? s.collectionService.collection$(colId) : null,
+  const col$ = useMemo(
+    () => (colId ? s.collectionService.collection$(colId) : null),
+    [colId, s.collectionService],
   );
+  const col = useLiveData(col$);
   const colMeta = useLiveData(col ? col.info$ : null);
   const heading = colMeta ? colMeta.name?.trim() || t["Untitled"]() : null;
   useEffect(() => {
@@ -217,8 +227,11 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
         : NAV.allDocsDefaultFilters),
     [custom, nav.kind],
   );
-  const dbFilters =
-    custom ?? (nav.kind === "favorites" ? [NAV.allDocsFavoriteFilter] : []);
+  const dbFilters = useMemo(
+    () =>
+      custom ?? (nav.kind === "favorites" ? [NAV.allDocsFavoriteFilter] : []),
+    [custom, nav.kind],
+  );
   const activePref = useMemo(
     () =>
       inTags
@@ -239,9 +252,38 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
     document.addEventListener("keydown", onEsc);
     return () => document.removeEventListener("keydown", onEsc);
   }, [ctx]);
-  const [rawGroups, setRawGroups] = useState<
-    Array<{ items: string[]; key: string }>
-  >([]);
+  // Subscribe via LiveData.from so warm workspaces evaluate the initial group
+  // list synchronously on render 1 instead of flashing an empty frame until a
+  // post-paint `useEffect` subscribes.
+  const rawGroups$ = useMemo(
+    () =>
+      LiveData.from(
+        s.collectionRulesService
+          .watch({
+            extraAllowList: colMeta?.allowList,
+            extraFilters: SYSTEM_EXCLUSIONS,
+            filters: colMeta ? colMeta.rules.filters : docFilters,
+            groupBy: activePref.groupBy,
+            orderBy: activePref.orderBy,
+          })
+          .pipe(
+            map((result) => result.groups),
+            catchError((error) => {
+              console.error(error);
+              return of(EMPTY_RAW_GROUPS);
+            }),
+          ),
+        EMPTY_RAW_GROUPS,
+      ),
+    [
+      activePref.groupBy,
+      activePref.orderBy,
+      colMeta,
+      docFilters,
+      s.collectionRulesService,
+    ],
+  );
+  const rawGroups = useLiveData(rawGroups$);
   const docMeta = useLiveData(
     useMemo(
       () =>
@@ -303,36 +345,39 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
         : dbPages.records,
     [dbPages.records, needle],
   );
-  const mixedGroups = composeWorkspacePageGroups({
-    databaseFavorites: new Set(
-      favs.filter((f) => f.type === "database").map((f) => f.id),
-    ),
-    databases: filteredDatabases,
-    documentGroups: filteredDocGroups,
-    documentMetadata: docMeta,
-    filters: dbFilters,
-    groupBy: activePref.groupBy,
-    orderBy: activePref.orderBy,
-  });
-  const metaIdx = useLiveData(s.documentMetadataCacheService.watchIndexState());
-  useEffect(() => {
-    const sub = s.collectionRulesService
-      .watch({
-        extraAllowList: colMeta?.allowList,
-        extraFilters: SYSTEM_EXCLUSIONS,
-        filters: colMeta ? colMeta.rules.filters : docFilters,
+  const databaseFavorites = useMemo(
+    () => new Set(favs.filter((f) => f.type === "database").map((f) => f.id)),
+    [favs],
+  );
+  const mixedGroups = useMemo(
+    () =>
+      composeWorkspacePageGroups({
+        databaseFavorites,
+        databases: filteredDatabases,
+        documentGroups: filteredDocGroups,
+        documentMetadata: docMeta,
+        filters: dbFilters,
         groupBy: activePref.groupBy,
         orderBy: activePref.orderBy,
-      })
-      .subscribe({ error: console.error, next: (r) => setRawGroups(r.groups) });
-    return () => sub.unsubscribe();
-  }, [
-    activePref.groupBy,
-    activePref.orderBy,
-    colMeta,
-    docFilters,
-    s.collectionRulesService,
-  ]);
+      }),
+    [
+      activePref.groupBy,
+      activePref.orderBy,
+      databaseFavorites,
+      dbFilters,
+      docMeta,
+      filteredDatabases,
+      filteredDocGroups,
+    ],
+  );
+  const metaIdx = useLiveData(s.documentMetadataCacheService.watchIndexState());
+  const isCloud = ws.flavour !== "local";
+  useEffect(() => {
+    // Hydrate the workspace metadata index immediately on direct `/all` entry
+    // instead of waiting for sidebar chrome to trigger hydration.
+    if (!isCloud) return;
+    void s.documentMetadataCacheService.hydrateIndex().catch(() => undefined);
+  }, [isCloud, s.documentMetadataCacheService]);
   const tplApp = useTemplateApplicationAction(col ? "collection" : "all-pages");
   const tplOn = useLiveData(s.templateDocService.setting.enablePageTemplate$);
   const tplId = useLiveData(s.templateDocService.setting.pageTemplateDocId$);
@@ -445,7 +490,6 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
     />
   ) : undefined;
 
-  const isCloud = ws.flavour !== "local";
   const isCollectionEmpty = Boolean(
     col &&
     colMeta?.allowList.length === 0 &&
@@ -715,13 +759,16 @@ export function AllPage() {
   const view = useService(WB.ViewService).view;
   const wsId = useService(WorkspaceService).workspace.id;
   const opts = EXP.useAllDocsOptions();
-  const isGraph = useLiveData(
-    view.location$.selector(
-      (l) =>
-        NAV.parseAllDocsNavigationSearch(l.search).kind === "all" &&
-        NAV.parseAllDocsDisplayView(l.search) === "graph",
-    ),
+  const isGraph$ = useMemo(
+    () =>
+      view.location$.selector(
+        (l) =>
+          NAV.parseAllDocsNavigationSearch(l.search).kind === "all" &&
+          NAV.parseAllDocsDisplayView(l.search) === "graph",
+      ),
+    [view.location$],
   );
+  const isGraph = useLiveData(isGraph$);
   if (!isGraph) return <AllContentInventory {...opts} />;
   return (
     <>

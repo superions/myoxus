@@ -9,7 +9,7 @@ import type { DocCustomPropertyInfo } from "@myoxus/core/modules/db";
 import type { DocRecord } from "@myoxus/core/modules/doc";
 import { WorkspaceLocalState } from "@myoxus/core/modules/workspace";
 import { LiveData, useService } from "@myoxus/infra";
-import { createContext, useState } from "react";
+import { createContext, useCallback, useState } from "react";
 
 import { SystemPropertyTypes } from "../../system-property-types";
 
@@ -58,9 +58,10 @@ export type GroupHeaderProps = {
 export type DocListItemProps = {
   docId: string;
   dragSelectionDocIds?: string[];
+  getDragSelectionDocIds?: () => string[];
   groupId: string;
   inventoryPreview?: "grid" | "masonry";
-  selectionGroups?: Array<{ items: string[]; key: string }>;
+  selectionGroups?: ReadonlyArray<{ items: readonly string[]; key: string }>;
   selectionKey?: string;
 };
 export type ExplorerPropertyEntry = {
@@ -209,10 +210,7 @@ const VALID_SIZES = new Set<string>(["compact", "normal", "large"]);
  * Explorer surfaces with independently persisted display state. Tag detail and
  * search results each keep their own layout defaults without overwriting All content.
  */
-export type ExplorerPreferenceScope =
-  | "allDocs"
-  | "tagDetail"
-  | "searchResults";
+export type ExplorerPreferenceScope = "allDocs" | "tagDetail" | "searchResults";
 
 const SCOPE_DEFAULTS: Record<
   ExplorerPreferenceScope,
@@ -245,38 +243,51 @@ const SCOPE_DEFAULTS: Record<
 /** Per-tab explorer display state backed by `WorkspaceLocalState`. */
 export function useAllDocsOptions(scope: ExplorerPreferenceScope = "allDocs") {
   const store = useService(WorkspaceLocalState);
-  const preferenceKey = (mode: AllDocsViewMode) =>
-    `${scope}DisplayPreference:${mode}`;
+  const preferenceKey = useCallback(
+    (mode: AllDocsViewMode) => `${scope}DisplayPreference:${mode}`,
+    [scope],
+  );
   const modeKey = `${scope}Mode`;
-  const load = (mode: AllDocsViewMode): ExplorerDisplayPreference => {
-    const s = store.get<ExplorerDisplayPreference>(preferenceKey(mode));
-    const sz = s?.previewSize;
-    return {
-      ...DEFAULT_DISPLAY_PREFERENCES[mode],
-      ...SCOPE_DEFAULTS[scope],
-      ...s,
-      previewSize:
-        typeof sz === "string" && VALID_SIZES.has(sz)
-          ? (sz as ExplorerPreviewSize)
-          : "normal",
-      view: mode,
-    };
-  };
+  const load = useCallback(
+    (mode: AllDocsViewMode): ExplorerDisplayPreference => {
+      const s = store.get<ExplorerDisplayPreference>(preferenceKey(mode));
+      const sz = s?.previewSize;
+      return {
+        ...DEFAULT_DISPLAY_PREFERENCES[mode],
+        ...SCOPE_DEFAULTS[scope],
+        ...s,
+        previewSize:
+          typeof sz === "string" && VALID_SIZES.has(sz)
+            ? (sz as ExplorerPreviewSize)
+            : "normal",
+        view: mode,
+      };
+    },
+    [preferenceKey, scope, store],
+  );
   const [viewMode, setMode] = useState<AllDocsViewMode>(
     () => store.get<AllDocsViewMode>(modeKey) ?? "list",
   );
   const [displayPreference, setPref] = useState(() => load(viewMode));
-  return {
-    displayPreference,
-    setDisplayPreference: (pref: ExplorerDisplayPreference) => {
+  const setDisplayPreference = useCallback(
+    (pref: ExplorerDisplayPreference) => {
       store.set(preferenceKey(viewMode), pref);
       setPref(pref);
     },
-    setViewMode: (mode: AllDocsViewMode) => {
+    [preferenceKey, store, viewMode],
+  );
+  const setViewMode = useCallback(
+    (mode: AllDocsViewMode) => {
       store.set(modeKey, mode);
       setMode(mode);
       setPref(load(mode));
     },
+    [load, modeKey, store],
+  );
+  return {
+    displayPreference,
+    setDisplayPreference,
+    setViewMode,
     viewMode,
   };
 }

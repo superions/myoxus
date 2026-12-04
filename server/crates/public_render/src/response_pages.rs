@@ -78,6 +78,7 @@ pub struct McpOAuthGrantView {
 pub struct McpOAuthPageContext<'a> {
   pub state: McpOAuthPageState,
   pub locale: &'a str,
+  pub brand_logo_url: Option<&'a str>,
   pub instance_origin: Option<&'a str>,
   pub request_id: Option<&'a str>,
   pub csrf_token: Option<&'a str>,
@@ -177,11 +178,13 @@ pub(crate) fn validate_catalog(renderer: &HtmlRenderer) -> Result<(), String> {
       McpOAuthPageState::Connections,
     ] {
       for can_offer_optional_write in [false, true] {
+        let brand_logo_url = can_offer_optional_write.then_some("/style/logo.png?v=deadbeef");
         let html = render_mcp_oauth_page(
           renderer,
           &McpOAuthPageContext {
             state,
             locale,
+            brand_logo_url,
             instance_origin: Some("https://docs.example.test"),
             request_id: Some("00000000-0000-0000-0000-000000000000"),
             csrf_token: Some("csrf-probe"),
@@ -272,5 +275,47 @@ mod tests {
       assert!(!html.contains("<status>") && !html.contains("<event>") && !html.contains("<failure>"));
       assert!(!html.contains("&amp;lt;"));
     }
+  }
+
+  #[test]
+  fn mcp_oauth_page_renders_configured_logo_or_bilch_and_wordmark_fallback() {
+    let renderer = crate::catalog::test_renderer();
+    let base_context = |brand_logo_url| McpOAuthPageContext {
+      state: McpOAuthPageState::Login,
+      locale: "de",
+      brand_logo_url,
+      instance_origin: Some("https://docs.example.test"),
+      request_id: Some("00000000-0000-0000-0000-000000000000"),
+      csrf_token: Some("csrf-probe"),
+      login_target: Some("authorize"),
+      account_email: None,
+      account_name: None,
+      client_name: Some("Codex"),
+      client_origin: Some("https://chatgpt.com"),
+      requested_scopes: Vec::new(),
+      can_offer_optional_write: false,
+      can_issue_refresh_token: true,
+      captcha_enabled: false,
+      sso_providers: Vec::new(),
+      grants: Vec::new(),
+      error_message: None,
+      status_notice: None,
+    };
+
+    let fallback_html = render_mcp_oauth_page(renderer, &base_context(None)).unwrap();
+    assert!(!fallback_html.contains("data-brand-logo"));
+    assert!(fallback_html.contains("class=\"mx-oauth-brand-fallback\" data-brand-fallback>"));
+    assert!(fallback_html.contains("class=\"mx-oauth-brand-mascot\""));
+    assert!(fallback_html.contains("class=\"mx-oauth-brand-wordmark\""));
+
+    let custom_html = render_mcp_oauth_page(
+      renderer,
+      &base_context(Some("/style/logo.png?v=0123456789abcdef")),
+    )
+    .unwrap();
+    assert!(custom_html.contains(
+      "class=\"mx-oauth-brand-logo\" src=\"/style/logo.png?v=0123456789abcdef\" alt=\"Myoxus\" data-brand-logo"
+    ));
+    assert!(custom_html.contains("class=\"mx-oauth-brand-fallback\" data-brand-fallback hidden>"));
   }
 }

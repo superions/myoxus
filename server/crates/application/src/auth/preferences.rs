@@ -41,6 +41,7 @@ pub enum WorkbenchToolId {
   TaskDetails,
   GraphDetails,
   Presence,
+  FindReplace,
 }
 
 impl WorkbenchViewFamily {
@@ -49,15 +50,36 @@ impl WorkbenchViewFamily {
     match self {
       Self::DocumentPage => matches!(
         tool,
-        Outline | Tags | DocumentInfo | Calendar | Agenda | Activity | Comment | Chat | Export | Analytics | Presence
+        Outline
+          | Tags
+          | DocumentInfo
+          | Calendar
+          | Agenda
+          | Activity
+          | Comment
+          | Chat
+          | Export
+          | Analytics
+          | Presence
+          | FindReplace
       ),
       Self::DocumentEdgeless => matches!(
         tool,
-        Frame | DocumentInfo | Calendar | Agenda | Activity | Comment | Chat | Export | Analytics | Presence
+        Frame
+          | DocumentInfo
+          | Calendar
+          | Agenda
+          | Activity
+          | Comment
+          | Chat
+          | Export
+          | Analytics
+          | Presence
+          | FindReplace
       ),
       Self::Journal => matches!(
         tool,
-        Calendar | Agenda | Activity | Comment | Chat | Export | Analytics | Presence
+        Calendar | Agenda | Activity | Comment | Chat | Export | Analytics | Presence | FindReplace
       ),
       Self::Database => matches!(tool, DatabaseSettings | TaskDetails | Presence),
       Self::Graph => tool == GraphDetails,

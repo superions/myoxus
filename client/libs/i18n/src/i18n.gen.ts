@@ -22683,6 +22683,62 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.context-menu.canvas-tool-select"](): string;
   /** Insert */
   ["com.myoxus.editor.context-menu.insert-content"](): string;
+  /** Find & Replace */
+  ["com.myoxus.find-replace.title"](): string;
+  /** Find and replace text in this document */
+  ["com.myoxus.find-replace.tooltip"](): string;
+  /** Find in document */
+  ["com.myoxus.find-replace.find-placeholder"](): string;
+  /** Clear search */
+  ["com.myoxus.find-replace.clear-find"](): string;
+  /** Previous match */
+  ["com.myoxus.find-replace.previous-match"](): string;
+  /** Next match */
+  ["com.myoxus.find-replace.next-match"](): string;
+  /** Toggle replace */
+  ["com.myoxus.find-replace.toggle-replace"](): string;
+  /** Replace with */
+  ["com.myoxus.find-replace.replace-placeholder"](): string;
+  /** Replace */
+  ["com.myoxus.find-replace.replace"](): string;
+  /** Replace all */
+  ["com.myoxus.find-replace.replace-all"](): string;
+  /** Match case */
+  ["com.myoxus.find-replace.option.match-case"](): string;
+  /** Whole word */
+  ["com.myoxus.find-replace.option.whole-word"](): string;
+  /** Regular expression */
+  ["com.myoxus.find-replace.option.regex"](): string;
+  /** Only in selection */
+  ["com.myoxus.find-replace.option.in-selection"](): string;
+  /** Select text or elements in the document first */
+  ["com.myoxus.find-replace.option.in-selection-empty"](): string;
+  /** Preserve case */
+  ["com.myoxus.find-replace.option.preserve-case"](): string;
+  /** Preserve case is unavailable with regular expressions */
+  ["com.myoxus.find-replace.option.preserve-case-disabled-regex"](): string;
+  /** Invalid regular expression */
+  ["com.myoxus.find-replace.invalid-regex"](): string;
+  /** More than {{limit}} matches found. Refine your query before using Replace all. */
+  ["com.myoxus.find-replace.capped-warning"](options: { readonly ["limit"]: string; }): string;
+  /** {{count}} match in {{mode}} */
+  ["com.myoxus.find-replace.other-mode-hint_one"](options: { readonly ["count"]: string | number | bigint; readonly ["mode"]: string; }): string;
+  /** {{count}} matches in {{mode}} */
+  ["com.myoxus.find-replace.other-mode-hint_other"](options: { readonly ["count"]: string | number | bigint; readonly ["mode"]: string; }): string;
+  /** Switch to {{mode}} */
+  ["com.myoxus.find-replace.switch-mode"](options: { readonly ["mode"]: string; }): string;
+  /** This document is read-only. Replacing is unavailable. */
+  ["com.myoxus.find-replace.readonly-notice"](): string;
+  /** Replaced {{count}} match */
+  ["com.myoxus.find-replace.toast.replaced_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** Replaced {{count}} matches */
+  ["com.myoxus.find-replace.toast.replaced_other"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** Replaced {{replaced}} ({{skipped}} protected skipped) */
+  ["com.myoxus.find-replace.toast.replaced-skipped"](options: { readonly ["replaced"]: string; readonly ["skipped"]: string; }): string;
+  /** Find in document */
+  ["com.myoxus.find-replace.command.find"](): string;
+  /** Find and replace in document */
+  ["com.myoxus.find-replace.command.find-replace"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {

@@ -140,7 +140,6 @@ use axum::{
   routing::{get, post, put},
 };
 use futures_util::io::Cursor;
-use myoxus_application::permission::{AccessController, WorkspaceResource};
 use myoxus_domain::permission::WorkspaceAction;
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::CorsLayer;
@@ -967,11 +966,14 @@ async fn graphql_playground() -> impl IntoResponse {
 
 // --- Shared cross-cutting helpers (used by multiple handler modules) ---
 
-pub(crate) async fn require_workspace_read_user(
+/// Authenticate the session cookie and resolve workspace read access in one
+/// pass so handlers that subsequently call `effective_doc_roles_with_access`
+/// do not resolve `WorkspaceAccess` twice.
+pub(crate) async fn require_workspace_read_access(
   state: &ApiState,
   headers: &HeaderMap,
   workspace_uuid: Uuid,
-) -> Result<Uuid, StatusCode> {
+) -> Result<(Uuid, myoxus_application::permission::WorkspaceAccess), StatusCode> {
   let cookies = crate::graphql::utils::parse_cookies(headers);
   let session_id = crate::graphql::utils::parse_uuid_cookie(&cookies, crate::graphql::utils::SESSION_COOKIE_NAME)
     .ok_or(StatusCode::UNAUTHORIZED)?;
@@ -981,18 +983,24 @@ pub(crate) async fn require_workspace_read_user(
     .await
     .map_err(|_| StatusCode::UNAUTHORIZED)?
     .ok_or(StatusCode::UNAUTHORIZED)?;
-  state
+  let access = state
     .permission_service()
-    .assert(
-      &WorkspaceResource {
-        user_id: snapshot.user.id,
-        workspace_id: workspace_uuid,
-      },
-      WorkspaceAction::Read,
-    )
+    .resolve_workspace_access(snapshot.user.id, workspace_uuid)
     .await
     .map_err(|_| StatusCode::FORBIDDEN)?;
-  Ok(snapshot.user.id)
+  if !access.can(WorkspaceAction::Read) {
+    return Err(StatusCode::FORBIDDEN);
+  }
+  Ok((snapshot.user.id, access))
+}
+
+pub(crate) async fn require_workspace_read_user(
+  state: &ApiState,
+  headers: &HeaderMap,
+  workspace_uuid: Uuid,
+) -> Result<Uuid, StatusCode> {
+  let (user_id, _) = require_workspace_read_access(state, headers, workspace_uuid).await?;
+  Ok(user_id)
 }
 
 pub(crate) async fn require_admin_user(state: &ApiState, headers: &HeaderMap) -> Result<Uuid, StatusCode> {

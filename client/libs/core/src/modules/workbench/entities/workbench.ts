@@ -217,6 +217,8 @@ export class Workbench extends Entity {
           docId: string;
           refreshKey?: string;
           fromTab?: string;
+          /** Transient search-handoff query; encoded outside ReferenceParams/EditorSelector. */
+          find?: string;
         } & ReferenceParams),
     options?: WorkbenchOpenOptions,
   ) {
@@ -225,8 +227,12 @@ export class Workbench extends Entity {
 
     let query = "";
     if (!isString) {
-      const search = toDocSearchParams(omit(id, ["docId"]));
-      if (search?.size) {
+      const search =
+        toDocSearchParams(omit(id, ["docId", "find"])) ?? new URLSearchParams();
+      if (id.find && id.find.trim().length > 0) {
+        search.set("find", id.find);
+      }
+      if (search.size) {
         query = `?${search.toString()}`;
       }
     }

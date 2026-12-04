@@ -303,13 +303,15 @@ export class DocsStore extends Store {
       this.documentLifecycle.beginCreating(id);
     }
 
+    const now = Date.now();
     transact(
       this.workspaceService.workspace.rootYDoc,
       () => {
         const meta = new YMap<unknown>([
           ["id", id],
           ["title", title],
-          ["createDate", Date.now()],
+          ["createDate", now],
+          ["updatedDate", now],
           ["creationIntent", creationIntent],
         ]);
         // Remote labels are confirmed through SQL reads, never a live Yjs

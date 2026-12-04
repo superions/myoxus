@@ -30,6 +30,8 @@ export {
   TextElementView,
   TextInteraction,
   TextTool,
+  SearchHighlightOverlay,
+  type SearchHighlightItem,
   createTextActions,
   textToolbarConfig,
   textToolbarExtension,

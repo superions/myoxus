@@ -63,7 +63,7 @@ xcrun --sdk macosx --show-sdk-path
 command -v codesign
 command -v hdiutil
 command -v lipo
-NODE_MAJOR=26 YARN_VERSION=4.18.0 bash build/scripts/ci/verify-runner-toolchain.sh --node --rust
+NODE_MAJOR=26 YARN_VERSION=4.19.0 bash build/scripts/ci/verify-runner-toolchain.sh --node --rust
 rustup target add "$target"
 
 # A private checkout umask must not change Yarn's reviewed file-package hash.

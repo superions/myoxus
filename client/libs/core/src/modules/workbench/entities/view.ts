@@ -33,6 +33,7 @@ type ToolLayoutBinding = {
   persist: (layout: WorkbenchToolLayout) => void;
   openToolHost: () => void;
   closeToolHost: () => void;
+  isToolHostOpen?: () => boolean;
 };
 
 export class View extends Entity<{
@@ -67,10 +68,18 @@ export class View extends Entity<{
   >();
 
   private toolLayoutBinding$ = new LiveData<ToolLayoutBinding | null>(null);
+  private transientVisibleToolIds$ = new LiveData<readonly WorkbenchToolId[]>(
+    [],
+  );
+  private transientCollapsedToolIds$ = new LiveData<readonly WorkbenchToolId[]>(
+    [],
+  );
+  readonly transientOpenedPanel$ = new LiveData(false);
   readonly toolViewFamily$ = LiveData.computed(
     (get) => get(this.toolLayoutBinding$)?.viewFamily ?? "document-page",
   );
-  readonly toolLayout$ = LiveData.computed((get) => {
+  /** Pure persisted layout; never includes transient-only tools. */
+  readonly persistedToolLayout$ = LiveData.computed((get) => {
     const binding = get(this.toolLayoutBinding$);
     const surfaces = get(this.contextSurfaces$);
     const viewFamily = binding?.viewFamily ?? "document-page";
@@ -86,6 +95,82 @@ export class View extends Entity<{
       override: binding?.override ?? null,
     });
   });
+  /** Display layout merging transient overlays onto persistedToolLayout$. */
+  readonly toolLayout$ = LiveData.computed(
+    (get): ResolvedWorkbenchToolLayout => {
+      const persisted = get(this.persistedToolLayout$);
+      const surfaces = get(this.contextSurfaces$);
+      const transientVisible = get(this.transientVisibleToolIds$);
+      const transientCollapsed = get(this.transientCollapsedToolIds$);
+      if (transientVisible.length === 0 && transientCollapsed.length === 0) {
+        return persisted;
+      }
+
+      const orderedSet = new Set(persisted.orderedToolIds);
+      const persistedVisibleSet = new Set(persisted.visibleToolIds);
+      const persistedCollapsedSet = new Set(persisted.collapsedToolIds);
+      const transientVisibleSet = new Set(
+        transientVisible.filter((id) => orderedSet.has(id)),
+      );
+      const transientCollapsedSet = new Set(transientCollapsed);
+
+      if (transientVisibleSet.size === 0) {
+        return persisted;
+      }
+
+      // Place transiently opened tools (not pinned in persisted visibleToolIds)
+      // at their descriptor order so Find & Replace (order 5) surfaces at the
+      // top of the Context Panel without mutating persistedToolLayout$.
+      const transientOnlyIds = [...transientVisibleSet].filter(
+        (id) => !persistedVisibleSet.has(id),
+      );
+      let displayOrdered: readonly WorkbenchToolId[];
+      if (transientOnlyIds.length > 0) {
+        const orderById = new Map(surfaces.map((s) => [s.id, s.order]));
+        const transientOnlySet = new Set(transientOnlyIds);
+        const mutableOrdered = persisted.orderedToolIds.filter(
+          (id) => !transientOnlySet.has(id),
+        );
+        const sortedTransient = [...transientOnlyIds].sort(
+          (a, b) =>
+            (orderById.get(a) ?? Number.MAX_SAFE_INTEGER) -
+            (orderById.get(b) ?? Number.MAX_SAFE_INTEGER),
+        );
+        for (const id of sortedTransient) {
+          const targetOrder = orderById.get(id) ?? Number.MAX_SAFE_INTEGER;
+          const insertAt = mutableOrdered.findIndex(
+            (existing) =>
+              (orderById.get(existing) ?? Number.MAX_SAFE_INTEGER) >
+              targetOrder,
+          );
+          if (insertAt === -1) {
+            mutableOrdered.push(id);
+          } else {
+            mutableOrdered.splice(insertAt, 0, id);
+          }
+        }
+        displayOrdered = mutableOrdered;
+      } else {
+        displayOrdered = persisted.orderedToolIds;
+      }
+
+      const visibleToolIds = displayOrdered.filter(
+        (id) => persistedVisibleSet.has(id) || transientVisibleSet.has(id),
+      );
+      const collapsedToolIds = visibleToolIds.filter((id) => {
+        if (transientVisibleSet.has(id)) {
+          return transientCollapsedSet.has(id);
+        }
+        return persistedCollapsedSet.has(id);
+      });
+
+      return {
+        orderedToolIds: displayOrdered,
+        visibleToolIds,
+        collapsedToolIds,
+      };
+    },
+  );
   readonly toolHeaderFocusRequest$ = new LiveData<{
     id: WorkbenchToolId;
     sequence: number;
@@ -97,9 +182,22 @@ export class View extends Entity<{
     initialEntries: [this.props.defaultLocation ?? { pathname: "/all" }],
     initialIndex: 0,
   });
+  private lastPathname = this.history.location.pathname;
   private readonly closeGuards = new Set<() => boolean | Promise<boolean>>();
   readonly hasCloseGuards$ = new LiveData(false);
   private unblockHistory: (() => void) | null = null;
+
+  constructor() {
+    super();
+    this.disposables.push(
+      this.history.listen((update) => {
+        if (update.location.pathname !== this.lastPathname) {
+          this.lastPathname = update.location.pathname;
+          this.clearTransientTools();
+        }
+      }),
+    );
+  }
 
   /** A leased dialog may outlive its originating renderer. Register its public
    * close owner here before a pane/history intent can remove that origin. The
@@ -299,11 +397,122 @@ export class View extends Entity<{
     binding.persist(override);
   }
 
+  private isRegisteredForCurrentFamily(id: WorkbenchToolId) {
+    const viewFamily = this.toolViewFamily$.value;
+    return this.contextSurfaces$.value.some(
+      (surface) =>
+        surface.id === id &&
+        (surface.viewFamilies.length === 0 ||
+          surface.viewFamilies.includes(viewFamily)),
+    );
+  }
+
+  isTransientTool(id: WorkbenchToolId) {
+    return (
+      this.transientVisibleToolIds$.value.includes(id) &&
+      !this.persistedToolLayout$.value.visibleToolIds.includes(id)
+    );
+  }
+
+  private removeTransientTool(id: WorkbenchToolId) {
+    if (this.transientVisibleToolIds$.value.includes(id)) {
+      this.transientVisibleToolIds$.next(
+        this.transientVisibleToolIds$.value.filter(
+          (candidate) => candidate !== id,
+        ),
+      );
+    }
+    if (this.transientCollapsedToolIds$.value.includes(id)) {
+      this.transientCollapsedToolIds$.next(
+        this.transientCollapsedToolIds$.value.filter(
+          (candidate) => candidate !== id,
+        ),
+      );
+    }
+  }
+
+  clearTransientTools(options?: { closeHost?: boolean }) {
+    const shouldClose =
+      (options?.closeHost ?? true) &&
+      this.transientOpenedPanel$.value &&
+      this.transientVisibleToolIds$.value.length > 0;
+    if (this.transientVisibleToolIds$.value.length > 0) {
+      this.transientVisibleToolIds$.next([]);
+    }
+    if (this.transientCollapsedToolIds$.value.length > 0) {
+      this.transientCollapsedToolIds$.next([]);
+    }
+    if (this.transientOpenedPanel$.value) {
+      this.transientOpenedPanel$.next(false);
+    }
+    if (shouldClose) {
+      this.toolLayoutBinding$.value?.closeToolHost();
+    }
+  }
+
+  /** Open a registered tool transiently without writing to user preferences. */
+  showTransientTool(id: WorkbenchToolId) {
+    if (!this.isRegisteredForCurrentFamily(id)) {
+      return;
+    }
+    const binding = this.toolLayoutBinding$.value;
+    const persisted = this.persistedToolLayout$.value;
+    const alreadyVisibleAndExpanded =
+      persisted.visibleToolIds.includes(id) &&
+      !persisted.collapsedToolIds.includes(id);
+
+    if (alreadyVisibleAndExpanded) {
+      binding?.openToolHost();
+      return;
+    }
+
+    if (!this.transientVisibleToolIds$.value.includes(id)) {
+      this.transientVisibleToolIds$.next([
+        ...this.transientVisibleToolIds$.value,
+        id,
+      ]);
+    }
+    if (this.transientCollapsedToolIds$.value.includes(id)) {
+      this.transientCollapsedToolIds$.next(
+        this.transientCollapsedToolIds$.value.filter(
+          (candidate) => candidate !== id,
+        ),
+      );
+    }
+    if (!(binding?.isToolHostOpen?.() ?? false)) {
+      this.transientOpenedPanel$.next(true);
+    }
+    binding?.openToolHost();
+  }
+
+  /** Dismiss a transient tool without touching persisted layout preferences. */
+  dismissTransientTool(id: WorkbenchToolId) {
+    if (
+      !this.transientVisibleToolIds$.value.includes(id) &&
+      !this.transientCollapsedToolIds$.value.includes(id)
+    ) {
+      return;
+    }
+    this.removeTransientTool(id);
+    const shouldCloseHost =
+      this.toolLayout$.value.visibleToolIds.length === 0 ||
+      (this.transientOpenedPanel$.value &&
+        this.transientVisibleToolIds$.value.length === 0);
+    if (shouldCloseHost) {
+      this.transientOpenedPanel$.next(false);
+      this.toolLayoutBinding$.value?.closeToolHost();
+    }
+  }
+
   showTool(id: WorkbenchToolId) {
     if (!this.contextSurfaces$.value.some((surface) => surface.id === id)) {
       return;
     }
-    const current = this.toolLayout$.value;
+    this.removeTransientTool(id);
+    if (this.transientOpenedPanel$.value) {
+      this.transientOpenedPanel$.next(false);
+    }
+    const current = this.persistedToolLayout$.value;
     if (
       !current.visibleToolIds.includes(id) ||
       current.collapsedToolIds.includes(id)
@@ -334,7 +543,7 @@ export class View extends Entity<{
       !binding ||
       binding.override !== null ||
       !this.contextSurfaces$.value.some((surface) => surface.id === id) ||
-      !this.toolLayout$.value.visibleToolIds.includes(id)
+      !this.persistedToolLayout$.value.visibleToolIds.includes(id)
     ) {
       return;
     }
@@ -399,12 +608,12 @@ export class View extends Entity<{
       if (surface && !this.contextSurfaces$.value.includes(surface)) return;
       continued = true;
       // Resolve current layout after an asynchronous decision, never a stale copy.
-      const current = this.toolLayout$.value;
-      if (!current.visibleToolIds.includes(id)) return;
+      const display = this.toolLayout$.value;
+      if (!display.visibleToolIds.includes(id)) return;
       // Retain unavailable IDs in preferences, but never focus an absent card.
-      const focusableIds = current.orderedToolIds.filter(
+      const focusableIds = display.orderedToolIds.filter(
         (candidate) =>
-          current.visibleToolIds.includes(candidate) &&
+          display.visibleToolIds.includes(candidate) &&
           this.contextSurfaces$.value.some(
             (surface) =>
               surface.id === candidate &&
@@ -415,12 +624,34 @@ export class View extends Entity<{
       const visibleIndex = focusableIds.indexOf(id);
       const nextFocusId =
         focusableIds[visibleIndex + 1] ?? focusableIds[visibleIndex - 1];
+      const persisted = this.persistedToolLayout$.value;
+      const isTransientOnly = !persisted.visibleToolIds.includes(id);
+
+      this.removeTransientTool(id);
+
+      if (isTransientOnly) {
+        const shouldCloseHost =
+          this.toolLayout$.value.visibleToolIds.length === 0 ||
+          (this.transientOpenedPanel$.value &&
+            this.transientVisibleToolIds$.value.length === 0);
+        if (shouldCloseHost) {
+          this.transientOpenedPanel$.next(false);
+          this.toolLayoutBinding$.value?.closeToolHost();
+        } else if (nextFocusId) {
+          this.toolHeaderFocusRequest$.next({
+            id: nextFocusId,
+            sequence: this.toolHeaderFocusSequence++,
+          });
+        }
+        return;
+      }
+
       this.persistToolLayout({
-        ...current,
-        visibleToolIds: current.visibleToolIds.filter(
+        ...persisted,
+        visibleToolIds: persisted.visibleToolIds.filter(
           (candidate) => candidate !== id,
         ),
-        collapsedToolIds: current.collapsedToolIds.filter(
+        collapsedToolIds: persisted.collapsedToolIds.filter(
           (candidate) => candidate !== id,
         ),
       });
@@ -430,6 +661,7 @@ export class View extends Entity<{
           sequence: this.toolHeaderFocusSequence++,
         });
       } else {
+        this.transientOpenedPanel$.next(false);
         this.toolLayoutBinding$.value?.closeToolHost();
       }
     };
@@ -438,20 +670,74 @@ export class View extends Entity<{
   }
 
   toggleToolCollapsed(id: WorkbenchToolId) {
-    const current = this.toolLayout$.value;
-    if (!current.visibleToolIds.includes(id)) return;
+    const display = this.toolLayout$.value;
+    if (!display.visibleToolIds.includes(id)) return;
+    const persisted = this.persistedToolLayout$.value;
+    if (!persisted.visibleToolIds.includes(id)) {
+      const collapsed = this.transientCollapsedToolIds$.value.includes(id);
+      this.transientCollapsedToolIds$.next(
+        collapsed
+          ? this.transientCollapsedToolIds$.value.filter(
+              (candidate) => candidate !== id,
+            )
+          : [...this.transientCollapsedToolIds$.value, id],
+      );
+      return;
+    }
+
+    const wasCollapsed = display.collapsedToolIds.includes(id);
+    this.removeTransientTool(id);
     this.persistToolLayout({
-      ...current,
-      collapsedToolIds: current.collapsedToolIds.includes(id)
-        ? current.collapsedToolIds.filter((candidate) => candidate !== id)
-        : [...current.collapsedToolIds, id],
+      ...persisted,
+      collapsedToolIds: wasCollapsed
+        ? persisted.collapsedToolIds.filter((candidate) => candidate !== id)
+        : persisted.collapsedToolIds.includes(id)
+          ? persisted.collapsedToolIds
+          : [...persisted.collapsedToolIds, id],
     });
   }
 
   moveTool(id: WorkbenchToolId, targetIndex: number) {
-    const current = this.toolLayout$.value;
-    const next = moveVisibleTool(current, id, targetIndex);
-    if (next !== current) this.persistToolLayout(next);
+    const display = this.toolLayout$.value;
+    if (!display.visibleToolIds.includes(id)) return;
+    const persisted = this.persistedToolLayout$.value;
+    const persistedVisibleSet = new Set(persisted.visibleToolIds);
+    const displayWithoutMoved = display.visibleToolIds.filter(
+      (candidate) => candidate !== id,
+    );
+    const clampedDisplayTarget = Math.max(
+      0,
+      Math.min(targetIndex, displayWithoutMoved.length),
+    );
+    // Count only persisted tools ahead of the drop index so transient siblings
+    // never leak into the persisted override.
+    const persistedTargetIndex = displayWithoutMoved
+      .slice(0, clampedDisplayTarget)
+      .filter((candidate) => persistedVisibleSet.has(candidate)).length;
+
+    if (!persistedVisibleSet.has(id)) {
+      const wasCollapsed = display.collapsedToolIds.includes(id);
+      const promotedBase: ResolvedWorkbenchToolLayout = {
+        orderedToolIds: persisted.orderedToolIds.includes(id)
+          ? persisted.orderedToolIds
+          : [...persisted.orderedToolIds, id],
+        visibleToolIds: [...persisted.visibleToolIds, id],
+        collapsedToolIds: wasCollapsed
+          ? [...persisted.collapsedToolIds, id]
+          : persisted.collapsedToolIds,
+      };
+      this.removeTransientTool(id);
+      if (this.transientOpenedPanel$.value) {
+        this.transientOpenedPanel$.next(false);
+      }
+      this.persistToolLayout(
+        moveVisibleTool(promotedBase, id, persistedTargetIndex),
+      );
+      return;
+    }
+
+    const next = moveVisibleTool(persisted, id, persistedTargetIndex);
+    if (next !== persisted) this.persistToolLayout(next);
   }
 
   getScrollPosition() {

@@ -5,9 +5,21 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
   {
     id: "actionscript-3",
     name: "ActionScript",
+    aliases: ["actionscript", "as3"],
     import: () => import("@shikijs/langs/actionscript-3"),
   },
   { id: "ada", name: "Ada", import: () => import("@shikijs/langs/ada") },
+  {
+    id: "ahk",
+    name: "AutoHotkey",
+    aliases: ["ahk1"],
+    import: () => import("@shikijs/langs/ahk"),
+  },
+  {
+    id: "ahk2",
+    name: "AutoHotkey2",
+    import: () => import("@shikijs/langs/ahk2"),
+  },
   {
     id: "angular-html",
     name: "Angular HTML",
@@ -48,7 +60,7 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
   {
     id: "bat",
     name: "Batch File",
-    aliases: ["batch"],
+    aliases: ["batch", "cmd"],
     import: () => import("@shikijs/langs/bat"),
   },
   {
@@ -91,6 +103,12 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
   },
   { id: "cairo", name: "Cairo", import: () => import("@shikijs/langs/cairo") },
   {
+    id: "chapel",
+    name: "Chapel",
+    aliases: ["chpl"],
+    import: () => import("@shikijs/langs/chapel"),
+  },
+  {
     id: "clarity",
     name: "Clarity",
     import: () => import("@shikijs/langs/clarity"),
@@ -126,7 +144,7 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
     aliases: ["lisp"],
     import: () => import("@shikijs/langs/common-lisp"),
   },
-  { id: "coq", name: "Coq", import: () => import("@shikijs/langs/coq") },
+  { id: "coq", name: "Rocq", import: () => import("@shikijs/langs/coq") },
   {
     id: "cpp",
     name: "C++",
@@ -375,7 +393,12 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
     aliases: ["jl"],
     import: () => import("@shikijs/langs/julia"),
   },
-  { id: "just", name: "Just", import: () => import("@shikijs/langs/just") },
+  {
+    id: "just",
+    name: "Just",
+    aliases: ["justfile"],
+    import: () => import("@shikijs/langs/just"),
+  },
   { id: "kdl", name: "KDL", import: () => import("@shikijs/langs/kdl") },
   {
     id: "kotlin",
@@ -461,12 +484,13 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
   },
   {
     id: "nextflow-groovy",
-    name: "nextflow-groovy",
+    name: "Nextflow Groovy",
     import: () => import("@shikijs/langs/nextflow-groovy"),
   },
   { id: "nginx", name: "Nginx", import: () => import("@shikijs/langs/nginx") },
   { id: "nim", name: "Nim", import: () => import("@shikijs/langs/nim") },
   { id: "nix", name: "Nix", import: () => import("@shikijs/langs/nix") },
+  { id: "nsis", name: "NSIS", import: () => import("@shikijs/langs/nsis") },
   {
     id: "nushell",
     name: "nushell",
@@ -492,6 +516,7 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
     aliases: ["scad"],
     import: () => import("@shikijs/langs/openscad"),
   },
+  { id: "org", name: "Org Markup", import: () => import("@shikijs/langs/org") },
   {
     id: "pascal",
     name: "Pascal",
@@ -521,7 +546,7 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
   {
     id: "powershell",
     name: "PowerShell",
-    aliases: ["ps", "ps1"],
+    aliases: ["ps", "ps1", "pwsh"],
     import: () => import("@shikijs/langs/powershell"),
   },
   {
@@ -589,6 +614,12 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
     id: "razor",
     name: "ASP.NET Razor",
     import: () => import("@shikijs/langs/razor"),
+  },
+  {
+    id: "rbs",
+    name: "RBS",
+    aliases: ["ruby-signature"],
+    import: () => import("@shikijs/langs/rbs"),
   },
   {
     id: "reg",
@@ -661,8 +692,13 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
   },
   {
     id: "smalltalk",
-    name: "Smalltalk",
+    name: "GNU Smalltalk",
     import: () => import("@shikijs/langs/smalltalk"),
+  },
+  {
+    id: "smithy",
+    name: "Smithy",
+    import: () => import("@shikijs/langs/smithy"),
   },
   {
     id: "solidity",
@@ -772,12 +808,7 @@ export const bundledLanguagesInfo: BundledLanguageInfo[] = [
   },
   { id: "v", name: "V", import: () => import("@shikijs/langs/v") },
   { id: "vala", name: "Vala", import: () => import("@shikijs/langs/vala") },
-  {
-    id: "vb",
-    name: "Visual Basic",
-    aliases: ["cmd"],
-    import: () => import("@shikijs/langs/vb"),
-  },
+  { id: "vb", name: "Visual Basic", import: () => import("@shikijs/langs/vb") },
   {
     id: "verilog",
     name: "Verilog",

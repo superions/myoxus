@@ -5,13 +5,12 @@ exports.
 
 ## Contents
 
-| File                     | Purpose                                 |
-| ------------------------ | --------------------------------------- |
-| `myoxus_text.afdesign`   | Editable text logo source.              |
-| `myoxus_text.svg`        | SVG export of the text logo.            |
-| `myoxus_mascot.afdesign` | Editable mascot mark source.            |
-| `myoxus_mascot.svg`      | SVG export of the mascot mark.          |
-| `myoxus_mac_.afdesign`   | Editable macOS-oriented source artwork. |
+| File                           | Purpose                                                  |
+| ------------------------------ | -------------------------------------------------------- |
+| `myoxus_text.afdesign`         | Editable text logo source.                               |
+| `myoxus_text.svg`              | SVG export of the text logo.                             |
+| `artwork/originals/mascot.png` | High-resolution Bilch mascot original (Keramik & Licht). |
+| `myoxus_mac_.afdesign`         | Editable macOS-oriented source artwork.                  |
 
 The approved illustration originals and provenance manifest are stored in
 `artwork/`. Their generated SVG/WebP runtime pairs live in

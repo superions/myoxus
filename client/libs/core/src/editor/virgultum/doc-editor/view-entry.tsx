@@ -11,8 +11,9 @@ import {
 } from "react";
 import { EditorLoading } from "@myoxus/ui-facade";
 import { readRasterSurface } from "./raster-surface";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import { EditorService } from "../../../modules/editor";
+import { FindReplaceService } from "../../../modules/find-replace";
 import { useEnableAI } from "../../../components/hooks/myoxus/use-enable-ai";
 import type { EditorProps } from "./virgultum-editor";
 import { readPageContent } from "./plain-page-model";
@@ -47,6 +48,8 @@ function ReadonlyCanvas(props: EditorProps) {
   const [, refresh] = useReducer((n) => n + 1, 0);
   const editor = useService(EditorService).editor,
     selector = useLiveData(editor.selector$);
+  const findReplace = useServiceOptional(FindReplaceService);
+  const findActive = Boolean(useLiveData(findReplace?.active$));
   const [interactive, setInteractive] = useState(false),
     origin = useRef<HTMLDivElement>(null),
     present = useRef(false);
@@ -68,7 +71,8 @@ function ReadonlyCanvas(props: EditorProps) {
     !interactive &&
     page.readonly &&
     (!targetId || !!surface.getElementById(targetId)) &&
-    !selector?.commentId;
+    !selector?.commentId &&
+    !findActive;
   useLayoutEffect(() => {
     if (native && origin.current)
       return editor.bindCanvasOrigin(origin.current, () => {

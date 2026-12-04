@@ -49,6 +49,7 @@ import {
 } from "react";
 
 import { VirgultumEdgelessEditor } from "./lit-adaper";
+import { useEdgelessFindHighlight } from "./edgeless-find-highlight";
 import {
   DocumentFieldPresentationProvider,
   DocumentFieldSourcePreviewProvider,
@@ -201,7 +202,13 @@ const VirgultumEditorImpl = ({
   const destinationView = useServiceOptional(ViewService)?.view;
   const t = useI18n();
   const [initializationEpoch, retryInitialization] = useState(0);
+  const [hostReadyEpoch, setHostReadyEpoch] = useState(0);
   const initializationNoticeId = useId();
+  useEdgelessFindHighlight({
+    hostRef,
+    mode,
+    readyEpoch: hostReadyEpoch,
+  });
 
   const { enableMiddleClickPaste } = useLiveData(
     editorSetting.settings$.selector((s) => ({
@@ -548,6 +555,9 @@ const VirgultumEditorImpl = ({
               });
             disposableGroup.add(() => intent.unsubscribe());
           }
+        }
+        if (!canceled) {
+          setHostReadyEpoch((n) => n + 1);
         }
         if (onEditorReady && !canceled) {
           const dispose = onEditorReady(editor);

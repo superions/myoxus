@@ -184,7 +184,7 @@ describe("i18n quality — Database product names", () => {
 
 /** Words where ue/oe/ae is a pseudo-umlaut stand-in (not etymologically correct). */
 const DE_PSEUDO_UMLAUT_PATTERN =
-  /\b(loesch|oeffen|uebers|dafuer\b|darueber|darunter\b|zurueck|Aender|aender|Bestaet|bestaet|veroeffe|verfueg|waehl|schliess|moegl|hinzufueg|Loeschen|loeschen|Schliessen|schliessen|Oeffnen|oeffnen|Zurueck\b|Bestaetig|Ueberp|ueberp|Naechst|naechst|Taeglich|taeglich|Woechentl|woechentl|Stuendl|stuendl|Veroeffentl|veroeffentl|Schluessel|schluessel)/i;
+  /\b(loesch|oeffen|uebers|dafuer\b|darueber|zurueck|Aender|aender|Bestaet|bestaet|veroeffe|verfueg|waehl|schliess|moegl|hinzufueg|Loeschen|loeschen|Schliessen|schliessen|Oeffnen|oeffnen|Zurueck\b|Bestaetig|Ueberp|ueberp|Naechst|naechst|Taeglich|taeglich|Woechentl|woechentl|Stuendl|stuendl|Veroeffentl|veroeffentl|Schluessel|schluessel)/i;
 
 describe("i18n quality — DE pseudo-umlaut guard", () => {
   test("inv_i18n_quality_de_no_pseudo_umlauts_web", async () => {

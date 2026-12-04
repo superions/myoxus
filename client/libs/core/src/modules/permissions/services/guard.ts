@@ -8,8 +8,17 @@ import {
   OnEvent,
   Service,
 } from "@myoxus/infra";
-import { exhaustMap, groupBy, map, merge, mergeMap, Observable } from "rxjs";
+import {
+  catchError,
+  EMPTY,
+  groupBy,
+  map,
+  merge,
+  mergeMap,
+  Observable,
+} from "rxjs";
 
+import { DocumentLifecycleStore } from "../../doc/stores/document-lifecycle";
 import { ApplicationFocused } from "../../lifecycle";
 import type { WorkspaceService } from "../../workspace";
 import type {
@@ -17,6 +26,40 @@ import type {
   GuardStore,
   WorkspacePermissionActions,
 } from "../stores/guard";
+
+/** Coalesce burst workspace-permission revalidations across mounted list/header controls. */
+const WORKSPACE_PERMISSION_REVALIDATE_COALESCE_MS = 2_000;
+
+function isRetryableDocPermissionError(
+  err: unknown,
+  lifecycleState?: string,
+): boolean {
+  if (lifecycleState === "not-found") {
+    return false;
+  }
+  if (
+    err instanceof Error &&
+    (err.message === "Document permission account changed" ||
+      err.message === "Document lifecycle is not available")
+  ) {
+    return false;
+  }
+  const friendly = UserFriendlyError.fromAny(err);
+  if (
+    friendly.status === 401 ||
+    friendly.status === 403 ||
+    friendly.status === 404 ||
+    friendly.is("ACCESS_DENIED") ||
+    friendly.is("SPACE_ACCESS_DENIED") ||
+    friendly.is("AUTHENTICATION_REQUIRED") ||
+    friendly.is("DOC_NOT_FOUND") ||
+    friendly.is("NOT_FOUND") ||
+    friendly.is("REQUEST_ABORTED")
+  ) {
+    return false;
+  }
+  return true;
+}
 
 @OnEvent(ApplicationFocused, (service) => service.revalidateDesktopDocuments)
 export class GuardService extends Service {
@@ -42,6 +85,11 @@ export class GuardService extends Service {
 
   private indexedPermissionKeys = new Set<string>();
   private readonly observedDesktopDocs = new Map<string, number>();
+  private workspacePermissionsFetchedAt = 0;
+
+  private get documentLifecycle(): DocumentLifecycleStore | undefined {
+    return this.framework.getOptional(DocumentLifecycleStore);
+  }
 
   private revalidateDesktopDocuments() {
     for (const docId of this.observedDesktopDocs.keys()) {
@@ -157,8 +205,25 @@ export class GuardService extends Service {
     if (docId) {
       this.revalidateDocPermission(docId);
     } else {
+      if (
+        Date.now() - this.workspacePermissionsFetchedAt <
+          WORKSPACE_PERMISSION_REVALIDATE_COALESCE_MS &&
+        Object.keys(this.workspacePermissions$.value).length > 0
+      ) {
+        return;
+      }
       this.revalidateWorkspacePermission();
     }
+  }
+
+  revalidateWorkspacePermissionIfMissing(action: WorkspacePermissionActions) {
+    if (this.workspaceService.workspace.flavour === "local") {
+      return;
+    }
+    if (this.workspacePermissions$.value[action] !== undefined) {
+      return;
+    }
+    this.revalidateWorkspacePermission();
   }
 
   revalidateDocPermissionIfMissing(
@@ -206,8 +271,12 @@ export class GuardService extends Service {
     exhaustMapWithTrailing(() =>
       fromPromise(() => this.loadWorkspacePermission()).pipe(
         backoffRetry({
-          count: Infinity,
+          count: 4,
+          delay: 300,
+          maxDelay: 5_000,
+          when: (err) => isRetryableDocPermissionError(err),
         }),
+        catchError(() => EMPTY),
       ),
     ),
   );
@@ -216,11 +285,22 @@ export class GuardService extends Service {
     groupBy((docId: string) => docId),
     mergeMap((doc$) =>
       doc$.pipe(
-        exhaustMap((docId: string) =>
-          fromPromise(() => this.loadDocPermission(docId)).pipe(
+        // Use `exhaustMapWithTrailing` so a revalidation triggered after a
+        // transient failure is not dropped, and bound retries so absent/denied
+        // documents cannot loop forever.
+        exhaustMapWithTrailing((docId: string) =>
+          fromPromise((signal) => this.loadDocPermission(docId, signal)).pipe(
             backoffRetry({
-              count: Infinity,
+              count: 3,
+              delay: 300,
+              maxDelay: 3_000,
+              when: (err) =>
+                isRetryableDocPermissionError(
+                  err,
+                  this.documentLifecycle?.state(docId),
+                ),
             }),
+            catchError(() => EMPTY),
           ),
         ),
       ),
@@ -231,14 +311,19 @@ export class GuardService extends Service {
     if (this.workspaceService.workspace.openOptions.isSharedMode) {
       const permissions = {} as Record<WorkspacePermissionActions, boolean>;
       this.workspacePermissions$.next(permissions);
+      this.workspacePermissionsFetchedAt = Date.now();
       return permissions;
     }
     const permissions = await this.guardStore.getWorkspacePermissions();
     this.workspacePermissions$.next(permissions);
+    this.workspacePermissionsFetchedAt = Date.now();
     return permissions;
   };
 
-  private readonly loadDocPermission = async (docId: string) => {
+  private readonly loadDocPermission = async (
+    docId: string,
+    signal?: AbortSignal,
+  ) => {
     if (this.workspaceService.workspace.openOptions.isSharedMode) {
       const permissions = {} as Record<DocPermissionActions, boolean>;
       this.docPermissions$.next({
@@ -246,6 +331,14 @@ export class GuardService extends Service {
         [docId]: permissions,
       });
       return permissions;
+    }
+    // Wait for a locally initiated document create to finish its initial leaf
+    // push and registration before querying `getDocRolePermissions`; querying
+    // earlier hits a guaranteed `doc = NULL` race and (on Electron) would
+    // persist a false-deny cache entry.
+    const lifecycle = this.documentLifecycle;
+    if (lifecycle?.isLocalCreatePending(docId)) {
+      await lifecycle.waitUntilAvailable(docId, signal);
     }
     const permissions = await this.guardStore.getDocPermissions(docId);
     if (!BUILD_CONFIG.isElectron) {

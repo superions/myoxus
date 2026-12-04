@@ -154,6 +154,46 @@ describe("CollectionRulesService", () => {
     expect(membershipIterations).toBe(itemCount * 2);
     expect(membershipProbes).toBe(0);
   });
+
+  test("emits populated groups immediately after an initial empty snapshot without trailing throttle lag", () => {
+    vi.useFakeTimers();
+    const filtered$ = new BehaviorSubject<Set<string>>(new Set());
+    const framework = new Framework();
+    framework
+      .service(CollectionRulesService)
+      .impl(FilterProvider("fixture"), {
+        filter$: () => filtered$,
+      })
+      .impl(GroupByProvider("fixture"), {
+        groupBy$: (items$) =>
+          items$.pipe(map((items) => new Map([["today", items]]))),
+      })
+      .impl(OrderByProvider("fixture"), {
+        orderBy$: (items$) => items$.pipe(map((items) => Array.from(items))),
+      });
+    const service = framework.provider().get(CollectionRulesService);
+    const emissions: Array<Array<{ key: string; items: string[] }>> = [];
+    const sub = service
+      .watch({
+        filters: [{ type: "fixture", key: "", method: "" }],
+        groupBy: { type: "fixture", key: "" },
+        orderBy: { type: "fixture", key: "" },
+      })
+      .subscribe((value) => emissions.push(value.groups));
+
+    try {
+      expect(emissions).toEqual([[]]);
+      // Populating right after the initial empty emission must not wait 300 ms.
+      filtered$.next(new Set(["doc-1", "doc-2"]));
+      expect(emissions).toEqual([
+        [],
+        [{ key: "today", items: ["doc-1", "doc-2"] }],
+      ]);
+    } finally {
+      sub.unsubscribe();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("catalogue title matching", () => {

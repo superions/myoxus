@@ -51,7 +51,7 @@ run_api_filter "graphql_copilot_test"
 run_api_filter "admin_config_schema_test"
 run_api_filter "admin_config_update_test"
 
-run_step "client auth, settings and runtime-theme regression specs" /bin/bash -lc "cd '$ROOT_DIR' && yarn vitest run --project frontend-unit \
+run_step "client auth, settings and runtime-theme regression specs" /bin/bash -lc "cd '$ROOT_DIR' && yarn vitest run --project frontend-unit --project frontend-unit-isolated \
   client/admin/workspaces/admin/src/app.spec.tsx \
   client/admin/workspaces/admin/src/runtime-theme.spec.ts \
   client/admin/workspaces/admin/src/components/theme-provider.spec.tsx \

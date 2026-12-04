@@ -798,10 +798,54 @@ describe("DocSyncPeer bounded reconciliation", () => {
 
     await waitForPush(remote, docId);
     expect(completed).toBe(false);
+    // Brand-new locally created leaves must push directly without paying a
+    // wasted `space:load-doc` -> `DOC_NOT_FOUND` pull RTT first.
+    expect(remote.getDocDiffCalls.get(docId) ?? 0).toBe(0);
     releaseAck();
     await pending;
     expect(readValue(remote, docId)).toBe("created");
+    expect(remote.getDocDiffCalls.get(docId) ?? 0).toBe(0);
     sync.stop();
+  });
+
+  test("saveLocalUpdateAndWaitForSynced falls back to pull-before-push after a failed direct push", async () => {
+    vi.useFakeTimers();
+    const docId = "creation-fallback-document";
+    const local = new MemoryDocStorage(false);
+    const remote = new MemoryDocStorage(false);
+    const push = remote.pushDocUpdate.bind(remote);
+    let attempts = 0;
+    vi.spyOn(remote, "pushDocUpdate").mockImplementation(
+      async (update, origin) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error("transient push failure");
+        }
+        return push(update, origin);
+      },
+    );
+    const sync = new DocSyncImpl(
+      { local, remotes: { cloud: remote } },
+      new DummyDocSyncStorage(),
+    );
+    sync.start();
+    try {
+      const pending = sync.saveLocalUpdateAndWaitForSynced(
+        { docId, bin: createRecord(docId, "created-after-retry").bin },
+        "frontend:create",
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(1);
+      expect(remote.getDocDiffCalls.get(docId) ?? 0).toBe(0);
+      await vi.advanceTimersByTimeAsync(5_500);
+      await pending;
+      expect(attempts).toBe(2);
+      expect(remote.getDocDiffCalls.get(docId)).toBe(1);
+      expect(readValue(remote, docId)).toBe("created-after-retry");
+    } finally {
+      sync.stop();
+      vi.useRealTimers();
+    }
   });
 
   test("reports corrupt local Yjs state without requesting a full-pull loop", async () => {

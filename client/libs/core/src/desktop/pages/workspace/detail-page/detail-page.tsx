@@ -7,7 +7,11 @@ import { PageDetailEditor } from "@myoxus/core/components/page-detail-editor";
 import { TrashPageFooter } from "@myoxus/core/components/pure/trash-page-footer";
 import { TopTip } from "@myoxus/core/components/top-tip";
 import { DocumentActivePeopleTool } from "@myoxus/core/modules/content-presence/document-active-people-tool";
-import { DocService, DocsService } from "@myoxus/core/modules/doc";
+import {
+  DocService,
+  DocsService,
+  DocumentLifecycleStore,
+} from "@myoxus/core/modules/doc";
 import {
   HistoryNavigationProvider,
   useHistoryNavigation,
@@ -33,7 +37,14 @@ import {
   DetailPageEditorViewport,
   DetailPageMainFrame,
 } from "@myoxus/ui-facade";
-import { lazy, Suspense, useContext, useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useParams } from "react-router";
 
 import {
@@ -49,6 +60,7 @@ import { AnalyticsSidecard } from "./sidecards/analytics/sidecard";
 import { CalendarSidecards } from "./sidecards/calendar-sidecards";
 import { CommentsSidecard } from "./sidecards/comments/sidecard";
 import { DocumentSidecards } from "./sidecards/document-sidecards";
+import { FindReplaceSidecard } from "./sidecards/find-replace/sidecard";
 import { FramesSidecard } from "./sidecards/frames/sidecard";
 import { JournalConflictBlock } from "./sidecards/journal";
 
@@ -153,6 +165,7 @@ function DocumentEditorView() {
     RecentWorkspaceItemsService,
   });
   const journalService = useService(JournalService);
+  const lifecycleStore = useService(DocumentLifecycleStore);
   const t = useI18n();
 
   const editor = editorService.editor;
@@ -160,15 +173,44 @@ function DocumentEditorView() {
   const doc = docService.doc;
 
   const mode = useLiveData(editor.mode$);
-  const isInTrash = useLiveData(doc.meta$.map((meta) => meta.trash));
+  const isInTrash$ = useMemo(() => doc.meta$.map((meta) => meta.trash), [doc]);
+  const isInTrash = useLiveData(isInTrash$);
   const editorContainer = useLiveData(editor.editorContainer$);
   const journalDate = useLiveData(journalService.journalDate$(doc.id));
   const isJournal = Boolean(journalDate);
+  const lifecycleState$ = useMemo(
+    () => lifecycleStore.state$(doc.id),
+    [lifecycleStore, doc.id],
+  );
+  const lifecycleState = useLiveData(lifecycleState$);
+  const isLocalCreate =
+    lifecycleState === "creating" &&
+    !lifecycleStore.isRemoteMembershipPending(doc.id);
 
   const scrollViewportRef = useWorkbenchSurfaceScrollViewport();
   const isActiveView = useIsActiveView();
-  const canEdit = useGuard("Doc_Update", doc.id);
-  const readonly = !canEdit || isInTrash;
+  // DetailPagePermissionGate owns the initial `getDocRolePermissions` fetch;
+  // reuse its cached result rather than scheduling a duplicate revalidation.
+  const canEdit = useGuard("Doc_Update", doc.id, { revalidate: "if-missing" });
+  const canCreateDoc = useGuard("Workspace_CreateDoc", undefined, {
+    revalidate: "if-missing",
+  });
+  const [admittedDocId, setAdmittedDocId] = useState<string | null>(() =>
+    isLocalCreate ? doc.id : null,
+  );
+  useEffect(() => {
+    if (isLocalCreate) {
+      setAdmittedDocId(doc.id);
+    } else if (admittedDocId === doc.id && lifecycleState === "not-found") {
+      setAdmittedDocId(null);
+    }
+  }, [admittedDocId, doc.id, isLocalCreate, lifecycleState]);
+  const optimisticCreateEditable =
+    canEdit === undefined &&
+    (isLocalCreate || admittedDocId === doc.id) &&
+    lifecycleState !== "not-found" &&
+    canCreateDoc;
+  const readonly = (!canEdit && !optimisticCreateEditable) || isInTrash;
 
   useEffect(() => {
     if (!isInTrash) {
@@ -183,7 +225,7 @@ function DocumentEditorView() {
     isInTrash,
     mode,
   });
-  useRegisterVirgultumEditorCommands(editor, isActiveView);
+  useRegisterVirgultumEditorCommands(editor, isActiveView, Boolean(readonly));
 
   const onLoad = useDocumentEditorLifecycle({
     editor,
@@ -254,6 +296,7 @@ function DocumentEditorView() {
         awareness={doc.virgultumDoc.awarenessStore.awareness}
       />
       <AiChatSidecard editor={editorContainer} />
+      <FindReplaceSidecard readonly={Boolean(readonly)} isJournal={isJournal} />
       {!isJournal ? (
         <DocumentSidecards
           docId={doc.id}

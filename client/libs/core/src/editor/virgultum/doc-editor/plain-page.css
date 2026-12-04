@@ -665,3 +665,18 @@
   pointer-events: none;
   z-index: 2;
 }
+::highlight(myoxus-find-match) {
+  background-color: var(--myoxus-text-highlight-yellow);
+}
+::highlight(myoxus-find-active) {
+  background-color: var(--myoxus-text-highlight-orange);
+  color: var(--myoxus-text-primary-color);
+}
+[data-find-caption-match="true"] {
+  outline: thin solid var(--myoxus-text-highlight-foreground-orange);
+  border-radius: var(--mantine-radius-xs);
+}
+[data-find-active-block="true"] {
+  outline: medium solid var(--myoxus-text-highlight-foreground-orange);
+  border-radius: var(--mantine-radius-xs);
+}

@@ -68,6 +68,17 @@ fn external_document_keys_are_never_globally_derived() {
   assert!(update_default_role.contains("resolve_doc_id(state, workspace_uuid, &external_doc_id)"));
   assert!(!update_default_role.contains("parse_str(&external_doc_id)"));
 
+  let workspace_resolvers =
+    fs::read_to_string(crate_src.join("graphql/auth/workspace.rs")).expect("read workspace resolvers");
+  let workspace_doc_resolver = workspace_resolvers
+    .split("async fn doc(&self")
+    .nth(1)
+    .and_then(|tail| tail.split("async fn members(").next())
+    .expect("WorkspaceType::doc resolver source");
+  assert!(workspace_doc_resolver.contains("resolve_doc_id(&state, self.id, &doc_id)"));
+  assert!(workspace_doc_resolver.contains("doc_uuid,"));
+  assert!(!workspace_doc_resolver.contains("Uuid::parse_str(&doc_id)"));
+
   let document_resolvers =
     fs::read_to_string(crate_src.join("graphql/auth/document.rs")).expect("read document resolvers");
   let granted_users = document_resolvers
@@ -75,7 +86,7 @@ fn external_document_keys_are_never_globally_derived() {
     .nth(1)
     .and_then(|tail| tail.split("async fn last_accessed_members").next())
     .expect("grantedUsersList resolver source");
-  assert!(granted_users.contains("resolve_doc_id(&state, workspace_uuid, &self.id)"));
+  assert!(granted_users.contains("list_granted_users(self.doc_uuid)"));
   assert!(!granted_users.contains("Uuid::parse_str(&self.id)"));
 
   let renderer = fs::read_to_string(crate_src.join("handlers/workspace_doc.rs")).expect("read workspace renderer");

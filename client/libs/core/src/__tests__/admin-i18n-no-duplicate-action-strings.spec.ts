@@ -258,6 +258,8 @@ const WHITELIST: ReadonlySet<string> = new Set<string>([
   "admin.security.tls.apply",
   // Reports completed file I/O with a required restart-status check, not Saved.
   "admin.security.tls.saved",
+  // Spotlight no-match search result copy is distinct from generic admin.state.empty.
+  "admin.spotlight.empty",
 ]);
 
 interface Violation {

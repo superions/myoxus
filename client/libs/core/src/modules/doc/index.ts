@@ -7,6 +7,7 @@ export { DocScope } from "./scopes/doc";
 export { DocService } from "./services/doc";
 export { DocsService, DocProvisioningError } from "./services/docs";
 export { CoreDocEmbedProvider } from "./services/doc-embed";
+export { DocumentLifecycleStore } from "./stores/document-lifecycle";
 
 import type { Framework } from "@myoxus/infra";
 

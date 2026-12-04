@@ -320,7 +320,7 @@ async fn cleanup_oauth_requests(pool: &PgPool, user_ids: &[Uuid]) {
     .await
     .expect("cleanup oauth authorization requests");
   let user_id_texts: Vec<String> = user_ids.iter().map(Uuid::to_string).collect();
-  sqlx::query("DELETE FROM outbox_events WHERE event_type = 'mcp_api_key_created' AND payload->>'user_id' = ANY($1)")
+  sqlx::query("DELETE FROM outbox_events WHERE event_type = 'mcp_api_key_created' AND payload->>'userId' = ANY($1)")
     .bind(&user_id_texts)
     .execute(pool)
     .await

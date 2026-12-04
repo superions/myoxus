@@ -480,10 +480,14 @@ export function createHTMLTargetConfig(
       runtimeChunk: { name: "runtime" },
       splitChunks: {
         chunks: "all",
-        minSize: 1,
+        // Keep small async dependencies bundled with their owning route/feature
+        // chunk instead of shattering cold startup into >150 tiny HTTP requests.
+        // Heavy lazy boundaries (`@shikijs`, `@mantine/charts`, `mermaid`, etc.)
+        // opt out via `asyncVendor.enforce: true`.
+        minSize: 30_000,
         minChunks: 1,
-        maxInitialRequests: Number.MAX_SAFE_INTEGER,
-        maxAsyncRequests: Number.MAX_SAFE_INTEGER,
+        maxInitialRequests: 30,
+        maxAsyncRequests: 30,
         cacheGroups: {
           ...productionCacheGroups,
           // Rspack tends to pull async node_modules into the initial vendor chunk

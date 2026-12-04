@@ -4,6 +4,7 @@ import { UserFriendlyError } from "@myoxus/error";
 import { Framework, LiveData, MemoryMemento } from "@myoxus/infra";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { DocumentLifecycleStore } from "../../doc/stores/document-lifecycle";
 import type { Server } from "../../server/entities/server";
 import { WorkspaceServerService } from "../../server/services/workspace-server";
 import { GlobalState } from "../../storage";
@@ -196,4 +197,136 @@ test("Browser Web reuses actor-filtered list permissions without a per-row reque
   expect(publish$.value).toBeUndefined();
 
   subscription.unsubscribe();
+});
+
+test("GuardService defers local-create doc checks until available, stops on terminal 403, and coalesces workspace bursts", async () => {
+  vi.stubGlobal("BUILD_CONFIG", { ...BUILD_CONFIG, isElectron: false });
+  const state = new MemoryMemento();
+  const account$ = new LiveData<{ id: string } | null>({ id: "account-a" });
+  const gql = vi.fn(async (req: { query: unknown }) => {
+    const queryStr = String(
+      (req.query as { query?: string })?.query ?? req.query,
+    );
+    if (queryStr.includes("getWorkspaceInfo")) {
+      return {
+        workspace: {
+          permissions: {
+            Workspace_CreateDoc: true,
+            Workspace_Settings_Update: true,
+          },
+        },
+      };
+    }
+    return {
+      workspace: { doc: { permissions: { Doc_Read: true, Doc_Update: true } } },
+    };
+  });
+  const server = {
+    id: "server-a",
+    baseUrl: "https://first.example",
+    account$,
+    gql,
+  } as unknown as Server;
+  const server$ = new LiveData(server);
+  const framework = new Framework();
+  framework
+    .impl(GlobalState, state)
+    .store(DocumentLifecycleStore)
+    .service(WorkspaceService, {
+      workspace: { id: "workspace-a", flavour: server.id, openOptions: {} },
+    } as WorkspaceService)
+    .service(WorkspaceServerService, {
+      server$,
+      get server() {
+        return server$.value;
+      },
+    } as WorkspaceServerService)
+    .store(GuardStore, [WorkspaceService, WorkspaceServerService, GlobalState])
+    .service(GuardService, [GuardStore, WorkspaceService]);
+  const provider = framework.provider();
+  const lifecycle = provider.get(DocumentLifecycleStore);
+  const guard = provider.get(GuardService);
+  const store = provider.get(GuardStore);
+  cleanups.push(() => {
+    guard.dispose();
+    store.dispose();
+    lifecycle.dispose();
+  });
+
+  // 1. Local create in progress must not fire premature getDocRolePermissions.
+  lifecycle.beginCreating("fresh-doc", "local");
+  const read$ = guard.can$("Doc_Read", "fresh-doc");
+  const sub = read$.subscribe();
+  guard.revalidateCan("Doc_Read", "fresh-doc");
+  await Promise.resolve();
+  expect(gql).not.toHaveBeenCalled();
+
+  // Completing server registration releases the single authoritative fetch.
+  lifecycle.beginAvailableLifecycle("fresh-doc", "created");
+  await vi.waitFor(() => expect(read$.value).toBe(true));
+  expect(gql).toHaveBeenCalledTimes(1);
+
+  // 2. Terminal 403 must not enter an unbounded retry loop.
+  gql.mockClear();
+  gql.mockRejectedValueOnce(failure("ACCESS_DENIED"));
+  guard.revalidateCan("Doc_Read", "denied-doc");
+  await vi.waitFor(() => expect(gql).toHaveBeenCalledTimes(1));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(gql).toHaveBeenCalledTimes(1);
+
+  // 3. Burst workspace permission revalidations coalesce into one request.
+  gql.mockClear();
+  guard.revalidateCan("Workspace_Settings_Update");
+  await vi.waitFor(() => expect(gql).toHaveBeenCalledTimes(1));
+  guard.revalidateCan("Workspace_Settings_Update");
+  guard.revalidateWorkspacePermissionIfMissing("Workspace_Settings_Update");
+  await Promise.resolve();
+  expect(gql).toHaveBeenCalledTimes(1);
+
+  sub.unsubscribe();
+});
+
+test("Electron GuardStore does not persist synthetic denial while local create is pending", async () => {
+  const state = new MemoryMemento();
+  const account$ = new LiveData<{ id: string } | null>({ id: "user-1" });
+  const server = {
+    id: "server-1",
+    baseUrl: "https://myoxus.example",
+    account$,
+    gql: vi.fn(async () => ({ workspace: { doc: null } })),
+  } as unknown as Server;
+  const server$ = new LiveData(server);
+  const framework = new Framework();
+  framework
+    .impl(GlobalState, state)
+    .store(DocumentLifecycleStore)
+    .service(WorkspaceService, {
+      workspace: { id: "workspace-a", flavour: server.id, openOptions: {} },
+    } as WorkspaceService)
+    .service(WorkspaceServerService, {
+      server$,
+      server,
+    } as WorkspaceServerService)
+    .store(GuardStore, [WorkspaceService, WorkspaceServerService, GlobalState]);
+  const provider = framework.provider();
+  const lifecycle = provider.get(DocumentLifecycleStore);
+  const store = provider.get(GuardStore);
+  cleanups.push(() => store.dispose());
+
+  lifecycle.beginCreating("new-electron-doc", "local");
+  await expect(store.getDocPermissions("new-electron-doc")).rejects.toThrow(
+    "Document permissions unavailable",
+  );
+  // Persisted desktop snapshot must remain empty (no synthetic Doc_Read: false).
+  expect(store.getConfirmedDocPermissions("new-electron-doc")).toEqual({});
+
+  // Once creation completes, a real denial still writes the fail-closed denial.
+  lifecycle.beginAvailableLifecycle("new-electron-doc", "created");
+  await expect(store.getDocPermissions("new-electron-doc")).rejects.toThrow(
+    "Document permissions unavailable",
+  );
+  expect(store.getConfirmedDocPermissions("new-electron-doc")).toEqual({
+    Doc_Read: false,
+    Doc_Update: false,
+  });
 });

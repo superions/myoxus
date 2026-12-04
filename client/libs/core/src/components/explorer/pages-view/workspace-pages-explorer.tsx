@@ -26,6 +26,7 @@ import {
   ExplorerPropertyGroupActions,
   ExplorerPropertyGroupHeader,
 } from "./explorer-doc-item";
+import { ExplorerWorkspaceSettingsPermissionProvider } from "../docs-view/public-status-action";
 import { ExplorerItemsView } from "../explorer-items-view";
 import { WorkspacePagesExplorerContext } from "./context";
 import { WorkspacePageItem } from "./workspace-page-item";
@@ -129,61 +130,63 @@ export function WorkspacePagesExplorer({
 
   return (
     <DatabasePageActionsProvider>
-      <WorkspacePagesExplorerContext.Provider value={value}>
-        <Stack flex="1 1 auto" mih={0} miw={0} w="100%">
-          {loadState.status === "error" ? (
-            <Notice
-              title={t["com.myoxus.database.selector.error-title"]()}
-              tone="error"
-              data-testid="workspace-pages-database-error"
-            >
-              <Group justify="space-between" wrap="wrap">
-                {t["com.myoxus.database.selector.error-description"]()}
-                <Button variant="secondary" onClick={retry}>
-                  {t["Retry"]()}
-                </Button>
-              </Group>
-            </Notice>
-          ) : null}
-          <ExplorerItemsView
-            collapsedGroups={collapsedGroups}
-            empty={
-              loadState.status === "loading" ? (
-                <Group justify="center">
-                  <Loading />
+      <ExplorerWorkspaceSettingsPermissionProvider>
+        <WorkspacePagesExplorerContext.Provider value={value}>
+          <Stack flex="1 1 auto" mih={0} miw={0} w="100%">
+            {loadState.status === "error" ? (
+              <Notice
+                title={t["com.myoxus.database.selector.error-title"]()}
+                tone="error"
+                data-testid="workspace-pages-database-error"
+              >
+                <Group justify="space-between" wrap="wrap">
+                  {t["com.myoxus.database.selector.error-description"]()}
+                  <Button variant="secondary" onClick={retry}>
+                    {t["Retry"]()}
+                  </Button>
                 </Group>
-              ) : loadState.status === "error" ? null : (
-                (empty ?? (
-                  <EmptyState
-                    title={
-                      <EmptyStateTitle icon={<DatabaseIcon />}>
-                        {t["com.myoxus.workspace-pages.empty.title"]()}
-                      </EmptyStateTitle>
-                    }
-                    description={t[
-                      "com.myoxus.workspace-pages.empty.description"
-                    ]()}
-                  />
-                ))
-              )
-            }
-            groups={visibleGroups}
-            groupBy={Boolean(groupBy)}
-            GroupActionsComponent={ExplorerPropertyGroupActions}
-            GroupHeaderComponent={ExplorerPropertyGroupHeader}
-            GroupSelectionComponent={WorkspacePageGroupSelection}
-            ItemComponent={WorkspacePageItem}
-            listScrollOwner="parent"
-            measuredCards
-            previewSize={previewSize}
-            onCollapsedGroupsChange={(next) =>
-              context.collapsedGroups$.next(next)
-            }
-            view={view ?? "list"}
-          />
-          <WorkspacePagesSelectionToolbar />
-        </Stack>
-      </WorkspacePagesExplorerContext.Provider>
+              </Notice>
+            ) : null}
+            <ExplorerItemsView
+              collapsedGroups={collapsedGroups}
+              empty={
+                loadState.status === "loading" ? (
+                  <Group justify="center">
+                    <Loading />
+                  </Group>
+                ) : loadState.status === "error" ? null : (
+                  (empty ?? (
+                    <EmptyState
+                      title={
+                        <EmptyStateTitle icon={<DatabaseIcon />}>
+                          {t["com.myoxus.workspace-pages.empty.title"]()}
+                        </EmptyStateTitle>
+                      }
+                      description={t[
+                        "com.myoxus.workspace-pages.empty.description"
+                      ]()}
+                    />
+                  ))
+                )
+              }
+              groups={visibleGroups}
+              groupBy={Boolean(groupBy)}
+              GroupActionsComponent={ExplorerPropertyGroupActions}
+              GroupHeaderComponent={ExplorerPropertyGroupHeader}
+              GroupSelectionComponent={WorkspacePageGroupSelection}
+              ItemComponent={WorkspacePageItem}
+              listScrollOwner="parent"
+              measuredCards
+              previewSize={previewSize}
+              onCollapsedGroupsChange={(next) =>
+                context.collapsedGroups$.next(next)
+              }
+              view={view ?? "list"}
+            />
+            <WorkspacePagesSelectionToolbar />
+          </Stack>
+        </WorkspacePagesExplorerContext.Provider>
+      </ExplorerWorkspaceSettingsPermissionProvider>
     </DatabasePageActionsProvider>
   );
 }

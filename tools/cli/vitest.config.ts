@@ -16,6 +16,9 @@ export default defineConfig({
     },
   },
   test: {
+    // Rspack's native bindings execute inside worker processes; keep forks
+    // while enabling Vitest 5's filesystem module cache.
+    fsModuleCache: true,
     include: ["src/**/*.spec.ts"],
   },
 });

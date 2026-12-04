@@ -106,7 +106,7 @@ Follow [Manual installation on a Linux host or VM](../deployment/systemd/README.
 That procedure builds and installs the server, CLI and PDF compiler, copies the
 runtime assets, configures permissions and secrets, and starts the API service.
 It also links frontend and reverse-proxy setup. Source builds need Rust and
-build dependencies; local frontend builds need Node.js 26 and Yarn 4.18.0.
+build dependencies; local frontend builds need Node.js 26 and Yarn 4.19.0.
 Build resources are additional to the server's runtime allocation.
 
 This source procedure is an alternative to the published native packages.

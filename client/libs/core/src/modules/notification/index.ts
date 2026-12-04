@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export { NotificationFeed } from "./entities/feed";
-export { configureNotificationModule } from "./module";
 export { NotificationService } from "./notification-service";
 export {
   type MentionDocumentPayload,

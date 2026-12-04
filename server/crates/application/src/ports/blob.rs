@@ -159,6 +159,21 @@ pub trait BlobStore: Send + Sync {
   /// Retrieve the metadata for a workspace blob by key, or `None` if not
   /// found.
   async fn get_blob_metadata(&self, workspace_id: Uuid, key: &BlobKey) -> AuthResult<Option<BlobMetadata>>;
+  /// Batch-fetch non-deleted blob metadata rows for `keys` in one query to
+  /// prevent N+1 lookups during preview excerpt freshness checks.
+  async fn get_blob_metadata_bulk(
+    &self,
+    workspace_id: Uuid,
+    keys: &[BlobKey],
+  ) -> AuthResult<std::collections::HashMap<String, BlobMetadata>> {
+    let mut result = std::collections::HashMap::with_capacity(keys.len());
+    for key in keys {
+      if let Some(meta) = self.get_blob_metadata(workspace_id, key).await? {
+        result.insert(key.as_str().to_string(), meta);
+      }
+    }
+    Ok(result)
+  }
   /// Update the upload lifecycle status of a blob.
   async fn update_blob_status(&self, workspace_id: Uuid, key: &BlobKey, status: BlobStatus) -> AuthResult<()>;
   /// Persist the provider-issued multipart upload ID for tracking purposes.

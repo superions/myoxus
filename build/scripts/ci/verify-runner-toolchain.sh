@@ -34,7 +34,7 @@ if $CHECK_NODE; then
   if [ "${MYOXUS_SKIP_COREPACK_ENABLE:-0}" != 1 ]; then
     corepack enable
   fi
-  corepack prepare "yarn@${YARN_VERSION:-4.18.0}" --activate
+  corepack prepare "yarn@${YARN_VERSION:-4.19.0}" --activate
 
   # SWC validates every cache ancestor. A shared ~/.cache may be group-writable;
   # use a private sibling instead without changing the runner's existing caches.

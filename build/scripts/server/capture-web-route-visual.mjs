@@ -63,6 +63,10 @@ Options:
   --viewport=<label:WxH>      Repeatable. Default: desktop:1440x1000.
   --theme=<light|dark|system> Repeatable. Default: light. System stores the
                               preference and lets the app resolve light/dark.
+                              With --auth (unless --no-fail-on-theme-mismatch
+                              is set), the script temporarily syncs the signed-in
+                              account's server colorMode preference and restores
+                              its original value on exit.
   --headed                    Run Chromium with a visible display. Use with
                               xvfb-run on headless hosts when transformed GPU
                               editor layers make headless captures unreliable.
@@ -267,6 +271,36 @@ async function captchaHeaders(request) {
   };
 }
 
+const ALLOWED_THEMES = new Set(["light", "dark", "system"]);
+
+const GET_USER_COLOR_MODE_QUERY = `
+  query getUserPreferencesColorMode {
+    currentUser {
+      preferences {
+        values {
+          colorMode
+        }
+        effectiveValues {
+          colorMode
+        }
+      }
+    }
+  }
+`;
+
+const UPDATE_USER_COLOR_MODE_MUTATION = `
+  mutation updateUserPreferencesColorMode($input: UpdateUserPreferencesInput!) {
+    updatePreferences(input: $input) {
+      values {
+        colorMode
+      }
+      effectiveValues {
+        colorMode
+      }
+    }
+  }
+`;
+
 async function signIn() {
   const email = process.env.MYOXUS_VISUAL_EMAIL;
   const password = process.env.MYOXUS_VISUAL_PASSWORD;
@@ -289,13 +323,71 @@ async function signIn() {
         `Sign-in failed for ${email}: HTTP ${res.status()} ${await res.text()}`,
       );
     }
-    return res
+    const setCookieHeaders = res
       .headersArray()
       .filter((header) => header.name.toLowerCase() === "set-cookie")
       .map((header) => header.value);
-  } finally {
+    const csrfCookie = cookiesFromSetCookie(setCookieHeaders).find(
+      (cookie) => cookie.name === "myoxus_csrf_token",
+    );
+    return {
+      csrfToken: csrfCookie?.value ?? "",
+      request,
+      setCookieHeaders,
+    };
+  } catch (error) {
     await request.dispose();
+    throw error;
   }
+}
+
+async function graphqlRequest(authSession, query, variables = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (authSession.csrfToken) {
+    headers["x-csrf-token"] = authSession.csrfToken;
+  }
+  const res = await authSession.request.post(`${apiUrl}/graphql`, {
+    data: { query, variables },
+    headers,
+  });
+  let payload = null;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = null;
+  }
+  if (!res.ok() || payload?.errors?.length) {
+    throw new Error(
+      `GraphQL request failed: HTTP ${res.status()} ${JSON.stringify(payload?.errors ?? payload)}`,
+    );
+  }
+  return payload?.data ?? null;
+}
+
+async function readServerColorMode(authSession) {
+  const data = await graphqlRequest(authSession, GET_USER_COLOR_MODE_QUERY);
+  const preferences = data?.currentUser?.preferences;
+  if (!preferences) {
+    throw new Error(
+      "Authenticated GraphQL response omitted currentUser.preferences",
+    );
+  }
+  return {
+    effective: preferences.effectiveValues?.colorMode ?? null,
+    stored: preferences.values?.colorMode ?? null,
+  };
+}
+
+async function writeServerColorMode(authSession, colorMode) {
+  const data = await graphqlRequest(
+    authSession,
+    UPDATE_USER_COLOR_MODE_MUTATION,
+    { input: { colorMode } },
+  );
+  return {
+    effective: data?.updatePreferences?.effectiveValues?.colorMode ?? null,
+    stored: data?.updatePreferences?.values?.colorMode ?? null,
+  };
 }
 
 function cookiesFromSetCookie(setCookieHeaders) {
@@ -526,6 +618,8 @@ async function evaluateDom(
         requiredExists: parsedRequiredExists.map(inspectSelector),
         requiredProbes: parsedRequiredProbes.map(inspectSelector),
         themeState: {
+          bodyBackgroundColor:
+            window.getComputedStyle(document.body).backgroundColor || null,
           colorScheme: document.documentElement.style.colorScheme || null,
           computedColorScheme:
             window.getComputedStyle(document.documentElement).colorScheme ||
@@ -554,6 +648,11 @@ async function evaluateDom(
 mkdirSync(outputDir, { recursive: true });
 
 const parsedThemes = themes.length ? themes : ["light"];
+for (const theme of parsedThemes) {
+  if (!ALLOWED_THEMES.has(theme)) {
+    fail(`Invalid --theme value: ${theme} (expected light, dark, or system)`);
+  }
+}
 const parsedViewports = viewports.length
   ? viewports.map(parseViewport)
   : [parseViewport("desktop:1440x1000")];
@@ -588,10 +687,29 @@ const report = {
   url,
 };
 
+const syncServerColorMode = authRequested && failOnThemeMismatch;
+let authSession = null;
+let originalServerColorMode = null;
+let mutatedServerColorMode = false;
+
 try {
-  const setCookieHeaders = authRequested ? await signIn() : [];
+  authSession = authRequested ? await signIn() : null;
+  const setCookieHeaders = authSession?.setCookieHeaders ?? [];
+  if (authSession && syncServerColorMode) {
+    const initial = await readServerColorMode(authSession);
+    originalServerColorMode = initial.stored;
+    report.serverColorMode = {
+      initialEffective: initial.effective,
+      initialStored: initial.stored,
+      restored: false,
+    };
+  }
 
   for (const theme of parsedThemes) {
+    if (authSession && syncServerColorMode) {
+      await writeServerColorMode(authSession, theme);
+      mutatedServerColorMode = true;
+    }
     for (const viewport of parsedViewports) {
       const context = await browser.newContext({
         colorScheme:
@@ -779,20 +897,23 @@ try {
         if (
           failOnThemeMismatch &&
           (theme === "light" || theme === "dark") &&
-          capture.dom.themeState.dataTheme !== theme
+          (capture.dom.themeState.dataTheme !== theme ||
+            capture.dom.themeState.dataMantineColorScheme !== theme)
         ) {
           report.failures.push(
-            `${theme}/${viewport.label}: requested theme ${theme} but page resolved data-theme=${capture.dom.themeState.dataTheme ?? "unset"}`,
+            `${theme}/${viewport.label}: requested theme ${theme} but page resolved data-theme=${capture.dom.themeState.dataTheme ?? "unset"}, data-mantine-color-scheme=${capture.dom.themeState.dataMantineColorScheme ?? "unset"}`,
           );
         }
         if (
           failOnThemeMismatch &&
           theme === "system" &&
           (capture.dom.themeState.storedTheme !== "system" ||
-            !["light", "dark"].includes(capture.dom.themeState.dataTheme))
+            !["light", "dark"].includes(capture.dom.themeState.dataTheme) ||
+            capture.dom.themeState.dataMantineColorScheme !==
+              capture.dom.themeState.dataTheme)
         ) {
           report.failures.push(
-            `${theme}/${viewport.label}: system preference was not resolved to light/dark (stored=${capture.dom.themeState.storedTheme ?? "unset"}, data-theme=${capture.dom.themeState.dataTheme ?? "unset"})`,
+            `${theme}/${viewport.label}: system preference was not resolved cleanly to light/dark (stored=${capture.dom.themeState.storedTheme ?? "unset"}, data-theme=${capture.dom.themeState.dataTheme ?? "unset"}, data-mantine-color-scheme=${capture.dom.themeState.dataMantineColorScheme ?? "unset"})`,
           );
         }
         for (const item of capture.dom.expectZero) {
@@ -863,6 +984,21 @@ try {
     }
   }
 } finally {
+  if (authSession && mutatedServerColorMode) {
+    try {
+      await writeServerColorMode(authSession, originalServerColorMode);
+      if (report.serverColorMode) {
+        report.serverColorMode.restored = true;
+      }
+    } catch (error) {
+      report.failures.push(
+        `Failed to restore server colorMode to ${JSON.stringify(originalServerColorMode)}: ${String(error?.message || error)}`,
+      );
+    }
+  }
+  if (authSession) {
+    await authSession.request.dispose();
+  }
   await browser.close();
 }
 

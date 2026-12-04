@@ -4,16 +4,20 @@ import {
   AccordionItem,
   AccordionPanel,
   Box,
+  DisclosureCardIndicator,
+  DisclosureCardTrigger,
   Masonry,
   type MasonryGroup,
   type MasonryItem,
   Scrollable,
   SurfaceListItem,
+  useResponsiveElementSize,
 } from "@myoxus/ui-facade";
 import {
   type ComponentType,
   createContext,
   forwardRef,
+  memo,
   type ReactNode,
   type PropsWithChildren,
   useCallback,
@@ -27,6 +31,23 @@ import { Virtuoso } from "react-virtuoso";
 
 import type { DocListItemView } from "./pages-view/explorer-model";
 import type { ExplorerPreviewSize } from "./pages-view/explorer-model";
+
+export type ExplorerListDensity = "compact" | "medium" | "regular";
+
+/**
+ * Container-level list density measured once at the explorer list root so
+ * individual list rows do not register per-row `ResizeObserver` instances.
+ */
+export const ExplorerListDensityContext = createContext<
+  ExplorerListDensity | undefined
+>(undefined);
+
+const resolveListDensity = (width: number): ExplorerListDensity =>
+  width > 0 && width <= 560
+    ? "compact"
+    : width > 0 && width <= 750
+      ? "medium"
+      : "regular";
 
 export interface ExplorerItemComponentProps {
   groupId: string;
@@ -87,7 +108,20 @@ const calcCardRatioById = (id: string) => {
   return masonryHeightRatio(cardAspectRatios[hash % cardAspectRatios.length]);
 };
 
-type ExplorerListEntry = ExplorerItemComponentProps;
+type ExplorerVirtualRow =
+  | {
+      collapsed: boolean;
+      groupId: string;
+      itemCount: number;
+      key: string;
+      kind: "group";
+    }
+  | {
+      groupId: string;
+      itemId: string;
+      key: string;
+      kind: "item";
+    };
 
 function findScrollableParent(node: HTMLElement): HTMLElement {
   let parent = node.parentElement;
@@ -101,17 +135,95 @@ function findScrollableParent(node: HTMLElement): HTMLElement {
     : document.documentElement;
 }
 
-/**
- * Virtualize parent-scrolled explorer rows without taking ownership of the
- * surrounding workbench viewport. Virtuoso measures content geometry; the
- * product surface therefore needs no local row height or responsive CSS.
- */
-function VirtualizedExplorerItemList({
-  entries,
-  ItemComponent,
+const ExplorerVirtualGroupRow = memo(function ExplorerVirtualGroupRow({
+  collapsed,
+  GroupActionsComponent,
+  GroupHeaderComponent,
+  GroupSelectionComponent,
+  groupId,
+  itemCount,
+  ListGroupFrameComponent,
+  onToggleGroup,
 }: {
-  entries: readonly ExplorerListEntry[];
+  collapsed: boolean;
+  GroupActionsComponent?: ComponentType<{ groupId: string }>;
+  GroupHeaderComponent?: ComponentType<ExplorerGroupHeaderProps>;
+  GroupSelectionComponent?: ComponentType<{ groupId: string }>;
+  groupId: string;
+  itemCount: number;
+  ListGroupFrameComponent: ComponentType<ExplorerListGroupFrameProps>;
+  onToggleGroup: (groupId: string) => void;
+}) {
+  return (
+    <ListGroupFrameComponent groupId={groupId}>
+      {GroupSelectionComponent ? (
+        <GroupSelectionComponent groupId={groupId} />
+      ) : null}
+      {itemCount > 0 ? (
+        <Box flex="1 1 auto" miw={0}>
+          <DisclosureCardTrigger
+            aria-expanded={!collapsed}
+            data-myoxus-ui-role="explorer-list-accordion-control"
+            expanded={!collapsed}
+            fullWidth
+            onClick={() => onToggleGroup(groupId)}
+          >
+            <Box flex="1 1 auto" miw={0}>
+              {GroupHeaderComponent ? (
+                <GroupHeaderComponent
+                  collapsed={collapsed}
+                  groupId={groupId}
+                  itemCount={itemCount}
+                  interactive={false}
+                />
+              ) : null}
+            </Box>
+            <DisclosureCardIndicator expanded={!collapsed} />
+          </DisclosureCardTrigger>
+        </Box>
+      ) : (
+        <Box flex="1 1 auto" data-myoxus-ui-role="explorer-list-static-group">
+          {GroupHeaderComponent ? (
+            <GroupHeaderComponent
+              collapsed={collapsed}
+              groupId={groupId}
+              itemCount={0}
+              interactive={false}
+            />
+          ) : null}
+        </Box>
+      )}
+      {GroupActionsComponent ? (
+        <GroupActionsComponent groupId={groupId} />
+      ) : null}
+    </ListGroupFrameComponent>
+  );
+});
+
+/**
+ * Virtualize parent-scrolled explorer group headers and rows inside one shared
+ * Virtuoso instance without taking ownership of the surrounding workbench
+ * viewport. Mounting one Virtuoso instead of one per group avoids O(G)
+ * scroll-parent probes, offscreen group DOM, and concurrent Virtuoso engines.
+ */
+function VirtualizedExplorerRowList({
+  GroupActionsComponent,
+  GroupHeaderComponent,
+  GroupSelectionComponent,
+  ItemComponent,
+  ListGroupFrameComponent,
+  logicalItemCount,
+  onToggleGroup,
+  rows,
+}: {
+  GroupActionsComponent?: ComponentType<{ groupId: string }>;
+  GroupHeaderComponent?: ComponentType<ExplorerGroupHeaderProps>;
+  GroupSelectionComponent?: ComponentType<{ groupId: string }>;
   ItemComponent: ComponentType<ExplorerItemComponentProps>;
+  ListGroupFrameComponent: ComponentType<ExplorerListGroupFrameProps>;
+  logicalItemCount: number;
+  onToggleGroup: (groupId: string) => void;
+  rows: readonly ExplorerVirtualRow[];
 }) {
   const parentProbeRef = useRef<HTMLDivElement>(null);
   const [scrollParent, setScrollParent] = useState<HTMLElement | null>(null);
@@ -120,6 +232,39 @@ function VirtualizedExplorerItemList({
     const probe = parentProbeRef.current;
     if (probe) setScrollParent(findScrollableParent(probe));
   }, []);
+
+  const computeItemKey = useCallback(
+    (_index: number, row: ExplorerVirtualRow) => row.key,
+    [],
+  );
+
+  const renderRow = useCallback(
+    (_index: number, row: ExplorerVirtualRow) => {
+      if (row.kind === "group") {
+        return (
+          <ExplorerVirtualGroupRow
+            collapsed={row.collapsed}
+            GroupActionsComponent={GroupActionsComponent}
+            GroupHeaderComponent={GroupHeaderComponent}
+            GroupSelectionComponent={GroupSelectionComponent}
+            groupId={row.groupId}
+            itemCount={row.itemCount}
+            ListGroupFrameComponent={ListGroupFrameComponent}
+            onToggleGroup={onToggleGroup}
+          />
+        );
+      }
+      return <ItemComponent itemId={row.itemId} groupId={row.groupId} />;
+    },
+    [
+      GroupActionsComponent,
+      GroupHeaderComponent,
+      GroupSelectionComponent,
+      ItemComponent,
+      ListGroupFrameComponent,
+      onToggleGroup,
+    ],
+  );
 
   if (!scrollParent) {
     return (
@@ -132,18 +277,16 @@ function VirtualizedExplorerItemList({
 
   return (
     <Virtuoso
-      computeItemKey={(_index, entry) => `${entry.groupId}:${entry.itemId}`}
+      computeItemKey={computeItemKey}
       customScrollParent={scrollParent}
-      data={entries}
-      data-logical-item-count={entries.length}
+      data={rows}
+      data-logical-item-count={logicalItemCount}
       data-myoxus-ui-role="explorer-list-virtualized"
       // Measured desktop rows with a description are 48px. This is an estimate,
       // not a fixed UI height: Virtuoso still measures variable rows and themes.
       // An estimate skips the single-row probe without mounting offscreen rows.
       defaultItemHeight={48}
-      itemContent={(_index, entry) => (
-        <ItemComponent itemId={entry.itemId} groupId={entry.groupId} />
-      )}
+      itemContent={renderRow}
     />
   );
 }
@@ -199,12 +342,63 @@ export function ExplorerItemsView({
       },
     [ItemComponent],
   );
+  const { ref: listContainerRef, width: listContainerWidth } =
+    useResponsiveElementSize<HTMLDivElement>();
+  const listDensity = resolveListDensity(listContainerWidth);
+  const collapsedSet = useMemo(
+    () => new Set(collapsedGroups),
+    [collapsedGroups],
+  );
+  const collapsedGroupsRef = useRef(collapsedGroups);
+  collapsedGroupsRef.current = collapsedGroups;
+  const handleToggleGroup = useCallback(
+    (groupId: string) => {
+      const current = collapsedGroupsRef.current;
+      onCollapsedGroupsChange(
+        current.includes(groupId)
+          ? current.filter((key) => key !== groupId)
+          : [...current, groupId],
+      );
+    },
+    [onCollapsedGroupsChange],
+  );
+  const { virtualRows, logicalItemCount } = useMemo(() => {
+    if (view !== "list" || listScrollOwner !== "parent") {
+      return { logicalItemCount: 0, virtualRows: [] as ExplorerVirtualRow[] };
+    }
+    const rows: ExplorerVirtualRow[] = [];
+    let itemTotal = 0;
+    for (const group of groups) {
+      const collapsed = groupBy && collapsedSet.has(group.key);
+      if (groupBy) {
+        rows.push({
+          collapsed,
+          groupId: group.key,
+          itemCount: group.items.length,
+          key: `group:${group.key}`,
+          kind: "group",
+        });
+      }
+      if (!collapsed) {
+        for (const itemId of group.items) {
+          rows.push({
+            groupId: group.key,
+            itemId,
+            key: `item:${group.key}:${itemId}`,
+            kind: "item",
+          });
+          itemTotal += 1;
+        }
+      }
+    }
+    return { logicalItemCount: itemTotal, virtualRows: rows };
+  }, [collapsedSet, groupBy, groups, listScrollOwner, view]);
   const expandedGroupIds = useMemo(
     () =>
       groups
-        .filter((group) => !collapsedGroups.includes(group.key))
+        .filter((group) => !collapsedSet.has(group.key))
         .map((group) => accordionGroupValue(group.key)),
-    [collapsedGroups, groups],
+    [collapsedSet, groups],
   );
   const handleAccordionChange = useCallback(
     (nextValue: string | string[] | null) => {
@@ -227,9 +421,38 @@ export function ExplorerItemsView({
   if (groups.length === 0) return empty;
 
   if (view === "list") {
+    if (listScrollOwner === "parent") {
+      return (
+        <ExplorerListDensityContext.Provider value={listDensity}>
+          <Box
+            ref={listContainerRef}
+            miw={0}
+            w="100%"
+            data-myoxus-ui-role="explorer-list-parent-owned"
+          >
+            <VirtualizedExplorerRowList
+              GroupActionsComponent={GroupActionsComponent}
+              GroupHeaderComponent={GroupHeaderComponent}
+              GroupSelectionComponent={GroupSelectionComponent}
+              ItemComponent={ItemComponent}
+              ListGroupFrameComponent={ListGroupFrameComponent}
+              logicalItemCount={logicalItemCount}
+              onToggleGroup={handleToggleGroup}
+              rows={virtualRows}
+            />
+          </Box>
+        </ExplorerListDensityContext.Provider>
+      );
+    }
+
     const listContent = groupBy ? (
+      // Unmount collapsed explorer groups immediately (`transitionDuration={0}`
+      // avoids Mantine 9's async collapse exit/enter lag while keeping collapsed
+      // explorer rows out of React's hidden `<Activity>` retention pool).
       <Accordion
         multiple
+        keepMounted={false}
+        transitionDuration={0}
         value={expandedGroupIds}
         onChange={handleAccordionChange}
         data-myoxus-ui-role="explorer-list-accordion"
@@ -280,35 +503,18 @@ export function ExplorerItemsView({
                 flushHorizontal
                 data-myoxus-ui-role="explorer-list-accordion-panel"
               >
-                {listScrollOwner === "parent" ? (
-                  <VirtualizedExplorerItemList
-                    entries={group.items.map((itemId) => ({
-                      groupId: group.key,
-                      itemId,
-                    }))}
-                    ItemComponent={ItemComponent}
+                {group.items.map((itemId) => (
+                  <ItemComponent
+                    key={`${group.key}:${itemId}`}
+                    itemId={itemId}
+                    groupId={group.key}
                   />
-                ) : (
-                  group.items.map((itemId) => (
-                    <ItemComponent
-                      key={`${group.key}:${itemId}`}
-                      itemId={itemId}
-                      groupId={group.key}
-                    />
-                  ))
-                )}
+                ))}
               </AccordionPanel>
             ) : null}
           </AccordionItem>
         ))}
       </Accordion>
-    ) : listScrollOwner === "parent" ? (
-      <VirtualizedExplorerItemList
-        entries={groups.flatMap((group) =>
-          group.items.map((itemId) => ({ groupId: group.key, itemId })),
-        )}
-        ItemComponent={ItemComponent}
-      />
     ) : (
       groups.flatMap((group) =>
         group.items.map((itemId) => (
@@ -321,22 +527,18 @@ export function ExplorerItemsView({
       )
     );
 
-    if (listScrollOwner === "parent") {
-      return (
-        <Box miw={0} w="100%" data-myoxus-ui-role="explorer-list-parent-owned">
-          {listContent}
-        </Box>
-      );
-    }
-
     return (
-      <Scrollable.Viewport
-        className={className}
-        fill
-        data-myoxus-ui-role="explorer-list-accordion-viewport"
-      >
-        {listContent}
-      </Scrollable.Viewport>
+      <ExplorerListDensityContext.Provider value={listDensity}>
+        <Scrollable.Viewport
+          className={className}
+          fill
+          data-myoxus-ui-role="explorer-list-accordion-viewport"
+        >
+          <Box ref={listContainerRef} miw={0} w="100%">
+            {listContent}
+          </Box>
+        </Scrollable.Viewport>
+      </ExplorerListDensityContext.Provider>
     );
   }
 

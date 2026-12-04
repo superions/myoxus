@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { VirtuosoMockContext } from "react-virtuoso";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -48,6 +54,59 @@ test("native virtualization fills a desktop window without mounting a 300-row in
   expect(screen.getAllByTestId("list-row").length).toBeLessThan(35);
   expect(screen.queryByText("all-299")).toBeNull();
   expect(screen.queryByText("collapsed-0")).toBeNull();
+});
+
+test("grouped parent-scrolled list mounts one shared Virtuoso across many groups and toggles collapse by mouse click", async () => {
+  const manyGroups = Array.from({ length: 18 }, (_, index) =>
+    group(`day-${index}`, 15),
+  );
+  const onCollapsedGroupsChange = vi.fn();
+  const Header = ({
+    groupId,
+    itemCount,
+  }: {
+    groupId: string;
+    itemCount: number;
+  }) => <span>{`${groupId} (${itemCount})`}</span>;
+
+  render(
+    <MyoxusUIProvider>
+      <VirtuosoMockContext.Provider
+        value={{ viewportHeight: 800, itemHeight: 48 }}
+      >
+        <ExplorerItemsView
+          collapsedGroups={[]}
+          empty={<div>Empty</div>}
+          GroupHeaderComponent={Header}
+          groups={manyGroups}
+          groupBy
+          ItemComponent={Item}
+          listScrollOwner="parent"
+          onCollapsedGroupsChange={onCollapsedGroupsChange}
+          view="list"
+        />
+      </VirtuosoMockContext.Provider>
+    </MyoxusUIProvider>,
+  );
+
+  await waitFor(() =>
+    expect(screen.getByText("day-0-0").textContent).toBe("day-0-0"),
+  );
+  expect(
+    document.querySelectorAll(
+      '[data-myoxus-ui-role="explorer-list-virtualized"]',
+    ).length,
+  ).toBe(1);
+  expect(screen.getAllByTestId("list-row").length).toBeLessThan(35);
+  expect(screen.queryByText("day-17-14")).toBeNull();
+
+  const firstControl = document.querySelector(
+    '[data-myoxus-ui-role="explorer-list-accordion-control"]',
+  ) as HTMLButtonElement | null;
+  expect(firstControl).not.toBeNull();
+  expect(firstControl?.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(firstControl!);
+  expect(onCollapsedGroupsChange).toHaveBeenCalledWith(["day-0"]);
 });
 
 test("measured inventory grid moves the next row after a card grows without mounting the entire catalog", async () => {

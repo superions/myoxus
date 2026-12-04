@@ -90,6 +90,17 @@ export class DocumentLifecycleStore extends Store {
     return this.remoteMembership.has(docId);
   }
 
+  /**
+   * True only while a document created by this client is awaiting its initial
+   * server leaf push and registration acknowledgement. Remote membership waits
+   * return false so consumers never optimistically admit an unpulled remote doc.
+   */
+  isLocalCreatePending(docId: string): boolean {
+    return (
+      this.state(docId) === "creating" && !this.remoteMembership.has(docId)
+    );
+  }
+
   beginCreating(
     docId: string,
     source: "local" | "membership" = "local",

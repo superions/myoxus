@@ -21,8 +21,6 @@ const ignoredDirectories = new Set([
   "target",
 ]);
 const expectedBrowserConfigs = new Set([
-  "virgultum/embeds/vitest.config.ts",
-  "virgultum/content/vitest.footnote.config.ts",
   "virgultum/core/vitest.services.config.ts",
   "virgultum/core/vitest.runtime.config.ts",
   "virgultum/integration-test/vitest.config.ts",
@@ -32,6 +30,7 @@ const expectedDecoratorConfigs = new Set([
   "vitest.config.mts",
   ...expectedBrowserConfigs,
 ]);
+const minDesktopViewport = { width: 1024, height: 768 };
 
 function configFiles(directory = repoRoot, relativeDirectory = "") {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -120,6 +119,16 @@ for (const path of configFiles().sort()) {
   if (browser.headless !== true) {
     findings.push(`${path} must keep browser gates headless`);
   }
+  if (
+    typeof browser.viewport?.width !== "number" ||
+    typeof browser.viewport?.height !== "number" ||
+    browser.viewport.width < minDesktopViewport.width ||
+    browser.viewport.height < minDesktopViewport.height
+  ) {
+    findings.push(
+      `${path} must declare an explicit desktop viewport (>= ${minDesktopViewport.width}x${minDesktopViewport.height})`,
+    );
+  }
 }
 
 for (const path of expectedBrowserConfigs) {
@@ -151,16 +160,11 @@ if (integrationTest.test?.testTransformMode !== undefined) {
 }
 if (
   integrationTest.test?.fileParallelism !== false ||
-  integrationTest.test?.isolate !== false
+  integrationTest.test?.isolate !== true
 ) {
   findings.push(
-    "integration Vitest must serialize files in its established shared browser session",
+    "integration Vitest must serialize files with per-file browser isolation",
   );
-}
-
-const rootVitest = await load("vitest.config.mts");
-if (Object.hasOwn(rootVitest.test?.coverage ?? {}, "all")) {
-  findings.push("root Vitest coverage must use Vitest 4 loaded-file semantics");
 }
 
 const electronVitest = await load("client/apps/electron/vitest.config.mts");
@@ -220,5 +224,5 @@ if (findings.length) {
   process.exit(1);
 }
 console.log(
-  `Vite/Vitest 4 config contract verified (${browserConfigs.size} browser configs).`,
+  `Vite/Vitest config contract verified (${browserConfigs.size} browser configs).`,
 );

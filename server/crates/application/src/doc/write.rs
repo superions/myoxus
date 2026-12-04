@@ -145,6 +145,7 @@ impl DocWriteService {
         None,
         None,
         None,
+        false,
       )
       .await
   }
@@ -204,6 +205,7 @@ impl DocWriteService {
         None,
         None,
         None,
+        false,
       )
       .await
   }
@@ -245,6 +247,7 @@ impl DocWriteService {
         Some(validated_external_update),
         Some(sync_operation_id),
         connection_context,
+        true,
       )
       .await
   }
@@ -329,6 +332,7 @@ impl DocWriteService {
     validated_external_update: Option<ValidatedExternalYjsUpdate>,
     sync_operation_id: Option<Uuid>,
     connection_context: Option<DocSyncConnectionContext>,
+    defer_compaction: bool,
   ) -> AuthResult<DocUpdatePersistenceResult> {
     trace!(%workspace_id, ?target, ?sync_operation_id, sequence, payload_size = payload.len(), "pushing document update");
     let result = self
@@ -361,9 +365,13 @@ impl DocWriteService {
       cache.invalidate_timestamps(workspace_id).await;
     }
 
-    // Auto-compaction: if accumulated updates exceed threshold, merge into snapshot.
-    // Runs inline but failures are non-fatal (next push_update will retry).
-    if let Err(e) = self.compaction.maybe_compact(workspace_id, doc_id).await {
+    // Auto-compaction: external client sync pushes schedule compaction in a
+    // bounded, per-doc-deduplicated background task so snapshot merges never
+    // stall interactive WebSocket ACKs; internal/maintenance callers retain
+    // synchronous compaction semantics.
+    if defer_compaction {
+      self.compaction.schedule_maybe_compact(workspace_id, doc_id);
+    } else if let Err(e) = self.compaction.maybe_compact(workspace_id, doc_id).await {
       warn!(%workspace_id, %doc_id, error = %e, "auto-compaction failed (non-fatal)");
     }
 
@@ -1488,5 +1496,28 @@ mod tests {
         Some("too_large" | "invalid" | "validator_unavailable")
       ));
     }
+  }
+
+  #[tokio::test]
+  async fn deferred_compaction_deduplicates_per_doc_and_releases_after_completion() {
+    let store = Arc::new(RecordingDocStore::default());
+    let compaction = DocCompactionService::new(store.clone()).with_thresholds(1, 1);
+    let ws_id = Uuid::new_v4();
+    let doc_id = Uuid::new_v4();
+
+    // First schedule claims the per-doc slot; an immediate duplicate in the
+    // same burst must be deduplicated instead of spawning parallel compactions.
+    assert!(compaction.schedule_maybe_compact(ws_id, doc_id));
+    assert!(!compaction.schedule_maybe_compact(ws_id, doc_id));
+
+    // Once the background task completes, the RAII drop guard must release the
+    // doc slot so a subsequent burst can schedule compaction again.
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+      while !compaction.schedule_maybe_compact(ws_id, doc_id) {
+        tokio::task::yield_now().await;
+      }
+    })
+    .await
+    .expect("deferred compaction must release its per-doc in-flight guard");
   }
 }

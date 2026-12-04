@@ -39,6 +39,7 @@ permissions.
 - [Reading and editing documents](#reading-and-editing-documents)
 - [Generic streamable HTTP configuration](#generic-streamable-http-configuration)
 - [Google Antigravity plugin configuration](#google-antigravity-plugin-configuration)
+- [Codex desktop plugin (OAuth 2.0)](#codex-desktop-plugin-oauth-20)
 - [Codex CLI configuration](#codex-cli-configuration)
 - [GitHub Copilot CLI configuration](#github-copilot-cli-configuration)
 - [Other client configuration](#other-client-configuration)
@@ -1123,10 +1124,63 @@ central relay or manual API key required:
    For the user- and plugin-facing GDPR privacy notice, see
    [Privacy & data control](../../../user/privacy/README.md).
 
+## Codex desktop plugin (OAuth 2.0)
+
+Myoxus ships a thin desktop-only Codex plugin (`myoxus-codex-plugin-<version>.zip`,
+assembled from `plugins/codex/` and shared `plugins/myoxus/` assets) that connects
+directly from your local machine to your self-hosted Myoxus server over OAuth 2.0
+MCP (`S256` PKCE, Client ID Metadata Document, and RFC 8252 loopback callback)
+without a central relay or manual API key:
+
+1. **Prerequisites:** Your Myoxus server must run **0.42.9 or newer** over HTTPS
+   with `mcp.enabled` and `mcp.oauth.enabled` enabled in Admin (**AI → MCP**).
+   On your workstation, ChatGPT/Codex desktop must have local execution enabled
+   with the `codex` CLI on `PATH`.
+2. **Connect directly to your instance:** Add the Streamable HTTP endpoint (or
+   let the bundled `myoxus:setup` skill guide you):
+
+   ```bash
+   codex mcp add myoxus --url 'https://myoxus.example/mcp'
+   ```
+
+   If `codex mcp add` automatically starts browser sign-in and consent, leave
+   the write checkbox unchecked for read-only access and do not run a second
+   login immediately. If authentication has not started yet, sign in explicitly
+   with read-only scopes:
+
+   ```bash
+   codex mcp login myoxus --scopes read:workspaces,read:docs,offline_access
+   ```
+
+   Verify the active configuration with `codex mcp get myoxus` (never print raw
+   `~/.codex/config.toml` or OAuth token cache files).
+
+3. **Upgrade to `write:docs` when needed:** Read-only grants omit document
+   write tools (`doc_patch`, `create_page`). To enable creating or editing
+   documents, re-authorize explicitly with `write:docs`:
+
+   ```bash
+   codex mcp login myoxus --scopes read:workspaces,read:docs,write:docs,offline_access
+   ```
+
+   Start a new chat or reload Codex if the updated tool list does not appear
+   immediately in an existing thread.
+
+4. **Disconnect or switch instances:**
+   - Revoke the grant on your Myoxus server at
+     `https://<your-host>/api/auth/mcp/oauth/connections` (available even if
+     `mcp.oauth.enabled` is later disabled).
+   - Clear local credentials with `codex mcp logout myoxus`.
+   - Before pointing `myoxus` at a different Myoxus server, run both
+     `codex mcp logout myoxus` and `codex mcp remove myoxus`, then add and
+     authenticate the new `https://<new-host>/mcp` endpoint so credentials from
+     the previous instance are never sent to the replacement origin.
+
 ## Codex CLI configuration
 
-Codex supports Streamable HTTP and reads the Bearer token from an environment
-variable, so its persisted config contains no credential:
+For headless or manual API-key setups without OAuth, Codex supports Streamable
+HTTP and reads a Bearer token from an environment variable so its persisted
+config contains no credential:
 
 ```bash
 read -rsp 'One-time Myoxus API key: ' MYOXUS_MCP_TOKEN

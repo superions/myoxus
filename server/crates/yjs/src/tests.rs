@@ -216,12 +216,24 @@ async fn guarded_decoder_retains_one_decode_across_fast_and_materialized_plans()
   let payload = valid_text_update();
   let permit = semaphore.clone().acquire_owned().await.expect("decoder permit");
   let (_payload, guarded) = decode_update_v1_guarded(payload, permit).await.expect("guarded decode");
+  // Permit must be released immediately after wire decode so DB lock waits
+  // inside push_update never hold global decoder slots.
+  assert_eq!(
+    semaphore.available_permits(),
+    1,
+    "initial decode permit must be released before classification/DB locking"
+  );
   let mut session = guarded
     .classify(Some(empty_state_vector_v1()), usize::MAX)
     .expect("start fast classification");
   let YjsCandidatePlan::Complete(fast) = session.plan().await.expect("fast plan") else {
     panic!("new contiguous structs must not materialize persisted state");
   };
+  assert_eq!(
+    semaphore.available_permits(),
+    1,
+    "fast path must not hold decoder permit"
+  );
   assert!(!fast.is_crdt_noop);
   assert!(fast.state_vector.is_some());
 
@@ -242,6 +254,7 @@ async fn guarded_decoder_retains_one_decode_across_fast_and_materialized_plans()
   let (_payload, guarded) = decode_update_v1_guarded(delete, permit)
     .await
     .expect("guarded delete decode");
+  assert_eq!(semaphore.available_permits(), 1);
   let mut session = guarded
     .classify(Some(state_after_insert), usize::MAX)
     .expect("start delete classification");
@@ -249,8 +262,14 @@ async fn guarded_decoder_retains_one_decode_across_fast_and_materialized_plans()
     session.plan().await.expect("delete plan"),
     YjsCandidatePlan::Materialize
   );
+  assert_eq!(
+    semaphore.available_permits(),
+    0,
+    "slow-path materialization must hold a decoder permit until finished"
+  );
   session.send_update(insert).await.expect("stream current state");
   let materialized = session.finish().await.expect("materialized delete");
+  assert_eq!(semaphore.available_permits(), 1, "permit must be released on finish");
   assert!(!materialized.is_crdt_noop);
   assert!(materialized.state_vector.is_some());
 }

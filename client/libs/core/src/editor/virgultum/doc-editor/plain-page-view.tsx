@@ -109,6 +109,7 @@ import {
 } from "./page-block-chrome";
 import { useTemplateVariablePicker } from "./template-variable-picker";
 import { useBuildingBlockPicker } from "../../../modules/template-doc/view/building-block-picker";
+import { usePageFindHighlight } from "./page-find-highlight";
 import { resolveInsertParent } from "./page-slash-registry";
 import "./plain-page.css";
 
@@ -1174,6 +1175,27 @@ function PageView({
     }
   }, [selector, openThread]);
   const composing = () => !!controller.current?.isComposing;
+  const handleLocalUnfold = useCallback((blockId: string) => {
+    setLocalFolds((prev) => {
+      const existing = prev.get(blockId);
+      if (existing && existing.base === true && existing.closed === false) {
+        return prev;
+      }
+      const next = new Map(prev);
+      next.set(blockId, { base: true, closed: false });
+      return next;
+    });
+  }, []);
+  usePageFindHighlight({
+    store: page,
+    rootRef: root,
+    lines,
+    readonly: readonly || page.readonly,
+    editor,
+    isComposing: composing,
+    onLocalUnfold: handleLocalUnfold,
+    epoch,
+  });
   const docs = useService(DocsService);
   useEffect(() => {
     if (!editor || readonly) return;

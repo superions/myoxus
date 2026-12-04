@@ -60,7 +60,9 @@ impl DocUpdateStore for SqlxDocStore {
 
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
     let mut locked_docs = BTreeSet::from([doc_id]);
-    locked_docs.extend(Self::title_projection_lock_candidates_in_tx(&mut tx, workspace_id, doc_id, &payload).await?);
+    let pre_lock =
+      Self::title_projection_lock_candidates_with_state_in_tx(&mut tx, workspace_id, doc_id, &payload).await?;
+    locked_docs.extend(pre_lock.candidates);
     for locked_doc_id in locked_docs.iter().copied() {
       sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
         .bind(workspace_document_lock_key(workspace_id, locked_doc_id))
@@ -79,7 +81,15 @@ impl DocUpdateStore for SqlxDocStore {
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
 
-    let required = Self::title_projection_lock_candidates_in_tx(&mut tx, workspace_id, doc_id, &payload).await?;
+    let post_lock_revision = Self::current_doc_revision_in_tx(&mut tx, workspace_id, doc_id).await?;
+    let required = if pre_lock.revision == post_lock_revision {
+      match pre_lock.yjs_summary.as_ref() {
+        Some(summary) => Self::title_lock_candidates_from_sql_in_tx(&mut tx, workspace_id, doc_id, summary).await?,
+        None => BTreeSet::new(),
+      }
+    } else {
+      Self::title_projection_lock_candidates_in_tx(&mut tx, workspace_id, doc_id, &payload).await?
+    };
     if !required.is_subset(&locked_docs) {
       tx.rollback().await.map_err(Self::map_db_err)?;
       return Box::pin(self.push_revision_checked_update(workspace_id, doc_id, expected_revision, payload)).await;
@@ -554,8 +564,16 @@ impl SqlxDocStore {
       locked_docs.insert(ws_id);
       locked_docs.extend(receipt.progress.documents.values().map(|document| document.doc_id));
     }
+    let mut pre_lock_revision: Option<(Option<i64>, Option<i64>)> = None;
+    let mut preloaded_root_state: Option<Vec<u8>> = None;
+    let mut pre_lock_yjs_summary: Option<super::TitleLockYjsSummary> = None;
     if matches!(update.space_kind, DocSpaceKind::Workspace) {
-      locked_docs.extend(Self::title_projection_lock_candidates_in_tx(&mut tx, ws_id, doc_id, &update.payload).await?);
+      let resolution =
+        Self::title_projection_lock_candidates_with_state_in_tx(&mut tx, ws_id, doc_id, &update.payload).await?;
+      locked_docs.extend(resolution.candidates);
+      pre_lock_revision = Some(resolution.revision);
+      preloaded_root_state = resolution.projected_root;
+      pre_lock_yjs_summary = resolution.yjs_summary;
     }
     if registration_needed && doc_id != ws_id {
       locked_docs.insert(ws_id);
@@ -615,9 +633,22 @@ impl SqlxDocStore {
       .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
 
       // State may have advanced between the unlocked candidate read and the
-      // canonical locks. Never extend the lock set out of UUID order: abandon
-      // the write-free transaction and resolve the identity/state again.
-      let required = Self::title_projection_lock_candidates_in_tx(&mut tx, ws_id, doc_id, &update.payload).await?;
+      // canonical locks. Check the target document's sequence first: if Yjs
+      // state is unchanged, revalidate against fresh SQL rows using the
+      // already-parsed Yjs summary (avoiding a second full load/merge); if Yjs
+      // advanced concurrently, fall back to a full candidate reload.
+      let post_lock_revision = Self::current_doc_revision_in_tx(&mut tx, ws_id, doc_id).await?;
+      let required = if pre_lock_revision == Some(post_lock_revision) {
+        match pre_lock_yjs_summary.as_ref() {
+          Some(summary) => Self::title_lock_candidates_from_sql_in_tx(&mut tx, ws_id, doc_id, summary).await?,
+          None => BTreeSet::new(),
+        }
+      } else {
+        let refreshed =
+          Self::title_projection_lock_candidates_with_state_in_tx(&mut tx, ws_id, doc_id, &update.payload).await?;
+        preloaded_root_state = refreshed.projected_root;
+        refreshed.candidates
+      };
       if !required.is_subset(&locked_docs) {
         tx.rollback().await.map_err(Self::map_db_err)?;
         return Box::pin(self.push_update_with_project_placement(update, ack)).await;
@@ -639,7 +670,8 @@ impl SqlxDocStore {
     }
 
     if !auto_created_doc && matches!(update.space_kind, DocSpaceKind::Workspace) {
-      crate::document_metadata::reject_guide_content_write(&mut tx, doc_id).await?;
+      // Line 604 already locked `docs(id = doc_id) FOR UPDATE` in this tx.
+      crate::document_metadata::reject_guide_content_write_locked(&mut tx, doc_id).await?;
     }
 
     if let Some(ack) = &ack {
@@ -1018,7 +1050,16 @@ impl SqlxDocStore {
       }
       let committed_at = chrono::Utc::now();
       if doc_id == ws_id {
-        broadcast_updates.extend(Self::project_root_metadata_in_tx(&mut tx, ws_id, &locked_docs, committed_at).await?);
+        // Reuse the merged post-update root bytes when the document existed
+        // before the lock check and `finish_page_registration` did not append
+        // additional root lifecycle deltas in this transaction.
+        let reusable_root = if registration_needed || auto_created_doc {
+          None
+        } else {
+          preloaded_root_state
+        };
+        broadcast_updates
+          .extend(Self::project_root_metadata_in_tx(&mut tx, ws_id, &locked_docs, committed_at, reusable_root).await?);
       } else if let Some(root_delta) =
         Self::project_leaf_title_in_tx(&mut tx, ws_id, doc_id, committed_at, locked_docs.contains(&ws_id)).await?
       {

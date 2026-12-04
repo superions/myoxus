@@ -168,6 +168,7 @@ pub async fn process_outbox_batch(
       myoxus_domain::entities::OutboxEventType::GitPollingDue => "git_polling_due",
       myoxus_domain::entities::OutboxEventType::GitRotationDue => "git_rotation_due",
       myoxus_domain::entities::OutboxEventType::RegisteredJobDue => "registered_job_due",
+      myoxus_domain::entities::OutboxEventType::McpApiKeyCreated => "mcp_api_key_created",
     };
     let payload = row.payload;
 

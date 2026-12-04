@@ -235,6 +235,26 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
     .expect("empty query should not fail");
   assert!(empty.is_empty());
 
+  // Reconcile stale search_content via the partial ineligible-docs + doc_id
+  // indexes: trashed and internal db$ rows must be removed while active rows
+  // remain indexed.
+  let reconciled = myoxus_application::search::SearchStore::reconcile_stale_search_content_batch(&repo, 100)
+    .await
+    .expect("reconcile stale search_content batch");
+  assert!(
+    reconciled.removed >= 2,
+    "reconciliation must remove stale trashed and internal rows"
+  );
+  let remaining: Vec<Uuid> =
+    sqlx::query_scalar("SELECT doc_id FROM search_content WHERE doc_id = ANY($1) ORDER BY doc_id")
+      .bind(&[doc_a1, doc_a2, doc_trashed, doc_internal, doc_b1][..])
+      .fetch_all(&pool)
+      .await
+      .expect("query remaining search_content rows");
+  assert!(remaining.contains(&doc_a1) && remaining.contains(&doc_a2) && remaining.contains(&doc_b1));
+  assert!(!remaining.contains(&doc_trashed));
+  assert!(!remaining.contains(&doc_internal));
+
   // Scoped cleanup — only remove data this test created
   for &doc_id in &[doc_a1, doc_a2, doc_trashed, doc_unindexed, doc_internal, doc_b1] {
     sqlx::query("DELETE FROM search_content WHERE doc_id = $1")

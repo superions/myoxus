@@ -37,6 +37,42 @@ type ExcerptState = {
 
 const PREFETCH_ROOT_MARGIN = "320px 0px";
 
+/**
+ * Subscribe to the legacy serial cloud-summary fallback only when structured
+ * preview excerpts are unsupported (e.g. Edgeless) or failed, avoiding serial
+ * `workspace.doc.summary` GraphQL requests for every normal Page card.
+ */
+function ServerPagePreviewSummaryFallback({
+  docTitle,
+  pageId,
+}: {
+  docTitle: string | null | undefined;
+  pageId: string;
+}) {
+  const summaries = useService(DocSummaryService);
+  const summary$ = useMemo(
+    () => LiveData.from(summaries.watchDocSummary(pageId, "cloud"), null),
+    [summaries, pageId],
+  );
+  const summary = useLiveData(summary$);
+  const normalizedSummary = summary?.trim();
+  const normalizedTitle = docTitle?.trim();
+  const visibleSummary =
+    normalizedSummary &&
+    (!normalizedTitle ||
+      normalizedSummary.toLocaleLowerCase() !==
+        normalizedTitle.toLocaleLowerCase())
+      ? normalizedSummary
+      : null;
+
+  if (!visibleSummary) return null;
+  return (
+    <Text lineClamp={2} ta="center">
+      {visibleSummary}
+    </Text>
+  );
+}
+
 export function ServerPagePreview({
   pageId,
   fill = false,
@@ -61,13 +97,6 @@ export function ServerPagePreview({
   const guard = useService(GuardService);
   const canRead = useLiveData(
     useMemo(() => guard.can$("Doc_Read", pageId), [guard, pageId]),
-  );
-  const summaries = useService(DocSummaryService);
-  const summary = useLiveData(
-    useMemo(
-      () => LiveData.from(summaries.watchDocSummary(pageId, "cloud"), null),
-      [summaries, pageId],
-    ),
   );
   const element = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -257,15 +286,6 @@ export function ServerPagePreview({
     !allowed || !config?.preview
       ? "unavailable"
       : (current?.status ?? "loading");
-  const normalizedSummary = summary?.trim();
-  const normalizedTitle = docTitle?.trim();
-  const visibleSummary =
-    normalizedSummary &&
-    (!normalizedTitle ||
-      normalizedSummary.toLocaleLowerCase() !==
-        normalizedTitle.toLocaleLowerCase())
-      ? normalizedSummary
-      : null;
 
   const fallbackContent = (
     <Stack align="center" gap="xs" justify="center" miw={0} p="sm">
@@ -278,10 +298,8 @@ export function ServerPagePreview({
               ? t["com.myoxus.edgelessMode"]()
               : t["com.myoxus.common.preview-unavailable"]()}
       </Text>
-      {allowed && status !== "unavailable" && visibleSummary ? (
-        <Text lineClamp={2} ta="center">
-          {visibleSummary}
-        </Text>
+      {allowed && (status === "unsupported" || status === "failed") ? (
+        <ServerPagePreviewSummaryFallback docTitle={docTitle} pageId={pageId} />
       ) : null}
       {status === "failed" ? (
         <IconButton

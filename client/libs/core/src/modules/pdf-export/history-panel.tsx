@@ -28,11 +28,6 @@ import {
   PDF_EXPORT_COMPLETED_EVENT,
 } from "./events";
 import {
-  loadPdfExportDialogBootstrap,
-  openPdfExportDialog,
-  requireAssignedPdfTemplate,
-} from "./export-dialog";
-import {
   documentPdfExportHistoryQuery,
   type PdfExportDialogFormValue,
   type PdfExportHistoryEntry,
@@ -323,6 +318,11 @@ export function PdfExportHistoryPanel({
         jobId: entry.id,
         docId: normalizedDocId,
       });
+      const {
+        loadPdfExportDialogBootstrap,
+        openPdfExportDialog,
+        requireAssignedPdfTemplate,
+      } = await import("./export-dialog");
       const bootstrap = await loadPdfExportDialogBootstrap(
         graphqlService,
         workspaceId,
@@ -375,6 +375,11 @@ export function PdfExportHistoryPanel({
       console.info("pdf export history initial export dialog opened", {
         docId: normalizedDocId,
       });
+      const {
+        loadPdfExportDialogBootstrap,
+        openPdfExportDialog,
+        requireAssignedPdfTemplate,
+      } = await import("./export-dialog");
       const bootstrap = await loadPdfExportDialogBootstrap(
         graphqlService,
         workspaceId,

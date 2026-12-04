@@ -102,6 +102,16 @@ function TextPreview(p: PagePreviewProps) {
       [pageId, summaries, visibleListSnippet],
     ),
   );
+  const snippetSettled = useLiveData(
+    useMemo(
+      () =>
+        visibleListSnippet &&
+        typeof summaries.watchVisibleListSnippetSettled === "function"
+          ? summaries.watchVisibleListSnippetSettled(pageId)
+          : null,
+      [pageId, summaries, visibleListSnippet],
+    ),
+  );
   const needLocal =
     enableLocalTextFallback && summary === "" && primaryMode === "page";
   const [store, setStore] = useState<VirgultumStore | null>(null);
@@ -113,7 +123,11 @@ function TextPreview(p: PagePreviewProps) {
     return () => opened.release();
   }, [docsService, needLocal, pageId]);
   const localSnippet = useVirgultumPagePreview(store);
-  if (summary === null || summary === undefined) return p.fallback;
+  if (summary === null || summary === undefined) {
+    return visibleListSnippet && snippetSettled === true
+      ? p.emptyFallback
+      : p.fallback;
+  }
   if (primaryMode === "edgeless") return p.edgelessFallback ?? p.emptyFallback;
   return summary === "" ? localSnippet || p.emptyFallback : summary;
 }

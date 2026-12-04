@@ -196,12 +196,14 @@ export function DisclosureCardTrigger({
   children,
   className,
   expanded,
+  fullWidth = false,
   style,
   "data-myoxus-ui-role": uiRole = "disclosure-card-trigger",
   ...props
 }: PropsWithChildren<
   ButtonHTMLAttributes<HTMLButtonElement> & {
     expanded?: boolean;
+    fullWidth?: boolean;
     "data-myoxus-ui-role"?: string;
   }
 >) {
@@ -213,6 +215,7 @@ export function DisclosureCardTrigger({
       data-myoxus-ui-role={uiRole}
       style={style}
       type={props.type ?? "button"}
+      w={fullWidth ? "100%" : undefined}
     >
       <Group align="center" gap="xs" wrap="nowrap">
         {children}

@@ -6,6 +6,8 @@ export default defineConfig({
   root: fileURLToPath(new URL("../../..", import.meta.url)),
   test: {
     name: "bpmn-editor",
+    pool: "threads",
+    fsModuleCache: true,
     environment: "node",
     include: ["client/libs/bpmn-editor/src/editor/**/*.spec.ts"],
   },

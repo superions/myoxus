@@ -450,15 +450,13 @@ function selectSuites() {
     reasons.get(suite.id).push(reason);
   };
 
-  if (options.suites.length > 0) {
-    for (const suiteId of options.suites) {
-      const suite = suiteById.get(suiteId);
-      if (!suite) throw new Error(`Unknown suite: ${suiteId}`);
-      add(suite, {
-        type: "explicit",
-        reason: `selected by --suite ${suiteId}`,
-      });
-    }
+  for (const suiteId of options.suites) {
+    const suite = suiteById.get(suiteId);
+    if (!suite) throw new Error(`Unknown suite: ${suiteId}`);
+    add(suite, {
+      type: "explicit",
+      reason: `selected by --suite ${suiteId}`,
+    });
   }
 
   for (const tier of options.tiers) {

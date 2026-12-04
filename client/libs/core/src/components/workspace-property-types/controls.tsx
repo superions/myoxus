@@ -526,9 +526,17 @@ export function TagsGroupActions({ groupId }: { groupId: string }) {
   const svcs = useServices({ TagService, WorkbenchService });
   const cmds = useWorkspaceTagCommands();
   const colors = useWorkspaceTagColorOptions();
-  const canEdit = useGuard("Workspace_CreateDoc");
-  const canDel = useGuard("Workspace_Properties_Delete");
-  const tag = useLiveData(svcs.tagService.tagList.tagByTagId$(groupId));
+  const canEdit = useGuard("Workspace_CreateDoc", undefined, {
+    revalidate: "if-missing",
+  });
+  const canDel = useGuard("Workspace_Properties_Delete", undefined, {
+    revalidate: "if-missing",
+  });
+  const tag$ = useMemo(
+    () => svcs.tagService.tagList.tagByTagId$(groupId),
+    [groupId, svcs.tagService],
+  );
+  const tag = useLiveData(tag$);
   const ready =
     useLiveData(svcs.tagService.tagList.catalogState$).status === "ready";
   const data = {
@@ -566,7 +574,11 @@ export function PropertyGroupHeader(p: { type: PT } & GH) {
   const t = useI18n();
   const isTag = type === "tags";
   const tl = useServiceOptional(TagService)?.tagList;
-  const tag = useLiveData(isTag && tl ? tl.tagByTagId$(groupId) : null);
+  const tag$ = useMemo(
+    () => (isTag && tl ? tl.tagByTagId$(groupId) : null),
+    [groupId, isTag, tl],
+  );
+  const tag = useLiveData(tag$);
   const name = useLiveData(tag?.value$);
   const tagRole = useLiveData(tag?.color$) ?? "tag.grey";
   const arch = useLiveData(tag?.archived$);

@@ -85,15 +85,15 @@ async function mount() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("TZ", "Europe/Berlin");
   vi.useFakeTimers();
-  vi.setSystemTime(new Date("2026-11-06T15:00:00Z"));
+  // Local wall-clock time keeps the test independent of host TZ (V8 ignores
+  // mid-process TZ env mutations on Linux/glibc hosts).
+  vi.setSystemTime(new Date(2026, 10, 6, 2, 0, 0));
   state.timezone = "UTC";
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.unstubAllEnvs();
 });
 
 test.each(["UTC", "America/Los_Angeles"])(
@@ -112,7 +112,7 @@ test.each(["UTC", "America/Los_Angeles"])(
 );
 
 test("a mounted Today card advances its displayed date and journal target at local midnight", async () => {
-  vi.setSystemTime(new Date("2026-11-06T22:59:59Z"));
+  vi.setSystemTime(new Date(2026, 10, 6, 23, 59, 59));
   await mount();
   await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(screen.queryByText("06.11.2026")).toBeNull();

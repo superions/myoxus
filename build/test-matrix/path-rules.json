@@ -1027,6 +1027,61 @@
     "reason": "Database Core specs have a measured owner-domain Vitest scope; use it instead of the full Core Vitest package gate for these spec-only changes."
   },
   {
+    "id": "core-desktop-pages-unit-tests",
+    "paths": [
+      "client/libs/core/src/desktop/pages/**/*.spec.ts",
+      "client/libs/core/src/desktop/pages/**/*.spec.tsx",
+      "client/libs/core/src/desktop/pages/**/*.test.ts",
+      "client/libs/core/src/desktop/pages/**/*.test.tsx"
+    ],
+    "select_suites": ["core.desktop-pages.vitest"],
+    "reason": "Desktop Pages Core specs have a focused owner-domain Vitest scope instead of triggering the full 409-file Core Vitest package gate."
+  },
+  {
+    "id": "core-desktop-dialogs-unit-tests",
+    "paths": [
+      "client/libs/core/src/desktop/dialogs/**/*.spec.ts",
+      "client/libs/core/src/desktop/dialogs/**/*.spec.tsx",
+      "client/libs/core/src/desktop/dialogs/**/*.test.ts",
+      "client/libs/core/src/desktop/dialogs/**/*.test.tsx"
+    ],
+    "exclude_paths": [
+      "client/libs/core/src/desktop/dialogs/import/import-diagnostics.spec.tsx",
+      "client/libs/core/src/desktop/dialogs/import-workspace/import-workspace.spec.tsx"
+    ],
+    "select_suites": ["core.desktop-dialogs.vitest"],
+    "reason": "Desktop Dialogs Core specs have a focused owner-domain Vitest scope instead of triggering the full 409-file Core Vitest package gate."
+  },
+  {
+    "id": "core-editor-unit-tests",
+    "paths": [
+      "client/libs/core/src/editor/**/*.spec.ts",
+      "client/libs/core/src/editor/**/*.spec.tsx",
+      "client/libs/core/src/editor/**/*.test.ts",
+      "client/libs/core/src/editor/**/*.test.tsx"
+    ],
+    "exclude_paths": [
+      "client/libs/core/src/editor/view-extensions/editor-view/annotation.spec.tsx",
+      "client/libs/core/src/editor/view-extensions/editor-view/doc-embed.spec.ts",
+      "client/libs/core/src/editor/view-extensions/editor-view/notification-service-facade-contract.spec.ts",
+      "client/libs/core/src/editor/view-extensions/editor-view/bpmn-block-presentation.spec.tsx",
+      "client/libs/core/src/editor/utils/annotation-interchange.spec.ts"
+    ],
+    "select_suites": ["core.editor.vitest"],
+    "reason": "Core Editor specs have a focused owner-domain Vitest scope instead of triggering the full 409-file Core Vitest package gate."
+  },
+  {
+    "id": "core-template-doc-unit-tests",
+    "paths": [
+      "client/libs/core/src/modules/template-doc/**/*.spec.ts",
+      "client/libs/core/src/modules/template-doc/**/*.spec.tsx",
+      "client/libs/core/src/modules/template-doc/**/*.test.ts",
+      "client/libs/core/src/modules/template-doc/**/*.test.tsx"
+    ],
+    "select_suites": ["core.template-doc.vitest"],
+    "reason": "Template Doc Core specs have a focused owner-domain Vitest scope instead of triggering the full 409-file Core Vitest package gate."
+  },
+  {
     "id": "core-i18n-quality-unit-test",
     "paths": ["client/libs/core/src/__tests__/i18n-quality.spec.ts"],
     "select_suites": ["core.i18n-quality.vitest"],
@@ -1047,8 +1102,10 @@
       "client/libs/core/src/editor/view-extensions/editor-view/doc-embed.spec.ts",
       "client/libs/core/src/modules/workbench/view/__tests__/browser-adapter.spec.ts",
       "client/libs/core/src/editor/view-extensions/editor-view/notification-service-facade-contract.spec.ts",
+      "client/libs/core/src/editor/view-extensions/editor-view/bpmn-block-presentation.spec.tsx",
       "client/libs/core/src/editor/utils/annotation-interchange.spec.ts",
       "client/libs/core/src/desktop/dialogs/import/import-diagnostics.spec.tsx",
+      "client/libs/core/src/desktop/dialogs/import-workspace/import-workspace.spec.tsx",
       "client/libs/core/src/modules/database/*.spec.ts",
       "client/libs/core/src/modules/database/*.spec.tsx",
       "client/libs/core/src/modules/database/*.test.ts",
@@ -1056,7 +1113,23 @@
       "client/libs/core/src/modules/database/**/*.spec.ts",
       "client/libs/core/src/modules/database/**/*.spec.tsx",
       "client/libs/core/src/modules/database/**/*.test.ts",
-      "client/libs/core/src/modules/database/**/*.test.tsx"
+      "client/libs/core/src/modules/database/**/*.test.tsx",
+      "client/libs/core/src/desktop/pages/**/*.spec.ts",
+      "client/libs/core/src/desktop/pages/**/*.spec.tsx",
+      "client/libs/core/src/desktop/pages/**/*.test.ts",
+      "client/libs/core/src/desktop/pages/**/*.test.tsx",
+      "client/libs/core/src/desktop/dialogs/**/*.spec.ts",
+      "client/libs/core/src/desktop/dialogs/**/*.spec.tsx",
+      "client/libs/core/src/desktop/dialogs/**/*.test.ts",
+      "client/libs/core/src/desktop/dialogs/**/*.test.tsx",
+      "client/libs/core/src/editor/**/*.spec.ts",
+      "client/libs/core/src/editor/**/*.spec.tsx",
+      "client/libs/core/src/editor/**/*.test.ts",
+      "client/libs/core/src/editor/**/*.test.tsx",
+      "client/libs/core/src/modules/template-doc/**/*.spec.ts",
+      "client/libs/core/src/modules/template-doc/**/*.spec.tsx",
+      "client/libs/core/src/modules/template-doc/**/*.test.ts",
+      "client/libs/core/src/modules/template-doc/**/*.test.tsx"
     ],
     "select_suites": ["core.vitest"],
     "reason": "Core spec changes need Core-owned Vitest without falling back to the root frontend-unit suite."
@@ -1371,6 +1444,16 @@
     "reason": "The cohesive Core preserves its complete Store, runtime and shared browser test owners as well as its package build."
   },
   {
+    "id": "virgultum-integration-browser",
+    "paths": ["virgultum/integration-test/**"],
+    "exclude_paths": [
+      "virgultum/integration-test/src/__tests__/bpmn-sanitize.spec.ts",
+      "virgultum/integration-test/src/__tests__/main/bpmn-block.spec.ts"
+    ],
+    "select_suites": ["virgultum.integration.browser"],
+    "reason": "Virgultum browser integration harness and spec changes run their dedicated single-process isolated browser owner instead of unrelated unit suites."
+  },
+  {
     "id": "virgultum",
     "paths": [
       "virgultum/**",
@@ -1379,7 +1462,8 @@
     ],
     "exclude_paths": [
       "virgultum/provenance/**",
-      "virgultum/editor/blocks/mermaid/**"
+      "virgultum/editor/blocks/mermaid/**",
+      "virgultum/integration-test/**"
     ],
     "select_suites": [
       "virgultum.package-builds",
@@ -1467,21 +1551,22 @@
     "reason": "Selfhost logging changes need the focused operational contract that rejects forced TRACE and unbounded Docker logs."
   },
   {
-    "id": "frontend-vite-vitest4-toolchain",
+    "id": "frontend-vite-toolchain",
     "paths": [
       "package.json",
       "yarn.lock",
       "vitest.config.mts",
       "**/vite.config.*",
       "**/vitest.config.*",
+      "**/vitest.*.config.*",
       "build/scripts/ci/verify-vite*.mjs",
       "build/scripts/ci/verify-vite*.sh",
-      "build/scripts/ci/fixtures/vitest4-coverage/**",
       "build/scripts/test/run-vitest-diagnostic.mjs",
-      "build/scripts/test/vite-decorator-transform.mts"
+      "build/scripts/test/vite-decorator-transform.mts",
+      "virgultum/integration-test/package.json"
     ],
-    "select_suites": ["frontend.toolchain.vite-vitest4"],
-    "reason": "Vite, Vitest, browser-provider and shared transform changes must pass the consuming build, coverage and two-browser toolchain contract."
+    "select_suites": ["frontend.toolchain.vite"],
+    "reason": "Vite, Vitest and shared transform changes must pass the focused config, build, font-route and Chromium WASM toolchain contract."
   },
   {
     "id": "ci-workflows",

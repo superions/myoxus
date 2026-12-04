@@ -36,7 +36,7 @@
     "!dist/__tests__"
   ],
   "devDependencies": {
-    "vite": "8.4.0",
+    "vite": "8.4.1",
     "vite-plugin-wasm": "3.6.0",
     "vitest": "5.1.2"
   },

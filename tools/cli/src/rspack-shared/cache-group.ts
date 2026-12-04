@@ -1,3 +1,101 @@
+function getModuleResourcePath(module: any): string | null {
+  const modulePath =
+    module?.nameForCondition?.() || module?.context || module?.resource;
+  return typeof modulePath === "string" ? modulePath : null;
+}
+
+/**
+ * Extract the innermost npm package or scope name following `node_modules/`.
+ * Scoped packages (`@scope/pkg`) return `@scope` unless matched by a finer
+ * boundary (such as `@shikijs/langs` or `@mantine/charts`).
+ */
+function getTopLevelNpmPackageOrScope(modulePath: string): string | null {
+  let match: RegExpExecArray | null = null;
+  const pattern = /[\\/]node_modules[\\/]([^\\/]+)/g;
+  let next: RegExpExecArray | null;
+  while ((next = pattern.exec(modulePath)) !== null) {
+    match = next;
+  }
+  return match?.[1] ?? null;
+}
+
+/**
+ * Heavy or dynamically-selected optional runtimes that must stay in isolated
+ * async chunks. Splitting *every* tiny `node_modules` dependency into its own
+ * `npm-async-<pkg>` chunk explodes cold-load route entry into >150 tiny HTTP
+ * requests (e.g. remark/rehype/micromark/unist helpers); all non-listed small
+ * async packages stay bundled with their owning lazy chunk or share via
+ * Rspack's `minSize` threshold.
+ */
+const ISOLATED_ASYNC_VENDOR_PACKAGES = new Set([
+  "@mantine",
+  "@myriaddreamin",
+  "@shikijs",
+  "@xyflow",
+  "bpmn-js",
+  "cytoscape",
+  "diagram-js",
+  "docx",
+  "elkjs",
+  "katex",
+  "mermaid",
+  "pdfjs-dist",
+  "recharts",
+  "three",
+]);
+
+function getIsolatedAsyncVendorChunkName(modulePath: string): string | null {
+  // Shiki's language/theme registries already use per-entry dynamic imports.
+  // Grouping the entire scope reunites them and loads every grammar/theme
+  // when the first code block requests just one. Keep those boundaries.
+  const shikiEntry = modulePath.match(
+    /[\\/]node_modules[\\/]@shikijs[\\/](langs|themes)[\\/]dist[\\/]([^\\/]+)\.mjs$/,
+  );
+  if (shikiEntry && shikiEntry[2] !== "index") {
+    return `npm-async-@shikijs-${shikiEntry[1]}-${shikiEntry[2]}`;
+  }
+
+  // Shiki's embedded Oniguruma WASM (~620 KB) is dynamically imported on first
+  // code-block or inline-LaTeX highlight. Keep it out of `npm-async-@shikijs`
+  // so routes importing `@shikijs/core` (such as `/home` or `/:pageId`) do not
+  // eagerly download and parse the WASM payload before any code block renders.
+  if (
+    /[\\/]node_modules[\\/]@shikijs[\\/]engine-oniguruma[\\/]dist[\\/]wasm-inlined\.mjs$/.test(
+      modulePath,
+    )
+  ) {
+    return "npm-async-@shikijs-oniguruma-wasm";
+  }
+
+  // `new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url)` creates a
+  // tiny static asset-URL module under `node_modules/pdfjs-dist/build/`. Never
+  // merge it into `npm-async-pdfjs-dist`, otherwise any module that computes
+  // the worker URL alongside a dynamic `import("pdfjs-dist")` pulls the entire
+  // ~442 KB `pdfjs-dist` runtime into its static chunk graph.
+  if (
+    /[\\/]node_modules[\\/]pdfjs-dist[\\/]build[\\/]pdf\.worker(?:\.min)?\.mjs$/.test(
+      modulePath,
+    )
+  ) {
+    return null;
+  }
+
+  // Ordinary async Mantine controls must not reunite the optional chart
+  // runtime with their first-use requests through the scope chunk.
+  const optionalMantine = modulePath.match(
+    /[\\/]node_modules[\\/]@mantine[\\/](charts)[\\/]/,
+  );
+  if (optionalMantine) {
+    return `npm-async-@mantine-${optionalMantine[1]}`;
+  }
+
+  const pkg = getTopLevelNpmPackageOrScope(modulePath);
+  if (!pkg || !ISOLATED_ASYNC_VENDOR_PACKAGES.has(pkg)) {
+    return null;
+  }
+  return `npm-async-${pkg}`;
+}
+
 function testPackageName(regexp: RegExp): (module: any) => boolean {
   return (module: any) =>
     module.nameForCondition && regexp.test(module.nameForCondition());
@@ -23,43 +121,25 @@ export const productionCacheGroups = {
     enforce: true,
   },
   asyncVendor: {
-    test: /[\\/]node_modules[\\/]/,
+    test: (module: any) => {
+      const modulePath = getModuleResourcePath(module);
+      return (
+        modulePath !== null &&
+        getIsolatedAsyncVendorChunkName(modulePath) !== null
+      );
+    },
     name(module: any) {
-      const modulePath =
-        module?.nameForCondition?.() || module?.context || module?.resource;
-
-      if (!modulePath || typeof modulePath !== "string") {
-        return "app-async";
-      }
-
-      // monorepo linked in node_modules, so it's not a npm package
-      if (!modulePath.includes("node_modules")) {
-        return `app-async`;
-      }
-      // Shiki's language/theme registries already use per-entry dynamic imports.
-      // Grouping the entire scope reunites them and loads every grammar/theme
-      // when the first code block requests just one. Keep those boundaries.
-      const shikiEntry = modulePath.match(
-        /[\\/]node_modules[\\/]@shikijs[\\/](langs|themes)[\\/]dist[\\/]([^\\/]+)\.mjs$/,
+      const modulePath = getModuleResourcePath(module);
+      return (
+        (modulePath && getIsolatedAsyncVendorChunkName(modulePath)) ||
+        "app-async"
       );
-      if (shikiEntry && shikiEntry[2] !== "index") {
-        return `npm-async-@shikijs-${shikiEntry[1]}-${shikiEntry[2]}`;
-      }
-
-      // Ordinary async Mantine controls must not reunite the optional chart
-      // runtime with their first-use requests through the scope chunk.
-      const optionalMantine = modulePath.match(
-        /[\\/]node_modules[\\/]@mantine[\\/](charts)[\\/]/,
-      );
-      if (optionalMantine) return `npm-async-@mantine-${optionalMantine[1]}`;
-
-      const name = modulePath.match(
-        /[\\/]node_modules[\\/](.*?)([\\/]|$)/,
-      )?.[1];
-      return `npm-async-${name}`;
     },
     priority: Number.MAX_SAFE_INTEGER,
     chunks: "async" as const,
+    // Enforce so small individual lazy boundaries (e.g. a 4 KB Shiki grammar
+    // or theme) stay isolated even with a 30 KB global `splitChunks.minSize`.
+    enforce: true,
   },
   react: {
     name: `npm-react`,

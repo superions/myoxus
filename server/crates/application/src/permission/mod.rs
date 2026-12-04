@@ -228,6 +228,23 @@ impl PermissionService {
     }
 
     let access = self.resolve_workspace_access(user_id, workspace_id).await?;
+    self.effective_doc_roles_with_access(user_id, access, doc_ids).await
+  }
+
+  /// Resolve effective roles for `doc_ids` reusing an already resolved
+  /// `WorkspaceAccess` snapshot so callers do not query
+  /// `workspace_effective_roles` twice in one request.
+  #[instrument(skip_all)]
+  pub async fn effective_doc_roles_with_access(
+    &self,
+    user_id: Uuid,
+    access: WorkspaceAccess,
+    doc_ids: &[Uuid],
+  ) -> AuthResult<HashMap<Uuid, DocRole>> {
+    if doc_ids.is_empty() {
+      return Ok(HashMap::new());
+    }
+
     let explicit_roles = self.store.get_doc_roles_bulk(user_id, doc_ids).await?;
     Ok(
       doc_ids

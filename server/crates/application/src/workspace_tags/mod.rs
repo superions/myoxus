@@ -740,17 +740,14 @@ impl WorkspaceTagService {
     workspace_id: WorkspaceId,
     keys: &[DocumentKey],
   ) -> WorkspaceTagResult<Vec<WorkspaceTagDocumentAssignment>> {
-    let mut assignments = Vec::with_capacity(keys.len());
-    for batch in keys.chunks(WORKSPACE_TAG_DOCUMENT_BATCH_LIMIT) {
-      assignments.extend(
-        self
-          .repo
-          .list_document_assignments(workspace_id, batch)
-          .await
-          .map_err(WorkspaceTagServiceError::from_repository)?,
-      );
+    if keys.is_empty() {
+      return Ok(Vec::new());
     }
-    Ok(assignments)
+    self
+      .repo
+      .list_document_assignments_unbounded(workspace_id, keys)
+      .await
+      .map_err(WorkspaceTagServiceError::from_repository)
   }
 
   /// The continuation advances over candidates, including denied documents, so

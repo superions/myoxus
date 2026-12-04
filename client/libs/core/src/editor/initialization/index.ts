@@ -64,8 +64,15 @@ export function initDocFromProps(
     };
     // Store.transact catches callback failures. Propagate builder failures to
     // provisioning instead of acknowledging a partially initialized document.
-    if (props?.atomic) doc.spaceDoc.transact(initialize, doc.spaceDoc.clientID);
-    else initialize();
+    // Standard blank-document creation has no `onStoreLoad` observer callback,
+    // so emit all four initial blocks in one Yjs transaction to prevent
+    // `watchInitialLeafUpdate` from pushing a partial leaf before surface/note/
+    // paragraph blocks exist.
+    if (props?.atomic || !props?.onStoreLoad) {
+      doc.spaceDoc.transact(initialize, doc.spaceDoc.clientID);
+    } else {
+      initialize();
+    }
     doc.history.undoManager.clear();
   });
 }

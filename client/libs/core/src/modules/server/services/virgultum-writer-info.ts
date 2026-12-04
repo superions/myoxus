@@ -1,5 +1,5 @@
 import { OnEvent, Service } from "@myoxus/infra";
-import { WriterInfoServiceExtension } from "@virgultum/editor/shared/services";
+import { WriterInfoServiceExtension } from "@virgultum/core/services";
 
 import type { Workspace } from "../../workspace";
 import { WorkspaceInitialized } from "../../workspace/events";

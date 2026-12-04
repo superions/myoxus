@@ -184,7 +184,7 @@ export const tableBlockHtmlAdapterMatcher: BlockHtmlAdapterMatcher = {
             ...(normalizedAppearance === "plain" ||
             normalizedAppearance === "ruled"
               ? {}
-              : { border: true }),
+              : { border: "1" }),
             style: `border-collapse: collapse;border-spacing: 0;${widths ? "table-layout:fixed;width:100%;" : ""}${
               normalizedAppearance === "plain"
                 ? "border:0;"

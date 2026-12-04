@@ -61,6 +61,29 @@ fn is_serialization_failure(error: &sqlx::Error) -> bool {
   error.as_database_error().and_then(|error| error.code()).as_deref() == Some("40001")
 }
 
+/// Parsed Yjs title/trash snapshot captured before acquiring advisory locks so
+/// post-lock revalidation can compare against fresh SQL rows without reloading
+/// or re-merging Yjs when the target document's revision did not advance.
+pub(super) enum TitleLockYjsSummary {
+  Leaf {
+    current_title: Option<String>,
+    projected_title: String,
+  },
+  Root {
+    pages: Vec<yjs::TrashEntry>,
+  },
+}
+
+/// Candidate lock set together with the observed revision and parsed Yjs state
+/// from the same read, used by `push_update` and `push_revision_checked_update`
+/// to avoid redundant post-lock reloads and root projections.
+pub(super) struct TitleLockCandidateResolution {
+  pub(super) candidates: BTreeSet<Uuid>,
+  pub(super) revision: (Option<i64>, Option<i64>),
+  pub(super) projected_root: Option<Vec<u8>>,
+  pub(super) yjs_summary: Option<TitleLockYjsSummary>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum MutationWriteError {
   #[error("document write serialization conflict")]
@@ -1208,7 +1231,12 @@ impl SqlxDocStore {
     doc_id: Uuid,
     delta: Vec<u8>,
   ) -> Result<PageLifecycleDelta, MutationWriteError> {
-    crate::document_metadata::reject_guide_content_write(tx, doc_id).await?;
+    // Workspace root documents never carry a `document_template_state` guide
+    // marker; skipping the check avoids 2–6 redundant SQL round-trips during
+    // page registration and title projection under the root advisory lock.
+    if doc_id != workspace_id {
+      crate::document_metadata::reject_guide_content_write(tx, doc_id).await?;
+    }
     if delta.is_empty() {
       return Err(AuthError::Storage("page lifecycle produced an empty Yjs delta".to_string()).into());
     }
@@ -1493,39 +1521,85 @@ impl SqlxDocStore {
     Ok(Self::extract_leaf_title(&state).unwrap_or(None))
   }
 
+  async fn current_doc_revision_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+  ) -> AuthResult<(Option<i64>, Option<i64>)> {
+    let row = sqlx::query(
+      "SELECT
+         (SELECT last_sequence FROM doc_snapshots WHERE workspace_id = $1 AND doc_id = $2) AS snap_seq,
+         (SELECT sequence FROM doc_updates WHERE workspace_id = $1 AND doc_id = $2 ORDER BY sequence DESC LIMIT 1) AS max_seq",
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok((row.get("snap_seq"), row.get("max_seq")))
+  }
+
+  /// Resolve title-projection lock candidates for callers that do not reuse the
+  /// intermediate revision or projected root bytes.
   async fn title_projection_lock_candidates_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     workspace_id: Uuid,
     doc_id: Uuid,
     payload: &[u8],
   ) -> AuthResult<BTreeSet<Uuid>> {
+    Ok(
+      Self::title_projection_lock_candidates_with_state_in_tx(tx, workspace_id, doc_id, payload)
+        .await?
+        .candidates,
+    )
+  }
+
+  /// Resolve title-projection lock candidates alongside the observed document
+  /// revision and parsed Yjs state so the post-lock re-verification can check
+  /// fresh SQL rows without reloading or re-merging Yjs when the document's
+  /// own revision did not advance while waiting for advisory locks.
+  async fn title_projection_lock_candidates_with_state_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    payload: &[u8],
+  ) -> AuthResult<TitleLockCandidateResolution> {
+    let revision = Self::current_doc_revision_in_tx(tx, workspace_id, doc_id).await?;
     let current = Self::load_full_doc_in_tx(tx, workspace_id, doc_id).await?;
-    let mut candidates = BTreeSet::new();
     if doc_id != workspace_id {
       let current_title = Self::extract_leaf_title(&current).unwrap_or(None);
       let projected = if current.is_empty() {
         payload.to_vec()
       } else {
         let Ok(projected) = yjs::merge_updates(vec![current, payload.to_vec()]) else {
-          return Ok(candidates);
+          return Ok(TitleLockCandidateResolution {
+            candidates: BTreeSet::new(),
+            revision,
+            projected_root: None,
+            yjs_summary: None,
+          });
         };
         projected
       };
       let Some(title) = Self::extract_leaf_title(&projected).unwrap_or(None) else {
-        return Ok(candidates);
+        return Ok(TitleLockCandidateResolution {
+          candidates: BTreeSet::new(),
+          revision,
+          projected_root: None,
+          yjs_summary: None,
+        });
       };
-      let sql_title = sqlx::query_scalar::<_, String>(
-        "SELECT title FROM docs WHERE workspace_id = $1 AND id = $2 AND NOT is_workspace_root",
-      )
-      .bind(workspace_id)
-      .bind(doc_id)
-      .fetch_optional(&mut **tx)
-      .await
-      .map_err(Self::map_db_err)?;
-      if current_title.as_deref() != Some(title.as_str()) || sql_title.as_deref() != Some(title.as_str()) {
-        candidates.insert(workspace_id);
-      }
-      return Ok(candidates);
+      let summary = TitleLockYjsSummary::Leaf {
+        current_title,
+        projected_title: title,
+      };
+      let candidates = Self::title_lock_candidates_from_sql_in_tx(tx, workspace_id, doc_id, &summary).await?;
+      return Ok(TitleLockCandidateResolution {
+        candidates,
+        revision,
+        projected_root: None,
+        yjs_summary: Some(summary),
+      });
     }
 
     let projected = if current.is_empty() {
@@ -1536,27 +1610,79 @@ impl SqlxDocStore {
     };
     let pages = yjs::extract_page_trash_state(&projected)
       .map_err(|_| AuthError::Storage("workspace root page metadata is invalid".to_string()))?;
-    let external_ids = pages.iter().map(|page| page.id.as_str()).collect::<Vec<_>>();
-    if external_ids.is_empty() {
-      return Ok(candidates);
-    }
-    let rows = sqlx::query(
-      "SELECT id, external_id, title, deleted_at IS NOT NULL AS is_trashed FROM docs
-       WHERE workspace_id = $1 AND NOT is_workspace_root AND external_id = ANY($2)",
-    )
-    .bind(workspace_id)
-    .bind(&external_ids)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(Self::map_db_err)?;
-    for row in rows {
-      let external_id: String = row.get("external_id");
-      let matching = pages.iter().filter(|page| page.id == external_id).collect::<Vec<_>>();
-      if matching.len() == 1
-        && (matching[0].title.as_deref() != Some(row.get::<String, _>("title").as_str())
-          || matching[0].is_trashed != row.get::<bool, _>("is_trashed"))
-      {
-        candidates.insert(row.get("id"));
+    let summary = TitleLockYjsSummary::Root { pages };
+    let candidates = Self::title_lock_candidates_from_sql_in_tx(tx, workspace_id, doc_id, &summary).await?;
+    Ok(TitleLockCandidateResolution {
+      candidates,
+      revision,
+      projected_root: Some(projected),
+      yjs_summary: Some(summary),
+    })
+  }
+
+  /// Compare already-parsed Yjs title/trash metadata against fresh SQL rows.
+  /// Used both during initial candidate discovery and for fast post-lock
+  /// revalidation when the target document's Yjs revision did not advance.
+  async fn title_lock_candidates_from_sql_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    summary: &TitleLockYjsSummary,
+  ) -> AuthResult<BTreeSet<Uuid>> {
+    let mut candidates = BTreeSet::new();
+    match summary {
+      TitleLockYjsSummary::Leaf {
+        current_title,
+        projected_title,
+      } => {
+        let sql_title = sqlx::query_scalar::<_, String>(
+          "SELECT title FROM docs WHERE workspace_id = $1 AND id = $2 AND NOT is_workspace_root",
+        )
+        .bind(workspace_id)
+        .bind(doc_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(Self::map_db_err)?;
+        if current_title.as_deref() != Some(projected_title.as_str())
+          || sql_title.as_deref() != Some(projected_title.as_str())
+        {
+          candidates.insert(workspace_id);
+        }
+      }
+      TitleLockYjsSummary::Root { pages } => {
+        let external_ids = pages.iter().map(|page| page.id.as_str()).collect::<Vec<_>>();
+        if external_ids.is_empty() {
+          return Ok(candidates);
+        }
+        let rows = sqlx::query(
+          "SELECT id, external_id, title, deleted_at IS NOT NULL AS is_trashed FROM docs
+           WHERE workspace_id = $1 AND NOT is_workspace_root AND external_id = ANY($2)",
+        )
+        .bind(workspace_id)
+        .bind(&external_ids)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(Self::map_db_err)?;
+        // Index root page entries by external_id once (O(N)) instead of scanning
+        // `pages` for every row (O(N^2)) on every workspace root push.
+        let mut page_by_id: std::collections::HashMap<&str, (Option<&str>, bool, usize)> =
+          std::collections::HashMap::with_capacity(pages.len());
+        for page in pages {
+          page_by_id
+            .entry(page.id.as_str())
+            .and_modify(|entry| entry.2 += 1)
+            .or_insert((page.title.as_deref(), page.is_trashed, 1));
+        }
+        for row in rows {
+          let external_id: String = row.get("external_id");
+          if let Some(&(root_title, root_is_trashed, count)) = page_by_id.get(external_id.as_str())
+            && count == 1
+            && (root_title != Some(row.get::<String, _>("title").as_str())
+              || root_is_trashed != row.get::<bool, _>("is_trashed"))
+          {
+            candidates.insert(row.get("id"));
+          }
+        }
       }
     }
     Ok(candidates)
@@ -1617,40 +1743,69 @@ impl SqlxDocStore {
     workspace_id: Uuid,
     locked_leaf_ids: &BTreeSet<Uuid>,
     committed_at: chrono::DateTime<chrono::Utc>,
+    preloaded_root_state: Option<Vec<u8>>,
   ) -> AuthResult<Vec<PageLifecycleDelta>> {
-    let mut root_state = Self::load_full_doc_in_tx(tx, workspace_id, workspace_id).await?;
+    let mut root_state = match preloaded_root_state {
+      Some(state) => state,
+      None => Self::load_full_doc_in_tx(tx, workspace_id, workspace_id).await?,
+    };
     let entries = yjs::extract_page_trash_state(&root_state)
       .map_err(|error| AuthError::Storage(format!("root page metadata is invalid: {error}")))?;
-    for entry in &entries {
-      let target = sqlx::query_as::<_, (Uuid, bool)>(
-        "SELECT id, deleted_at IS NOT NULL
+    // Diff trash state in one bulk read and lock/update only rows whose trash
+    // status actually changed. A naive per-entry FOR UPDATE + UPDATE loop runs
+    // 2N sequential queries and locks every document in the workspace on every
+    // root update (including ordinary document creation).
+    if !entries.is_empty() {
+      let external_ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+      let current_rows = sqlx::query_as::<_, (String, bool)>(
+        "SELECT external_id, deleted_at IS NOT NULL
          FROM docs
-         WHERE workspace_id = $1 AND external_id = $2 AND NOT is_workspace_root
-         FOR UPDATE",
+         WHERE workspace_id = $1 AND NOT is_workspace_root AND external_id = ANY($2)",
       )
       .bind(workspace_id)
-      .bind(&entry.id)
-      .fetch_optional(&mut **tx)
+      .bind(&external_ids)
+      .fetch_all(&mut **tx)
       .await
       .map_err(Self::map_db_err)?;
-      if let Some((doc_id, was_trashed)) = target
-        && entry.is_trashed
-        && !was_trashed
-      {
-        crate::template_registry::reject_managed_source_write(tx, workspace_id, doc_id).await?;
+      let current_trashed: std::collections::HashMap<String, bool> = current_rows.into_iter().collect();
+
+      for entry in &entries {
+        if current_trashed.get(&entry.id).copied() == Some(entry.is_trashed) {
+          continue;
+        }
+        let target = sqlx::query_as::<_, (Uuid, bool)>(
+          "SELECT id, deleted_at IS NOT NULL
+           FROM docs
+           WHERE workspace_id = $1 AND external_id = $2 AND NOT is_workspace_root
+           FOR UPDATE",
+        )
+        .bind(workspace_id)
+        .bind(&entry.id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(Self::map_db_err)?;
+        let Some((doc_id, was_trashed)) = target else {
+          continue;
+        };
+        if was_trashed == entry.is_trashed {
+          continue;
+        }
+        if entry.is_trashed && !was_trashed {
+          crate::template_registry::reject_managed_source_write(tx, workspace_id, doc_id).await?;
+        }
+        sqlx::query(
+          "UPDATE docs SET deleted_at = CASE WHEN $3 THEN COALESCE(deleted_at, $4) ELSE NULL END
+           WHERE workspace_id = $1 AND id = $2 AND NOT is_workspace_root
+             AND ((deleted_at IS NULL) = $3)",
+        )
+        .bind(workspace_id)
+        .bind(doc_id)
+        .bind(entry.is_trashed)
+        .bind(committed_at)
+        .execute(&mut **tx)
+        .await
+        .map_err(Self::map_db_err)?;
       }
-      sqlx::query(
-        "UPDATE docs SET deleted_at = CASE WHEN $3 THEN COALESCE(deleted_at, $4) ELSE NULL END
-         WHERE workspace_id = $1 AND external_id = $2 AND NOT is_workspace_root
-           AND ((deleted_at IS NULL) = $3)",
-      )
-      .bind(workspace_id)
-      .bind(&entry.id)
-      .bind(entry.is_trashed)
-      .bind(committed_at)
-      .execute(&mut **tx)
-      .await
-      .map_err(Self::map_db_err)?;
     }
 
     let mut deltas = Vec::new();
@@ -1690,7 +1845,9 @@ impl SqlxDocStore {
       .map_err(AuthError::Storage)?;
       if mutation.matched_entries == 1 && !mutation.update.is_empty() {
         let delta = Self::append_lifecycle_delta(tx, workspace_id, workspace_id, mutation.update).await?;
-        root_state = Self::load_full_doc_in_tx(tx, workspace_id, workspace_id).await?;
+        // Advance `root_state` in memory rather than reloading and re-merging
+        // the full workspace root snapshot + tail from PostgreSQL.
+        root_state = yjs::merge_updates(vec![root_state, delta.delta.clone()]).map_err(AuthError::Storage)?;
         deltas.push(delta);
       }
     }

@@ -49,21 +49,16 @@ export interface PageHeaderProps {
   workspace: Workspace;
 }
 
-const TemplateMark = memo(function TemplateMark({
+const TemplateBadge = memo(function TemplateBadge({
+  docId,
   className,
   ...props
-}: HTMLAttributes<HTMLDivElement>) {
+}: HTMLAttributes<HTMLDivElement> & { docId: string }) {
   const t = useI18n();
-  const doc = useService(DocService).doc;
-  const templateDocService = useService(TemplateDocService);
   const metadata = useService(DocumentMetadataCacheService);
-  const isTemplate = useLiveData(templateDocService.list.isTemplate$(doc.id));
   const rows = useLiveData(metadata.watchIndexRows());
 
-  if (
-    !isTemplate ||
-    rows.find((row) => row.externalId === doc.id)?.templateState === "guide"
-  ) {
+  if (rows.find((row) => row.externalId === docId)?.templateState === "guide") {
     return null;
   }
 
@@ -77,6 +72,22 @@ const TemplateMark = memo(function TemplateMark({
       {t["Template"]()}
     </Badge>
   );
+});
+
+const TemplateMark = memo(function TemplateMark(
+  props: HTMLAttributes<HTMLDivElement>,
+) {
+  const doc = useService(DocService).doc;
+  const templateDocService = useService(TemplateDocService);
+  const isTemplate = useLiveData(templateDocService.list.isTemplate$(doc.id));
+
+  // Avoid subscribing ordinary non-template document headers to the full
+  // workspace metadata index stream.
+  if (!isTemplate) {
+    return null;
+  }
+
+  return <TemplateBadge docId={doc.id} {...props} />;
 });
 
 export function JournalPageHeader({ page }: PageHeaderProps) {

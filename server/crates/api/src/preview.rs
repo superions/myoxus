@@ -221,6 +221,33 @@ impl PreviewRuntime {
     Ok((global, actor))
   }
 
+  /// Acquire per-actor and global render permits for cold excerpt misses with a
+  /// bounded wait so one user's 64-doc batch queues cleanly at
+  /// `max_active_renders_per_actor` without starving the shared Yjs
+  /// `decoder_semaphore` used by live document sync.
+  async fn acquire_excerpt_render_permits(
+    &self,
+    actor_id: Uuid,
+    wait_timeout: Duration,
+  ) -> Result<(tokio::sync::OwnedSemaphorePermit, tokio::sync::OwnedSemaphorePermit), PreviewOperationError> {
+    let actor_semaphore = self
+      .actor_render_admission
+      .get_with(actor_id, async {
+        Arc::new(Semaphore::new(self.max_active_renders_per_actor))
+      })
+      .await;
+    let deadline = tokio::time::Instant::now() + wait_timeout;
+    let actor = tokio::time::timeout_at(deadline, actor_semaphore.acquire_owned())
+      .await
+      .map_err(|_| PreviewOperationError::Busy)?
+      .map_err(|_| PreviewOperationError::Busy)?;
+    let global = tokio::time::timeout_at(deadline, self.global_render_admission.clone().acquire_owned())
+      .await
+      .map_err(|_| PreviewOperationError::Busy)?
+      .map_err(|_| PreviewOperationError::Busy)?;
+    Ok((global, actor))
+  }
+
   async fn prepared_context(
     &self,
     state: &ApiState,
@@ -648,6 +675,28 @@ impl PreviewRuntime {
     config: &PreviewConfig,
     policy_revision: &str,
   ) -> Result<Arc<CachedExcerpt>, PreviewOperationError> {
+    let wait_timeout = Duration::from_millis(config.request_timeout_ms.max(1_000));
+    let render_timeout = Duration::from_millis(config.render_timeout_ms.max(1_000));
+    let _render_permits = self.acquire_excerpt_render_permits(actor_id, wait_timeout).await?;
+    tokio::time::timeout(
+      render_timeout,
+      self.build_excerpt_miss_inner(actor_id, state, workspace_id, doc_id, identity, config, policy_revision),
+    )
+    .await
+    .map_err(|_| PreviewOperationError::Busy)?
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  async fn build_excerpt_miss_inner(
+    &self,
+    actor_id: Uuid,
+    state: ApiState,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    identity: DocPreviewSourceIdentity,
+    config: &PreviewConfig,
+    policy_revision: &str,
+  ) -> Result<Arc<CachedExcerpt>, PreviewOperationError> {
     let policy = preview_policy(config);
     let service = DocumentPreviewSourceService::new(state.doc().load.clone(), state.blob_service())
       .with_field_source(Arc::new(state.clone()), actor_id);
@@ -770,18 +819,30 @@ async fn validate_asset_revisions_current(
   workspace_id: Uuid,
   asset_revisions: &[(String, Option<String>)],
 ) -> Result<bool, PreviewOperationError> {
+  if asset_revisions.is_empty() {
+    return Ok(true);
+  }
+  let mut unique_keys = Vec::with_capacity(asset_revisions.len());
+  let mut seen = std::collections::HashSet::with_capacity(asset_revisions.len());
+  for (source, _) in asset_revisions {
+    if seen.insert(source.as_str()) {
+      unique_keys.push(source.clone());
+    }
+  }
+  let metadata_by_key = state
+    .blob()
+    .get_blob_metadata_bulk(workspace_id, &unique_keys)
+    .await
+    .map_err(|error| PreviewOperationError::Unavailable(error.to_string()))?;
   for (source, expected_revision) in asset_revisions {
-    let revision = state
-      .blob()
-      .get_blob_metadata(workspace_id, source)
-      .await
-      .map_err(|error| PreviewOperationError::Unavailable(error.to_string()))?
+    let revision = metadata_by_key
+      .get(source)
       .filter(|metadata| {
         metadata.deleted_at.is_none()
           && metadata.status == myoxus_application::ports::blob::BlobStatus::Completed
           && metadata.mime.starts_with("image/")
       })
-      .map(|metadata| asset_revision(&metadata));
+      .map(asset_revision);
     if revision != *expected_revision {
       return Ok(false);
     }

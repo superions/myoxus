@@ -722,32 +722,47 @@ impl SearchIndexerService {
 
   /// The normal search pass reuses its loaded document. This bounded recovery
   /// pass also covers unsearchable streams, including private and trashed docs.
+  /// It uses `load_and_project_bounded` so each document is decoded only once
+  /// on the shared decoder semaphore instead of re-encoded and decoded twice.
   #[instrument(skip_all)]
   pub async fn refresh_pending_blob_usage(&self) -> AuthResult<()> {
     let batch = self.store.claim_blob_usage_batch(16).await?;
     let more = batch.len() == 16;
     for (workspace, doc, generation) in batch {
+      if workspace == doc {
+        // Workspace root documents store only `meta.pages`, never media blocks.
+        self
+          .store
+          .finish_blob_usage(workspace, doc, generation, Vec::new())
+          .await?;
+        continue;
+      }
       match self
         .doc_service
         .load
-        .load_diff_with_meta(Uuid::new_v4(), workspace, doc, None, usize::MAX, Default::default())
+        .load_and_project_bounded(workspace, doc, usize::MAX, move |ydoc| {
+          yjs::document_blob_keys_from_doc(workspace, ydoc)
+        })
         .await
       {
-        Ok(state) if state.has_real_content => {
-          self
-            .project_blob_usage(workspace, doc, generation, &state.missing)
-            .await?
-        }
+        Ok(state) if state.has_real_content => match state.projected {
+          Ok(keys) => self.store.finish_blob_usage(workspace, doc, generation, keys).await?,
+          Err(_) => {
+            tracing::warn!(%workspace, %doc, "incomplete blob usage; retaining pending coverage");
+          }
+        },
         _ => tracing::warn!(%workspace,%doc,"blob usage source unavailable; retaining pending coverage"),
       }
     }
     if more {
+      // Continuation batches drain only blob usage so a post-upgrade blob
+      // backlog does not re-trigger `reconcile_stale_search_content` every 250 ms.
       self
         .queue
         .add_job(
           "indexer",
           "indexer.autoIndexWorkspaces",
-          serde_json::json!({}),
+          serde_json::json!({ "blobUsageOnly": true }),
           Some(3),
           Some(250),
         )

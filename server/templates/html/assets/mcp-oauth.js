@@ -174,6 +174,19 @@
   document.addEventListener("DOMContentLoaded", function () {
     applyThemePreference();
 
+    const brandLogo = document.querySelector("[data-brand-logo]");
+    const brandFallback = document.querySelector("[data-brand-fallback]");
+    if (brandLogo && brandFallback) {
+      const showFallback = function () {
+        brandLogo.hidden = true;
+        brandFallback.hidden = false;
+      };
+      brandLogo.addEventListener("error", showFallback, { once: true });
+      if (brandLogo.complete && brandLogo.naturalWidth === 0) {
+        showFallback();
+      }
+    }
+
     const loginForms = document.querySelectorAll("[data-mcp-oauth-login-form]");
     for (const form of loginForms) {
       form.addEventListener("submit", function (event) {

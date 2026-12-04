@@ -321,43 +321,88 @@ async function verifySuiteSubsumption() {
       "native embed consumers must select their desktop owner without broad Core UI tests",
     );
   }
-  const [changedSelection, i18nSelection, explicitSelection] =
-    await Promise.all([
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--files",
-        [
-          "client/libs/core/src/modules/database/availability.spec.ts",
-          "client/libs/core/src/__tests__/calendar.spec.ts",
-        ].join(","),
-        "--dry-run",
-        "--json",
-      ]),
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--files",
-        "client/libs/core/src/__tests__/i18n-quality.spec.ts",
-        "--dry-run",
-        "--json",
-      ]),
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--suite",
-        "core.vitest,core.database.vitest,core.i18n-quality.vitest",
-        "--dry-run",
-        "--json",
-      ]),
-    ]);
+  const [
+    changedSelection,
+    i18nSelection,
+    explicitSelection,
+    desktopPageSelection,
+    templateDocSelection,
+  ] = await Promise.all([
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--files",
+      [
+        "client/libs/core/src/modules/database/availability.spec.ts",
+        "client/libs/core/src/desktop/pages/workspace/inbox/model.spec.ts",
+        "client/libs/core/src/__tests__/calendar.spec.ts",
+      ].join(","),
+      "--dry-run",
+      "--json",
+    ]),
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--files",
+      "client/libs/core/src/__tests__/i18n-quality.spec.ts",
+      "--dry-run",
+      "--json",
+    ]),
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--suite",
+      "core.vitest,core.database.vitest,core.i18n-quality.vitest",
+      "--dry-run",
+      "--json",
+    ]),
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--files",
+      "client/libs/core/src/desktop/pages/workspace/inbox/model.spec.ts",
+      "--dry-run",
+      "--json",
+    ]),
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--files",
+      "client/libs/core/src/modules/template-doc/services/template-doc.spec.ts",
+      "--dry-run",
+      "--json",
+    ]),
+  ]);
 
   const changedIds = new Set(
     changedSelection.selected.map((suite) => suite.id),
   );
   if (
     !changedIds.has("core.vitest") ||
-    changedIds.has("core.database.vitest")
+    changedIds.has("core.database.vitest") ||
+    changedIds.has("core.desktop-pages.vitest")
   ) {
     throw new Error(
-      "broad changed-path Core selection must subsume the Database Vitest scope",
+      "broad changed-path Core selection must subsume focused Core owner Vitest scopes",
+    );
+  }
+
+  const desktopPageIds = new Set(
+    desktopPageSelection.selected.map((suite) => suite.id),
+  );
+  if (
+    !desktopPageIds.has("core.desktop-pages.vitest") ||
+    desktopPageIds.has("core.vitest")
+  ) {
+    throw new Error(
+      "Desktop Pages specs must select core.desktop-pages.vitest without broad Core Vitest",
+    );
+  }
+
+  const templateDocIds = new Set(
+    templateDocSelection.selected.map((suite) => suite.id),
+  );
+  if (
+    !templateDocIds.has("core.template-doc.vitest") ||
+    templateDocIds.has("core.vitest")
+  ) {
+    throw new Error(
+      "Template Doc specs must select core.template-doc.vitest without broad Core Vitest",
     );
   }
 
@@ -662,6 +707,10 @@ async function verifyFastTierSelection() {
     "storage.vitest",
     "core.i18n-quality.vitest",
     "core.database.vitest",
+    "core.desktop-pages.vitest",
+    "core.desktop-dialogs.vitest",
+    "core.editor.vitest",
+    "core.template-doc.vitest",
     "web.vitest",
     "virgultum.store.vitest",
     "virgultum.std.vitest",
@@ -1083,6 +1132,109 @@ async function verifyVitestDiagnosticContract() {
   }
 }
 
+async function verifyViteToolchainAndVirgultumIntegrationSelection() {
+  const [
+    rootConfigPlan,
+    integrationSpecPlan,
+    integrationConfigPlan,
+    bpmnIntegrationPlan,
+    combinedBpmnPlan,
+  ] = await Promise.all([
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--files",
+      "vitest.config.mts",
+      "--dry-run",
+      "--json",
+    ]),
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--files",
+      "virgultum/integration-test/src/__tests__/canvas/dom-renderer.spec.ts",
+      "--dry-run",
+      "--json",
+    ]),
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--files",
+      "virgultum/integration-test/vitest.config.ts",
+      "--dry-run",
+      "--json",
+    ]),
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--files",
+      "virgultum/integration-test/src/__tests__/main/bpmn-block.spec.ts",
+      "--dry-run",
+      "--json",
+    ]),
+    runNodeJson([
+      "build/scripts/test/run.mjs",
+      "--files",
+      "virgultum/integration-test/src/__tests__/main/bpmn-block.spec.ts,virgultum/integration-test/src/__tests__/canvas/dom-renderer.spec.ts",
+      "--dry-run",
+      "--json",
+    ]),
+  ]);
+
+  const rootConfigIds = new Set(rootConfigPlan.selected.map((s) => s.id));
+  if (
+    !rootConfigIds.has("frontend.toolchain.vite") ||
+    rootConfigIds.has("virgultum.integration.browser")
+  ) {
+    throw new Error(
+      "vitest.config.mts must select frontend.toolchain.vite without Virgultum browser integration specs",
+    );
+  }
+
+  const integrationSpecIds = new Set(
+    integrationSpecPlan.selected.map((s) => s.id),
+  );
+  if (
+    !integrationSpecIds.has("virgultum.integration.browser") ||
+    integrationSpecIds.has("frontend.toolchain.vite") ||
+    integrationSpecIds.has("virgultum.vitest")
+  ) {
+    throw new Error(
+      "Virgultum integration spec must select virgultum.integration.browser without toolchain or broad unit suites",
+    );
+  }
+
+  const integrationConfigIds = new Set(
+    integrationConfigPlan.selected.map((s) => s.id),
+  );
+  if (
+    !integrationConfigIds.has("frontend.toolchain.vite") ||
+    !integrationConfigIds.has("virgultum.integration.browser")
+  ) {
+    throw new Error(
+      "virgultum/integration-test/vitest.config.ts must select both frontend.toolchain.vite and virgultum.integration.browser",
+    );
+  }
+
+  const bpmnIntegrationIds = new Set(
+    bpmnIntegrationPlan.selected.map((s) => s.id),
+  );
+  if (
+    !bpmnIntegrationIds.has("bpmn.integration") ||
+    bpmnIntegrationIds.has("virgultum.integration.browser")
+  ) {
+    throw new Error(
+      "bpmn-block.spec.ts must keep its narrow bpmn.integration owner without selecting the broad Virgultum browser integration suite",
+    );
+  }
+
+  const combinedBpmnIds = new Set(combinedBpmnPlan.selected.map((s) => s.id));
+  if (
+    !combinedBpmnIds.has("virgultum.integration.browser") ||
+    combinedBpmnIds.has("bpmn.integration")
+  ) {
+    throw new Error(
+      "virgultum.integration.browser must subsume bpmn.integration when both are selected",
+    );
+  }
+}
+
 await Promise.all([
   runNode(["build/scripts/test/run.mjs", "--list", "--json"]),
   verifyCargoDiagnosticContract(),
@@ -1094,6 +1246,7 @@ await Promise.all([
   verifyTimeoutProcessTree(),
   verifySuiteSubsumption(),
   verifyVitestDiagnosticContract(),
+  verifyViteToolchainAndVirgultumIntegrationSelection(),
   verifyRuntimeSummaryContract(),
   verifyApiStandardRouting(),
   runNode(["build/scripts/test/verify-api-integration-domains.mjs"]),

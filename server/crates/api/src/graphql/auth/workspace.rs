@@ -412,17 +412,10 @@ impl WorkspaceType {
   #[instrument(skip(self, ctx, doc_ids))]
   async fn document_snippets(&self, ctx: &Context<'_>, doc_ids: Vec<ID>) -> Result<Vec<WorkspaceDocumentSnippetType>> {
     let (state, snapshot) = require_session(ctx).await?;
-    state
-      .permission_service()
-      .assert(
-        &WorkspaceResource {
-          user_id: snapshot.user.id,
-          workspace_id: self.id,
-        },
-        WorkspaceAction::Read,
-      )
-      .await
-      .map_err(map_gql_error)?;
+    let access = self.access(ctx).await?;
+    if !access.can(WorkspaceAction::Read) {
+      return Err(map_gql_error(myoxus_application::auth::AuthError::ActionForbidden));
+    }
 
     let mut requested_set = HashSet::new();
     let requested = doc_ids
@@ -435,25 +428,50 @@ impl WorkspaceType {
         "document snippet batch exceeds 100 unique ids",
       ));
     }
-    let documents = state
+    if requested.is_empty() {
+      return Ok(Vec::new());
+    }
+    // Look up only the requested <= 100 keys via the indexed `ANY($2)` query
+    // instead of scanning all workspace docs (`list_workspace_docs(i64::MAX)`).
+    let metadata_by_key = state
       .doc()
-      .list_workspace_docs(self.id, i64::MAX, 0)
-      .await
-      .map_err(map_gql_error)?
-      .into_iter()
-      .filter(|doc| requested_set.contains(&doc.external_id))
-      .collect();
-    let readable =
-      crate::document_access::filter_readable_workspace_documents(&state, snapshot.user.id, self.id, documents)
-        .await
-        .map_err(map_gql_error)?;
-    let internal_ids = readable.iter().map(|doc| doc.id).collect::<Vec<_>>();
-    let snippets = state
-      .search_indexer()
-      .ok_or_else(|| async_graphql::Error::new("search index is unavailable"))?
-      .read_document_snippets(self.id, &internal_ids)
+      .store()
+      .metadata_by_external_keys(self.id, &requested)
       .await
       .map_err(map_gql_error)?;
+    let candidates: Vec<_> = metadata_by_key
+      .into_values()
+      .filter(|doc| doc.workspace_id == Some(self.id) && !doc.blocked && doc.deleted_at.is_none())
+      .collect();
+    let candidate_ids: Vec<Uuid> = candidates.iter().map(|doc| doc.id).collect();
+    let effective_roles = if candidate_ids.is_empty() {
+      HashMap::new()
+    } else {
+      state
+        .permission_service()
+        .effective_doc_roles_with_access(snapshot.user.id, access, &candidate_ids)
+        .await
+        .map_err(map_gql_error)?
+    };
+    let readable: Vec<_> = candidates
+      .into_iter()
+      .filter(|doc| {
+        effective_roles
+          .get(&doc.id)
+          .is_some_and(|role| role.can(DocAction::Read))
+      })
+      .collect();
+    let internal_ids = readable.iter().map(|doc| doc.id).collect::<Vec<_>>();
+    let snippets = if internal_ids.is_empty() {
+      Vec::new()
+    } else {
+      state
+        .search_indexer()
+        .ok_or_else(|| async_graphql::Error::new("search index is unavailable"))?
+        .read_document_snippets(self.id, &internal_ids)
+        .await
+        .map_err(map_gql_error)?
+    };
     let snippet_by_id = snippets
       .into_iter()
       .map(|snippet| (snippet.doc_id, snippet))
@@ -1388,14 +1406,11 @@ impl WorkspaceType {
       return Ok(None);
     }
     let is_trashed = meta.deleted_at.is_some();
-    let document_key = DocumentKey::parse(meta.external_id.clone())
-      .map_err(|error| async_graphql::Error::new(format!("invalid document key: {error}")))?;
-    crate::document_access::authorize_document_with_access(
+    let resolved_role = crate::document_access::authorize_workspace_document_meta_with_access(
       &state,
       snapshot.user.id,
       self.id,
-      myoxus_application::doc::DocSpaceKind::Workspace,
-      &document_key,
+      &meta,
       if is_trashed {
         DocAction::Restore
       } else {
@@ -1406,7 +1421,7 @@ impl WorkspaceType {
     .await
     .map_err(map_gql_error)?;
 
-    let summary = if is_trashed {
+    let summary = if is_trashed || !ctx.look_ahead().field("summary").exists() {
       None
     } else {
       load_workspace_doc_summary(&state, self.id, doc_uuid).await?
@@ -1414,6 +1429,8 @@ impl WorkspaceType {
 
     Ok(Some(WorkspaceDocType {
       workspace_access: access,
+      doc_uuid,
+      resolved_role: Some(resolved_role),
       id: meta.external_id,
       workspace_id: self.id.to_string(),
       public: meta.public_mode.is_some(),
@@ -2161,10 +2178,7 @@ impl WorkspaceType {
         let Some(meta) = metadata
           .get(&doc.doc_id)
           .filter(|meta| {
-            meta.workspace_id == Some(self.id)
-              && meta.deleted_at.is_none()
-              && !meta.blocked
-              && !meta.is_workspace_root
+            meta.workspace_id == Some(self.id) && meta.deleted_at.is_none() && !meta.blocked && !meta.is_workspace_root
           })
           .cloned()
         else {

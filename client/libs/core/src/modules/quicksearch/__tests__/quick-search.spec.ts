@@ -1057,6 +1057,56 @@ describe("CMDKQuickSearchService", () => {
       payload: { type: "tag", tagId: "tag-1", route: "/tag/tag-1" },
     });
     expect(openTag).toHaveBeenCalledWith("tag-1");
+
+    // Search handoff: body-content doc hit passes normalized `find`; title-only,
+    // recent-doc, and favorites never pass `find`.
+    openDoc.mockClear();
+    submitResult?.({
+      id: "doc:doc-body",
+      source: "docs",
+      label: "Body Hit",
+      payload: {
+        docId: "doc-body",
+        blockId: "blk-9",
+        blockContent: "contains sprint roadmap",
+        query: '"sprint roadmap" -draft OR',
+      },
+    });
+    expect(openDoc).toHaveBeenCalledWith({
+      docId: "doc-body",
+      blockIds: ["blk-9"],
+      find: "sprint roadmap",
+    });
+
+    openDoc.mockClear();
+    submitResult?.({
+      id: "doc:doc-title-only",
+      source: "docs",
+      label: "Title Hit",
+      payload: {
+        docId: "doc-title-only",
+        query: "roadmap",
+      },
+    });
+    expect(openDoc).toHaveBeenCalledWith("doc-title-only");
+
+    openDoc.mockClear();
+    submitResult?.({
+      id: "recent:doc-1",
+      source: "recent-doc",
+      label: "Recent",
+      payload: { docId: "doc-1", query: "roadmap" },
+    });
+    expect(openDoc).toHaveBeenCalledWith("doc-1");
+
+    openDoc.mockClear();
+    submitResult?.({
+      id: "favorite:doc:doc-2",
+      source: "favorites",
+      label: "Favorite",
+      payload: { type: "doc", docId: "doc-2", query: "roadmap" },
+    });
+    expect(openDoc).toHaveBeenCalledWith("doc-2");
   });
 });
 

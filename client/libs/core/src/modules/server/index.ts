@@ -43,8 +43,8 @@ import { type Framework } from "@myoxus/infra";
 
 import { GlobalCache, GlobalState } from "../storage/providers/global";
 import { GlobalStateService } from "../storage/services/global";
-import { UrlService } from "../url";
-import { WorkspaceScope } from "../workspace";
+import { UrlService } from "../url/services/url";
+import { WorkspaceScope } from "../workspace/scopes/workspace";
 import { ServerDocMeta } from "./entities/server-doc-meta";
 import { Server } from "./entities/server";
 import { AuthSession } from "./entities/session";
@@ -82,11 +82,12 @@ import { UserCopilotQuotaStore } from "./stores/user-copilot-quota";
 import { UserFeatureStore } from "./stores/user-feature";
 import { UserQuotaStore } from "./stores/user-quota";
 import { UserPreferencesStore } from "./stores/user-preferences";
-import { DocScope, DocService } from "../doc";
-import { GlobalDialogService } from "../dialogs";
+import { DocScope } from "../doc/scopes/doc";
+import { DocService } from "../doc/services/doc";
+import { GlobalDialogService } from "../dialogs/services/dialog";
 import { AccessTokenService } from "./services/access-token";
 import { AccessTokenStore } from "./stores/access-token";
-import { I18nService } from "../i18n";
+import { I18nService } from "../i18n/services/i18n";
 
 export function configureServerModule(framework: Framework) {
   configureDefaultAuthProvider(framework);

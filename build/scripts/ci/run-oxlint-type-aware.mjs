@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const yarnCli = join(repoRoot, ".yarn/releases/yarn-4.18.0.cjs");
+const yarnCli = join(repoRoot, ".yarn/releases/yarn-4.19.0.cjs");
 const typeScriptSource = /\.(?:ts|tsx|cts|mts)$/;
 const declarationSource = /\.d\.(?:ts|cts|mts)$/;
 const testScope =

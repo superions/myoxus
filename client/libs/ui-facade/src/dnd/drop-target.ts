@@ -195,9 +195,11 @@ export const useDropTarget = <D extends DNDData = DNDData>(
   const enableDropEffect = useRef(false);
 
   const dropTargetContext = useContext(DNDContext);
+  const getOptionsRef = useRef(getOptions);
+  getOptionsRef.current = getOptions;
 
   const options = useMemo(() => {
-    const opts = getOptions();
+    const opts = getOptionsRef.current();
     const allowExternal = opts.allowExternal ?? !!opts.fromExternalData;
     return {
       ...opts,
@@ -207,8 +209,10 @@ export const useDropTarget = <D extends DNDData = DNDData>(
           (dropTargetContext.fromExternalData as fromExternalData<D>))
         : undefined,
     };
+    // Callers pass an explicit `deps` array; omitting `getOptions` prevents
+    // tearing down and re-binding drop targets on every parent render.
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [...deps, getOptions, dropTargetContext.fromExternalData]);
+  }, [...deps, dropTargetContext.fromExternalData]);
 
   const getDropTargetOptions = useCallback(() => {
     const wrappedCanDrop = dropTargetGet(options.canDrop, options);

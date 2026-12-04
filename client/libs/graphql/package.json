@@ -20,7 +20,7 @@
     "@graphql-codegen/plugin-helpers": "^7.4.2",
     "@graphql-codegen/typescript": "^6.1.2",
     "@graphql-codegen/typescript-operations": "^6.1.10",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "vitest": "5.1.2",
     "yaml": "2.9.1"
   },

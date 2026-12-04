@@ -5,6 +5,9 @@ export default defineConfig({
   plugins: [createDecoratorTransform()],
   oxc: { jsx: { runtime: "automatic" }, target: "es2018" },
   test: {
+    pool: "threads",
+    fsModuleCache: true,
+    isolate: false,
     environment: "happy-dom",
   },
 });

@@ -4,16 +4,14 @@
     "generator": "build/scripts/ci/generate-virgultum-source-provenance.mjs",
     "sourceInventory": {
       "path": "virgultum/provenance/sources.json",
-      "sha256": "a30d0277b2b5e4c00d01bc6908e98662d94865544ad7aff89dd18c4cc235996f"
+      "sha256": "9e7794b14e0e232d7d60a72ccfca0365a58d253b14ed8dc4b0d0eb12eb379106"
     },
-    "trackedPathCount": 3062,
-    "trackedPathSha256": "c36f1cc4f29aac9c95757cd77185bf284c64f02ba67b9d4d9f841519fe9120c0",
+    "trackedPathCount": 3063,
+    "trackedPathSha256": "a3938bc7fac97490c33d62744fb5e84868a87ee0c29541c84df087492032e2de",
     "publicExport": {
-      "excludedPaths": [
-        "virgultum/icons/dist/**"
-      ],
-      "trackedPathCount": 3051,
-      "trackedPathSha256": "cc292b5adfb1b3fe39dca91d27134f6b0db33b61a75ac88daf41801664b24d20"
+      "excludedPaths": ["virgultum/icons/dist/**"],
+      "trackedPathCount": 3052,
+      "trackedPathSha256": "46a37e6c806cdb0daf6ae1b7f051c21cdc277805e58644eedd323b1c0ee982ae"
     },
     "packageManifestCount": 10,
     "packageLicenseCounts": {
@@ -35,10 +33,7 @@
     "unresolvedOriginAllowed": false
   },
   "rootFiles": {
-    "paths": [
-      "virgultum/scripts/vitest-global.js",
-      "virgultum/tsconfig.json"
-    ],
+    "paths": ["virgultum/scripts/vitest-global.js", "virgultum/tsconfig.json"],
     "origin": "F2/M0",
     "licenseExpression": "AGPL-3.0-or-later AND MIT",
     "copyrightNotices": [
@@ -119,9 +114,7 @@
       "declaredPackageLicense": "AGPL-3.0-or-later",
       "origin": "M0",
       "licenseExpression": "AGPL-3.0-or-later",
-      "copyrightNotices": [
-        "2026-present Daniel Scharf and Myoxus contributors"
-      ]
+      "copyrightNotices": ["2026-present Daniel Scharf and Myoxus contributors"]
     },
     {
       "manifest": "virgultum/editor/blocks/mermaid/package.json",
@@ -178,9 +171,7 @@
       "scope": "virgultum/canvas-runtime/src/utils/path-data-parser/**",
       "origin": "T1",
       "licenseExpression": "MIT",
-      "copyrightNotices": [
-        "2020 Preet Shihn"
-      ],
+      "copyrightNotices": ["2020 Preet Shihn"],
       "sha256": "a734fd0e3f64745e4d78dd34b37a3546f4488a3e516879d62e952f2b9e0f69a4"
     },
     {
@@ -188,9 +179,7 @@
       "scope": "virgultum/canvas-runtime/src/utils/points-on-curve/**",
       "origin": "T1",
       "licenseExpression": "MIT",
-      "copyrightNotices": [
-        "2020 Preet Shihn"
-      ],
+      "copyrightNotices": ["2020 Preet Shihn"],
       "sha256": "a734fd0e3f64745e4d78dd34b37a3546f4488a3e516879d62e952f2b9e0f69a4"
     },
     {
@@ -198,9 +187,7 @@
       "scope": "virgultum/canvas-runtime/src/utils/points-on-path/**",
       "origin": "T1",
       "licenseExpression": "MIT",
-      "copyrightNotices": [
-        "2020 Preet"
-      ],
+      "copyrightNotices": ["2020 Preet"],
       "sha256": "05a601c405df8b356c034413e7d3db9f57300cffad0eea2df809414151914864"
     },
     {
@@ -208,9 +195,7 @@
       "scope": "virgultum/canvas-runtime/src/utils/rough/**",
       "origin": "T1",
       "licenseExpression": "MIT",
-      "copyrightNotices": [
-        "2020 Preet Shihn"
-      ],
+      "copyrightNotices": ["2020 Preet Shihn"],
       "sha256": "a734fd0e3f64745e4d78dd34b37a3546f4488a3e516879d62e952f2b9e0f69a4"
     },
     {
@@ -218,21 +203,15 @@
       "scope": "virgultum/core/src/primitives/gfx/perfect-freehand/**",
       "origin": "T1",
       "licenseExpression": "MIT",
-      "copyrightNotices": [
-        "2021 Stephen Ruiz Ltd"
-      ],
+      "copyrightNotices": ["2021 Stephen Ruiz Ltd"],
       "sha256": "6a5ac82b42ce0af6a1e5fe39b46f0b52f1368e81e437175e8d9ae21569c8688e"
     },
     {
       "path": "virgultum/icons/THIRD_PARTY_LICENSES.md",
-      "paths": [
-        "virgultum/icons/THIRD_PARTY_LICENSES.md"
-      ],
+      "paths": ["virgultum/icons/THIRD_PARTY_LICENSES.md"],
       "origin": "T1",
       "licenseExpression": "MIT",
-      "copyrightNotices": [
-        "2020-2026 Paweł Kuna"
-      ],
+      "copyrightNotices": ["2020-2026 Paweł Kuna"],
       "sha256": "161b165f8b85f1257f0b310efa17faff6deebec59587f46528e7dbe586af7d3d"
     },
     {
@@ -244,22 +223,16 @@
       ],
       "origin": "T1",
       "licenseExpression": "MIT",
-      "copyrightNotices": [
-        "2021 Tien Pham"
-      ],
+      "copyrightNotices": ["2021 Tien Pham"],
       "sha256": "13eb4acc1fc901948e57ba3e7e48c3b3022d6eac689db2fd81c1d1336531e92f",
       "upstreamUrl": "https://github.com/phamfoo/figma-squircle/blob/7239f0aca50ba236d05f3779e89cea4d4b32d8bf/LICENSE"
     },
     {
       "path": "virgultum/provenance/LICENSE-GFM-AUTOLINK-MIT.txt",
-      "paths": [
-        "virgultum/core/src/adapters/markdown/gfm.ts"
-      ],
+      "paths": ["virgultum/core/src/adapters/markdown/gfm.ts"],
       "origin": "T1",
       "licenseExpression": "MIT",
-      "copyrightNotices": [
-        "2020 Titus Wormer <tituswormer@gmail.com>"
-      ],
+      "copyrightNotices": ["2020 Titus Wormer <tituswormer@gmail.com>"],
       "sha256": "536804b3adbff17dbbb9ed0d2bf9655b78f07640278581e37e3d7475282d5e61",
       "upstreamUrl": "https://github.com/syntax-tree/mdast-util-gfm-autolink-literal/blob/182000e93a49c259d362e6d3f474b13d35b6472d/license"
     }

@@ -60,6 +60,56 @@ pub(crate) async fn authorize_workspace_document(
   authorize_document_with_access(state, user_id, space_id, space_kind, external_key, action, access).await
 }
 
+/// Authorize an already-loaded workspace document record without re-resolving
+/// its external key or re-reading `docs`, returning the effective [`DocRole`]
+/// so callers such as `WorkspaceDocType::permissions` can reuse it.
+pub(crate) async fn authorize_workspace_document_meta_with_access(
+  state: &ApiState,
+  user_id: Uuid,
+  workspace_id: Uuid,
+  metadata: &Doc,
+  action: DocAction,
+  access: WorkspaceAccess,
+) -> AuthResult<DocRole> {
+  if metadata.workspace_id != Some(workspace_id) {
+    return Err(AuthError::NotFound("document not found".to_string()));
+  }
+  if metadata.blocked {
+    return Err(AuthError::ActionForbidden);
+  }
+  // Trash is a lifecycle state, not a data-disclosure permission. A
+  // caller with Delete/Restore may still address a soft-deleted document
+  // so permanent deletion and restoration remain possible; every read or
+  // ordinary mutation remains denied while the document is in trash.
+  if metadata.deleted_at.is_some() && !matches!(action, DocAction::Delete | DocAction::Restore) {
+    return Err(AuthError::ActionForbidden);
+  }
+  let role = state
+    .permission_service()
+    .doc_role_with_access(user_id, metadata.id, access)
+    .await?;
+  if !role.can(action) {
+    // Only fall back to the template-source JOIN when normal workspace/doc
+    // permissions did not already grant `DocAction::Read`.
+    let template_read = if action == DocAction::Read {
+      match state.document_template_service() {
+        Some(templates) => {
+          templates
+            .authorize_source_read_if_template(access.effective_role, workspace_id, metadata.id)
+            .await?
+        }
+        None => false,
+      }
+    } else {
+      false
+    };
+    if !template_read {
+      return Err(AuthError::ActionForbidden);
+    }
+  }
+  Ok(role)
+}
+
 /// The sync guard also needs workspace capabilities. Reuse its access snapshot
 /// for this document operation, including template and explicit grants.
 pub(crate) async fn authorize_document_with_access(
@@ -84,40 +134,7 @@ pub(crate) async fn authorize_document_with_access(
 
   match space_kind {
     DocSpaceKind::Workspace => {
-      if metadata.workspace_id != Some(space_id) {
-        return Err(AuthError::NotFound("document not found".to_string()));
-      }
-      if metadata.blocked {
-        return Err(AuthError::ActionForbidden);
-      }
-      // Trash is a lifecycle state, not a data-disclosure permission. A
-      // caller with Delete/Restore may still address a soft-deleted document
-      // so permanent deletion and restoration remain possible; every read or
-      // ordinary mutation remains denied while the document is in trash.
-      if metadata.deleted_at.is_some() && !matches!(action, DocAction::Delete | DocAction::Restore) {
-        return Err(AuthError::ActionForbidden);
-      }
-      let template_read = if action == DocAction::Read {
-        match state.document_template_service() {
-          Some(templates) => {
-            templates
-              .authorize_source_read_if_template(access.effective_role, space_id, doc_id)
-              .await?
-          }
-          None => false,
-        }
-      } else {
-        false
-      };
-      if !template_read
-        && !state
-          .permission_service()
-          .doc_role_with_access(user_id, doc_id, access)
-          .await?
-          .can(action)
-      {
-        return Err(AuthError::ActionForbidden);
-      }
+      authorize_workspace_document_meta_with_access(state, user_id, space_id, &metadata, action, access).await?;
     }
     DocSpaceKind::Userspace => {
       if metadata.userspace_owner_id != Some(space_id) || user_id != space_id {

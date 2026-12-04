@@ -4,8 +4,66 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 import { createDecoratorTransform } from "./build/scripts/test/vite-decorator-transform.mjs";
+import { findIsolatedSpecFiles } from "./build/scripts/test/vitest-isolation-partition.mjs";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
+
+const frontendUnitExcludes = [
+  "**/node_modules",
+  "**/dist",
+  "**/build",
+  "**/out",
+  "**/client/apps/electron",
+  // Project-local excludes own collection in Vitest's multi-project
+  // setup; CLI excludes alone do not remove these Mobile UI owners.
+  "client/libs/ui-facade/src/mobile-*.spec.tsx",
+  "client/libs/core/src/mobile/**",
+  "client/libs/core/src/components/mobile/**",
+];
+
+const frontendUnitIsolatedCandidates = findIsolatedSpecFiles(rootDir, [
+  "client/libs",
+  "client/apps",
+  "client/admin/workspaces/admin",
+  "client/web/workspaces/web",
+  "client/branding",
+  "virgultum/editor/all/src/widgets",
+  "virgultum/editor/all/src/__tests__",
+]).filter((file) =>
+  file.endsWith(".spec.ts") || file.endsWith(".spec.tsx")
+    ? !file.startsWith("virgultum/editor/all/src/__tests__/") ||
+      file === "virgultum/editor/all/src/__tests__/frontmatter.unit.spec.ts"
+    : false,
+);
+
+const virgultumAnnotationSpecs = [
+  "virgultum/editor/all/src/__tests__/annotation-model.unit.spec.ts",
+  "virgultum/editor/all/src/__tests__/callout-model.unit.spec.ts",
+  "virgultum/editor/all/src/__tests__/pending-text-marks.unit.spec.ts",
+  "virgultum/editor/all/src/__tests__/document-embed-model.unit.spec.ts",
+  "virgultum/editor/all/src/__tests__/footnote-model.unit.spec.ts",
+  "virgultum/core/src/__tests__/adapters/middlewares/document-reference.unit.spec.ts",
+  "virgultum/core/src/__tests__/utils/document-field.unit.spec.ts",
+  "virgultum/content/src/inlines/footnote/__tests__/adapters/preprocessor.unit.spec.ts",
+  "virgultum/content/src/inlines/footnote/__tests__/citation-preview-session.unit.spec.ts",
+  "virgultum/canvas/src/gfx/search/__tests__/search-highlight-overlay.unit.spec.ts",
+  "virgultum/canvas/src/gfx/template/__tests__/template-registry.unit.spec.ts",
+  "virgultum/editor/all/src/fragments/frame-panel/__tests__/frame-navigator-controller.unit.spec.ts",
+  "virgultum/editor/all/src/fragments/outline/__tests__/document-outline-controller.unit.spec.ts",
+  "virgultum/embeds/src/bookmark/__tests__/adapters/preprocessor.unit.spec.ts",
+  "virgultum/embeds/src/image/__tests__/page-image.unit.spec.ts",
+  "virgultum/editor/all/src/extensions/__tests__/manifest-consistency.unit.spec.ts",
+];
+
+const isolatedVirgultumAnnotationSet = new Set(
+  findIsolatedSpecFiles(rootDir, ["virgultum"]),
+);
+const virgultumAnnotationIsolatedSpecs = virgultumAnnotationSpecs.filter(
+  (file) => isolatedVirgultumAnnotationSet.has(file),
+);
+const virgultumAnnotationSharedSpecs = virgultumAnnotationSpecs.filter(
+  (file) => !isolatedVirgultumAnnotationSet.has(file),
+);
 
 export default defineConfig({
   root: rootDir,
@@ -22,8 +80,9 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // prevent tests using two different sources of yjs
-      yjs: resolve(rootDir, "node_modules/yjs"),
+      // Pin Yjs to its single ESM entry so CJS/ESM transitive imports cannot
+      // instantiate a second copy and break constructor checks.
+      yjs: resolve(rootDir, "node_modules/yjs/dist/yjs.mjs"),
       "@myoxus/core": fileURLToPath(
         new URL("./client/libs/core/src", import.meta.url),
       ),
@@ -46,55 +105,62 @@ export default defineConfig({
         test: {
           name: "frontend-unit",
           pool: "threads",
+          // Pure unit specs share transformed module graphs across files;
+          // specs with module mocks or global mutations are automatically
+          // routed into frontend-unit-isolated below.
+          isolate: false,
           include: [
             "{client/libs,client/apps,client/admin/workspaces/admin,client/web/workspaces/web,client/branding}/**/*.spec.{ts,tsx}",
             "virgultum/editor/all/src/widgets/**/*.unit.spec.ts",
             "virgultum/editor/all/src/__tests__/frontmatter.unit.spec.ts",
           ],
-          exclude: [
-            "**/node_modules",
-            "**/dist",
-            "**/build",
-            "**/out",
-            "**/client/apps/electron",
-            // Project-local excludes own collection in Vitest's multi-project
-            // setup; CLI excludes alone do not remove these Mobile UI owners.
-            "client/libs/ui-facade/src/mobile-*.spec.tsx",
-            "client/libs/core/src/mobile/**",
-            "client/libs/core/src/components/mobile/**",
-          ],
+          exclude: [...frontendUnitExcludes, ...frontendUnitIsolatedCandidates],
         },
       },
+      ...(frontendUnitIsolatedCandidates.length > 0
+        ? [
+            {
+              extends: true,
+              test: {
+                name: "frontend-unit-isolated",
+                pool: "threads",
+                isolate: true,
+                include: frontendUnitIsolatedCandidates,
+                exclude: frontendUnitExcludes,
+              },
+            },
+          ]
+        : []),
       {
         extends: true,
         test: {
           name: "virgultum-annotations",
           pool: "threads",
-          include: [
-            "virgultum/editor/all/src/__tests__/annotation-model.unit.spec.ts",
-            "virgultum/editor/all/src/__tests__/callout-model.unit.spec.ts",
-            "virgultum/editor/all/src/__tests__/pending-text-marks.unit.spec.ts",
-            "virgultum/editor/all/src/__tests__/document-embed-model.unit.spec.ts",
-            "virgultum/editor/all/src/__tests__/footnote-model.unit.spec.ts",
-            "virgultum/core/src/__tests__/adapters/middlewares/document-reference.unit.spec.ts",
-            "virgultum/core/src/__tests__/utils/document-field.unit.spec.ts",
-            "virgultum/content/src/inlines/footnote/__tests__/adapters/preprocessor.unit.spec.ts",
-            "virgultum/content/src/inlines/footnote/__tests__/citation-preview-session.unit.spec.ts",
-            "virgultum/canvas/src/gfx/template/__tests__/template-registry.unit.spec.ts",
-            "virgultum/editor/all/src/fragments/frame-panel/__tests__/frame-navigator-controller.unit.spec.ts",
-            "virgultum/editor/all/src/fragments/outline/__tests__/document-outline-controller.unit.spec.ts",
-            "virgultum/embeds/src/bookmark/__tests__/adapters/preprocessor.unit.spec.ts",
-            "virgultum/embeds/src/image/__tests__/page-image.unit.spec.ts",
-            "virgultum/editor/all/src/extensions/__tests__/manifest-consistency.unit.spec.ts",
-          ],
+          isolate: false,
+          include: virgultumAnnotationSharedSpecs,
           environment: "happy-dom",
         },
       },
+      ...(virgultumAnnotationIsolatedSpecs.length > 0
+        ? [
+            {
+              extends: true,
+              test: {
+                name: "virgultum-annotations-isolated",
+                pool: "threads",
+                isolate: true,
+                include: virgultumAnnotationIsolatedSpecs,
+                environment: "happy-dom",
+              },
+            },
+          ]
+        : []),
       {
         extends: true,
         test: {
           name: "virgultum-markdown",
           pool: "threads",
+          isolate: false,
           include: [
             "virgultum/editor/all/src/__tests__/adapters/markdown.unit.spec.ts",
             "virgultum/editor/all/src/__tests__/adapters/html.unit.spec.ts",

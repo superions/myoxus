@@ -16,13 +16,18 @@ import type { DocSummaryStore } from "../stores/doc-summary";
 
 type ListSnippetEntry = {
   readonly value$: LiveData<string | undefined>;
+  readonly settled$: LiveData<boolean>;
   demand: number;
   queued: boolean;
   inFlight: number;
   generation: number;
   indexedAt?: string;
+  fetchedAt?: number;
   syncSubscription?: Subscription;
 };
+
+const BACKGROUND_REVALIDATE_DEBOUNCE_MS = 150;
+const INITIAL_SYNC_FRESHNESS_MS = 5_000;
 
 type ListSnippetRequest = {
   readonly controller: AbortController;
@@ -40,9 +45,13 @@ export class DocSummaryService extends Service {
     super();
     const storage = this.workspaceService.workspace.engine.doc.storage;
     this.disposers.push(
-      storage.subscribeDocUpdate((update) =>
-        this.revalidateVisible(update.docId, true),
-      ),
+      storage.subscribeDocUpdate((update, origin) => {
+        const isRemoteSyncPull = Boolean(origin?.startsWith("sync:"));
+        this.revalidateVisible(update.docId, true, {
+          coalesce: true,
+          skipIfFresh: isRemoteSyncPull,
+        });
+      }),
     );
     if (storage.subscribeDocDelete) {
       this.disposers.push(
@@ -80,6 +89,7 @@ export class DocSummaryService extends Service {
         for (const entry of this.listSnippets.values()) {
           entry.generation += 1;
           entry.value$.setValue(undefined);
+          entry.settled$.setValue(false);
           entry.indexedAt = undefined;
           if (entry.demand > 0) entry.queued = true;
         }
@@ -111,6 +121,7 @@ export class DocSummaryService extends Service {
   private readonly listSnippetRequests = new Set<ListSnippetRequest>();
   private readonly disposers: Array<() => void> = [];
   private flushScheduled = false;
+  private coalesceTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
 
   /**
@@ -127,7 +138,12 @@ export class DocSummaryService extends Service {
         entry.syncSubscription = this.workspaceService.workspace.engine.doc
           .docState$(docId)
           .subscribe((state) => {
-            if (syncing && state.synced) this.revalidateVisible(docId, true);
+            if (syncing && state.synced) {
+              this.revalidateVisible(docId, true, {
+                coalesce: true,
+                skipIfFresh: true,
+              });
+            }
             syncing = state.syncing;
           });
       }
@@ -148,11 +164,22 @@ export class DocSummaryService extends Service {
     });
   }
 
+  /**
+   * Reports whether at least one server list snippet batch for `docId` has
+   * finished in the current session. Lets list rows reserve height while the
+   * initial batch is pending and collapse cleanly once omitted or unindexed
+   * entries settle.
+   */
+  watchVisibleListSnippetSettled(docId: string): LiveData<boolean> {
+    return this.getListSnippetEntry(docId).settled$;
+  }
+
   private getListSnippetEntry(docId: string): ListSnippetEntry {
     let entry = this.listSnippets.get(docId);
     if (!entry) {
       entry = {
         value$: new LiveData<string | undefined>(undefined),
+        settled$: new LiveData<boolean>(false),
         demand: 0,
         queued: false,
         inFlight: 0,
@@ -163,12 +190,26 @@ export class DocSummaryService extends Service {
     return entry;
   }
 
-  private enqueueListSnippet(docId: string) {
+  private enqueueListSnippet(docId: string, coalesce = false) {
     const entry = this.getListSnippetEntry(docId);
     if (this.disposed || entry.demand === 0) return;
     entry.queued = true;
     if (entry.inFlight > 0) return;
     if (this.flushScheduled) return;
+    if (coalesce) {
+      if (this.coalesceTimer !== null) return;
+      // Coalesce staggered background sync pulls into one batched GraphQL call
+      // instead of sending one `documentSnippets(1)` request per document.
+      this.coalesceTimer = setTimeout(() => {
+        this.coalesceTimer = null;
+        this.flushListSnippets();
+      }, BACKGROUND_REVALIDATE_DEBOUNCE_MS);
+      return;
+    }
+    if (this.coalesceTimer !== null) {
+      clearTimeout(this.coalesceTimer);
+      this.coalesceTimer = null;
+    }
     this.flushScheduled = true;
     queueMicrotask(() => this.flushListSnippets());
   }
@@ -220,6 +261,7 @@ export class DocSummaryService extends Service {
         } else if (projection.indexedAt !== undefined) {
           entry.value$.setValue(projection.snippet ?? "");
           entry.indexedAt = projection.indexedAt;
+          entry.fetchedAt = Date.now();
         }
         // A readable document without a search row retains known text only for
         // this workspace-scoped identity and is retried on the next demand.
@@ -232,16 +274,35 @@ export class DocSummaryService extends Service {
         const entry = this.listSnippets.get(docId);
         if (!entry) continue;
         entry.inFlight = Math.max(0, entry.inFlight - 1);
-        if (entry.queued && entry.demand > 0) this.enqueueListSnippet(docId);
+        if (entry.queued && entry.demand > 0) {
+          this.enqueueListSnippet(docId);
+        } else if (entry.inFlight === 0 && !request.controller.signal.aborted) {
+          entry.settled$.setValue(true);
+        }
       }
     }
   }
 
-  private revalidateVisible(docId?: string, fenceCurrent = false) {
+  private revalidateVisible(
+    docId?: string,
+    fenceCurrent = false,
+    options?: { coalesce?: boolean; skipIfFresh?: boolean },
+  ) {
+    const now = Date.now();
     for (const [id, entry] of this.listSnippets) {
       if (entry.demand > 0 && (!docId || id === docId)) {
+        // A background sync pull arriving seconds after the initial batched
+        // `documentSnippets` query already has the server's indexed snippet.
+        if (
+          options?.skipIfFresh &&
+          entry.indexedAt !== undefined &&
+          entry.fetchedAt !== undefined &&
+          now - entry.fetchedAt < INITIAL_SYNC_FRESHNESS_MS
+        ) {
+          continue;
+        }
         if (fenceCurrent) entry.generation += 1;
-        this.enqueueListSnippet(id);
+        this.enqueueListSnippet(id, options?.coalesce ?? false);
       }
     }
   }
@@ -251,6 +312,7 @@ export class DocSummaryService extends Service {
     if (!entry) return;
     entry.generation += 1;
     entry.value$.setValue(undefined);
+    entry.settled$.setValue(false);
     entry.indexedAt = undefined;
     entry.queued = false;
   }
@@ -361,6 +423,10 @@ export class DocSummaryService extends Service {
 
   override dispose() {
     this.disposed = true;
+    if (this.coalesceTimer !== null) {
+      clearTimeout(this.coalesceTimer);
+      this.coalesceTimer = null;
+    }
     for (const request of this.listSnippetRequests) request.controller.abort();
     for (const entry of this.listSnippets.values()) {
       entry.syncSubscription?.unsubscribe();

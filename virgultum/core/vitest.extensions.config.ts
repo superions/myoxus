@@ -5,6 +5,8 @@ export default defineConfig({
     target: "es2018",
   },
   test: {
+    pool: "threads",
+    fsModuleCache: true,
     include: ["src/extensions/__tests__/**/*.unit.spec.ts"],
     testTimeout: 500,
     coverage: {

@@ -6,7 +6,7 @@ import type {
   DragLocationHistory,
   ElementDragType,
 } from "@atlaskit/pragmatic-drag-and-drop/types";
-import { useContext, useEffect, useMemo } from "react";
+import { useContext, useEffect, useMemo, useRef } from "react";
 
 import { getAdaptedEventArgs } from "./common";
 import { DNDContext } from "./context";
@@ -83,13 +83,11 @@ export const useDndMonitor = <D extends DNDData = DNDData>(
   deps: any[] = [],
 ) => {
   const dropTargetContext = useContext(DNDContext);
-  const dependencyMarker = deps;
+  const getOptionsRef = useRef(getOptions);
+  getOptionsRef.current = getOptions;
 
   const options = useMemo(() => {
-    // `deps` is part of this custom hook's public contract: callers can force
-    // option recomputation without leaking product-specific state into DnD.
-    void dependencyMarker;
-    const opts = getOptions();
+    const opts = getOptionsRef.current();
     const allowExternal = opts.allowExternal ?? !!opts.fromExternalData;
     return {
       ...opts,
@@ -99,7 +97,10 @@ export const useDndMonitor = <D extends DNDData = DNDData>(
           (dropTargetContext.fromExternalData as fromExternalData<D>))
         : undefined,
     };
-  }, [dependencyMarker, getOptions, dropTargetContext.fromExternalData]);
+    // Callers pass an explicit `deps` array; omitting `getOptions` and raw
+    // array identity prevents monitor teardown/rebind on every render.
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [...deps, dropTargetContext.fromExternalData]);
 
   const monitorOptions = useMemo(() => {
     return {

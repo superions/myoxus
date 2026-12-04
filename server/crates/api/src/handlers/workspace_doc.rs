@@ -93,9 +93,13 @@ async fn workspace_doc_preview_excerpts(
   if body.doc_ids.len() > MAX_PREVIEW_EXCERPT_BATCH_SIZE {
     return Err(preview_http_error(StatusCode::BAD_REQUEST, "invalid_request", None));
   }
-  let actor_id = crate::require_workspace_read_user(&state, &headers, workspace_id)
+  let (actor_id, access) = crate::require_workspace_read_access(&state, &headers, workspace_id)
     .await
     .map_err(|status| preview_http_error(status, "access_denied", None))?;
+  let _request_permit = state
+    .preview_runtime
+    .try_admit_request()
+    .map_err(|_| preview_http_error(StatusCode::SERVICE_UNAVAILABLE, "preview_busy", Some(1)))?;
 
   let mut items: HashMap<String, PreviewExcerptItemResponse> = HashMap::with_capacity(body.doc_ids.len());
   let mut unique_valid_keys = Vec::with_capacity(body.doc_ids.len());
@@ -139,12 +143,6 @@ async fn workspace_doc_preview_excerpts(
       preview_http_error(StatusCode::SERVICE_UNAVAILABLE, "preview_unavailable", Some(1))
     })?;
 
-  let access = state
-    .permission_service()
-    .resolve_workspace_access(actor_id, workspace_id)
-    .await
-    .map_err(|_| preview_http_error(StatusCode::FORBIDDEN, "access_denied", None))?;
-
   let mut candidate_pairs: Vec<(String, Uuid)> = Vec::with_capacity(metadata_by_key.len());
   for key in &unique_valid_keys {
     match metadata_by_key.get(key) {
@@ -170,7 +168,7 @@ async fn workspace_doc_preview_excerpts(
   } else {
     state
       .permission_service()
-      .effective_doc_roles(actor_id, workspace_id, &candidate_ids)
+      .effective_doc_roles_with_access(actor_id, access, &candidate_ids)
       .await
       .map_err(|_| preview_http_error(StatusCode::FORBIDDEN, "access_denied", None))?
   };
@@ -224,7 +222,11 @@ async fn workspace_doc_preview_excerpts(
     crate::config_reload::resolve_preview_config(&state.config, &overrides)
   };
   let policy_revision = crate::preview::preview_policy_revision(&config);
-  let concurrency = config.max_active_global_renders.clamp(4, 16);
+  // Allow up to 8 fast RAM/DB cache lookups concurrently while cold renders
+  // inside `PreviewRuntime::build_excerpt_miss` are individually gated by the
+  // global and per-actor render semaphores so one batch cannot starve the
+  // shared Yjs `decoder_semaphore`.
+  let concurrency = config.max_active_global_renders.clamp(2, 8);
 
   let mut work = Vec::with_capacity(authorized_pairs.len());
   for (key, doc_id) in authorized_pairs {
@@ -414,7 +416,7 @@ async fn workspace_doc_preview_excerpts(
       .map_err(|_| preview_http_error(StatusCode::FORBIDDEN, "access_denied", None))?;
     let rechecked_roles = state
       .permission_service()
-      .effective_doc_roles(actor_id, workspace_id, &missed_ids)
+      .effective_doc_roles_with_access(actor_id, rechecked_access, &missed_ids)
       .await
       .map_err(|_| preview_http_error(StatusCode::FORBIDDEN, "access_denied", None))?;
     for (key, doc_id) in missed_keys {
@@ -523,16 +525,17 @@ async fn workspace_doc_preview(
     Uuid::parse_str(&workspace_id).map_err(|_| preview_http_error(StatusCode::BAD_REQUEST, "invalid_request", None))?;
   let document_key = crate::handlers::rpc::parse_document_key_or_pseudo_not_found(&guid)
     .map_err(|status| preview_http_error(status, "document_not_found", None))?;
-  let actor_id = crate::require_workspace_read_user(&state, &headers, workspace_id)
+  let (actor_id, access) = crate::require_workspace_read_access(&state, &headers, workspace_id)
     .await
     .map_err(|status| preview_http_error(status, "access_denied", None))?;
-  let authorized = crate::document_access::authorize_workspace_document(
+  let authorized = crate::document_access::authorize_document_with_access(
     &state,
     actor_id,
     workspace_id,
     DocSpaceKind::Workspace,
     &document_key,
     DocAction::Read,
+    access,
   )
   .await
   .map_err(crate::document_access::status_from_auth_error)

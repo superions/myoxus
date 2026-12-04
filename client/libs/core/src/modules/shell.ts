@@ -12,7 +12,7 @@ import { configureI18nModule } from "./i18n";
 import { configureImportTemplateModule } from "./import-template";
 import { configureLifecycleModule } from "./lifecycle";
 import { configureNavigationModule } from "./navigation";
-import { configureNotificationModule } from "./notification";
+import { configureNotificationModule } from "./notification/module";
 import { configureOpenInApp } from "./open-in-app";
 import { configureServerModule } from "./server";
 import {

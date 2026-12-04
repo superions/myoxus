@@ -37,11 +37,12 @@ export default defineConfig((_configEnv) =>
       },
     },
     test: {
-      // Integration fixtures expose one editor and document on `window`.
-      // Preserve the established single-session model while serializing files;
-      // each test creates and cleans up its own editor and workspace fixture.
+      // Integration fixtures expose one editor and document on `window` and
+      // register module-level editor extensions. Per-file browser isolation
+      // keeps all specs in one Vitest run without cross-file state leaks,
+      // while serial file execution avoids Vite dev-server contention.
       fileParallelism: false,
-      isolate: false,
+      isolate: true,
       include: ["src/__tests__/**/*.spec.ts"],
       retry: process.env.CI === "true" ? 3 : 0,
       browser: {

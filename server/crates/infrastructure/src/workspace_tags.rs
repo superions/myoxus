@@ -979,6 +979,18 @@ impl WorkspaceTagRepository for PgWorkspaceTagRepository {
         "document tag batch exceeds 200 keys".into(),
       ));
     }
+    self.list_document_assignments_unbounded(workspace_id, keys).await
+  }
+
+  #[instrument(skip_all, fields(%workspace_id, count = keys.len()))]
+  async fn list_document_assignments_unbounded(
+    &self,
+    workspace_id: WorkspaceId,
+    keys: &[DocumentKey],
+  ) -> RepoResult<Vec<WorkspaceTagDocumentAssignment>> {
+    if keys.is_empty() {
+      return Ok(Vec::new());
+    }
     let keys = keys.iter().map(DocumentKey::as_str).collect::<Vec<_>>();
     let rows = sqlx::query(
       "SELECT document.id, document.external_id,

@@ -7,6 +7,8 @@ export default defineConfig({
     target: "es2018",
   },
   test: {
+    pool: "threads",
+    fsModuleCache: true,
     globalSetup: "../../scripts/vitest-global.js",
     include: [
       "src/__tests__/**/*.unit.spec.ts",

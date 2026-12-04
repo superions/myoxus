@@ -454,6 +454,7 @@ pub enum OutboxEventType {
   WorkspaceAutomationTrigger,
   WorkspaceAutomationSignal,
   TaskRecurrenceDue,
+  McpApiKeyCreated,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

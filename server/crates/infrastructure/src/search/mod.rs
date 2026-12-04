@@ -242,16 +242,19 @@ impl SearchRepository for SqlxSearchRepository {
                     COALESCE(NULLIF(sc.title, ''), d.title, '') AS title,
                     COALESCE(sc.plain_text, d.meta->>'plain_text', '') AS plain_text,
                     COALESCE(sc.workspace_tags, '[]'::jsonb) AS workspace_tags,
-                    COALESCE(
-                        (
-                            SELECT string_agg(
-                                COALESCE(elem->>'name', '') || ' ' || COALESCE(elem->>'slug', ''),
-                                ' '
-                            )
-                            FROM jsonb_array_elements(COALESCE(sc.workspace_tags, '[]'::jsonb)) elem
-                        ),
-                        ''
-                    ) AS tags_text,
+                    CASE
+                        WHEN sc.workspace_tags IS NULL OR sc.workspace_tags = '[]'::jsonb THEN ''
+                        ELSE COALESCE(
+                            (
+                                SELECT string_agg(
+                                    COALESCE(elem->>'name', '') || ' ' || COALESCE(elem->>'slug', ''),
+                                    ' '
+                                )
+                                FROM jsonb_array_elements(sc.workspace_tags) elem
+                            ),
+                            ''
+                        )
+                    END AS tags_text,
                     sc.search_vector,
                     COALESCE(sc.updated_at, d.updated_at) AS updated_at
                 FROM docs d
@@ -276,7 +279,10 @@ impl SearchRepository for SqlxSearchRepository {
                     COALESCE(ts_rank_cd(search_vector, plainto_tsquery('simple', $2)), 0) AS simple_rank,
                     COALESCE(
                         ts_rank_cd(
-                            to_tsvector($3::regconfig, title || ' ' || plain_text),
+                            CASE
+                                WHEN $3 = 'simple' AND search_vector IS NOT NULL THEN search_vector
+                                ELSE to_tsvector($3::regconfig, title || ' ' || plain_text)
+                            END,
                             websearch_to_tsquery($3::regconfig, $2)
                         ),
                         0
@@ -285,8 +291,12 @@ impl SearchRepository for SqlxSearchRepository {
                 FROM candidates
                 WHERE (
                     search_vector @@ plainto_tsquery('simple', $2)
-                    OR to_tsvector($3::regconfig, title || ' ' || plain_text)
-                       @@ websearch_to_tsquery($3::regconfig, $2)
+                    OR (
+                        CASE
+                            WHEN $3 = 'simple' AND search_vector IS NOT NULL THEN search_vector
+                            ELSE to_tsvector($3::regconfig, title || ' ' || plain_text)
+                        END
+                    ) @@ websearch_to_tsquery($3::regconfig, $2)
                     OR title ILIKE $4 ESCAPE '\'
                     OR plain_text ILIKE $4 ESCAPE '\'
                     OR tags_text ILIKE $4 ESCAPE '\'
@@ -609,10 +619,12 @@ impl ApplicationSearchStore for SqlxSearchRepository {
   /// [`SearchRepository::upsert_search_doc`]).
   #[instrument(skip(self, doc))]
   async fn upsert_search_doc(&self, doc: SearchDocument) -> AuthResult<()> {
-    SearchRepository::upsert_search_doc(self, &doc).await.map_err(|error| match error {
-      RepositoryError::NotFound(entity) => AuthError::NotFound(entity.to_string()),
-      other => AuthError::Storage(other.to_string()),
-    })
+    SearchRepository::upsert_search_doc(self, &doc)
+      .await
+      .map_err(|error| match error {
+        RepositoryError::NotFound(entity) => AuthError::NotFound(entity.to_string()),
+        other => AuthError::Storage(other.to_string()),
+      })
   }
 
   #[instrument(skip(self, doc))]
@@ -715,14 +727,33 @@ impl ApplicationSearchStore for SqlxSearchRepository {
 
   /// Remove up to `limit` stale `search_content` rows in a concurrency-safe,
   /// restore-safe batch using `FOR UPDATE OF sc SKIP LOCKED`.
+  ///
+  /// Starts from the partial ineligible-docs and moved-evidence indexes
+  /// (`idx_docs_search_ineligible_id`, `idx_page_registration_evidence_moved_doc`)
+  /// joined into `idx_search_content_doc_id` so steady-state idle sweeps avoid
+  /// scanning all active `search_content` rows every 30 s.
   #[instrument(skip(self), fields(limit))]
   async fn reconcile_stale_search_content_batch(&self, limit: i64) -> AuthResult<SearchReconciliationBatch> {
     let bounded = limit.clamp(1, 1000);
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err_auth)?;
     let stale: Vec<(Uuid, Uuid)> = sqlx::query_as(
       r#"
+      WITH stale_doc_ids AS (
+        SELECT d.id AS doc_id
+        FROM docs d
+        WHERE d.deleted_at IS NOT NULL
+           OR d.blocked
+           OR d.is_workspace_root
+           OR COALESCE(d.external_id, '') LIKE 'db$%'
+           OR COALESCE(d.external_id, '') LIKE 'userdata$%'
+        UNION
+        SELECT e.doc_id
+        FROM page_registration_evidence e
+        WHERE e.state = 'moved'
+      )
       SELECT sc.workspace_id, sc.doc_id
-      FROM search_content sc
+      FROM stale_doc_ids s
+      JOIN search_content sc ON sc.doc_id = s.doc_id
       LEFT JOIN docs d ON d.id = sc.doc_id
       WHERE d.id IS NULL
          OR d.workspace_id IS DISTINCT FROM sc.workspace_id
@@ -1098,16 +1129,19 @@ pub async fn hybrid_search(
         SELECT d.id AS doc_id,
                COALESCE(NULLIF(sc.title, ''), d.title, '') AS title,
                COALESCE(sc.plain_text, d.meta->>'plain_text', '') AS plain_text,
-               COALESCE(
-                   (
-                       SELECT string_agg(
-                           COALESCE(elem->>'name', '') || ' ' || COALESCE(elem->>'slug', ''),
-                           ' '
-                       )
-                       FROM jsonb_array_elements(COALESCE(sc.workspace_tags, '[]'::jsonb)) elem
-                   ),
-                   ''
-               ) AS tags_text,
+               CASE
+                   WHEN sc.workspace_tags IS NULL OR sc.workspace_tags = '[]'::jsonb THEN ''
+                   ELSE COALESCE(
+                       (
+                           SELECT string_agg(
+                               COALESCE(elem->>'name', '') || ' ' || COALESCE(elem->>'slug', ''),
+                               ' '
+                           )
+                           FROM jsonb_array_elements(sc.workspace_tags) elem
+                       ),
+                       ''
+                   )
+               END AS tags_text,
                sc.search_vector
         FROM docs d
         LEFT JOIN search_content sc
@@ -1131,7 +1165,8 @@ pub async fn hybrid_search(
         FROM fts_candidates
         WHERE (
             search_vector @@ plainto_tsquery('simple', $3)
-            OR to_tsvector('simple', title || ' ' || plain_text) @@ websearch_to_tsquery('simple', $3)
+            OR COALESCE(search_vector, to_tsvector('simple', title || ' ' || plain_text))
+               @@ websearch_to_tsquery('simple', $3)
             OR title ILIKE $7 ESCAPE '\'
             OR plain_text ILIKE $7 ESCAPE '\'
             OR tags_text ILIKE $7 ESCAPE '\'

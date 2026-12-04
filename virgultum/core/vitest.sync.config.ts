@@ -2,6 +2,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    pool: "threads",
+    fsModuleCache: true,
+    isolate: false,
     include: ["src/sync/__tests__/**/*.unit.spec.ts"],
     testTimeout: 500,
     coverage: {

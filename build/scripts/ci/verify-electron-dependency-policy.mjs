@@ -34,14 +34,14 @@ const builtins = new Set([
 ]);
 const exactVersions = new Map([
   ["electron", "45.5.0"],
-  ["@electron/packager", "20.3.0"],
+  ["@electron/packager", "20.3.1"],
   ["@sentry/electron", "8.5.0"],
   ["@sentry/bundler-plugins", "11.16.0"],
   ["vitest", "5.1.2"],
   ["@vitest/browser-playwright", "5.1.2"],
   ["@vitest/coverage-istanbul", "5.1.2"],
   ["@vitest/ui", "5.1.2"],
-  ["vite", "8.4.0"],
+  ["vite", "8.4.1"],
   ["vite-plugin-wasm", "3.6.0"],
   ["typescript", "7.0.2"],
   ["lodash-es", "4.18.1"],
@@ -60,7 +60,7 @@ const prohibitedDirectDependencies = new Set([
 const exactRootResolutions = new Map([
   ["dompurify@npm:^3.3.3", "npm:3.5.0"],
   ["js-yaml@npm:^4.1.0", "npm:4.3.2"],
-  ["vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0", "npm:8.4.0"],
+  ["vite@npm:^6.0.0 || ^7.0.0 || ^8.0.0", "npm:8.4.1"],
 ]);
 const prohibitedPolicyKeys = new Set([
   "advisoryAllowlist",
@@ -471,7 +471,7 @@ function verifyToolchainLock(graph) {
     ["@vitest/coverage-istanbul", "5.1.2"],
     ["@vitest/ui", "5.1.2"],
     ["typescript", "7.0.2"],
-    ["vite", "8.4.0"],
+    ["vite", "8.4.1"],
     ["vitest", "5.1.2"],
   ]);
   const findings = [];
@@ -780,7 +780,7 @@ function runSelfTests() {
     expectManifestFixtureFailure(
       "vite-7",
       { vite: "7.3.6" },
-      /vite.*must be exactly 8\.4\.0/,
+      /vite.*must be exactly 8\.4\.1/,
     ),
     expectManifestFixtureFailure(
       "vitest-3",

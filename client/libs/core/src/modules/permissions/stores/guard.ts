@@ -14,6 +14,7 @@ import {
   switchMap,
 } from "rxjs";
 
+import { DocumentLifecycleStore } from "../../doc/stores/document-lifecycle";
 import type { WorkspaceServerService } from "../../server";
 import type { GlobalState } from "../../storage";
 import type { WorkspaceService } from "../../workspace";
@@ -165,12 +166,20 @@ export class GuardStore extends Store {
         throw new Error("Document permission account changed", { cause });
       }
       const error = UserFriendlyError.fromAny(cause);
+      const isLocalCreatePending = Boolean(
+        this.framework
+          .getOptional(DocumentLifecycleStore)
+          ?.isLocalCreatePending(docId),
+      );
       // Only loss of connectivity preserves the last confirmed projection.
       // Server denials must close the editor, including GraphQL denials that
       // arrive as HTTP 200. No cached grant authorizes a server-side write.
+      // Never persist a synthetic denial while a brand-new locally created
+      // document is still syncing its initial leaf registration on Electron.
       if (
         key &&
         scope === this.desktopScope$.value &&
+        !isLocalCreatePending &&
         !error.isNetworkError() &&
         !error.is("REQUEST_ABORTED")
       ) {

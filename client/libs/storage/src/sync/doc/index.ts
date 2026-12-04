@@ -1,5 +1,6 @@
 import {
   combineLatest,
+  distinctUntilChanged,
   filter,
   first,
   lastValueFrom,
@@ -109,8 +110,10 @@ export class DocSyncImpl implements DocSync {
   ) as Observable<DocSyncState>;
 
   state$ = this._state$.pipe(
-    // throttle the state to 1 second to avoid spamming the UI
-    throttleTime(1000, undefined, {
+    // Throttle aggregate workspace counters at the worker boundary (300 ms) so
+    // background pulls do not flood worker->main-thread IPC while still
+    // updating promptly. DocFrontend does not add a second stacked throttle.
+    throttleTime(300, undefined, {
       leading: true,
       trailing: true,
     }),
@@ -169,12 +172,21 @@ export class DocSyncImpl implements DocSync {
   }
 
   docState$(docId: string): Observable<DocSyncDocState> {
+    // Emit discrete per-document lifecycle transitions (`pageRegistration`,
+    // `synced`, `remoteMissing`, `degraded`) immediately without a trailing
+    // throttle window; stacking `throttleTime(1000)` here and in DocFrontend
+    // delayed new-document registration acknowledgement by up to 2 seconds.
     return this._docState$(docId).pipe(
-      // throttle the state to 1 second to avoid spamming the UI
-      throttleTime(1000, undefined, {
-        leading: true,
-        trailing: true,
-      }),
+      distinctUntilChanged(
+        (prev, next) =>
+          prev.degraded === next.degraded &&
+          prev.errorMessage === next.errorMessage &&
+          prev.retrying === next.retrying &&
+          prev.remoteMissing === next.remoteMissing &&
+          prev.pageRegistration === next.pageRegistration &&
+          prev.syncing === next.syncing &&
+          prev.synced === next.synced,
+      ),
     );
   }
 
@@ -199,8 +211,20 @@ export class DocSyncImpl implements DocSync {
     origin?: string,
     abort?: AbortSignal,
   ): Promise<void> {
+    // Signal peers before local persistence emits `localUpdated` so brand-new
+    // locally created leaves skip the wasted initial `DOC_NOT_FOUND` pull RTT.
+    for (const peer of this.peers) {
+      peer.markLocalCreateIfUnseen(update.docId);
+    }
     await this.storages.local.pushDocUpdate(update, origin);
-    await this.waitForSynced(update.docId, abort);
+    // Boost priority after local bytes are persisted so a newly created leaf
+    // jumps ahead of background pulls without triggering a premature empty pull.
+    const releasePriority = this.addPriority(update.docId, 10);
+    try {
+      await this.waitForSynced(update.docId, abort);
+    } finally {
+      releasePriority();
+    }
   }
 
   start() {

@@ -218,6 +218,18 @@ impl DocumentMetadataService {
       .ok_or(DocumentMetadataServiceError::NotFound)
   }
 
+  /// Return `true` when `doc_id` is an active document marked as a read-only
+  /// guide. Permission resolvers use this single-query check instead of loading
+  /// the full uncached metadata projection.
+  #[instrument(skip(self), fields(%doc_id, %workspace_id), err)]
+  pub async fn is_guide_document(
+    &self,
+    doc_id: Uuid,
+    workspace_id: Uuid,
+  ) -> Result<bool, DocumentMetadataServiceError> {
+    Ok(self.repo.is_guide_document(doc_id, workspace_id).await?)
+  }
+
   #[instrument(skip(self, patch), fields(%doc_id, %actor_id), err)]
   pub async fn set_metadata(
     &self,

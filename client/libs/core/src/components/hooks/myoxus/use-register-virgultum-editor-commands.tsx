@@ -7,8 +7,14 @@ import { DocService } from "@myoxus/core/modules/doc";
 import type { Editor } from "@myoxus/core/modules/editor";
 import { EditorSettingService } from "@myoxus/core/modules/editor-setting";
 import { CompatibleFavoriteItemsAdapter } from "@myoxus/core/modules/favorite";
+import {
+  createDocumentFindHotkeyListener,
+  FindReplaceService,
+  openDocumentFind,
+} from "@myoxus/core/modules/find-replace";
 import { OpenInAppService } from "@myoxus/core/modules/open-in-app";
 import { GuardService } from "@myoxus/core/modules/permissions";
+import { ViewService } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { UserFriendlyError } from "@myoxus/error";
 import { useI18n } from "@myoxus/i18n";
@@ -17,6 +23,8 @@ import {
   HistoryIcon,
   LocalWorkspaceIcon,
   PageIcon,
+  ReplaceIcon,
+  SearchIcon,
 } from "@myoxus/icons/react";
 import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import { track } from "@myoxus/track";
@@ -30,9 +38,12 @@ import { useExportPage } from "./use-export-page";
 export function useRegisterVirgultumEditorCommands(
   editor: Editor,
   active: boolean,
+  readonly?: boolean,
 ) {
   const doc = useService(DocService).doc;
   const guardService = useService(GuardService);
+  const view = useServiceOptional(ViewService)?.view;
+  const findReplace = useServiceOptional(FindReplaceService);
   const docId = doc.id;
   const mode = useLiveData(editor.mode$);
   const t = useI18n();
@@ -367,6 +378,71 @@ export function useRegisterVirgultumEditorCommands(
       );
     }
 
+    if (view && findReplace) {
+      const effectiveReadonly = Boolean(
+        readonly || doc.virgultumDoc.readonly || trash,
+      );
+
+      unsubs.push(
+        registerMyoxusCommand({
+          id: "editor:find-in-document",
+          preconditionStrategy,
+          category: `editor:${mode}`,
+          icon: <SearchIcon />,
+          label: t["com.myoxus.find-replace.command.find"](),
+          keyBinding: {
+            binding: "$mod+f",
+            skipRegister: true,
+          },
+          run() {
+            openDocumentFind({
+              view,
+              findReplace,
+              expandReplace: false,
+              readonly: effectiveReadonly,
+              captureSelection: false,
+            });
+          },
+        }),
+      );
+
+      unsubs.push(
+        registerMyoxusCommand({
+          id: "editor:find-and-replace-in-document",
+          preconditionStrategy,
+          category: `editor:${mode}`,
+          icon: <ReplaceIcon />,
+          label: t["com.myoxus.find-replace.command.find-replace"](),
+          keyBinding: {
+            binding: "$mod+Shift+h",
+            skipRegister: true,
+          },
+          run() {
+            openDocumentFind({
+              view,
+              findReplace,
+              expandReplace: true,
+              readonly: effectiveReadonly,
+              captureSelection: false,
+            });
+          },
+        }),
+      );
+
+      if (!trash) {
+        const hotkeyListener = createDocumentFindHotkeyListener({
+          view,
+          findReplace,
+          isReadonly: () =>
+            Boolean(readonly || doc.virgultumDoc.readonly || doc.trash$.value),
+        });
+        window.addEventListener("keydown", hotkeyListener);
+        unsubs.push(() => {
+          window.removeEventListener("keydown", hotkeyListener);
+        });
+      }
+    }
+
     unsubs.push(
       registerMyoxusCommand({
         id: "alert-ctrl-s",
@@ -407,5 +483,8 @@ export function useRegisterVirgultumEditorCommands(
     openInAppService,
     active,
     guardService,
+    view,
+    findReplace,
+    readonly,
   ]);
 }

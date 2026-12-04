@@ -3,11 +3,13 @@ import {
   catchError,
   combineLatest,
   distinctUntilChanged,
+  EMPTY,
   map,
   type Observable,
   of,
   shareReplay,
-  throttleTime,
+  throttle,
+  timer,
 } from "rxjs";
 
 import { FilterProvider, GroupByProvider, OrderByProvider } from "../provider";
@@ -248,7 +250,13 @@ export class CollectionRulesService extends Service {
       }[];
       filterErrors: any[];
     }> = grouped$.pipe(
-      throttleTime(300, undefined, { leading: true, trailing: true }), // throttle the results to avoid too many re-renders
+      // Do not open a trailing throttle window on an initial empty snapshot:
+      // an empty initial emission must never block the first populated group
+      // emission by 300 ms during cold load or route switch.
+      throttle((value) => (value.filtered.size === 0 ? EMPTY : timer(50)), {
+        leading: true,
+        trailing: true,
+      }),
       map(({ grouped, ordered, filtered, filterErrors }) => {
         const result: { key: string; items: string[] }[] = [];
         const resultByKey = new Map<string, { key: string; items: string[] }>();
@@ -299,6 +307,15 @@ export class CollectionRulesService extends Service {
 
         return { groups: result, filterErrors };
       }),
+      // Collapse consecutive identical empty snapshots caused by synchronous
+      // combineLatest diamond glitches across orderBy/groupBy providers.
+      distinctUntilChanged(
+        (prev, next) =>
+          prev.groups.length === 0 &&
+          next.groups.length === 0 &&
+          prev.filterErrors.length === next.filterErrors.length &&
+          prev.filterErrors.every((err, i) => err === next.filterErrors[i]),
+      ),
     );
 
     return final$;

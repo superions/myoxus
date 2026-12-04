@@ -39,7 +39,34 @@ pub async fn index_identity_labels(
     .collect::<BTreeSet<_>>()
     .into_iter()
     .collect::<Vec<_>>();
-  let profiles = auth.get_historical_profiles(&ids).await?;
+  resolve_identity_labels_by_ids(auth, &ids).await
+}
+
+/// Resolve only `responsible_user_id` labels for `documentMetadataIndex`
+/// callers that do not project `createdBy` names, avoiding unnecessary profile
+/// lookups across all historical authors.
+#[instrument(skip_all)]
+pub async fn responsible_identity_labels(
+  auth: &dyn crate::auth::AuthStore,
+  rows: &[DocumentMetadataIndexRow],
+) -> crate::auth::AuthResult<BTreeMap<Uuid, String>> {
+  let ids = rows
+    .iter()
+    .filter_map(|row| row.responsible_user_id)
+    .collect::<BTreeSet<_>>()
+    .into_iter()
+    .collect::<Vec<_>>();
+  resolve_identity_labels_by_ids(auth, &ids).await
+}
+
+async fn resolve_identity_labels_by_ids(
+  auth: &dyn crate::auth::AuthStore,
+  ids: &[Uuid],
+) -> crate::auth::AuthResult<BTreeMap<Uuid, String>> {
+  if ids.is_empty() {
+    return Ok(BTreeMap::new());
+  }
+  let profiles = auth.get_historical_profiles(ids).await?;
   Ok(
     profiles
       .into_iter()

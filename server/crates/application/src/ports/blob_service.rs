@@ -436,6 +436,23 @@ impl BlobService {
     self.store.get_blob_metadata(workspace_id, &parsed_key).await
   }
 
+  /// Fetch metadata for multiple blob keys in one storage query.
+  #[instrument(skip(self, keys), fields(%workspace_id, count = keys.len()))]
+  pub async fn get_blob_metadata_bulk(
+    &self,
+    workspace_id: Uuid,
+    keys: &[String],
+  ) -> AuthResult<std::collections::HashMap<String, BlobMetadata>> {
+    if keys.is_empty() {
+      return Ok(std::collections::HashMap::new());
+    }
+    let mut parsed = Vec::with_capacity(keys.len());
+    for key in keys {
+      parsed.push(self.parse_key(key)?);
+    }
+    self.store.get_blob_metadata_bulk(workspace_id, &parsed).await
+  }
+
   #[instrument(skip(self))]
   pub async fn prepare_multipart_upload(
     &self,

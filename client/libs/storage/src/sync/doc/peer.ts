@@ -29,6 +29,12 @@ interface DocReconcileState {
   inFlightGeneration: number | null;
   dirty: boolean;
   needsPull: boolean;
+  /**
+   * One-shot fast path for brand-new locally created leaves: skips the wasted
+   * initial `space:load-doc` -> `DOC_NOT_FOUND` RTT and pushes the materializing
+   * leaf immediately. Cleared on first attempt; any failure falls back to pull.
+   */
+  skipInitialPull: boolean;
   confirmedServerStateVector: Uint8Array | null;
   pendingError: Error | null;
   remoteMissing: boolean;
@@ -397,6 +403,28 @@ export class DocSyncPeer {
     };
   }
 
+  /**
+   * Mark a brand-new locally created document leaf so its very first reconcile
+   * pushes directly instead of paying a wasted `space:load-doc` ->
+   * `DOC_NOT_FOUND` round trip. No-ops if this peer has already observed the
+   * document or if `docId` is the workspace root.
+   */
+  markLocalCreateIfUnseen(docId: string): void {
+    if (
+      this.remote.isReadonly ||
+      !this.shouldSyncDoc(docId) ||
+      (this.remote.spaceId && docId === this.remote.spaceId) ||
+      this.status.connectedDocs.has(docId) ||
+      this.status.reconciles.has(docId) ||
+      this.status.remoteClocks.get(docId).getTime() > 0
+    ) {
+      return;
+    }
+    const state = this.ensureReconcile(docId);
+    state.needsPull = false;
+    state.skipInitialPull = true;
+  }
+
   private ensureReconcile(docId: string): DocReconcileState {
     let state = this.status.reconciles.get(docId);
     if (!state) {
@@ -405,6 +433,7 @@ export class DocSyncPeer {
         inFlightGeneration: null,
         dirty: false,
         needsPull: true,
+        skipInitialPull: false,
         confirmedServerStateVector: null,
         pendingError: null,
         remoteMissing: false,
@@ -544,8 +573,18 @@ export class DocSyncPeer {
       let localRecord = await this.local.getDoc(docId);
       assertActive();
       let localVector = localStateVector(localRecord);
+      const canSkipInitialPull =
+        state.skipInitialPull &&
+        !this.remote.isReadonly &&
+        state.confirmedServerStateVector === null &&
+        !state.needsPull &&
+        Boolean(localRecord && !isEmptyUpdate(localRecord.bin));
+      // Always consume the one-shot hint before touching the network so any
+      // subsequent retry or remote event runs the standard pull-first path.
+      state.skipInitialPull = false;
       const mustPull =
-        state.confirmedServerStateVector === null || state.needsPull;
+        !canSkipInitialPull &&
+        (state.confirmedServerStateVector === null || state.needsPull);
       state.needsPull = false;
 
       let confirmedServerResidual: Uint8Array | null = null;
@@ -689,6 +728,7 @@ export class DocSyncPeer {
       if (cause instanceof DocSyncProtocolError && cause.pageRegistration) {
         state.pageRegistration = cause.pageRegistration;
       }
+      state.skipInitialPull = false;
       state.needsPull = true;
       const durationMs = Math.round(performance.now() - started);
       this.logger.debug("doc_sync.reconcile.completed", {

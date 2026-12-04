@@ -1,6 +1,6 @@
 import type { Framework } from "@myoxus/infra";
 
-import { WorkspaceScope } from "../workspace";
+import { WorkspaceScope } from "../workspace/scopes/workspace";
 import { GlobalDialogService } from "./services/dialog";
 import { WorkspaceDialogService } from "./services/workspace-dialog";
 

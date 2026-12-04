@@ -189,13 +189,9 @@ pub fn extract_portable_asset_references(update: &[u8]) -> Result<Vec<PortableAs
 
 /// Cleanup requires a complete materialization; unlike an import inventory,
 /// an unresolved CRDT dependency cannot be interpreted as an empty key set.
-pub fn document_blob_keys(workspace: Uuid, update: &[u8]) -> Result<Vec<String>, String> {
-  let doc = Doc::new();
+pub fn document_blob_keys_from_doc(workspace: Uuid, doc: &Doc) -> Result<Vec<String>, String> {
   let blocks = doc.get_or_insert_map("blocks");
-  let mut txn = doc.transact_mut();
-  txn
-    .apply_update(Update::decode_v1(update).map_err(|e| e.to_string())?)
-    .map_err(|e| e.to_string())?;
+  let txn = doc.transact_mut();
   if txn.store().pending_update().is_some() || txn.store().pending_ds().is_some() {
     return Err("incomplete document asset projection".into());
   }
@@ -207,6 +203,19 @@ pub fn document_blob_keys(workspace: Uuid, update: &[u8]) -> Result<Vec<String>,
     collect_blob_properties(workspace, workspace, "", block, &txn, &mut keys);
   }
   Ok(keys.into_iter().collect())
+}
+
+/// Cleanup requires a complete materialization; unlike an import inventory,
+/// an unresolved CRDT dependency cannot be interpreted as an empty key set.
+pub fn document_blob_keys(workspace: Uuid, update: &[u8]) -> Result<Vec<String>, String> {
+  let doc = Doc::new();
+  {
+    let mut txn = doc.transact_mut();
+    txn
+      .apply_update(Update::decode_v1(update).map_err(|e| e.to_string())?)
+      .map_err(|e| e.to_string())?;
+  }
+  document_blob_keys_from_doc(workspace, &doc)
 }
 
 // Rendering uses the physical workspace; native export can also resolve a

@@ -15,10 +15,10 @@
     "@myoxus/icons": "workspace:*",
     "@myoxus/theme": "workspace:*",
     "@preact/signals-core": "^1.14.5",
-    "@shikijs/core": "3.23.0",
-    "@shikijs/engine-oniguruma": "3.23.0",
-    "@shikijs/langs": "3.23.0",
-    "@shikijs/themes": "3.23.0",
+    "@shikijs/core": "4.6.0",
+    "@shikijs/engine-oniguruma": "4.6.0",
+    "@shikijs/langs": "4.6.0",
+    "@shikijs/themes": "4.6.0",
     "@types/hast": "^3.0.4",
     "@types/lodash-es": "^4.17.12",
     "@types/mdast": "^4.0.4",
@@ -62,7 +62,7 @@
   ],
   "version": "0.41.5",
   "devDependencies": {
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "vitest": "5.1.2"
   }
 }

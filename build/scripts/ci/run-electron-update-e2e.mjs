@@ -404,7 +404,7 @@ async function assertProductionTree(root) {
 function yarn(sourceRoot, commandArgs, environment) {
   return run(
     process.execPath,
-    [path.join(sourceRoot, ".yarn/releases/yarn-4.18.0.cjs"), ...commandArgs],
+    [path.join(sourceRoot, ".yarn/releases/yarn-4.19.0.cjs"), ...commandArgs],
     { cwd: sourceRoot, env: environment },
   );
 }
@@ -1405,7 +1405,7 @@ async function runSpec({ artifact, executable, phase, profile, environment }) {
       ...(runtime
         ? [path.join(runtime, "node_modules/playwright/cli.js")]
         : [
-            path.join(repoRoot, ".yarn/releases/yarn-4.18.0.cjs"),
+            path.join(repoRoot, ".yarn/releases/yarn-4.19.0.cjs"),
             "playwright",
           ]),
       "test",

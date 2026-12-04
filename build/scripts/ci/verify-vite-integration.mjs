@@ -12,7 +12,7 @@ import { build, createServer, preview } from "vite";
 const repoRoot = resolve(import.meta.dirname, "../../..");
 const integrationRoot = resolve(repoRoot, "virgultum/integration-test");
 const configFile = resolve(integrationRoot, "vite.config.ts");
-const tempRoot = await mkdtemp(resolve(tmpdir(), "myoxus-vite8-"));
+const tempRoot = await mkdtemp(resolve(tmpdir(), "myoxus-vite-"));
 
 async function filesBelow(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -77,10 +77,10 @@ try {
   });
   const appFiles = await filesBelow(appOutDir);
   if (!appFiles.some((path) => basename(path) === "index.html")) {
-    throw new Error("Vite 8 integration build did not emit index.html");
+    throw new Error("Vite integration build did not emit index.html");
   }
   if (!appFiles.some((path) => extname(path) === ".map")) {
-    throw new Error("Vite 8 integration build did not emit sourcemaps");
+    throw new Error("Vite integration build did not emit sourcemaps");
   }
 
   devServer = await createServer({
@@ -134,7 +134,7 @@ try {
   });
   const wasmFiles = await filesBelow(wasmOutDir);
   if (!wasmFiles.some((path) => extname(path) === ".wasm")) {
-    throw new Error("Vite 8 WASM build did not emit a WebAssembly asset");
+    throw new Error("Vite WASM build did not emit a WebAssembly asset");
   }
 
   wasmPreview = await preview({
@@ -162,7 +162,7 @@ try {
   }
 
   console.log(
-    "Vite 8 build, sourcemap, Dev/Preview font routes and WASM runtime verified.",
+    "Vite build, sourcemap, Dev/Preview font routes and WASM runtime verified.",
   );
 } finally {
   await browser?.close();

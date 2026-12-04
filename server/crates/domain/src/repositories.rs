@@ -1927,6 +1927,18 @@ pub trait DocumentMetadataRepository: Send + Sync {
     workspace_id: uuid::Uuid,
   ) -> RepoResult<Option<DocumentMetadataProjection>>;
 
+  /// Fast-path check for whether an active document carries the read-only
+  /// `guide` template marker without materializing the full metadata projection.
+  async fn is_guide_document(&self, doc_id: uuid::Uuid, workspace_id: uuid::Uuid) -> RepoResult<bool> {
+    Ok(
+      self
+        .get_projection(doc_id, workspace_id)
+        .await?
+        .and_then(|projection| projection.template)
+        .is_some_and(|template| template.state == "guide"),
+    )
+  }
+
   /// Read the projection and the cache version from one database snapshot.
   ///
   /// Cache fills must use this method so a concurrent writer cannot attach an

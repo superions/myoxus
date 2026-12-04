@@ -2084,6 +2084,13 @@ impl DocService {
     self.store.list_docs_in_workspace(workspace_id, limit, offset).await
   }
 
+  /// List active, non-blocked, materialized document IDs in `workspace_id`
+  /// without loading JSONB metadata or sorting full rows.
+  #[instrument(skip(self))]
+  pub async fn list_active_workspace_doc_ids(&self, workspace_id: Uuid) -> AuthResult<Vec<Uuid>> {
+    self.store.list_active_workspace_doc_ids(workspace_id).await
+  }
+
   /// Resolve live workspace-local keys for batched visibility projections.
   pub async fn metadata_by_external_keys(
     &self,

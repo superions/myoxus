@@ -37,7 +37,7 @@ import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
 import type { Store } from "@virgultum/editor/store";
-import { Fragment, type ReactNode, useRef, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 
 import { TemplateCheckDialog } from "../../modules/template-doc/view/template-check-dialog";
 
@@ -108,14 +108,20 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeModal, setActiveModal] = useState<ModalChannel>("none");
 
-  const trashed = useLiveData(editor.doc.meta$.map((m) => m.trash));
+  const trashed$ = useMemo(
+    () => editor.doc.meta$.map((m) => m.trash),
+    [editor.doc],
+  );
+  const trashed = useLiveData(trashed$);
   const isTemplateDoc = useLiveData(editor.doc.record.isTemplate$);
   const editorMode = useLiveData(editor.mode$);
   const isDiagramDoc = useLiveData(diagrams.isDiagramDoc$(page.id));
 
-  const canRead = useGuard("Doc_Read", page.id);
-  const canEdit = useGuard("Doc_Update", page.id);
-  const canTrash = useGuard("Doc_Trash", page.id);
+  // DetailPagePermissionGate populates all document permissions in one query;
+  // use `if-missing` here to avoid three redundant revalidations on every open.
+  const canRead = useGuard("Doc_Read", page.id, { revalidate: "if-missing" });
+  const canEdit = useGuard("Doc_Update", page.id, { revalidate: "if-missing" });
+  const canTrash = useGuard("Doc_Trash", page.id, { revalidate: "if-missing" });
 
   if (trashed) {
     return null;

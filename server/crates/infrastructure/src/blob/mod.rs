@@ -567,6 +567,39 @@ impl BlobStore for SqlxBlobStore {
     Ok(row.map(Self::map_blob_row))
   }
 
+  /// Fetch non-deleted blob metadata rows for `keys` in one query.
+  #[instrument(skip(self, keys), fields(%workspace_id, count = keys.len()))]
+  async fn get_blob_metadata_bulk(
+    &self,
+    workspace_id: Uuid,
+    keys: &[BlobKey],
+  ) -> AuthResult<std::collections::HashMap<String, BlobMetadata>> {
+    if keys.is_empty() {
+      return Ok(std::collections::HashMap::new());
+    }
+    let key_strs: Vec<&str> = keys.iter().map(BlobKey::as_str).collect();
+    let rows = sqlx::query(
+      r#"
+      SELECT blob_id, workspace_id, key, size, mime, checksum, status, upload_id, created_at, updated_at, deleted_at
+      FROM blobs
+      WHERE workspace_id = $1 AND key = ANY($2) AND deleted_at IS NULL
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(&key_strs)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    Ok(
+      rows
+        .into_iter()
+        .map(Self::map_blob_row)
+        .map(|meta| (meta.key.clone(), meta))
+        .collect(),
+    )
+  }
+
   /// Update the upload-lifecycle status of a blob.
   #[instrument(skip(self))]
   async fn update_blob_status(&self, workspace_id: Uuid, key: &BlobKey, status: BlobStatus) -> AuthResult<()> {

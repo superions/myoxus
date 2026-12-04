@@ -234,7 +234,7 @@ try {
     $env:MYOXUS_RELEASE_FORMAT = $format
     $env:MYOXUS_RELEASE_SOURCE_COMMIT = $env:GITHUB_SHA
     # Existing smoke owns native bindings, CSP and same-profile restart readback.
-    $yarn = (Resolve-Path '.yarn/releases/yarn-4.18.0.cjs').Path
+    $yarn = (Resolve-Path '.yarn/releases/yarn-4.19.0.cjs').Path
     Invoke-OwnedProcess "runtime-$format" (Get-Command node).Source @("`"$yarn`"", 'playwright', 'test', 'tests/client/desktop/electron/e2e/release-smoke.spec.ts', '--config', 'tests/client/desktop/electron/playwright.config.ts', '--grep', '"attests native runtime, CSP, offline fonts and restart persistence"', '--workers=1', '--reporter=list') 600000
   }
 }

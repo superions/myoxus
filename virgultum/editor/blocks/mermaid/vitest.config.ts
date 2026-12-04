@@ -10,6 +10,11 @@ export default defineConfig({
     target: "es2018",
   },
   test: {
+    // Family runtimes form an intentional circular binding graph with
+    // `families/runtime/registry.ts`; keep per-file isolation while running
+    // on Vitest 5's threads pool and filesystem module cache.
+    pool: "threads",
+    fsModuleCache: true,
     environment: "happy-dom",
     setupFiles: ["./vitest.setup.ts"],
   },

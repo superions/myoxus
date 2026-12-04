@@ -75,12 +75,14 @@ impl myoxus_worker::JobHandler for IndexerQueueHandler {
               .refresh_pending_blob_usage()
               .await
               .map_err(|error| JobError::Retryable(error.to_string()))?;
-            let reconciliation_batch_size = job.data["reconcileBatchSize"].as_i64().unwrap_or(200);
-            self
-              .search_indexer
-              .reconcile_stale_search_content(reconciliation_batch_size)
-              .await
-              .map_err(|error| JobError::Retryable(error.to_string()))?;
+            if !job.data["blobUsageOnly"].as_bool().unwrap_or(false) {
+              let reconciliation_batch_size = job.data["reconcileBatchSize"].as_i64().unwrap_or(200);
+              self
+                .search_indexer
+                .reconcile_stale_search_content(reconciliation_batch_size)
+                .await
+                .map_err(|error| JobError::Retryable(error.to_string()))?;
+            }
             return Ok(None);
           }
         };

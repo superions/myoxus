@@ -53,7 +53,7 @@ assets keep their own license expressions and notices.
 Desktop and static-frontend SBOM generation use the exact root development dependency
 `@cyclonedx/yarn-plugin-cyclonedx 3.3.2`, which supports Yarn 4 and Node 26.
 Release jobs invoke its `cyclonedx-yarn` CLI wrapper through the locked Yarn
-4.18.0 workspace. They never run `yarn plugin import`, `yarn dlx`, or install a
+4.19.0 workspace. They never run `yarn plugin import`, `yarn dlx`, or install a
 generator at release runtime.
 
 Server SBOM generation requires `cargo-cyclonedx 0.5.10`. Release jobs verify

@@ -7,6 +7,7 @@ import { Entity, LiveData, Service } from "@myoxus/infra";
 import { notify } from "@myoxus/ui-facade";
 
 import type { DocsService } from "../doc";
+import { normalizeSearchHandoffQuery } from "../find-replace";
 import type { WorkbenchService } from "../workbench";
 import type { WorkspaceService } from "../workspace";
 import type {
@@ -193,11 +194,19 @@ export class CMDKQuickSearchService extends Service {
     if (!payload) return;
 
     if (result.source === "docs" && payload.docId) {
-      workbench.openDoc(
-        payload.blockId
-          ? { docId: payload.docId, blockIds: [payload.blockId] }
-          : payload.docId,
-      );
+      const hasBodyHit = Boolean(payload.blockId || payload.blockContent);
+      const find = hasBodyHit
+        ? normalizeSearchHandoffQuery(String(payload.query ?? ""))
+        : "";
+      if (payload.blockId || find) {
+        workbench.openDoc({
+          docId: payload.docId,
+          ...(payload.blockId ? { blockIds: [payload.blockId] } : {}),
+          ...(find ? { find } : {}),
+        });
+      } else {
+        workbench.openDoc(payload.docId);
+      }
     } else if (result.source === "recent-doc" && payload.docId) {
       workbench.openDoc(payload.docId);
     } else if (

@@ -1017,6 +1017,22 @@ pub trait DocMetadataStore: Send + Sync {
   /// - `AuthError::Storage` on database connectivity failures.
   async fn list_docs_in_workspace(&self, workspace_id: Uuid, limit: i64, offset: i64) -> AuthResult<Vec<Doc>>;
 
+  /// Return only the IDs of active, non-blocked, materialized documents in
+  /// `workspace_id`. List projections such as `documentMetadataIndex` use this
+  /// lightweight query instead of loading full `Doc` rows (including JSONB
+  /// `meta` and titles) just to run bulk permission filtering.
+  async fn list_active_workspace_doc_ids(&self, workspace_id: Uuid) -> AuthResult<Vec<Uuid>> {
+    Ok(
+      self
+        .list_docs_in_workspace(workspace_id, i64::MAX, 0)
+        .await?
+        .into_iter()
+        .filter(|doc| doc.workspace_id == Some(workspace_id) && !doc.blocked && doc.deleted_at.is_none())
+        .map(|doc| doc.id)
+        .collect(),
+    )
+  }
+
   /// List active content-bearing documents by latest metadata update.
   async fn list_content_docs_in_workspace(&self, workspace_id: Uuid, limit: i64) -> AuthResult<Vec<Doc>>;
 

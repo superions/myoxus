@@ -14412,6 +14412,7 @@ enum WorkbenchToolId {
   DatabaseSettings
   DocumentInfo
   Export
+  FindReplace
   Frame
   GraphDetails
   Outline

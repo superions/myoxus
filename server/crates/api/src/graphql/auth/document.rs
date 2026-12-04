@@ -137,32 +137,25 @@ impl WorkspaceDocType {
     let (state, snapshot) = require_session(ctx).await?;
     let workspace_uuid = Uuid::parse_str(&self.workspace_id)
       .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspace id".to_string())))?;
-    let doc_uuid = crate::graphql::utils::resolve_doc_id(&state, workspace_uuid, &self.id).await?;
-    let role = state
-      .permission_service()
-      .doc_role_with_access(snapshot.user.id, doc_uuid, self.workspace_access)
-      .await
-      .map_err(map_gql_error)?;
+    let doc_uuid = self.doc_uuid;
+    let role = match self.resolved_role {
+      Some(role) => role,
+      None => state
+        .permission_service()
+        .doc_role_with_access(snapshot.user.id, doc_uuid, self.workspace_access)
+        .await
+        .map_err(map_gql_error)?,
+    };
     let mut permissions = doc_permissions_for_role(role);
     if permissions.doc_read
       && let Some(metadata) = state.document_metadata_service()
+      && metadata
+        .is_guide_document(doc_uuid, workspace_uuid)
+        .await
+        .map_err(|error| async_graphql::Error::new(error.to_string()))?
     {
-      match metadata.get_projection_uncached(doc_uuid, workspace_uuid).await {
-        Ok(projection) => {
-          if projection
-            .template
-            .as_ref()
-            .is_some_and(|template| template.state == "guide")
-          {
-            permissions.doc_update = false;
-            permissions.doc_properties_update = false;
-          }
-        }
-        // Trashed documents retain Delete/Restore permissions while their
-        // active metadata projection is deliberately absent.
-        Err(myoxus_application::document_metadata::DocumentMetadataServiceError::NotFound) => {}
-        Err(error) => return Err(async_graphql::Error::new(error.to_string())),
-      }
+      permissions.doc_update = false;
+      permissions.doc_properties_update = false;
     }
     if let Some(registry) = state.template_registry()
       && registry
@@ -182,10 +175,11 @@ impl WorkspaceDocType {
     _pagination: Option<PaginationInputType>,
   ) -> Result<PaginatedDocGrantedUserType> {
     let (state, _snapshot) = require_session(ctx).await?;
-    let workspace_uuid = Uuid::parse_str(&self.workspace_id)
-      .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspace id".to_string())))?;
-    let doc_uuid = crate::graphql::utils::resolve_doc_id(&state, workspace_uuid, &self.id).await?;
-    let rows = state.doc().list_granted_users(doc_uuid).await.map_err(map_gql_error)?;
+    let rows = state
+      .doc()
+      .list_granted_users(self.doc_uuid)
+      .await
+      .map_err(map_gql_error)?;
 
     let edges: Vec<super::DocGrantedUserTypeEdge> = rows
       .into_iter()

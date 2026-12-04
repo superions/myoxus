@@ -580,7 +580,12 @@ export class DocsService extends Service {
     if (!docRecord) {
       throw new Unreachable();
     }
-    if (options.primaryMode) {
+    // Only persist non-default `primaryMode` during initial creation: both the
+    // server and all client readers treat an unset presentation mode as `"page"`.
+    // Skipping the redundant default write avoids an unnecessary
+    // `setDocumentMetadata` mutation and full `documentMetadataIndex` refetch
+    // on every blank document creation.
+    if (options.primaryMode && options.primaryMode !== "page") {
       void docRecord.setPrimaryMode(options.primaryMode);
     }
     if (options.isTemplate) {
@@ -589,8 +594,8 @@ export class DocsService extends Service {
     for (const middleware of this.docCreateMiddlewares) {
       middleware.afterCreate?.(docRecord, options);
     }
-    docRecord.setCreatedAt(Date.now());
-    docRecord.setUpdatedAt(Date.now());
+    // `createDate` and `updatedDate` are already initialized in the single
+    // atomic `rootYDoc` creation transaction inside `DocsStore.createDoc`.
     this.eventBus.emit(DocCreated, {
       doc: docRecord,
       docCreateOptions: options,

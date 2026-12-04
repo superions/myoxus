@@ -20,16 +20,16 @@ use myoxus_domain::repositories::{DocumentMetadataRepository, RepoResult, Reposi
 pub mod initial_sync_audit;
 pub(crate) mod review;
 
-/// Fence introduction writes with the same document row lock as metadata
-/// patches. Native state survives binding changes; user copies have no marker.
-pub(crate) async fn reject_guide_content_write(
+/// Check the read-only `guide` marker after the caller has already acquired a
+/// `FOR UPDATE` row lock on `docs(id = doc_id)` in this transaction.
+///
+/// Reusing the caller's existing row lock avoids a redundant `SELECT ... FOR
+/// UPDATE` round-trip on every document sync push and metadata patch while
+/// preserving the serialization guarantee against concurrent guide marking.
+pub(crate) async fn reject_guide_content_write_locked(
   conn: &mut PgConnection,
   doc_id: Uuid,
 ) -> Result<(), crate::doc::MutationWriteError> {
-  sqlx::query("SELECT id FROM docs WHERE id=$1 FOR UPDATE")
-    .bind(doc_id)
-    .execute(&mut *conn)
-    .await?;
   // Read after acquiring the row lock: a marker committed while waiting must
   // be visible in this statement's snapshot.
   let state: Option<String> = sqlx::query_scalar("SELECT state FROM document_template_state WHERE doc_id=$1")
@@ -40,6 +40,19 @@ pub(crate) async fn reject_guide_content_write(
     return Err(myoxus_application::auth::AuthError::ActionForbidden.into());
   }
   Ok(())
+}
+
+/// Fence introduction writes with the same document row lock as metadata
+/// patches. Native state survives binding changes; user copies have no marker.
+pub(crate) async fn reject_guide_content_write(
+  conn: &mut PgConnection,
+  doc_id: Uuid,
+) -> Result<(), crate::doc::MutationWriteError> {
+  sqlx::query("SELECT id FROM docs WHERE id=$1 FOR UPDATE")
+    .bind(doc_id)
+    .execute(&mut *conn)
+    .await?;
+  reject_guide_content_write_locked(conn, doc_id).await
 }
 
 /// Shared positive predicate for native source discovery and Library inventory.
@@ -937,6 +950,25 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
     )
   }
 
+  /// Single indexed lookup for permission checks. Matches `get_projection`
+  /// semantics by returning `false` for trashed or absent documents.
+  #[instrument(skip(self), fields(%doc_id, %workspace_id), err)]
+  async fn is_guide_document(&self, doc_id: Uuid, workspace_id: Uuid) -> RepoResult<bool> {
+    sqlx::query_scalar(
+      "SELECT EXISTS(
+         SELECT 1
+         FROM docs d
+         JOIN document_template_state t ON t.doc_id = d.id
+         WHERE d.id = $1 AND d.workspace_id = $2 AND d.deleted_at IS NULL AND t.state = 'guide'
+       )",
+    )
+    .bind(doc_id)
+    .bind(workspace_id)
+    .fetch_one(&self.pool)
+    .await
+    .map_err(db_error)
+  }
+
   #[instrument(skip(self), fields(%doc_id, %workspace_id), err)]
   async fn projection_version(&self, doc_id: Uuid, workspace_id: Uuid) -> RepoResult<Option<String>> {
     let mut conn = self.pool.acquire().await.map_err(db_error)?;
@@ -967,7 +999,7 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
     let Some((current_revision, workspace_id)) = current_head else {
       return Err(RepositoryError::NotFound("document metadata"));
     };
-    reject_guide_content_write(&mut tx, doc_id)
+    reject_guide_content_write_locked(&mut tx, doc_id)
       .await
       .map_err(|error| RepositoryError::Validation(error.to_string()))?;
     if let Some(expected_revision) = patch.expected_metadata_revision

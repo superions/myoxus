@@ -438,17 +438,16 @@ impl DocumentMetadataPolicyQueryRoot {
       .data::<Arc<ApiState>>()
       .map_err(|_| async_graphql::Error::new("ApiState missing"))?;
     let snapshot = super::ensure_authenticated_snapshot(ctx, state).await?;
-    state
+    let access = state
       .permission_service()
-      .assert(
-        &myoxus_application::permission::WorkspaceResource {
-          user_id: snapshot.user.id,
-          workspace_id,
-        },
-        myoxus_domain::permission::WorkspaceAction::Read,
-      )
+      .resolve_workspace_access(snapshot.user.id, workspace_id)
       .await
       .map_err(crate::graphql::utils::map_gql_error)?;
+    if !access.can(myoxus_domain::permission::WorkspaceAction::Read) {
+      return Err(crate::graphql::utils::map_gql_error(
+        myoxus_application::auth::AuthError::ActionForbidden,
+      ));
+    }
     let policy_service = state
       .document_metadata_policy_service()
       .ok_or_else(|| async_graphql::Error::new("Document metadata policy service unavailable"))?;
@@ -456,22 +455,26 @@ impl DocumentMetadataPolicyQueryRoot {
       .list_metadata_index(workspace_id)
       .await
       .map_err(service_error)?;
-    let documents = state
+    // Use the ID-only active-document query + already resolved `access` instead
+    // of hydrating full `Doc` rows (including JSONB `meta`) and re-reading
+    // `workspace_effective_roles`.
+    let active_doc_ids = state
       .doc()
-      .list_workspace_docs(workspace_id, i64::MAX, 0)
+      .list_active_workspace_doc_ids(workspace_id)
       .await
       .map_err(crate::graphql::utils::map_gql_error)?;
-    let readable =
-      crate::document_access::readable_workspace_documents_with_roles(state, snapshot.user.id, workspace_id, documents)
-        .await
-        .map_err(crate::graphql::utils::map_gql_error)?;
-    let readable_roles = readable
+    let roles = state
+      .permission_service()
+      .effective_doc_roles_with_access(snapshot.user.id, access, &active_doc_ids)
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+    let readable_roles = roles
       .into_iter()
-      .map(|(doc, role)| (doc.id, role))
+      .filter(|(_, role)| role.can(myoxus_domain::permission::DocAction::Read))
       .collect::<std::collections::HashMap<_, _>>();
     rows.retain(|row| readable_roles.contains_key(&row.doc_id));
     let identity_labels = if ctx.look_ahead().field("responsibleName").exists() {
-      myoxus_application::document_metadata_policy::index_identity_labels(state.auth().store.as_ref(), &rows)
+      myoxus_application::document_metadata_policy::responsible_identity_labels(state.auth().store.as_ref(), &rows)
         .await
         .map_err(crate::graphql::utils::map_gql_error)?
     } else {

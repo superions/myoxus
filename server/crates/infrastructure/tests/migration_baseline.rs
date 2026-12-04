@@ -974,6 +974,18 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "mcp oauth grants",
       sha384(include_bytes!("../migrations/1123_mcp_oauth_grants.sql")),
     ),
+    (
+      1124,
+      "performance indexes and triggers",
+      sha384(include_bytes!(
+        "../migrations/1124_performance_indexes_and_triggers.sql"
+      )),
+    ),
+    (
+      1125,
+      "search reconcile indexes",
+      sha384(include_bytes!("../migrations/1125_search_reconcile_indexes.sql")),
+    ),
   ]
 }
 
@@ -1136,6 +1148,32 @@ async fn assert_forward_schema(pool: &PgPool) {
   .await
   .expect("read document edit-capture due-state contract");
   assert_eq!(edit_capture_due_contract, (true, true, true, true));
+  let performance_index_contract: (bool, bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+    "SELECT to_regclass('public.idx_doc_preview_excerpts_doc_id') IS NOT NULL,
+            to_regclass('public.idx_workspace_template_instances_ws_doc_id') IS NOT NULL,
+            to_regclass('public.idx_page_registration_evidence_ws_state') IS NOT NULL,
+            to_regclass('public.idx_outbox_events_pending_broadcast_agg') IS NOT NULL,
+            to_regclass('public.idx_docs_created_by') IS NOT NULL,
+            to_regclass('public.idx_docs_updated_by') IS NOT NULL,
+            to_regclass('public.idx_docs_responsible_user_id') IS NOT NULL,
+            pg_get_functiondef('public.invalidate_document_blob_usage()'::regprocedure) LIKE '%NEW.doc_id = NEW.workspace_id%'",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read performance index and blob usage trigger contract");
+  assert_eq!(
+    performance_index_contract,
+    (true, true, true, true, true, true, true, true)
+  );
+  let search_reconcile_index_contract: (bool, bool, bool) = sqlx::query_as(
+    "SELECT to_regclass('public.idx_search_content_doc_id') IS NOT NULL,
+            to_regclass('public.idx_docs_search_ineligible_id') IS NOT NULL,
+            to_regclass('public.idx_page_registration_evidence_moved_doc') IS NOT NULL",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1125 search reconcile index contract");
+  assert_eq!(search_reconcile_index_contract, (true, true, true));
   let guide_contract: Vec<(String, i32, String)> = sqlx::query_as(
     "SELECT e.slug, e.builder_version, e.provisioning_mode FROM template_catalog_entries e WHERE e.source = 'builtin' AND e.apply_to_new_workspaces IS NOT NULL AND e.slug IN ('agile-retro', 'agile-standup', 'databases-guide-myoxus', 'getting-started-myoxus', 'meeting-notes', 'meeting-templates-myoxus', 'using-folders-myoxus', 'welcome-myoxus') ORDER BY e.slug",
   )

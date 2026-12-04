@@ -7,6 +7,7 @@ import { DblClickAddEdgelessText } from "./dblclick-add-edgeless-text";
 import { effects } from "./effects";
 import { TextElementRendererExtension } from "./element-renderer";
 import { TextElementView, TextInteraction } from "./element-view";
+import { SearchHighlightOverlay } from "../search/search-highlight-overlay";
 import { TextTool } from "./tool";
 import { textToolbarExtension } from "./toolbar";
 
@@ -27,6 +28,7 @@ export class TextViewExtension extends ViewExtensionProvider {
       context.register(textToolbarExtension);
       context.register(DblClickAddEdgelessText);
       context.register(TextInteraction);
+      context.register(SearchHighlightOverlay);
     }
   }
 }

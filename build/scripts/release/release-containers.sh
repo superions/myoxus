@@ -172,7 +172,7 @@ set_versions() {
   require_command cargo
   node - "$version" <<'NODE'
 const { execFileSync } = require("node:child_process");
-const { readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { resolve, sep } = require("node:path");
 
 const version = process.argv[2];
@@ -253,7 +253,7 @@ for (const pluginManifest of [
   "plugins/myoxus/plugin.json",
   "plugins/codex/plugin.json",
 ]) {
-  if (fs.existsSync(pluginManifest)) updatePackage(pluginManifest);
+  if (existsSync(pluginManifest)) updatePackage(pluginManifest);
 }
 updateServerWorkspace("server/Cargo.toml");
 updateServerLock("server/Cargo.lock");
@@ -577,6 +577,11 @@ main() {
         server/provenance/components.json \
         client/REUSE.toml client/provenance/components.json \
         virgultum/provenance/sources.json virgultum/provenance/licenses.json
+      for plugin_manifest in plugins/myoxus/plugin.json plugins/codex/plugin.json; do
+        if test -f "$plugin_manifest"; then
+          git add -- "$plugin_manifest"
+        fi
+      done
       if ! git diff --cached --quiet; then
         git commit -m "chore(release): bump server and frontend to $version"
       fi

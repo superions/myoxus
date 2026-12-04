@@ -15,7 +15,7 @@ export default defineConfig({
   assetsInclude: ["**/*.md", "**/*.zip"],
   resolve: {
     alias: {
-      yjs: resolve(repoRoot, "node_modules/yjs"),
+      yjs: resolve(repoRoot, "node_modules/yjs/dist/yjs.mjs"),
       "@myoxus/core": resolve(repoRoot, "client/libs/core/src"),
       "@myoxus/graphql": resolve(repoRoot, "client/libs/graphql/src/index.ts"),
       "@myoxus/icons/catalog": resolve(

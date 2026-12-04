@@ -505,6 +505,7 @@ fn workbench_tool_layout_validation_covers_every_view_family() {
         Export,
         Analytics,
         Presence,
+        FindReplace,
       ],
       vec![],
       vec![],
@@ -523,6 +524,7 @@ fn workbench_tool_layout_validation_covers_every_view_family() {
         Export,
         Analytics,
         Presence,
+        FindReplace,
       ],
       vec![],
       vec![],
@@ -530,7 +532,17 @@ fn workbench_tool_layout_validation_covers_every_view_family() {
     workbench_layout(
       workspace_id,
       WorkbenchViewFamily::Journal,
-      vec![Calendar, Agenda, Activity, Comment, Chat, Export, Analytics, Presence],
+      vec![
+        Calendar,
+        Agenda,
+        Activity,
+        Comment,
+        Chat,
+        Export,
+        Analytics,
+        Presence,
+        FindReplace,
+      ],
       vec![],
       vec![],
     ),
@@ -594,6 +606,47 @@ fn workbench_tags_tool_is_limited_to_document_page() {
     }
     .validate()
     .expect_err("Tags must be rejected outside DocumentPage");
+    assert!(matches!(error, AuthError::InvalidInput(_)));
+  }
+}
+
+#[test]
+fn workbench_find_replace_tool_is_scoped_to_documents_and_journal() {
+  use WorkbenchToolId::FindReplace;
+
+  let workspace_id = Uuid::new_v4();
+  for view_family in [
+    WorkbenchViewFamily::DocumentPage,
+    WorkbenchViewFamily::DocumentEdgeless,
+    WorkbenchViewFamily::Journal,
+  ] {
+    UserPreferences {
+      workbench_tool_layouts: Some(vec![workbench_layout(
+        workspace_id,
+        view_family,
+        vec![FindReplace],
+        vec![FindReplace],
+        vec![],
+      )]),
+      ..Default::default()
+    }
+    .validate()
+    .expect("FindReplace must be accepted for document and journal families");
+  }
+
+  for view_family in [WorkbenchViewFamily::Database, WorkbenchViewFamily::Graph] {
+    let error = UserPreferences {
+      workbench_tool_layouts: Some(vec![workbench_layout(
+        workspace_id,
+        view_family,
+        vec![FindReplace],
+        vec![],
+        vec![],
+      )]),
+      ..Default::default()
+    }
+    .validate()
+    .expect_err("FindReplace must be rejected for Database and Graph");
     assert!(matches!(error, AuthError::InvalidInput(_)));
   }
 }

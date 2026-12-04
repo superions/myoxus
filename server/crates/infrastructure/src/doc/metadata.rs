@@ -165,8 +165,7 @@ impl DocMetadataStore for SqlxDocStore {
              (EXTRACT(EPOCH FROM d.updated_at) * 1000000)::BIGINT AS metadata_revision,
              GREATEST(
                COALESCE(s.last_sequence, 0),
-               COALESCE((SELECT MAX(u.sequence) FROM doc_updates u
-                         WHERE u.workspace_id = d.workspace_id AND u.doc_id = d.id), 0)
+               COALESCE(u.max_sequence, 0)
              ) AS revision,
              p.revision AS cached_revision,
              p.metadata_revision AS cached_metadata_revision,
@@ -180,6 +179,13 @@ impl DocMetadataStore for SqlxDocStore {
       FROM docs d
       LEFT JOIN doc_snapshots s
         ON s.workspace_id = d.workspace_id AND s.doc_id = d.id
+      LEFT JOIN (
+        SELECT doc_id, MAX(sequence) AS max_sequence
+        FROM doc_updates
+        WHERE workspace_id = $1 AND doc_id = ANY($2)
+        GROUP BY doc_id
+      ) u
+        ON u.doc_id = d.id
       LEFT JOIN doc_preview_excerpts p
         ON p.workspace_id = d.workspace_id AND p.doc_id = d.id
       WHERE d.workspace_id = $1 AND d.id = ANY($2) AND NOT d.blocked
@@ -1126,14 +1132,13 @@ impl DocMetadataStore for SqlxDocStore {
   #[instrument(skip(self))]
   async fn soft_delete_doc(&self, doc_id: Uuid) -> AuthResult<()> {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
-    let workspace_id: Option<Uuid> = sqlx::query_scalar(
-      "UPDATE docs SET deleted_at = now() WHERE id = $1 RETURNING workspace_id",
-    )
-    .bind(doc_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(Self::map_db_err)?
-    .flatten();
+    let workspace_id: Option<Uuid> =
+      sqlx::query_scalar("UPDATE docs SET deleted_at = now() WHERE id = $1 RETURNING workspace_id")
+        .bind(doc_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?
+        .flatten();
     if let Some(workspace_id) = workspace_id {
       Self::append_doc_updated_outbox(&mut tx, doc_id, workspace_id).await?;
     }
@@ -1423,6 +1428,35 @@ impl DocMetadataStore for SqlxDocStore {
     .map_err(Self::map_db_err)?;
 
     Ok(rows.into_iter().map(|r| self.map_doc_row(r)).collect())
+  }
+
+  /// Lightweight ID-only counterpart to `list_docs_in_workspace` for bulk ACL
+  /// checks on list projections (e.g. `documentMetadataIndex`). Avoids loading
+  /// JSONB `meta`, titles, and sorting full rows.
+  #[instrument(skip(self))]
+  async fn list_active_workspace_doc_ids(&self, workspace_id: Uuid) -> AuthResult<Vec<Uuid>> {
+    sqlx::query_scalar(
+      r#"
+      SELECT id
+      FROM docs
+      WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT blocked
+        AND (
+          is_workspace_root = TRUE
+          OR EXISTS (
+            SELECT 1 FROM doc_snapshots ds
+            WHERE ds.workspace_id = docs.workspace_id AND ds.doc_id = docs.id
+          )
+          OR EXISTS (
+            SELECT 1 FROM doc_updates du
+            WHERE du.workspace_id = docs.workspace_id AND du.doc_id = docs.id
+          )
+        )
+      "#,
+    )
+    .bind(workspace_id)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)
   }
 
   #[instrument(skip(self))]

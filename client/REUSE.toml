@@ -5937,3 +5937,36 @@ path = [
   "libs/core/src/editor/virgultum/doc-editor/page-context-menu.spec.tsx",
   "libs/core/src/editor/virgultum/doc-editor/page-context-menu.tsx",
 ]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/find-replace/find-replace-sidecard.spec.tsx",
+  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/find-replace/panel.tsx",
+  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/find-replace/sidecard.tsx",
+  "libs/core/src/editor/virgultum/doc-editor/edgeless-find-highlight.spec.ts",
+  "libs/core/src/editor/virgultum/doc-editor/edgeless-find-highlight.ts",
+  "libs/core/src/editor/virgultum/doc-editor/page-find-highlight.spec.tsx",
+  "libs/core/src/editor/virgultum/doc-editor/page-find-highlight.ts",
+  "libs/core/src/modules/find-replace/engine.spec.ts",
+  "libs/core/src/modules/find-replace/engine.ts",
+  "libs/core/src/modules/find-replace/handoff.spec.tsx",
+  "libs/core/src/modules/find-replace/handoff.ts",
+  "libs/core/src/modules/find-replace/index.ts",
+  "libs/core/src/modules/find-replace/replace-session.spec.ts",
+  "libs/core/src/modules/find-replace/replace.ts",
+  "libs/core/src/modules/find-replace/session.ts",
+  "libs/core/src/modules/find-replace/shortcuts.spec.tsx",
+  "libs/core/src/modules/find-replace/shortcuts.ts",
+  "libs/core/src/modules/find-replace/types.ts",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/ui-facade/src/dnd/draggable.spec.tsx",
+]

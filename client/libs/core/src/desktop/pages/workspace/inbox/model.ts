@@ -1,7 +1,5 @@
-import {
-  type NotificationFilter,
-  NotificationType,
-} from "@myoxus/core/modules/notification";
+import type { NotificationFilter } from "@myoxus/core/modules/notification/notification-store";
+import { NotificationType } from "@myoxus/graphql";
 
 export type InboxReadScope = "all" | "unread";
 export type InboxTypeScope =

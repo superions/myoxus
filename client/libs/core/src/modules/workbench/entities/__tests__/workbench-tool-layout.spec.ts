@@ -1,10 +1,14 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { describe, expect, test } from "vitest";
+import { Framework } from "@myoxus/infra";
+import { describe, expect, test, vi } from "vitest";
 
 import type { WorkbenchToolLayout } from "../../../server/stores/user-preferences";
+import { ViewScope } from "../../scopes/view";
+import { ContextSurface } from "../context-surface";
 import { moveVisibleTool, resolveWorkbenchToolLayout } from "../tool-layout";
+import { View } from "../view";
 
 const override = (
   values: Partial<WorkbenchToolLayout>,
@@ -114,5 +118,225 @@ describe("workbench tool layout resolver", () => {
       visibleToolIds: ["comment", "outline", "activity"],
       collapsedToolIds: ["activity"],
     });
+  });
+
+  test("appends find-replace hidden when resolving an existing explicit document override", () => {
+    expect(
+      resolveWorkbenchToolLayout({
+        viewFamily: "document-page",
+        registeredToolIds: ["find-replace", "outline", "tags"],
+        override: override({
+          orderedToolIds: ["outline", "tags"],
+          visibleToolIds: ["outline"],
+        }),
+      }),
+    ).toEqual({
+      orderedToolIds: ["outline", "tags", "find-replace"],
+      visibleToolIds: ["outline"],
+      collapsedToolIds: [],
+    });
+  });
+});
+
+function createTransientViewHarness(options?: {
+  initialPanelOpen?: boolean;
+  initialOverride?: WorkbenchToolLayout | null;
+}) {
+  const framework = new Framework();
+  framework.entity(View).scope(ViewScope).entity(ContextSurface);
+  const provider = framework.provider();
+  const view = provider.createEntity(View, {
+    id: "view-transient",
+    defaultLocation: { pathname: "/doc-1" },
+  });
+  let panelOpen = options?.initialPanelOpen ?? false;
+  const persist = vi.fn();
+  const openToolHost = vi.fn(() => {
+    panelOpen = true;
+  });
+  const closeToolHost = vi.fn(() => {
+    panelOpen = false;
+  });
+
+  view.addContextSurface({
+    id: "find-replace",
+    order: 5,
+    viewFamilies: ["document-page", "document-edgeless", "journal"],
+  });
+  view.addContextSurface({
+    id: "outline",
+    order: 10,
+    viewFamilies: ["document-page"],
+  });
+  view.addContextSurface({
+    id: "tags",
+    order: 20,
+    viewFamilies: ["document-page"],
+  });
+  view.bindToolLayout({
+    workspaceId: "workspace-a",
+    viewFamily: "document-page",
+    override: options?.initialOverride ?? null,
+    persist,
+    openToolHost,
+    closeToolHost,
+    isToolHostOpen: () => panelOpen,
+  });
+
+  return {
+    view,
+    persist,
+    openToolHost,
+    closeToolHost,
+    isPanelOpen: () => panelOpen,
+    dispose: () => provider.dispose(),
+  };
+}
+
+describe("workbench transient tool lifecycle", () => {
+  test("opens, collapses, and dismisses transiently without persisting and restores a closed panel", () => {
+    const h = createTransientViewHarness({ initialPanelOpen: false });
+    try {
+      h.view.showTransientTool("find-replace");
+
+      expect(h.persist).not.toHaveBeenCalled();
+      expect(h.openToolHost).toHaveBeenCalledTimes(1);
+      expect(h.isPanelOpen()).toBe(true);
+      expect(h.view.isTransientTool("find-replace")).toBe(true);
+      expect(h.view.persistedToolLayout$.value.visibleToolIds).toEqual([
+        "outline",
+        "tags",
+      ]);
+      expect(h.view.toolLayout$.value.visibleToolIds).toEqual([
+        "find-replace",
+        "outline",
+        "tags",
+      ]);
+
+      h.view.toggleToolCollapsed("find-replace");
+      expect(h.persist).not.toHaveBeenCalled();
+      expect(h.view.toolLayout$.value.collapsedToolIds).toEqual([
+        "find-replace",
+      ]);
+      expect(h.view.persistedToolLayout$.value.collapsedToolIds).toEqual([]);
+
+      h.view.dismissTransientTool("find-replace");
+      expect(h.persist).not.toHaveBeenCalled();
+      expect(h.closeToolHost).toHaveBeenCalledTimes(1);
+      expect(h.isPanelOpen()).toBe(false);
+      expect(h.view.toolLayout$.value.visibleToolIds).toEqual([
+        "outline",
+        "tags",
+      ]);
+    } finally {
+      h.dispose();
+    }
+  });
+
+  test("reordering or collapsing a persisted sibling never leaks transient tools into persisted preferences", () => {
+    const h = createTransientViewHarness({ initialPanelOpen: true });
+    try {
+      h.view.showTransientTool("find-replace");
+      expect(h.view.toolLayout$.value.visibleToolIds).toEqual([
+        "find-replace",
+        "outline",
+        "tags",
+      ]);
+
+      h.view.toggleToolCollapsed("outline");
+      expect(h.persist).toHaveBeenCalledTimes(1);
+      expect(h.persist.mock.calls[0]?.[0]).toMatchObject({
+        visibleToolIds: ["outline", "tags"],
+        collapsedToolIds: ["outline"],
+      });
+
+      // Move "tags" ahead of "outline" in the display stack (index 1, after find-replace).
+      h.view.moveTool("tags", 1);
+      expect(h.persist).toHaveBeenCalledTimes(2);
+      expect(h.persist.mock.calls[1]?.[0]).toMatchObject({
+        visibleToolIds: ["tags", "outline"],
+        collapsedToolIds: ["outline"],
+      });
+      // Transient find-replace remains displayed without leaking into persisted layout.
+      expect(h.view.persistedToolLayout$.value.visibleToolIds).toEqual([
+        "tags",
+        "outline",
+      ]);
+      expect(h.view.toolLayout$.value.visibleToolIds).toContain("find-replace");
+    } finally {
+      h.dispose();
+    }
+  });
+
+  test("clears transient tools on document pathname navigation but preserves them on query replace", () => {
+    const h = createTransientViewHarness({ initialPanelOpen: false });
+    try {
+      h.view.showTransientTool("find-replace");
+      expect(h.view.isTransientTool("find-replace")).toBe(true);
+
+      h.view.replace({ pathname: "/doc-1", search: "?mode=page" });
+      expect(h.view.isTransientTool("find-replace")).toBe(true);
+
+      h.view.push({ pathname: "/doc-2" });
+      expect(h.view.isTransientTool("find-replace")).toBe(false);
+      expect(h.view.toolLayout$.value.visibleToolIds).not.toContain(
+        "find-replace",
+      );
+      expect(h.closeToolHost).toHaveBeenCalledTimes(1);
+      expect(h.persist).not.toHaveBeenCalled();
+    } finally {
+      h.dispose();
+    }
+  });
+
+  test("explicit showTool or moveTool promotes a transient tool into persisted preferences", () => {
+    const h1 = createTransientViewHarness({ initialPanelOpen: false });
+    try {
+      h1.view.showTransientTool("find-replace");
+      h1.view.showTool("find-replace");
+
+      expect(h1.view.isTransientTool("find-replace")).toBe(false);
+      expect(h1.persist).toHaveBeenCalledTimes(1);
+      expect(h1.persist.mock.calls[0]?.[0].visibleToolIds).toContain(
+        "find-replace",
+      );
+    } finally {
+      h1.dispose();
+    }
+
+    const h2 = createTransientViewHarness({ initialPanelOpen: true });
+    try {
+      h2.view.showTransientTool("find-replace");
+      // Drag transient find-replace to the end of the stack.
+      h2.view.moveTool("find-replace", 2);
+
+      expect(h2.view.isTransientTool("find-replace")).toBe(false);
+      expect(h2.persist).toHaveBeenCalledTimes(1);
+      expect(h2.persist.mock.calls[0]?.[0].visibleToolIds).toEqual([
+        "outline",
+        "tags",
+        "find-replace",
+      ]);
+    } finally {
+      h2.dispose();
+    }
+  });
+
+  test("clearTransientTools({ closeHost: false }) clears transient tools without closing host or persisting", () => {
+    const h = createTransientViewHarness({ initialPanelOpen: false });
+    try {
+      h.view.showTransientTool("find-replace");
+      expect(h.view.isTransientTool("find-replace")).toBe(true);
+
+      h.view.clearTransientTools({ closeHost: false });
+      expect(h.view.isTransientTool("find-replace")).toBe(false);
+      expect(h.view.toolLayout$.value.visibleToolIds).not.toContain(
+        "find-replace",
+      );
+      expect(h.closeToolHost).not.toHaveBeenCalled();
+      expect(h.persist).not.toHaveBeenCalled();
+    } finally {
+      h.dispose();
+    }
   });
 });

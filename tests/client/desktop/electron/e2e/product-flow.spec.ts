@@ -71,16 +71,18 @@ async function attachScreenshots(
   label: string,
 ): Promise<Record<string, { file: string; sha256: string }>> {
   const [electronScreenshot, webScreenshot] = await Promise.all([
-    writeProductFlowScreenshot(
-      testInfo,
-      `electron-${label}`,
-      await electron.page.captureScreenshot(),
-    ),
-    writeProductFlowScreenshot(
-      testInfo,
-      `web-${label}`,
-      await web.page.screenshot({ fullPage: true }),
-    ),
+    (async () =>
+      writeProductFlowScreenshot(
+        testInfo,
+        `electron-${label}`,
+        await electron.page.captureScreenshot(),
+      ))(),
+    (async () =>
+      writeProductFlowScreenshot(
+        testInfo,
+        `web-${label}`,
+        await web.page.screenshot({ fullPage: true }),
+      ))(),
   ]);
   return { electron: electronScreenshot, web: webScreenshot };
 }
@@ -451,16 +453,18 @@ test.describe("D-ER-C-03/04/05 packaged server product flow", () => {
       }
       const captures = await Promise.allSettled([
         first || second
-          ? testInfo.attach("electron-flow-failure", {
-              body: await (first ?? second)!.page.captureScreenshot(),
-              contentType: "image/png",
-            })
+          ? (async () =>
+              testInfo.attach("electron-flow-failure", {
+                body: await (first ?? second)!.page.captureScreenshot(),
+                contentType: "image/png",
+              }))()
           : Promise.resolve(),
         web
-          ? testInfo.attach("web-flow-failure", {
-              body: await web.page.screenshot({ fullPage: true }),
-              contentType: "image/png",
-            })
+          ? (async () =>
+              testInfo.attach("web-flow-failure", {
+                body: await web.page.screenshot({ fullPage: true }),
+                contentType: "image/png",
+              }))()
           : Promise.resolve(),
       ]);
       evidence.failureCaptureErrors = captures.flatMap((capture) =>

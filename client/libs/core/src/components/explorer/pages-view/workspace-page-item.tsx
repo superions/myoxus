@@ -1,5 +1,4 @@
-import { useLiveData } from "@myoxus/infra";
-import { memo, useContext, useMemo } from "react";
+import { memo, useCallback, useContext } from "react";
 
 import { parseWorkspacePageKey } from "../../../modules/workspace-pages/identity";
 import { DocExplorerContext } from "./explorer-model";
@@ -28,7 +27,7 @@ export const WorkspacePageItem = memo(function WorkspacePageItem({
   );
 });
 
-function DocumentWorkspacePageItem({
+const DocumentWorkspacePageItem = memo(function DocumentWorkspacePageItem({
   documentId,
   groupId,
   itemId,
@@ -41,16 +40,17 @@ function DocumentWorkspacePageItem({
 }) {
   const pagesContext = useContext(WorkspacePagesExplorerContext);
   const explorerContext = useContext(DocExplorerContext);
-  const selectedItemKeys = useLiveData(explorerContext.selectedItemKeys$);
-  const selectedDocumentIds = useMemo(
+  // Resolve selected document IDs lazily on drag start instead of subscribing
+  // every row to `selectedItemKeys$` or deep-cloning all groups per row.
+  const getDragSelectionDocIds = useCallback(
     () =>
-      selectedItemKeys.flatMap((key) => {
+      explorerContext.selectedItemKeys$.value.flatMap((key) => {
         const selectedIdentity = parseWorkspacePageKey(key);
         return selectedIdentity?.kind === "document"
           ? [selectedIdentity.id]
           : [];
       }),
-    [selectedItemKeys],
+    [explorerContext],
   );
 
   return (
@@ -59,11 +59,8 @@ function DocumentWorkspacePageItem({
       inventoryPreview={inventoryPreview}
       groupId={groupId}
       selectionKey={itemId}
-      dragSelectionDocIds={selectedDocumentIds}
-      selectionGroups={pagesContext?.groups.map((group) => ({
-        key: group.key,
-        items: [...group.items],
-      }))}
+      getDragSelectionDocIds={getDragSelectionDocIds}
+      selectionGroups={pagesContext?.groups}
     />
   );
-}
+});

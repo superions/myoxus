@@ -52,12 +52,6 @@ import {
   ZipTransformer,
 } from "@virgultum/editor/interchange";
 
-import { openEdgelessPreflightDialog } from "../../../modules/pdf-export/edgeless-preflight-dialog";
-import {
-  loadPdfExportDialogBootstrap,
-  openPdfExportDialog,
-  requireAssignedPdfTemplate,
-} from "../../../modules/pdf-export/export-dialog";
 import type { ServerPdfExportResult } from "../../../modules/pdf-export/run-server-export";
 import {
   SOURCE_SYNC_TIMEOUT_MS as PDF_SOURCE_SYNC_TIMEOUT_MS,
@@ -294,8 +288,11 @@ async function runServerPdfExportPreflight(
   ).std
     .get(ExportManager)
     .captureEdgelessSnapshotForExport({
-      confirmPreflight: (result) =>
-        openEdgelessPreflightDialog(workspaceDialogService, result),
+      confirmPreflight: async (result) => {
+        const { openEdgelessPreflightDialog } =
+          await import("../../../modules/pdf-export/edgeless-preflight-dialog");
+        return openEdgelessPreflightDialog(workspaceDialogService, result);
+      },
     });
   if (canContinue === false) return false;
 
@@ -646,6 +643,11 @@ export async function exportHandler({
       return;
     }
     case "pdf-export": {
+      const {
+        loadPdfExportDialogBootstrap,
+        openPdfExportDialog,
+        requireAssignedPdfTemplate,
+      } = await import("../../../modules/pdf-export/export-dialog");
       let bootstrap;
       try {
         bootstrap = await loadPdfExportDialogBootstrap(

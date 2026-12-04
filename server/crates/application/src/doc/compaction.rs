@@ -6,8 +6,10 @@
 //!
 //! This module does not import from write.rs (write calls compaction, not the other way).
 
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
+use tokio::sync::Semaphore;
 use tracing::{debug, info, instrument, warn};
 
 use crate::auth::{AuthError, AuthResult};
@@ -18,6 +20,23 @@ use uuid::Uuid;
 /// Default threshold of pending updates before auto-compaction into a snapshot.
 /// Can be overridden via config (P103-A-03).
 pub(crate) const COMPACTION_UPDATE_THRESHOLD: usize = 500;
+
+/// Maximum concurrent background compactions scheduled off the external
+/// WebSocket push ACK path so compaction cannot starve interactive writes.
+const BACKGROUND_COMPACTION_CONCURRENCY: usize = 2;
+
+struct InFlightGuard {
+  doc_id: Uuid,
+  in_flight: Arc<Mutex<HashSet<Uuid>>>,
+}
+
+impl Drop for InFlightGuard {
+  fn drop(&mut self) {
+    if let Ok(mut guard) = self.in_flight.lock() {
+      guard.remove(&self.doc_id);
+    }
+  }
+}
 
 /// Sub-service responsible for compacting pending doc updates into snapshots.
 ///
@@ -33,6 +52,10 @@ pub struct DocCompactionService {
   /// P103-A-03: Compaction threshold for root docs (doc_id == workspace_id, default: 50).
   /// Root docs are compacted more aggressively because they are loaded on every workspace open.
   pub(crate) threshold_root_doc: usize,
+  /// Per-document in-flight deduplication set for deferred background compaction.
+  in_flight: Arc<Mutex<HashSet<Uuid>>>,
+  /// Bounded permit pool for deferred background compaction tasks.
+  background_permits: Arc<Semaphore>,
 }
 
 impl DocCompactionService {
@@ -42,6 +65,8 @@ impl DocCompactionService {
       doc_cache: None,
       threshold_default: COMPACTION_UPDATE_THRESHOLD,
       threshold_root_doc: 50,
+      in_flight: Arc::new(Mutex::new(HashSet::new())),
+      background_permits: Arc::new(Semaphore::new(BACKGROUND_COMPACTION_CONCURRENCY)),
     }
   }
 
@@ -159,6 +184,37 @@ impl DocCompactionService {
     }
 
     compaction_result
+  }
+
+  /// Schedule [`Self::maybe_compact`] off the interactive WebSocket ACK path.
+  ///
+  /// Deduplicates concurrent triggers per `doc_id` and bounds total concurrent
+  /// background compactions so burst writes on root or large documents never
+  /// stall client sync ACKs or spawn unbounded background tasks. Returns `true`
+  /// when a new background task was scheduled and `false` when compaction for
+  /// `doc_id` is already in flight.
+  pub fn schedule_maybe_compact(&self, workspace_id: Uuid, doc_id: Uuid) -> bool {
+    {
+      let mut guard = match self.in_flight.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+      };
+      if !guard.insert(doc_id) {
+        return false;
+      }
+    }
+    let service = self.clone();
+    let in_flight = Arc::clone(&self.in_flight);
+    tokio::spawn(async move {
+      let _guard = InFlightGuard { doc_id, in_flight };
+      let Ok(_permit) = service.background_permits.acquire().await else {
+        return;
+      };
+      if let Err(error) = service.maybe_compact(workspace_id, doc_id).await {
+        warn!(%workspace_id, %doc_id, error = %error, "deferred auto-compaction failed (non-fatal)");
+      }
+    });
+    true
   }
 
   /// Merge all pending updates for a doc into a new snapshot using Y.js.

@@ -2222,6 +2222,7 @@ Stable product tool identifiers. Arbitrary client-defined IDs are rejected by th
 | `DatabaseSettings` |  |
 | `DocumentInfo` |  |
 | `Export` |  |
+| `FindReplace` |  |
 | `Frame` |  |
 | `GraphDetails` |  |
 | `Outline` |  |

@@ -877,7 +877,21 @@ async fn run(
     config.server.origin.clone(),
   ));
   let search_repository = Arc::new(SqlxSearchRepository::new(pool.clone()));
-  search_repository.enqueue_field_refresh().await?;
+  // Run the startup field-search backfill asynchronously so server readiness
+  // is not blocked after an upgrade when many documents need field refresh.
+  {
+    let startup_search_repository = search_repository.clone();
+    tokio::spawn(async move {
+      match startup_search_repository.enqueue_field_refresh().await {
+        Ok(enqueued) => {
+          info!(enqueued, "startup document field search refresh check completed");
+        }
+        Err(error) => {
+          warn!(error = %error, "startup document field search refresh check failed");
+        }
+      }
+    });
+  }
   let calendar_repository = Arc::new(SqlxCalendarRepository::new(pool.clone()));
   let calendar_service = Arc::new(CalendarService::new(calendar_repository.clone()));
   let calendar_mail_dispatcher = myoxus_application::calendar::mail::CalendarSchedulingMailDispatcher::new(
