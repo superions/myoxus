@@ -18,6 +18,9 @@ export default defineConfig({
   test: {
     name: "electron",
     fsModuleCache: true,
+    globalSetup: [
+      resolve(rootDir, "./build/scripts/test/setup/global-setup.ts"),
+    ],
     setupFiles: [resolve(rootDir, "./build/scripts/test/setup/global.ts")],
     include: ["./test/**/*.spec.ts", "./src/**/*.spec.ts"],
     testTimeout: 5000,

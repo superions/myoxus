@@ -170,6 +170,56 @@ export function computeReplacementText(
   return replacement;
 }
 
+type DeltaOp = {
+  insert: unknown;
+  attributes?: Record<string, unknown>;
+};
+
+interface DeltaRunSpan {
+  readonly start: number;
+  readonly end: number;
+  readonly attrs: Record<string, unknown>;
+}
+
+function buildDeltaSpans(delta: readonly DeltaOp[]): DeltaRunSpan[] {
+  const spans: DeltaRunSpan[] = [];
+  let cursor = 0;
+  for (const op of delta) {
+    const len = typeof op.insert === "string" ? op.insert.length : 1;
+    const attrs: Record<string, unknown> = {};
+    if (op.attributes) {
+      for (const [key, value] of Object.entries(op.attributes)) {
+        if (value !== undefined && !INLINE_OBJECT_SENTINEL_KEYS.has(key)) {
+          attrs[key] = value;
+        }
+      }
+    }
+    spans.push({ start: cursor, end: cursor + len, attrs });
+    cursor += len;
+  }
+  return spans;
+}
+
+function attributesAtSpans(
+  spans: readonly DeltaRunSpan[],
+  offset: number,
+): Record<string, unknown> {
+  let lo = 0;
+  let hi = spans.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const span = spans[mid]!;
+    if (offset < span.start) {
+      hi = mid - 1;
+    } else if (offset >= span.end) {
+      lo = mid + 1;
+    } else {
+      return { ...span.attrs };
+    }
+  }
+  return {};
+}
+
 /**
  * Read formatting attributes at `offset` inside a Y.Text, stripping any
  * inline-object sentinel keys. Passing the returned plain object explicitly
@@ -180,29 +230,8 @@ export function attributesAt(
   yText: Y.Text,
   offset: number,
 ): Record<string, unknown> {
-  const delta = yText.toDelta() as Array<{
-    insert: unknown;
-    attributes?: Record<string, unknown>;
-  }>;
-  let cursor = 0;
-
-  for (const op of delta) {
-    const len = typeof op.insert === "string" ? op.insert.length : 1;
-    if (offset >= cursor && offset < cursor + len) {
-      const result: Record<string, unknown> = {};
-      if (op.attributes) {
-        for (const [key, value] of Object.entries(op.attributes)) {
-          if (value !== undefined && !INLINE_OBJECT_SENTINEL_KEYS.has(key)) {
-            result[key] = value;
-          }
-        }
-      }
-      return result;
-    }
-    cursor += len;
-  }
-
-  return {};
+  const spans = buildDeltaSpans(yText.toDelta() as DeltaOp[]);
+  return attributesAtSpans(spans, offset);
 }
 
 export interface ReplaceGuard {
@@ -282,6 +311,9 @@ function applyReplacements(
       if (segment.storage === "ytext" && segment.yText) {
         const yText = segment.yText;
         const liveText = yText.toString();
+        // Snapshot delta spans once per segment: descending-offset mutations
+        // leave all earlier offsets' formatting runs untouched (O(ops + M log ops)).
+        const deltaSpans = buildDeltaSpans(yText.toDelta() as DeltaOp[]);
         let lastStart = Number.POSITIVE_INFINITY;
 
         for (const match of sorted) {
@@ -294,7 +326,7 @@ function applyReplacements(
           if (liveText.slice(match.start, match.end) !== match.text) continue;
 
           const nextText = computeReplacementText(match, replacement, options);
-          const attrs = attributesAt(yText, match.start);
+          const attrs = attributesAtSpans(deltaSpans, match.start);
 
           // Insert before delete so inline formatting and RelativePosition anchors survive.
           if (nextText.length > 0) {

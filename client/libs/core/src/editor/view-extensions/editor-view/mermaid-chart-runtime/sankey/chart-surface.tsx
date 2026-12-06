@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { Alert, Button, Stack } from "@myoxus/ui-facade";
 import {
-  Alert,
-  Button,
   DataSankeyChart,
-  Stack,
   type DataSankeyConnectionDraft,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/charts";
 import {
   mermaidMessages as messages,
   type MermaidSankeyReactHostProps,

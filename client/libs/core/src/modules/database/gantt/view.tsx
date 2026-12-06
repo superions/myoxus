@@ -12,18 +12,22 @@ import {
   Text,
   Group,
   Modal,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
-  type GanttCreateDraft,
-  type GanttMoveIntent,
-  type GanttDependencyView,
   EmptyState,
-  GanttView,
   Loading,
   useConfirmModal,
   MyoxusTextInput,
   notify,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
+import {
+  type GanttCreateDraft,
+  type GanttMoveIntent,
+  type GanttDependencyView,
+  GanttView,
+} from "@myoxus/ui-facade/data-views";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {

@@ -96,7 +96,7 @@ function stabilizeSourceIdentities(source: string, model: MermaidVisualModel) {
   let subgraphIndex = 0;
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
-    const subgraphMatch = /^(\s*subgraph\s+)([\s\S]+)$/.exec(line);
+    const subgraphMatch = /^(\s*subgraph\s+)([\s\S]+)$/i.exec(line);
     if (subgraphMatch?.[1] && subgraphMatch[2]) {
       const subgraph = model.subgraphs?.[subgraphIndex];
       subgraphIndex += 1;
@@ -161,7 +161,7 @@ function updateOwnedSourceRanges(
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     const subgraphMatch =
-      /^(\s*subgraph\s+)([A-Za-z0-9_][\w-]*)([\s\S]*)$/.exec(line);
+      /^(\s*subgraph\s+)([A-Za-z0-9_][\w-]*)([\s\S]*)$/i.exec(line);
     if (subgraphMatch?.[1] && subgraphMatch[2]) {
       const previousSubgraph = previous.subgraphs?.find(
         (subgraph) => subgraph.id === subgraphMatch[2],
@@ -253,13 +253,13 @@ function updateSubgraphDirectionRanges(
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
-    const header = /^\s*subgraph\s+([A-Za-z0-9_][\w-]*)/.exec(line);
+    const header = /^\s*subgraph\s+([A-Za-z0-9_][\w-]*)/i.exec(line);
     if (header?.[1]) {
       stack.push(header[1]);
       headerLineById.set(header[1], index);
       continue;
     }
-    if (/^\s*end\s*;?\s*$/.test(line)) {
+    if (/^\s*end\s*;?\s*$/i.test(line)) {
       stack.pop();
       continue;
     }
@@ -269,7 +269,10 @@ function updateSubgraphDirectionRanges(
     }
   }
 
-  const insertions: Array<{ index: number; value: string }> = [];
+  const edits: Array<
+    | { kind: "delete"; index: number }
+    | { kind: "insert"; index: number; value: string }
+  > = [];
   for (const [subgraphId, nextSubgraph] of nextSubgraphs) {
     const previousSubgraph = previousSubgraphs.get(subgraphId);
     if (
@@ -286,22 +289,22 @@ function updateSubgraphDirectionRanges(
           `$1${nextSubgraph.direction}`,
         );
       } else {
-        lines.splice(directionLine, 1);
+        edits.push({ kind: "delete", index: directionLine });
       }
       continue;
     }
     const headerLine = headerLineById.get(subgraphId);
     if (headerLine === undefined || !nextSubgraph.direction) continue;
     const indent = /^(\s*)/.exec(lines[headerLine])?.[1] ?? "";
-    insertions.push({
+    edits.push({
+      kind: "insert",
       index: headerLine + 1,
       value: `${indent}  direction ${nextSubgraph.direction}`,
     });
   }
-  for (const insertion of insertions.sort(
-    (left, right) => right.index - left.index,
-  )) {
-    lines.splice(insertion.index, 0, insertion.value);
+  for (const edit of edits.sort((left, right) => right.index - left.index)) {
+    if (edit.kind === "delete") lines.splice(edit.index, 1);
+    else lines.splice(edit.index, 0, edit.value);
   }
   return lines.join("\n");
 }
@@ -319,7 +322,7 @@ function flowchartSubgraphSourceBlocks(source: string) {
   const stack: Array<Omit<FlowchartSubgraphSourceBlock, "end">> = [];
   const lines = source.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
-    const header = /^(\s*)subgraph\s+([A-Za-z0-9_][\w-]*)/.exec(lines[index]);
+    const header = /^(\s*)subgraph\s+([A-Za-z0-9_][\w-]*)/i.exec(lines[index]);
     if (header?.[1] !== undefined && header[2]) {
       stack.push({
         id: header[2],
@@ -329,7 +332,7 @@ function flowchartSubgraphSourceBlocks(source: string) {
       });
       continue;
     }
-    if (!/^\s*end\s*;?\s*$/.test(lines[index])) continue;
+    if (!/^\s*end\s*;?\s*$/i.test(lines[index])) continue;
     const block = stack.pop();
     if (block) blocks.push({ ...block, end: index });
   }
@@ -887,7 +890,7 @@ function flowchartCommentAnchorLine(
   ) {
     const line = lines[index]!;
     if (comment.anchorKind === "subgraph") {
-      const match = /^\s*subgraph\s+([A-Za-z0-9_][\w-]*)/.exec(line);
+      const match = /^\s*subgraph\s+([A-Za-z0-9_][\w-]*)/i.exec(line);
       if (match?.[1] === comment.anchorId) return index;
     }
     const ranges = statementRanges(line);

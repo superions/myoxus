@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import {
   canPreserveBpmnSource,
   inspectBpmnSource,
@@ -96,7 +97,7 @@ export function createBpmnSourceRevisionProps(
     if (inspection.status !== "accepted" && !canPreserveBpmnSource(inspection))
       failure(inspection.error.code);
   } else acceptedSource(source);
-  const id = globalThis.crypto.randomUUID();
+  const id = createUuidV4();
   return {
     sourceHeads: { [id]: source },
     sourceLinks: { [id]: encodeLinks({ parent: null, supersedes: [] }) },
@@ -239,9 +240,7 @@ function cloneRevisions(
   hint: unknown,
 ): BpmnSourceRevisionProps {
   const { graph } = inspect(ctx);
-  const ids = new Map(
-    [...graph.keys()].map((id) => [id, globalThis.crypto.randomUUID()]),
-  );
+  const ids = new Map([...graph.keys()].map((id) => [id, createUuidV4()]));
   return {
     sourceHeads: Object.fromEntries(
       [...ctx.heads].map(([id, source]) => [ids.get(id)!, source]),

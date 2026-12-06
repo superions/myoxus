@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { sha256Hex } from "@virgultum/core/primitives/utils";
 import { DocSnapshotSchema, type BlockSnapshot } from "@virgultum/editor/store";
 
 export interface NativeBundleManifest {
@@ -44,10 +45,7 @@ async function readAsset(
   if (!/^(?:payloads|assets)\/[a-f0-9]{64}\.[a-z.]+$/.test(asset.asset))
     throw new Error("Invalid prepared native asset path");
   const bytes = await load(asset.asset);
-  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
-  const hash = [...new Uint8Array(digest)]
-    .map((value) => value.toString(16).padStart(2, "0"))
-    .join("");
+  const hash = await sha256Hex(bytes);
   if (hash !== asset.sha256)
     throw new Error("Native payload checksum mismatch");
   return bytes;

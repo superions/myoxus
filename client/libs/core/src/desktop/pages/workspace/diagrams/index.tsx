@@ -10,6 +10,7 @@ import {
   ViewTitle,
   WorkbenchService,
 } from "@myoxus/core/modules/workbench";
+import { inferOpenMode } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
 import { PlusIcon } from "@myoxus/icons/react";
 import { LiveData, useLiveData, useService } from "@myoxus/infra";
@@ -44,7 +45,13 @@ import {
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 import {
   DIAGRAM_CATALOG,
@@ -59,6 +66,20 @@ import {
 import { DiagramCatalogPreview } from "./diagram-preview";
 
 const DEFAULT_CATALOG_ID: DiagramCatalogId = "flowchart";
+
+/**
+ * Every diagram entry point from `/diagrams` opens uniformly in Edgeless so
+ * newly created, recovered and recent diagrams never depend on a stale
+ * document primaryMode.
+ */
+export function diagramEdgelessOpenTarget(
+  docId: string,
+  options?: { readonly editBpmn?: boolean },
+) {
+  const search = new URLSearchParams({ mode: "edgeless" });
+  if (options?.editBpmn) search.set("editBpmn", "1");
+  return `/${encodeURIComponent(docId)}?${search.toString()}`;
+}
 
 const CATEGORY_LABEL_KEYS = {
   all: "com.myoxus.diagrams.catalog.category.all",
@@ -145,7 +166,7 @@ function RecentDiagram({
   onOpen,
 }: {
   diagram: DocRecord;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, event?: ReactMouseEvent) => void;
 }) {
   const t = useI18n();
   const metadata = useLiveData(diagram.meta$);
@@ -196,8 +217,14 @@ function RecentDiagram({
     <SurfaceListItem density="compact" data-myoxus-ui-role="recent-diagram-row">
       <SurfaceListAction
         disabled={disabled}
-        onClick={() => {
-          if (!disabled) onOpen(diagram.id);
+        onClick={(event) => {
+          if (!disabled) onOpen(diagram.id, event);
+        }}
+        onAuxClick={(event) => {
+          if (!disabled && event.button === 1) {
+            event.preventDefault();
+            onOpen(diagram.id, event);
+          }
         }}
         data-testid="recent-diagram-item"
       >
@@ -282,7 +309,9 @@ export const DiagramsPage = () => {
         creation.docId,
       ).value;
       workbench.open(
-        `/${creation.docId}${completed?.meta$.value.diagramFormat === "bpmn" ? "?editBpmn=1" : ""}`,
+        diagramEdgelessOpenTarget(creation.docId, {
+          editBpmn: completed?.meta$.value.diagramFormat === "bpmn",
+        }),
         { at: "active", replaceHistory: true },
       );
     }
@@ -394,8 +423,11 @@ export const DiagramsPage = () => {
   };
 
   const openDiagram = useCallback(
-    (docId: string) => {
-      workbench.openDoc(docId, { at: "active" });
+    (docId: string, event?: ReactMouseEvent) => {
+      workbench.openDoc(
+        { docId, mode: "edgeless" },
+        { at: inferOpenMode(event) },
+      );
     },
     [workbench],
   );

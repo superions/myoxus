@@ -59,6 +59,9 @@ export default defineConfig({
         },
       },
     },
+    globalSetup: [
+      resolve(repoRoot, "build/scripts/test/setup/global-setup.ts"),
+    ],
     setupFiles: [
       resolve(repoRoot, "build/scripts/test/setup/polyfill.ts"),
       resolve(repoRoot, "build/scripts/test/setup/vi-mock.ts"),

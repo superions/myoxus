@@ -525,12 +525,15 @@ const VirgultumEditorImpl = ({
                   new URLSearchParams(search).get("editBpmn") ?? undefined,
               }))
               .subscribe(({ editBpmn }) => {
+                const normalizedPath =
+                  destinationView.location$.value.pathname.endsWith("/")
+                    ? destinationView.location$.value.pathname.slice(0, -1)
+                    : destinationView.location$.value.pathname;
                 if (
                   canceled ||
                   editBpmn !== "1" ||
-                  !destinationView.location$.value.pathname.endsWith(
-                    `/${page.id}`,
-                  )
+                  (!normalizedPath.endsWith(`/${page.id}`) &&
+                    !normalizedPath.endsWith(`/${encodeURIComponent(page.id)}`))
                 )
                   return;
                 const blocks = page.getBlocksByFlavour("myoxus:bpmn" as never);

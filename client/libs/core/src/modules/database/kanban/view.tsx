@@ -16,17 +16,19 @@ import {
   Button,
   EmptyState,
   IconButton,
-  KanbanBoard,
-  type KanbanBoardLabels,
-  type KanbanBoardProps,
-  type KanbanCardMove,
-  type KanbanColumnModel,
   Menu,
   MenuItem,
   Notice,
   notify,
   Stack,
 } from "@myoxus/ui-facade";
+import {
+  KanbanBoard,
+  type KanbanBoardLabels,
+  type KanbanBoardProps,
+  type KanbanCardMove,
+  type KanbanColumnModel,
+} from "@myoxus/ui-facade/data-views";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {

@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useI18n } from "@myoxus/i18n";
-import {
-  DatabaseCalendarView as FacadeDatabaseCalendarView,
-  EmptyState,
-  Stack,
-} from "@myoxus/ui-facade";
+import { DatabaseCalendarView as FacadeDatabaseCalendarView } from "@myoxus/ui-facade/data-views";
+import { EmptyState, Stack } from "@myoxus/ui-facade";
 
 import { DatabasePresenceTarget } from "../presence/database-presence-target";
 import { useDatabaseRowDetail } from "../row-detail";

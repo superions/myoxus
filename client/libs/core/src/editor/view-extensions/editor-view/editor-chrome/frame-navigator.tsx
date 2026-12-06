@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
+import { useI18n } from "@myoxus/i18n";
+import { PlusIcon, PresentationIcon } from "@myoxus/icons/react";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Badge,
   Box,
+  Button,
+  DropIndicator,
   EmptyState,
   Group,
+  IconButton,
   MyoxusText,
   Paper,
   ReferenceCard,
@@ -51,6 +56,9 @@ function FrameNavigatorCard({
   item,
   readonly,
   dragging,
+  dropEdge,
+  metadataLabel,
+  presentLabel,
   shouldSuppressClick,
   onStartDrag,
 }: {
@@ -58,6 +66,9 @@ function FrameNavigatorCard({
   item: FrameNavigatorItem;
   readonly: boolean;
   dragging: boolean;
+  dropEdge: "top" | "bottom" | null;
+  metadataLabel: string;
+  presentLabel: string;
   shouldSuppressClick: () => boolean;
   onStartDrag: (
     event: ReactMouseEvent<HTMLDivElement>,
@@ -87,6 +98,7 @@ function FrameNavigatorCard({
 
   return (
     <Box
+      pos="relative"
       data-frame-id={item.id}
       style={dragging && item.selected ? { opacity: 0.5 } : undefined}
     >
@@ -95,6 +107,24 @@ function FrameNavigatorCard({
         contained
         selected={item.selected}
         data-testid="frame-navigator-card"
+        metadata={metadataLabel}
+        actions={
+          <IconButton
+            size="small"
+            variant="plain"
+            aria-label={presentLabel}
+            tooltip={presentLabel}
+            tooltipOptions={{ side: "bottom" }}
+            data-testid="frame-navigator-present-slide"
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              controller.enterPresentationMode(item.id);
+            }}
+          >
+            <PresentationIcon />
+          </IconButton>
+        }
         title={
           <Group
             wrap="nowrap"
@@ -178,6 +208,7 @@ function FrameNavigatorCard({
           <FramePreviewSlot controller={controller} frameId={item.id} />
         </Box>
       </ReferenceCard>
+      {dropEdge ? <DropIndicator edge={dropEdge} /> : null}
     </Box>
   );
 }
@@ -193,6 +224,7 @@ export function EditorFrameNavigator({
   controller: FrameNavigatorController;
   emptyLabel: string;
 }) {
+  const t = useI18n();
   const state = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -200,7 +232,10 @@ export function EditorFrameNavigator({
   const listRef = useRef<HTMLDivElement>(null);
   const justDraggedRef = useRef(false);
   const [dragging, setDragging] = useState(false);
-  const [indicatorY, setIndicatorY] = useState<number | undefined>(undefined);
+  const [dropTarget, setDropTarget] = useState<{
+    readonly frameId: string;
+    readonly edge: "top" | "bottom";
+  } | null>(null);
   const [dragGhost, setDragGhost] = useState<{
     readonly x: number;
     readonly y: number;
@@ -263,7 +298,7 @@ export function EditorFrameNavigator({
           moveEvent.clientY > listRect.bottom
         ) {
           dropIndex = undefined;
-          setIndicatorY(undefined);
+          setDropTarget(null);
           return;
         }
 
@@ -271,19 +306,27 @@ export function EditorFrameNavigator({
           listEl.querySelectorAll<HTMLElement>("[data-frame-id]"),
         );
         let targetIndex = cards.length;
-        let targetY = listEl.scrollHeight;
+        let nextDropTarget: {
+          readonly frameId: string;
+          readonly edge: "top" | "bottom";
+        } | null = null;
         for (let i = 0; i < cards.length; i++) {
           const rect = cards[i].getBoundingClientRect();
           const midY = rect.top + rect.height / 2;
+          const cardId = cards[i].dataset.frameId;
           if (moveEvent.clientY <= midY) {
             targetIndex = i;
-            targetY = cards[i].offsetTop;
+            if (cardId) {
+              nextDropTarget = { frameId: cardId, edge: "top" };
+            }
             break;
           }
-          targetY = cards[i].offsetTop + cards[i].offsetHeight;
+          if (cardId) {
+            nextDropTarget = { frameId: cardId, edge: "bottom" };
+          }
         }
         dropIndex = targetIndex;
-        setIndicatorY(targetY);
+        setDropTarget(nextDropTarget);
       };
 
       const onMouseUp = () => {
@@ -298,7 +341,7 @@ export function EditorFrameNavigator({
           });
           const selected = controller.getSnapshot().selectedIds;
           setDragging(false);
-          setIndicatorY(undefined);
+          setDropTarget(null);
           setDragGhost(null);
           if (dropIndex !== undefined) {
             controller.reorderFrames(selected, dropIndex);
@@ -316,6 +359,17 @@ export function EditorFrameNavigator({
     return (
       <EmptyState
         title={emptyLabel}
+        cta={
+          !state.readonly ? (
+            <Button
+              data-testid="frame-navigator-add-slide"
+              prefix={<PlusIcon />}
+              onClick={() => controller.createSlideFrame()}
+            >
+              {t["com.myoxus.sidebar.frame.add-slide"]()}
+            </Button>
+          ) : undefined
+        }
         media={
           <Box
             component="img"
@@ -330,6 +384,10 @@ export function EditorFrameNavigator({
       />
     );
   }
+
+  const presentFromSlideLabel =
+    t["com.myoxus.sidebar.frame.present-from-slide"]();
+  const emptySlideLabel = t["com.myoxus.sidebar.frame.empty-slide"]();
 
   return (
     <Stack
@@ -347,28 +405,29 @@ export function EditorFrameNavigator({
         }
       }}
     >
-      {state.frames.map((item) => (
-        <FrameNavigatorCard
-          key={item.id}
-          controller={controller}
-          item={item}
-          readonly={state.readonly}
-          dragging={dragging}
-          shouldSuppressClick={shouldSuppressClick}
-          onStartDrag={handleStartDrag}
-        />
-      ))}
-      {indicatorY !== undefined ? (
-        <Box
-          pos="absolute"
-          left={0}
-          right={0}
-          h={2}
-          bg="myoxus"
-          style={{ transform: `translateY(${indicatorY}px)` }}
-          data-testid="frame-insert-indicator"
-        />
-      ) : null}
+      {state.frames.map((item) => {
+        const count = item.elementCount ?? 0;
+        const metadataLabel =
+          count === 0
+            ? emptySlideLabel
+            : count === 1
+              ? t["com.myoxus.sidebar.frame.element-count_one"]({ count: 1 })
+              : t["com.myoxus.sidebar.frame.element-count_other"]({ count });
+        return (
+          <FrameNavigatorCard
+            key={item.id}
+            controller={controller}
+            item={item}
+            readonly={state.readonly}
+            dragging={dragging}
+            dropEdge={dropTarget?.frameId === item.id ? dropTarget.edge : null}
+            metadataLabel={metadataLabel}
+            presentLabel={presentFromSlideLabel}
+            shouldSuppressClick={shouldSuppressClick}
+            onStartDrag={handleStartDrag}
+          />
+        );
+      })}
       {dragGhost ? (
         <Paper
           withBorder

@@ -558,4 +558,48 @@ describe("FindReplaceService session", () => {
 
     scope.dispose();
   });
+
+  it("allows single replaceActive while blocking replaceAll when capped, and preserves per-run attributes across multi-match Replace All", () => {
+    const { store, noteId } = createTestStore();
+    const multiRun = new Text();
+    multiRun.yText.insert(0, "foo", { bold: true });
+    multiRun.yText.insert(3, " ", {});
+    multiRun.yText.insert(4, "foo", { italic: true });
+    multiRun.yText.insert(7, " ", {});
+    multiRun.yText.insert(8, "foo", { underline: true });
+    const pId = store.addBlock("myoxus:paragraph", { text: multiRun }, noteId);
+    store.captureSync();
+
+    const { service, scope } = createTestFindReplaceService(store);
+    service.activate({ query: "foo" });
+    service.setReplacement("bar");
+    service.capped$.next(true);
+
+    // Replace All is blocked while capped
+    expect(service.replaceAll().replacedCount).toBe(0);
+    // Single Replace still replaces the active occurrence safely
+    expect(service.replaceActive().replacedCount).toBe(1);
+    expect(multiRun.yText.toDelta()).toEqual([
+      { insert: "bar", attributes: { bold: true } },
+      { insert: " " },
+      { insert: "foo", attributes: { italic: true } },
+      { insert: " " },
+      { insert: "foo", attributes: { underline: true } },
+    ]);
+
+    // Uncapped Replace All replaces remaining occurrences preserving distinct span formatting
+    service.capped$.next(false);
+    expect(service.replaceAll().replacedCount).toBe(2);
+    expect(multiRun.yText.toDelta()).toEqual([
+      { insert: "bar", attributes: { bold: true } },
+      { insert: " " },
+      { insert: "bar", attributes: { italic: true } },
+      { insert: " " },
+      { insert: "bar", attributes: { underline: true } },
+    ]);
+
+    // Ensure target block stayed intact
+    expect(store.getBlock(pId)?.model.id).toBe(pId);
+    scope.dispose();
+  });
 });

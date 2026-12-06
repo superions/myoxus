@@ -69,10 +69,18 @@ function cloneBlockValue(value: unknown): unknown {
 
 function cloneBlockProps(model: BlockModel): Record<string, unknown> {
   const props: Record<string, unknown> = {};
+  const isMermaid = model.flavour === "myoxus:mermaid";
   for (const [key, value] of Object.entries(
     model.props as Record<string, unknown>,
   )) {
     if (key.endsWith("$")) continue;
+    // Duplicated Mermaid blocks must never alias the original block's Surface
+    // elements or legacy frame; mount reconciliation materializes fresh ones.
+    if (isMermaid && key === "childElementIds") {
+      props.childElementIds = Object.create(null);
+      continue;
+    }
+    if (isMermaid && key === "reference") continue;
     if (key === "text" && model.text) {
       props.text = new Text(model.text.toDelta() as DeltaInsert[]);
     } else if (value !== undefined) {

@@ -6,10 +6,7 @@ import { CodeIcon, CopyIcon, DoneIcon } from "@myoxus/icons/react";
 import {
   Alert,
   Button,
-  CodeHighlight,
-  CodeHighlightAdapterProvider,
   CopyButton,
-  createShikiAdapter,
   Divider,
   Group,
   MediaPreviewImage,
@@ -19,6 +16,11 @@ import {
   ThemeIcon,
   Typography,
 } from "@myoxus/ui-facade";
+import {
+  CodeHighlight,
+  CodeHighlightAdapterProvider,
+  createShikiAdapter,
+} from "@myoxus/ui-facade/code-highlight";
 import {
   editorBackgroundColors,
   ParseDocUrlProvider,

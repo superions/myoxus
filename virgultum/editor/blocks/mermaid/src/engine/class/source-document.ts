@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import type { ClassSourceDiagnostic } from "./diagnostics.js";
 import { reconcileSourceRecordBindings } from "../source-record-bindings.js";
 
@@ -85,7 +86,7 @@ export type ClassSourceDocument = {
 };
 let sourceIdentity = 0;
 export function nextClassSourceKey() {
-  return `class-source-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}-${++sourceIdentity}`;
+  return `class-source-${createUuidV4()}-${++sourceIdentity}`;
 }
 
 /** Bound physical statements without interpreting members as top-level keywords.

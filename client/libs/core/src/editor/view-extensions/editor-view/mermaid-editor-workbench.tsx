@@ -1031,6 +1031,8 @@ function MermaidSourceEditor({
 
   const commit = useCallback(
     (source: string) => {
+      if (lastSentRef.current === null && source === lastPropsSourceRef.current)
+        return;
       if (lastSentRef.current === source) return;
       lastSentRef.current = source;
       props.onSourceEdit(createMermaidSourceEditIntent(source));

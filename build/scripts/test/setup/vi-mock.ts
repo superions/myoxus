@@ -1,19 +1,56 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { vi } from "vitest";
+
+const I18N_MOCK_CACHE_KEY = Symbol.for("myoxus.vitest.i18nMockData");
+
+interface CachedI18nMockData {
+  en: Record<string, string>;
+  completenesses: unknown;
+  SUPPORTED_LANGUAGES: unknown;
+}
+
+async function loadCachedI18nMockData(): Promise<CachedI18nMockData> {
+  const proc = process as unknown as Record<
+    symbol,
+    CachedI18nMockData | undefined
+  >;
+  if (proc[I18N_MOCK_CACHE_KEY]) {
+    return proc[I18N_MOCK_CACHE_KEY];
+  }
+
+  const i18nRoot = resolve(import.meta.dirname, "../../../../client/libs/i18n");
+  const en = Object.freeze(
+    JSON.parse(
+      readFileSync(resolve(i18nRoot, "src/resources/en.json"), "utf8"),
+    ) as Record<string, string>,
+  );
+  const completenesses = Object.freeze(
+    JSON.parse(
+      readFileSync(resolve(i18nRoot, "src/i18n-completenesses.json"), "utf8"),
+    ),
+  );
+  // Real SUPPORTED_LANGUAGES metadata needed by I18n entity internals. Loaded
+  // once per worker thread so isolated test files do not re-evaluate en.json
+  // and the locale loader map on every file.
+  const { SUPPORTED_LANGUAGES } =
+    await import("../../../../client/libs/i18n/src/resources/index");
+
+  const cached: CachedI18nMockData = {
+    en,
+    completenesses,
+    SUPPORTED_LANGUAGES,
+  };
+  proc[I18N_MOCK_CACHE_KEY] = cached;
+  return cached;
+}
 
 // Global i18n mock — loads REAL English translations so tests can assert on
 // actual visible text instead of opaque i18n key strings.
 vi.mock("@myoxus/i18n", async () => {
-  const en: Record<string, string> =
-    await import("../../../../client/libs/i18n/src/resources/en.json").then(
-      (m) => m.default ?? m,
-    );
-  // Real SUPPORTED_LANGUAGES and i18nCompletenesses needed by I18n entity internals
-  const { SUPPORTED_LANGUAGES } =
-    await import("../../../../client/libs/i18n/src/resources/index");
-  const completenesses =
-    await import("../../../../client/libs/i18n/src/i18n-completenesses.json").then(
-      (m) => m.default ?? m,
-    );
+  const { en, completenesses, SUPPORTED_LANGUAGES } =
+    await loadCachedI18nMockData();
 
   // Locale-loader coverage belongs to i18n's date-locale-coverage and
   // captcha-widget-coverage specs. Loading every locale in every component
@@ -39,7 +76,7 @@ vi.mock("@myoxus/i18n", async () => {
       }
     }
 
-    let text = en[key];
+    const text = en[key];
     if (!text) return key; // fallback to key for missing translations
     return interpolate(text, options);
   };

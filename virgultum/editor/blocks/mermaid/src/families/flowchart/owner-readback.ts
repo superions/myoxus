@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { flowchartClickStatementNodeId } from "../../engine/flowchart-node.js";
 import type { MermaidGfxProjectionOwnerSemanticStyles } from "../runtime/gfx-family-hooks-contract.js";
 import type { MermaidVisualModel } from "../runtime/gfx-model.js";
 import {
@@ -8,7 +9,7 @@ import {
 } from "./model-operations.js";
 import { readFlowchartEdgeSemanticStyle } from "./gfx-style-projection.js";
 
-function reconcileRetainedFlowchartStyles(
+export function reconcileRetainedFlowchartStyles(
   model: MermaidVisualModel,
   previousModel: MermaidVisualModel | null | undefined,
 ) {
@@ -21,6 +22,8 @@ function reconcileRetainedFlowchartStyles(
     ...model.edges.flatMap((edge) => (edge.mermaidId ? [edge.mermaidId] : [])),
   ]);
   return (previousModel?.styleStatements ?? []).flatMap((statement) => {
+    const clickNodeId = flowchartClickStatementNodeId(statement);
+    if (clickNodeId && !endpointIds.has(clickNodeId)) return [];
     const linkStyle = statement.match(/^(linkStyle\s+)([0-9,\s]+)(\s+.+)$/i);
     if (linkStyle?.[1] && linkStyle[2] && linkStyle[3]) {
       const previousIndices = linkStyle[2]

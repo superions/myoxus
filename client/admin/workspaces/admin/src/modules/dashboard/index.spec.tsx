@@ -24,8 +24,9 @@ vi.mock("../operational-readiness-notice", () => ({
   OperationalReadinessNotice: () => null,
 }));
 
-vi.mock("@myoxus/ui-facade", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@myoxus/ui-facade")>();
+vi.mock("@myoxus/ui-facade/charts", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@myoxus/ui-facade/charts")>();
   return {
     ...actual,
     AreaChart: ({

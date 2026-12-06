@@ -21,6 +21,10 @@ import {
   Title,
 } from "@myoxus/ui-facade";
 import {
+  EdgelessFrameManager,
+  EdgelessFrameManagerIdentifier,
+} from "@virgultum/editor/blocks/frame";
+import {
   EdgelessCRUDIdentifier,
   type SurfaceBlockComponent,
 } from "@virgultum/editor/blocks/surface";
@@ -32,6 +36,7 @@ import {
 import { RefNodeSlotsProvider } from "@virgultum/editor/inlines/reference";
 import {
   type DocMode,
+  type FrameBlockModel,
   type ImageBlockModel,
   NoteDisplayMode,
 } from "@virgultum/editor/model";
@@ -59,6 +64,7 @@ import type { HistoryMessage, StreamObject } from "../conversation/types";
 import { StoredAnswerText } from "../components/ai-message-content/stored-answer-text";
 import { chatI18n } from "../components/chat-i18n";
 import { ChatErrorView } from "../messages/error-view";
+import { parseSlideDeckOutline } from "../slides/slide-builder";
 import { AIProvider, reportResponse } from "./runtime";
 import {
   type AIError,
@@ -199,13 +205,58 @@ export async function readImageBlockBlob(
   }
 }
 
+function readTextLike(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (
+    value &&
+    typeof value === "object" &&
+    "toString" in value &&
+    typeof value.toString === "function"
+  ) {
+    return value.toString().trim();
+  }
+  return "";
+}
+
+function extractMermaidBlockText(model: BlockModel): string {
+  const props = (
+    model as unknown as {
+      props?: { title?: unknown; source?: unknown };
+    }
+  ).props;
+  const title = readTextLike(props?.title);
+  const source = readTextLike(props?.source);
+  if (title && source) return `${title}\n\`\`\`mermaid\n${source}\n\`\`\``;
+  if (source) return `\`\`\`mermaid\n${source}\n\`\`\``;
+  return title;
+}
+
+function extractImageBlockCaption(model: BlockModel): string {
+  const props = (
+    model as unknown as {
+      props?: { caption?: unknown };
+    }
+  ).props;
+  return readTextLike(props?.caption);
+}
+
 function collectBlockText(model: BlockModel, depth = 0): string {
   const chunks: string[] = [];
-  const ownText = model.text?.toString().trim();
-  if (ownText) {
-    chunks.push(depth > 0 ? `${"  ".repeat(depth)}${ownText}` : ownText);
+  if (model.flavour === "myoxus:mermaid") {
+    const mermaidText = extractMermaidBlockText(model);
+    if (mermaidText) chunks.push(mermaidText);
+  } else if (model.flavour === "myoxus:image") {
+    const caption = extractImageBlockCaption(model);
+    if (caption) {
+      chunks.push(depth > 0 ? `${"  ".repeat(depth)}${caption}` : caption);
+    }
+  } else {
+    const ownText = model.text?.toString().trim();
+    if (ownText) {
+      chunks.push(depth > 0 ? `${"  ".repeat(depth)}${ownText}` : ownText);
+    }
   }
-  for (const child of model.children) {
+  for (const child of model.children ?? []) {
     const childText = collectBlockText(child, depth + 1);
     if (childText) chunks.push(childText);
   }
@@ -299,26 +350,159 @@ export async function collectEditorSelection(
     }
   } else {
     const gfx = host.std.getOptional(GfxControllerIdentifier);
+    const frameManager = host.std.getOptional(EdgelessFrameManagerIdentifier);
     const selected = gfx?.selection.selectedElements ?? [];
-    for (const el of selected) {
-      if ("flavour" in el) {
-        const block = el as BlockModel;
+    const visited = new Set<unknown>();
+
+    const markVisited = (item: unknown): boolean => {
+      if (!item || typeof item !== "object") return false;
+      const id =
+        "id" in item && typeof (item as { id?: unknown }).id === "string"
+          ? (item as { id: string }).id
+          : null;
+      if (visited.has(item) || (id && visited.has(id))) return false;
+      visited.add(item);
+      if (id) visited.add(id);
+      return true;
+    };
+
+    const collectNestedImageBlobs = async (block: BlockModel) => {
+      for (const child of block.children ?? []) {
+        if (!markVisited(child)) continue;
+        if (child.flavour === "myoxus:image") {
+          const blob = await readImageBlockBlob(host, child);
+          if (blob) attachments.push(blob);
+        }
+        await collectNestedImageBlobs(child);
+      }
+    };
+
+    const resolveFrameChildren = (frame: FrameBlockModel): unknown[] => {
+      if (frameManager) {
+        return frameManager.resolveFrameContents(frame, {
+          recursive: true,
+          ordered: true,
+        });
+      }
+      const fallback: unknown[] = [];
+      const seen = new Set<unknown>([frame, frame.id]);
+      const pushUnique = (candidate: unknown) => {
+        if (!candidate || typeof candidate !== "object") return;
+        const cid =
+          "id" in candidate &&
+          typeof (candidate as { id?: unknown }).id === "string"
+            ? (candidate as { id: string }).id
+            : null;
+        if (seen.has(candidate) || (cid && seen.has(cid))) return;
+        seen.add(candidate);
+        if (cid) seen.add(cid);
+        fallback.push(candidate);
+      };
+      if (Array.isArray(frame.childElements)) {
+        for (const child of frame.childElements) pushUnique(child);
+      }
+      if (gfx && typeof frame.xywh === "string") {
+        try {
+          for (const child of gfx.getElementsByBound(
+            Bound.deserialize(frame.xywh),
+          )) {
+            pushUnique(child);
+          }
+        } catch {
+          // Ignore malformed xywh in minimal test stubs.
+        }
+      }
+      return fallback;
+    };
+
+    const extractCanvasItem = async (item: unknown, targetLines: string[]) => {
+      if (!markVisited(item)) return;
+      const record = item as {
+        flavour?: string;
+        type?: string;
+        id?: string;
+        text?: unknown;
+        labelDisplay?: boolean;
+        childElements?: unknown[];
+        childIds?: string[];
+        props?: { title?: unknown; index?: string; presentationIndex?: string };
+      };
+
+      if (record.flavour === "myoxus:frame") {
+        const frame = item as FrameBlockModel;
+        models.push(frame);
+        const sectionLines: string[] = [];
+        const frameTitle = readTextLike(record.props?.title);
+        if (frameTitle) {
+          sectionLines.push(`## ${frameTitle}`);
+        }
+        for (const child of resolveFrameChildren(frame)) {
+          await extractCanvasItem(child, sectionLines);
+        }
+        if (sectionLines.length > 0) {
+          targetLines.push(sectionLines.join("\n\n"));
+        }
+        return;
+      }
+
+      if (record.flavour) {
+        const block = item as BlockModel;
         models.push(block);
         if (block.flavour === "myoxus:image") {
           const blob = await readImageBlockBlob(host, block);
           if (blob) attachments.push(blob);
+          const caption = extractImageBlockCaption(block);
+          if (caption) targetLines.push(caption);
+        } else if (block.flavour === "myoxus:mermaid") {
+          // Mark projected GFX children as visited so diagram shapes do not
+          // duplicate the authoritative Mermaid source.
+          for (const childId of record.childIds ?? []) {
+            visited.add(childId);
+          }
+          for (const child of record.childElements ?? []) {
+            markVisited(child);
+          }
+          const mermaidText = extractMermaidBlockText(block);
+          if (mermaidText) targetLines.push(mermaidText);
         } else {
           const text = collectBlockText(block);
-          if (text) lines.push(text);
+          if (text) targetLines.push(text);
+          await collectNestedImageBlobs(block);
         }
-      } else if (
-        "text" in el &&
-        el.text &&
-        typeof el.text.toString === "function"
-      ) {
-        const text = el.text.toString().trim();
-        if (text) lines.push(text);
+        return;
       }
+
+      if (record.type === "group" || Array.isArray(record.childElements)) {
+        for (const child of record.childElements ?? []) {
+          await extractCanvasItem(child, targetLines);
+        }
+        return;
+      }
+
+      if (record.type === "connector" && record.labelDisplay === false) {
+        return;
+      }
+
+      const primitiveText = readTextLike(record.text);
+      if (primitiveText) targetLines.push(primitiveText);
+    };
+
+    const selectedFrames: FrameBlockModel[] = [];
+    const otherSelected: unknown[] = [];
+    for (const el of selected) {
+      if ("flavour" in el && el.flavour === "myoxus:frame") {
+        selectedFrames.push(el as FrameBlockModel);
+      } else {
+        otherSelected.push(el);
+      }
+    }
+
+    selectedFrames.sort(EdgelessFrameManager.framePresentationComparator);
+    for (const frame of selectedFrames) {
+      await extractCanvasItem(frame, lines);
+    }
+    for (const el of otherSelected) {
+      await extractCanvasItem(el, lines);
     }
   }
 
@@ -599,8 +783,8 @@ export function renderMindmapPreview(answer: string): ReactNode {
 
 /** Renders a live Mantine-Facade presentation outline preview inside the AI panel. */
 export function renderSlidesPreview(answer: string): ReactNode {
-  const tree = parseMindmapOutline(answer);
-  const slides = tree.children.length > 0 ? tree.children : [tree];
+  const slides = parseSlideDeckOutline(answer);
+  if (slides.length === 0) return null;
   return createElement(
     Stack,
     { gap: "sm" },
@@ -614,23 +798,32 @@ export function renderSlidesPreview(answer: string): ReactNode {
           createElement(
             Group,
             { justify: "space-between" },
-            createElement(Title, { order: 6 }, slide.text),
+            createElement(Title, { order: 6 }, slide.title),
             createElement(
               MyoxusText,
               { typographySlot: "caption", tone: "secondary" },
               `#${idx + 1}`,
             ),
           ),
-          slide.children.length > 0 ? createElement(Divider) : null,
-          slide.children.map((pt, pIdx) =>
+          slide.sections.length > 0 ? createElement(Divider) : null,
+          slide.sections.map((section, sIdx) =>
             createElement(
-              MyoxusText,
-              {
-                key: `pt-${pIdx}`,
-                typographySlot: "caption",
-                tone: "secondary",
-              },
-              `• ${pt.text}`,
+              Stack,
+              { key: `sec-${sIdx}` },
+              createElement(
+                MyoxusText,
+                { typographySlot: "bodyCompact" },
+                section.title,
+              ),
+              section.content
+                ? createElement(
+                    MyoxusText,
+                    { typographySlot: "caption", tone: "secondary" },
+                    section.content.length > 180
+                      ? `${section.content.slice(0, 177)}…`
+                      : section.content,
+                  )
+                : null,
             ),
           ),
         ),

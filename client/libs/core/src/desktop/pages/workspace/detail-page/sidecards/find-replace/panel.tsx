@@ -181,7 +181,10 @@ export function FindReplacePanel({
   }, [findReplace]);
 
   const handleEscape = useCallback(() => {
-    if (view?.isTransientTool("find-replace")) {
+    if (
+      view?.hasTransientToolOverride?.("find-replace") ||
+      view?.isTransientTool?.("find-replace")
+    ) {
       view.dismissTransientTool("find-replace");
     } else {
       findInputRef.current?.blur();
@@ -277,7 +280,7 @@ export function FindReplacePanel({
   const selectionDisabled = !hasSelection && !options.inSelection;
   const activeMatch = activeIndex >= 0 ? (matches[activeIndex] ?? null) : null;
   const canReplaceActive =
-    !readonly && !capped && Boolean(activeMatch && !activeMatch.protected);
+    !readonly && Boolean(activeMatch && !activeMatch.protected);
   const canReplaceAll =
     !readonly && !capped && matches.some((match) => !match.protected);
 

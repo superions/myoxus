@@ -29,7 +29,13 @@ describe("INV-FR-TERM-1: fr.json respects binding glossary terminology", () => {
     const boundary = String.raw`(?:^|[^A-Za-zÀ-ÿ])`;
     const tail = String.raw`(?![A-Za-zÀ-ÿ])`;
     const rx = new RegExp(`${boundary}(tu|tes|ton|ta|Tu|Tes|Ton|Ta)${tail}`);
-    const hits = matching(rx);
+    // Exclude the French noun "ton" ("tone", e.g. "Changer de ton", "le ton")
+    // while keeping possessive tutoiement ("ton compte", "ton espace").
+    const toneNoun = new RegExp(
+      `${boundary}(?:de|du|au|le|un|ce|votre|son)\\s+ton${tail}`,
+      "gi",
+    );
+    const hits = entries.filter(([, v]) => rx.test(v.replace(toneNoun, "")));
     // Some admin.config.gitSync.* descriptions contain "tu" inside English
     // text ("status lookups") — those only appear if untranslated, and we
     // don't want to block untranslated strings here. Require that the

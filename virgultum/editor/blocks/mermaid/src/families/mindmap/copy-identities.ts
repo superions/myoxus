@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { parseMermaidMindmapSource } from "../../engine/mindmap/index.js";
 import {
   parseMermaidVisualFamilyData,
@@ -22,7 +23,7 @@ export function remapCopiedMindmapIdentities(
   const identityMap = new Map(
     original.sourceDocument.records.map((record) => [
       record.sourceKey,
-      `mindmap-source-${crypto.randomUUID()}`,
+      `mindmap-source-${createUuidV4()}`,
     ]),
   );
   const mapping = new Map(

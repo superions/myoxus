@@ -3,14 +3,16 @@
 import {
   Alert,
   Button,
-  dataRadarValueStep,
   Group,
-  localizedChartNumber,
   MyoxusSelect,
   MyoxusText,
   NumberInput,
   Stack,
 } from "@myoxus/ui-facade";
+import {
+  dataRadarValueStep,
+  localizedChartNumber,
+} from "@myoxus/ui-facade/charts";
 import type {
   MermaidRadarCommand,
   MermaidRadarCurve,

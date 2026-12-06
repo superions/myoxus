@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import type {
   BpmnCommandState,
   BpmnEditorRef,
@@ -677,7 +678,7 @@ export class BpmnEditorSession {
     if (inspectBpmnSource(source.xml).status !== "accepted")
       return this.save(
         {
-          revision: crypto.randomUUID(),
+          revision: createOperationUuid(),
           baseRevision: source.revision,
           xml: candidate.inspection.source,
         },
@@ -709,7 +710,7 @@ export class BpmnEditorSession {
       if (!xml || !live.heads.has(parent))
         throw new Error("BPMN_CONFLICT_CHANGED");
       return this.persist(
-        { revision: crypto.randomUUID(), baseRevision: parent, xml },
+        { revision: createOperationUuid(), baseRevision: parent, xml },
         undefined,
         { parent, heads: [...heads] },
       );
@@ -772,7 +773,7 @@ export class BpmnEditorSession {
         parent = this.writerTip;
       const captured: CapturedSave = {
         snapshot,
-        id: crypto.randomUUID(),
+        id: createOperationUuid(),
         replacementBase,
       };
       this.patch({ busy: true, error: false });

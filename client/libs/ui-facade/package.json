@@ -34,6 +34,10 @@
   "exports": {
     ".": "./src/index.tsx",
     "./admin-app.css": "./src/admin-app.css",
+    "./charts": "./src/data-views/charts/index.ts",
+    "./code-highlight": "./src/code-highlight.tsx",
+    "./data-views": "./src/data-views/index.ts",
+    "./dates": "./src/date-picker.tsx",
     "./mobile-shell": "./src/mobile-shell.ts",
     "./mobile-shell.css": "./src/mobile-shell.css",
     "./provider": "./src/provider.tsx"

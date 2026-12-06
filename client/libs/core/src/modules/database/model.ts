@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import {
   DatabaseCalendarDateMode,
   DatabaseCalendarInitialRange,
@@ -2249,15 +2250,8 @@ export function fieldConfigInputFromField(
   }
 }
 
-function nextOptionId(name: string, position: number) {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  if (globalThis.crypto?.randomUUID) {
-    return globalThis.crypto.randomUUID();
-  }
-  return `${slug || "option"}-${position + 1}`;
+function nextOptionId() {
+  return createOperationUuid();
 }
 
 export function selectOptionInputsFromText(
@@ -2272,7 +2266,7 @@ export function selectOptionInputsFromText(
       const existing = existingOptions[position];
       return {
         colorRole: existing?.colorRole ?? "neutral",
-        id: existing?.id ?? nextOptionId(name, position),
+        id: existing?.id ?? nextOptionId(),
         name,
         position,
       };

@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { CommentIcon, PlusIcon, TableIcon } from "@myoxus/icons";
-import {
-  Alert,
-  Group,
-  IconButton,
-  Stack,
-  type DataPieChartItem,
-} from "@myoxus/ui-facade";
+import { Alert, Group, IconButton, Stack } from "@myoxus/ui-facade";
+import { type DataPieChartItem } from "@myoxus/ui-facade/charts";
 import {
   mermaidPieRendererToken,
   type MermaidPieAppearanceDraft,

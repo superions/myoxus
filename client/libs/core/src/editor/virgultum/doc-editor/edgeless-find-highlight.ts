@@ -81,12 +81,25 @@ export function resolveEdgelessMatchTarget(
     }
 
     if (segment.targetKind === "edgeless-group-title") {
+      const external = parseXywhToBound(
+        (el as { externalXYWH?: string }).externalXYWH,
+      );
+      if (external) {
+        return {
+          overlayBound: external,
+          jumpBound: external,
+          rotate: el.rotate ?? 0,
+        };
+      }
       const base = el.elementBound;
+      const zoom = gfx.viewport.zoom || 1;
+      const titleHeight = 24 / zoom;
+      const titleGap = 4 / zoom;
       const titleBound = new Bound(
         base.x,
-        base.y - 28,
-        Math.min(Math.max(base.w, 120), 260),
-        24,
+        base.y - titleHeight - titleGap,
+        Math.min(Math.max(base.w, 120 / zoom), 260 / zoom),
+        titleHeight,
       );
       return {
         overlayBound: titleBound,
@@ -122,13 +135,26 @@ export function resolveEdgelessMatchTarget(
     const frame = segment.blockId
       ? gfx.getElementById<GfxModel>(segment.blockId)
       : null;
+    const external = parseXywhToBound(
+      (frame as Partial<FrameBlockModel> | null)?.externalXYWH,
+    );
+    if (external) {
+      return {
+        overlayBound: external,
+        jumpBound: external,
+        rotate: frame?.rotate ?? 0,
+      };
+    }
     const base = frame?.elementBound ?? parseXywhToBound(segment.xywh);
     if (!base) return null;
+    const zoom = gfx.viewport.zoom || 1;
+    const titleHeight = 26 / zoom;
+    const titleGap = 6 / zoom;
     const titleBound = new Bound(
       base.x,
-      base.y - 32,
-      Math.min(Math.max(base.w, 160), 280),
-      28,
+      base.y - titleHeight - titleGap,
+      Math.min(Math.max(base.w, 160 / zoom), 280 / zoom),
+      titleHeight,
     );
     return {
       overlayBound: titleBound,
@@ -152,19 +178,25 @@ export function resolveEdgelessMatchTarget(
       }
     }
     if (blockView && noteView) {
+      const cellEl =
+        segment.cellKey && typeof blockView.querySelector === "function"
+          ? blockView.querySelector<HTMLElement>(
+              `[data-row-id="${CSS.escape(segment.cellKey.rowId)}"][data-column-id="${CSS.escape(segment.cellKey.columnId)}"]`,
+            )
+          : null;
       const parentRect = noteView.getBoundingClientRect();
-      const blockRect = blockView.getBoundingClientRect();
-      if (blockRect.width > 0 && blockRect.height > 0) {
+      const targetRect = (cellEl ?? blockView).getBoundingClientRect();
+      if (targetRect.width > 0 && targetRect.height > 0) {
         const [mx, my] = gfx.viewport.toModelCoordFromClientCoord([
-          parentRect.left,
-          blockRect.top,
+          cellEl ? targetRect.left : parentRect.left,
+          targetRect.top,
         ]);
         const zoom = gfx.viewport.zoom || 1;
         const bound = new Bound(
           mx,
           my,
-          parentRect.width / zoom,
-          blockRect.height / zoom,
+          (cellEl ? targetRect.width : parentRect.width) / zoom,
+          targetRect.height / zoom,
         );
         return { overlayBound: bound, jumpBound: bound, rotate: 0 };
       }
@@ -224,10 +256,9 @@ export function readEdgelessSelectionScope(
       frameManager
     ) {
       const frame = model as unknown as FrameBlockModel;
-      for (const child of frameManager.getElementsInFrameBound(frame)) {
-        ids.add(child.id);
-      }
-      for (const child of frameManager.getChildElementsInFrame(frame)) {
+      for (const child of frameManager.resolveFrameContents(frame, {
+        recursive: true,
+      })) {
         ids.add(child.id);
       }
     }
@@ -243,17 +274,86 @@ export function readEdgelessSelectionScope(
 function getInlineEditorForBlock(
   std: BlockStdScope,
   blockId: string,
+  cellKey?: { readonly rowId: string; readonly columnId: string },
 ): InlineEditor | null {
   const blockView = std.view.getBlock(blockId);
   if (!blockView) return null;
+  if (cellKey) {
+    if (typeof blockView.querySelector !== "function") return null;
+    const cellEl = blockView.querySelector<HTMLElement>(
+      `[data-row-id="${CSS.escape(cellKey.rowId)}"][data-column-id="${CSS.escape(cellKey.columnId)}"]`,
+    );
+    const cellRichText = cellEl?.querySelector<
+      HTMLElement & { inlineEditor?: InlineEditor | null }
+    >("rich-text");
+    return cellRichText?.inlineEditor ?? null;
+  }
   const direct = (
     blockView as unknown as { inlineEditor?: InlineEditor | null }
   ).inlineEditor;
   if (direct) return direct;
+  if (typeof blockView.querySelector !== "function") return null;
   const richText = blockView.querySelector<
     HTMLElement & { inlineEditor?: InlineEditor | null }
   >("rich-text");
   return richText?.inlineEditor ?? null;
+}
+
+function locateEdgelessCaptionElement(
+  std: BlockStdScope,
+  blockId: string,
+): HTMLElement | null {
+  const blockView = std.view.getBlock(blockId);
+  if (!blockView) return null;
+  if (typeof blockView.querySelector === "function") {
+    const textarea = blockView.querySelector<HTMLElement>("textarea");
+    if (textarea) return textarea;
+  }
+  return blockView instanceof HTMLElement ? blockView : null;
+}
+
+function createFrameTitleDomRange(
+  std: BlockStdScope,
+  blockId: string,
+  rawText: string,
+  start: number,
+  end: number,
+): { readonly element: HTMLElement; readonly range: Range } | null {
+  const blockView = std.view.getBlock(blockId);
+  if (!blockView || typeof blockView.querySelector !== "function") return null;
+  const titleEl = blockView.querySelector<HTMLElement>("myoxus-frame-title");
+  if (!titleEl) return null;
+  const container: ParentNode = titleEl.shadowRoot ?? titleEl;
+  let textNode: Text | null = null;
+  for (const child of Array.from(container.childNodes)) {
+    if (
+      child.nodeType === Node.TEXT_NODE &&
+      (child.textContent?.length ?? 0) > 0
+    ) {
+      textNode = child as Text;
+      break;
+    }
+  }
+  if (!textNode) return null;
+  const trimOffset = rawText.length - rawText.trimStart().length;
+  const maxLen = textNode.data.length;
+  const localStart = Math.max(0, Math.min(maxLen, start - trimOffset));
+  const localEnd = Math.max(localStart, Math.min(maxLen, end - trimOffset));
+  if (localEnd <= localStart) return null;
+  const doc = titleEl.ownerDocument ?? document;
+  const range = doc.createRange();
+  range.setStart(textNode, localStart);
+  range.setEnd(textNode, localEnd);
+  return { element: titleEl, range };
+}
+
+function clearMarkedElements(markedElements: Set<HTMLElement> | undefined) {
+  if (!markedElements) return;
+  for (const el of markedElements) {
+    el.removeAttribute("data-find-caption-match");
+    el.removeAttribute("data-find-active-block");
+  }
+  markedElements.clear();
 }
 
 export function paintEdgelessFindHighlights(params: {
@@ -262,6 +362,7 @@ export function paintEdgelessFindHighlights(params: {
   readonly gfx: GfxController;
   readonly std: BlockStdScope;
   readonly paneId: symbol;
+  readonly markedElements?: Set<HTMLElement>;
   readonly registry?: PageFindHighlightRegistry;
 }): void {
   const {
@@ -270,8 +371,11 @@ export function paintEdgelessFindHighlights(params: {
     gfx,
     std,
     paneId,
+    markedElements,
     registry = pageFindHighlightRegistry,
   } = params;
+
+  clearMarkedElements(markedElements);
 
   const overlay = std.getOptional(
     OverlayIdentifier("search-highlight"),
@@ -293,14 +397,52 @@ export function paintEdgelessFindHighlights(params: {
     const isActive = i === activeIndex;
     const { segment } = match;
 
+    if (segment.targetKind === "edgeless-frame-title" && segment.blockId) {
+      const frameTitleMatch = createFrameTitleDomRange(
+        std,
+        segment.blockId,
+        segment.getText(),
+        match.start,
+        match.end,
+      );
+      if (frameTitleMatch) {
+        if (isActive) {
+          activeDomRange = frameTitleMatch.range;
+          frameTitleMatch.element.setAttribute(
+            "data-find-active-block",
+            "true",
+          );
+          markedElements?.add(frameTitleMatch.element);
+        } else {
+          domRanges.push(frameTitleMatch.range);
+        }
+        continue;
+      }
+    }
+
+    if (segment.targetKind === "page-caption" && segment.blockId) {
+      const captionEl = locateEdgelessCaptionElement(std, segment.blockId);
+      if (captionEl) {
+        captionEl.setAttribute("data-find-caption-match", "true");
+        markedElements?.add(captionEl);
+        if (isActive) {
+          captionEl.setAttribute("data-find-active-block", "true");
+        }
+        continue;
+      }
+    }
+
     if (
       (segment.targetKind === "edgeless-note-block" ||
         segment.targetKind === "edgeless-text") &&
       segment.storage === "ytext" &&
-      segment.blockId &&
-      !segment.cellKey
+      segment.blockId
     ) {
-      const inlineEditor = getInlineEditorForBlock(std, segment.blockId);
+      const inlineEditor = getInlineEditorForBlock(
+        std,
+        segment.blockId,
+        segment.cellKey,
+      );
       const domRange = inlineEditor?.toDomRange({
         index: match.start,
         length: match.end - match.start,
@@ -348,7 +490,9 @@ export function clearEdgelessFindHighlights(
   std: BlockStdScope | null | undefined,
   paneId: symbol,
   registry: PageFindHighlightRegistry = pageFindHighlightRegistry,
+  markedElements?: Set<HTMLElement>,
 ): void {
+  clearMarkedElements(markedElements);
   const overlay = std?.getOptional(
     OverlayIdentifier("search-highlight"),
   ) as SearchHighlightOverlay | null;
@@ -374,6 +518,7 @@ export function useEdgelessFindHighlight(params: {
   const jumpSequence = useLiveData(findReplace?.jumpSequence$);
 
   const paneIdRef = useRef<symbol>(Symbol("edgeless-find-pane"));
+  const markedRef = useRef<Set<HTMLElement>>(new Set());
   const latestRef = useRef({
     matches: matches ?? [],
     activeIndex: activeIndex ?? -1,
@@ -417,6 +562,7 @@ export function useEdgelessFindHighlight(params: {
   // Paint / clear canvas overlay + Canvas Note DOM highlights.
   useEffect(() => {
     const paneId = paneIdRef.current;
+    const marked = markedRef.current;
     const std = params.hostRef.current?.std;
     if (
       !findReplace ||
@@ -425,12 +571,12 @@ export function useEdgelessFindHighlight(params: {
       params.mode !== "edgeless" ||
       !std
     ) {
-      clearEdgelessFindHighlights(std, paneId);
+      clearEdgelessFindHighlights(std, paneId, undefined, marked);
       return;
     }
     const gfx = std.getOptional(GfxControllerIdentifier);
     if (!gfx) {
-      clearEdgelessFindHighlights(std, paneId);
+      clearEdgelessFindHighlights(std, paneId, undefined, marked);
       return;
     }
 
@@ -440,6 +586,7 @@ export function useEdgelessFindHighlight(params: {
       gfx,
       std,
       paneId,
+      markedElements: marked,
     });
   }, [
     findReplace,
@@ -455,9 +602,15 @@ export function useEdgelessFindHighlight(params: {
   // Unconditional cleanup on unmount or mode change.
   useEffect(() => {
     const paneId = paneIdRef.current;
+    const marked = markedRef.current;
     const hostRef = params.hostRef;
     return () => {
-      clearEdgelessFindHighlights(hostRef.current?.std, paneId);
+      clearEdgelessFindHighlights(
+        hostRef.current?.std,
+        paneId,
+        undefined,
+        marked,
+      );
     };
   }, [params.hostRef, params.mode]);
 

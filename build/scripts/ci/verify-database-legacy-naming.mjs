@@ -460,8 +460,11 @@ const allowedStorageSnakeSymbols = new Map([
     new Set(["workspace_databases"]),
   ],
   // Definition extraction keeps the deployed physical SQL names and module.
-  ["build/test-matrix/path-rules.json", new Set(["workspace_database"])],
-  ["build/test-matrix/suites.json", new Set(["workspace_database"])],
+  ["build/test-matrix/domains/server.json", new Set(["workspace_database"])],
+  [
+    "build/test-matrix/domains/server-integration.json",
+    new Set(["workspace_database"]),
+  ],
   [
     "build/scripts/server/test-packaged-template-loaders.mjs",
     new Set([
@@ -638,7 +641,11 @@ function normalizedRel(path) {
 }
 
 function isAllowedStoragePathReference(rel, source, match) {
-  if (rel !== "build/test-matrix/suites.json" || match.index == null)
+  if (
+    (rel !== "build/test-matrix/domains/server.json" &&
+      rel !== "build/test-matrix/domains/server-integration.json") ||
+    match.index == null
+  )
     return false;
   const lineStart = source.lastIndexOf("\n", match.index) + 1;
   const nextNewline = source.indexOf("\n", match.index);

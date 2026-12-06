@@ -6,7 +6,7 @@ import type {
   GanttSectionView,
   GanttDependencyView,
   GanttExternalEndpointView,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/data-views";
 
 import { getCellValue, isDatabaseProjectionField } from "../model";
 import {
@@ -14,7 +14,7 @@ import {
   DatabaseTimelineZoom,
   type DatabaseRowGroupSummaryFragment,
 } from "@myoxus/graphql";
-import { temporalOverlaps } from "@myoxus/ui-facade";
+import { temporalOverlaps } from "@myoxus/ui-facade/data-views";
 import type { DatabaseRecord, DatabaseRowRecord, DatabaseView } from "../types";
 import {
   scheduleFieldInterval,

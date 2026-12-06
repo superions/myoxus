@@ -6,7 +6,6 @@ import {
   Checkbox,
   Divider,
   Group,
-  LocalizedDateInput,
   MyoxusNumberInput,
   MyoxusSegmentedControl,
   MyoxusText,
@@ -18,6 +17,7 @@ import {
   Select,
   Stack,
 } from "@myoxus/ui-facade";
+import { LocalizedDateInput } from "@myoxus/ui-facade/dates";
 import {
   GANTT_DURATION_UNITS,
   ganttClickArgumentValue,

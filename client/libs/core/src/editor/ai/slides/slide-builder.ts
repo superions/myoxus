@@ -1,15 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
+import {
+  EdgelessFrameManager,
+  EdgelessFrameManagerIdentifier,
+} from "@virgultum/editor/blocks/frame";
 import { createTemplateJob } from "@virgultum/editor/gfx/template";
-import { FontFamily } from "@virgultum/editor/model";
+import { Bound } from "@virgultum/editor/global/gfx";
+import { FontFamily, type FrameBlockModel } from "@virgultum/editor/model";
 import type { EditorHost } from "@virgultum/editor/std";
-import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
-import { type BlockSnapshot, nanoid } from "@virgultum/editor/store";
+import {
+  generateKeyBetweenV2,
+  GfxControllerIdentifier,
+} from "@virgultum/editor/std/gfx";
+import { nanoid } from "@virgultum/editor/store";
+import { z } from "zod";
 
-import { markdownToSnapshot } from "../../utils";
-import { AIProvider } from "../engine";
-import { getSurfaceElementFromEditor } from "../engine";
+import { getSurfaceElementFromEditor } from "../engine/editor-context";
+import { AIProvider } from "../engine/runtime";
 import { SLIDE_BACKGROUND_URLS } from "./slide-backgrounds";
 
 export interface SlideSection {
@@ -22,6 +30,175 @@ export interface SlideSpec {
   isCover: boolean;
   title: string;
   sections: SlideSection[];
+}
+
+const SlideSectionInputSchema = z.object({
+  title: z.string().trim().min(1),
+  content: z.string().optional().default(""),
+  keywords: z.string().optional().default(""),
+});
+
+const SlideLineSchema = z.object({
+  page: z.number().int().positive().optional(),
+  title: z.string().trim().min(1),
+  sections: z.array(SlideSectionInputSchema).default([]),
+});
+
+const SlideArraySchema = z.array(SlideLineSchema);
+const SlideDeckEnvelopeSchema = z.object({
+  slides: SlideArraySchema,
+});
+
+function stripCodeFences(raw: string): string {
+  return raw
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*```[a-zA-Z0-9_-]*\s*$/.test(line))
+    .join("\n")
+    .trim();
+}
+
+function toSlideSpecs(
+  entries: ReadonlyArray<z.infer<typeof SlideLineSchema>>,
+): SlideSpec[] {
+  const ordered = entries
+    .map((entry, idx) => ({ entry, idx }))
+    .sort((a, b) => {
+      const aPage = a.entry.page ?? Number.MAX_SAFE_INTEGER;
+      const bPage = b.entry.page ?? Number.MAX_SAFE_INTEGER;
+      if (aPage !== bPage) return aPage - bPage;
+      return a.idx - b.idx;
+    });
+
+  return ordered.map(({ entry }, index) => ({
+    isCover: index === 0,
+    title: entry.title.trim(),
+    sections: entry.sections.map((section) => ({
+      title: section.title.trim(),
+      content: section.content.trim(),
+      keywords: section.keywords.trim(),
+    })),
+  }));
+}
+
+interface BulletNode {
+  text: string;
+  children: BulletNode[];
+}
+
+function parseMarkdownBulletFallback(cleaned: string): SlideSpec[] {
+  const roots: BulletNode[] = [];
+  const stack: Array<{ indent: number; node: BulletNode }> = [];
+
+  for (const rawLine of cleaned.split(/\r?\n/)) {
+    const match = rawLine.match(/^(\s*)(?:[-*+]|\d+\.)\s+(.+)$/);
+    if (!match) continue;
+    const indent = match[1]!.replace(/\t/g, "  ").length;
+    const text = match[2]!.trim();
+    if (!text) continue;
+
+    const node: BulletNode = { text, children: [] };
+    while (stack.length > 0 && stack.at(-1)!.indent >= indent) {
+      stack.pop();
+    }
+    if (stack.length === 0) {
+      roots.push(node);
+    } else {
+      stack.at(-1)!.node.children.push(node);
+    }
+    stack.push({ indent, node });
+  }
+
+  if (roots.length === 0) return [];
+
+  // Unwrap a single outer deck-title bullet when all its children represent
+  // slides that themselves carry section bullets.
+  const slideNodes =
+    roots.length === 1 &&
+    roots[0]!.children.length > 0 &&
+    roots[0]!.children.every((child) => child.children.length > 0)
+      ? roots[0]!.children
+      : roots;
+
+  return slideNodes.map((slideNode, index) => ({
+    isCover: index === 0,
+    title: slideNode.text,
+    sections: slideNode.children.map((sectionNode) => ({
+      title: sectionNode.text,
+      content: sectionNode.children
+        .map((leaf) =>
+          [leaf.text, ...leaf.children.map((grand) => grand.text)].join("\n"),
+        )
+        .join("\n"),
+      keywords: "",
+    })),
+  }));
+}
+
+/**
+ * Parses streamed or completed presentation output into typed {@link SlideSpec}
+ * items. Accepts canonical server NDJSON slide lines first, then JSON array/object
+ * envelopes, and finally a deterministic indented-markdown bullet outline fallback.
+ * Returns `[]` when no valid slides exist.
+ */
+export function parseSlideDeckOutline(raw: string): SlideSpec[] {
+  const cleaned = stripCodeFences(raw);
+  if (!cleaned) return [];
+
+  // 1. Canonical NDJSON: one JSON slide object per line.
+  const ndjsonEntries: Array<z.infer<typeof SlideLineSchema>> = [];
+  for (const rawLine of cleaned.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith("{")) continue;
+    try {
+      const parsed = SlideLineSchema.safeParse(JSON.parse(line));
+      if (parsed.success) {
+        ndjsonEntries.push(parsed.data);
+      }
+    } catch {
+      // Ignore incomplete streaming NDJSON lines.
+    }
+  }
+  if (ndjsonEntries.length > 0) {
+    return toSlideSpecs(ndjsonEntries);
+  }
+
+  // 2. Whole-document JSON array or `{ slides: [...] }` fallback.
+  if (cleaned.startsWith("[") || cleaned.startsWith("{")) {
+    try {
+      const json: unknown = JSON.parse(cleaned);
+      const asArray = SlideArraySchema.safeParse(json);
+      if (asArray.success && asArray.data.length > 0) {
+        return toSlideSpecs(asArray.data);
+      }
+      const asEnvelope = SlideDeckEnvelopeSchema.safeParse(json);
+      if (asEnvelope.success && asEnvelope.data.slides.length > 0) {
+        return toSlideSpecs(asEnvelope.data.slides);
+      }
+    } catch {
+      // Incomplete JSON or non-JSON content falls through to bullet outline.
+    }
+  }
+
+  // 3. Deterministic indented-markdown bullet outline fallback.
+  return parseMarkdownBulletFallback(cleaned);
+}
+
+/**
+ * Serializes typed {@link SlideSpec} items into canonical NDJSON slide lines
+ * so streaming updates and preview/builder consumers share one lossless format.
+ */
+export function serializeSlideDeckOutline(
+  slides: readonly SlideSpec[],
+): string {
+  return slides
+    .map((slide, index) =>
+      JSON.stringify({
+        page: index + 1,
+        title: slide.title,
+        sections: slide.sections,
+      }),
+    )
+    .join("\n");
 }
 
 export interface SlideAsset {
@@ -171,7 +348,10 @@ function backgroundForSectionCount(count: number): string {
  * Background artwork uses local SVG data URLs; optional section photos hydrate
  * through `AIProvider.photoEngine` and degrade cleanly when unavailable.
  */
-export async function buildSlideTemplate(spec: SlideSpec): Promise<BuiltSlide> {
+export async function buildSlideTemplate(
+  spec: SlideSpec,
+  presentationIndex?: string,
+): Promise<BuiltSlide> {
   const sections = spec.sections.slice(0, 4);
   const elements: Record<string, Record<string, unknown>> = {};
   const surfaceChildren: SlideTemplateBlock[] = [];
@@ -358,6 +538,7 @@ export async function buildSlideTemplate(spec: SlideSpec): Promise<BuiltSlide> {
         h: SLIDE_H + FRAME_PAD * 2,
       }),
       index: "Zz",
+      ...(presentationIndex ? { presentationIndex } : {}),
       childElementIds,
     },
     children: [],
@@ -399,102 +580,137 @@ export async function buildSlideTemplate(spec: SlideSpec): Promise<BuiltSlide> {
   return { content, images };
 }
 
-function readBlockText(block: BlockSnapshot | undefined): string {
-  if (!block) return "";
-  const textProp = block.props.text as
-    { delta?: Array<{ insert?: unknown }> } | undefined;
-  const firstInsert = textProp?.delta?.[0]?.insert;
-  return typeof firstInsert === "string" ? firstInsert : "";
-}
-
 /**
- * Parses AI slide markdown into canvas frames inside a preview `EditorHost`
- * and returns the generated template payloads and asset maps for insertion.
+ * Parses typed AI presentation output into ordered Virgultum canvas slide
+ * frames inside `host` with sequential `presentationIndex` keys, clean undo
+ * capture, viewport focus on Slide 1, and selection of the inserted deck.
  */
 export function createSlideDeckBuilder(
   host: EditorHost,
   sourceHost: EditorHost = host,
 ) {
   const gfx = host.std.get(GfxControllerIdentifier);
-  const slides: SlideSpec[] = [];
   const contents: SlideTemplatePayload[] = [];
   const allImages: SlideAsset[][] = [];
+  const insertedFrameIds: string[] = [];
   const root = host.store.root;
 
-  const insertSlideBlock = async (
-    block: BlockSnapshot,
-    assertCurrent: () => void,
-  ) => {
-    const ensureDestination = () => {
-      assertCurrent();
-      if (
-        !host.isConnected ||
-        !sourceHost.isConnected ||
-        host.store.readonly ||
-        !root ||
-        host.store.root !== root
-      ) {
-        throw new Error("Markdown slide preview destination unavailable");
+  const ensureDestination = () => {
+    if (
+      !host.isConnected ||
+      !sourceHost.isConnected ||
+      host.store.readonly ||
+      !root ||
+      host.store.root !== root
+    ) {
+      throw new Error("Slide deck insertion destination unavailable");
+    }
+  };
+
+  const resolveLastPresentationIndex = (): string | null => {
+    const frameManager = host.std.getOptional(EdgelessFrameManagerIdentifier);
+    if (frameManager) {
+      frameManager.refreshLegacyFrameOrder();
+      let last: string | null = null;
+      for (const frame of frameManager.frames) {
+        if (frame.props.presentationIndex) {
+          last = frame.props.presentationIndex;
+        }
       }
-    };
-    ensureDestination();
-
-    const sections: SlideSection[] = block.children.map((sectionBlock) => ({
-      title: readBlockText(sectionBlock),
-      keywords: readBlockText(sectionBlock.children[0]),
-      content: readBlockText(sectionBlock.children[1]),
-    }));
-
-    const spec: SlideSpec = {
-      isCover: slides.length === 0,
-      title: readBlockText(block),
-      sections,
-    };
-
-    const job = createTemplateJob(host.std, "template");
-    using transformer = job.job;
-    const { images, content } = await buildSlideTemplate(spec);
-
-    if (images.length) {
-      await Promise.all(
-        images.map(async ({ id, url }) => {
-          const response = await fetch(url);
-          const blob = await response.blob();
-          transformer.assets.set(id, blob);
-        }),
-      );
+      return last;
     }
 
-    await job.insertTemplate(content, ensureDestination);
-    slides.push(spec);
-    contents.push(content);
-    allImages.push(images);
-    getSurfaceElementFromEditor(host)?.refresh();
+    const frames = host.store
+      .getBlocksByFlavour("myoxus:frame")
+      .map((entry) => entry.model as FrameBlockModel)
+      .sort(EdgelessFrameManager.framePresentationComparator);
+    let last: string | null = null;
+    for (const frame of frames) {
+      if (frame.props.presentationIndex) {
+        last = frame.props.presentationIndex;
+      }
+    }
+    return last;
   };
 
   return {
-    process: async (markdown: string) => {
-      try {
-        const snapshot = await markdownToSnapshot(
-          markdown,
-          host.store,
-          sourceHost,
-        );
-        try {
-          const outlineRoot = snapshot.snapshot?.content[0];
-          if (!outlineRoot) return;
-          for (const slideBlock of outlineRoot.children) {
-            await insertSlideBlock(slideBlock, snapshot.assertCurrent);
-            gfx.fitToScreen();
-          }
-        } finally {
-          snapshot.transformer[Symbol.dispose]();
-        }
-      } catch (error) {
-        console.error(error);
+    process: async (answer: string) => {
+      ensureDestination();
+      const parsedSlides = parseSlideDeckOutline(answer);
+      if (parsedSlides.length === 0) {
+        throw new Error("No valid slides to insert");
       }
 
-      return { contents, images: allImages };
+      let anchorKey = resolveLastPresentationIndex();
+      host.store.captureSync();
+
+      for (const spec of parsedSlides) {
+        ensureDestination();
+        const presentationIndex = generateKeyBetweenV2(anchorKey, null);
+        anchorKey = presentationIndex;
+
+        const beforeFrameIds = new Set(
+          host.store.getBlocksByFlavour("myoxus:frame").map((b) => b.id),
+        );
+
+        const job = createTemplateJob(host.std, "template");
+        using transformer = job.job;
+        const { images, content } = await buildSlideTemplate(
+          spec,
+          presentationIndex,
+        );
+
+        if (images.length) {
+          await Promise.all(
+            images.map(async ({ id, url }) => {
+              const response = await fetch(url);
+              const blob = await response.blob();
+              transformer.assets.set(id, blob);
+            }),
+          );
+        }
+
+        await job.insertTemplate(content, ensureDestination);
+
+        for (const entry of host.store.getBlocksByFlavour("myoxus:frame")) {
+          if (!beforeFrameIds.has(entry.id)) {
+            const frame = entry.model as FrameBlockModel;
+            if (frame.props.presentationIndex !== presentationIndex) {
+              frame.props.presentationIndex = presentationIndex;
+            }
+            insertedFrameIds.push(entry.id);
+          }
+        }
+
+        contents.push(content);
+        allImages.push(images);
+        getSurfaceElementFromEditor(host)?.refresh();
+      }
+
+      host.store.captureSync();
+
+      const firstFrame = insertedFrameIds[0]
+        ? (host.store.getBlock(insertedFrameIds[0])?.model as
+            FrameBlockModel | undefined)
+        : undefined;
+      if (firstFrame?.xywh) {
+        gfx.viewport.setViewportByBound(
+          Bound.deserialize(firstFrame.xywh),
+          [40, 40, 40, 40],
+          true,
+        );
+      } else {
+        gfx.fitToScreen();
+      }
+
+      if (insertedFrameIds.length > 0) {
+        gfx.selection.set({
+          elements: insertedFrameIds,
+          editing: false,
+        });
+      }
+
+      return { contents, images: allImages, frameIds: insertedFrameIds };
     },
   };
 }

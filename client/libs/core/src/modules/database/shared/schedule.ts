@@ -10,7 +10,7 @@ import {
 import {
   type DatabaseScheduleEvent,
   getLocaleWeekStart,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/data-views";
 
 import { databaseTemporalAxis } from "./temporal";
 import { getCellValue } from "../model";

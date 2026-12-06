@@ -32,4 +32,17 @@ export const frameTitleStyle = `
   :hover {
     background-color: color-mix(in srgb, var(--bg-color), #000000 7%);
   }
+
+  ::highlight(myoxus-find-match) {
+    background-color: var(--myoxus-text-highlight-yellow);
+  }
+
+  ::highlight(myoxus-find-active) {
+    background-color: var(--myoxus-text-highlight-orange);
+    color: var(--myoxus-text-primary-color);
+  }
+
+  :host([data-find-active-block="true"]) {
+    outline: medium solid var(--myoxus-text-highlight-foreground-orange);
+  }
 `;

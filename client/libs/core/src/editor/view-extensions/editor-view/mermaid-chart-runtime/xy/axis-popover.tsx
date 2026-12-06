@@ -7,7 +7,6 @@ import {
   Checkbox,
   Group,
   IconButton,
-  localizedChartNumber,
   MyoxusSegmentedControl,
   MyoxusText,
   MyoxusTextInput,
@@ -17,6 +16,7 @@ import {
   PopoverTarget,
   Stack,
 } from "@myoxus/ui-facade";
+import { localizedChartNumber } from "@myoxus/ui-facade/charts";
 import type {
   MermaidXyCommand,
   MermaidXyReactHostProps,

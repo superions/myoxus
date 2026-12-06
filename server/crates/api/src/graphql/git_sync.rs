@@ -622,6 +622,18 @@ pub fn map_token_rotation_state(
   }
 }
 
+pub fn map_token_rotation_error(error: myoxus_application::git_sync::GitTokenRotationError) -> async_graphql::Error {
+  use myoxus_application::git_sync::{GitTokenRotationError, GitTokenRotationStoreError};
+  match error {
+    GitTokenRotationError::Store(GitTokenRotationStoreError::Storage(detail)) => {
+      tracing::error!(error = %detail, "token rotation persistence failed");
+      async_graphql::Error::new("token rotation persistence failed")
+    }
+    GitTokenRotationError::Provider(provider) => async_graphql::Error::new(provider.diagnosis),
+    other => async_graphql::Error::new(other.to_string()),
+  }
+}
+
 pub fn map_token_rotation_status(
   status: myoxus_application::git_sync::GitTokenRotationStatus,
 ) -> GitTokenRotationStatusType {

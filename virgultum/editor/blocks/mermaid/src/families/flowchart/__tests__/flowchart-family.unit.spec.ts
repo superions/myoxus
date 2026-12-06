@@ -30,9 +30,11 @@ import {
 } from "../gfx-operations.js";
 import { finalizeFlowchartProjectionOwnerReadback } from "../owner-readback.js";
 import {
+  setMermaidVisualEdgeStyle,
   setMermaidVisualEdgeStyleStatement,
   setMermaidVisualNodeStyleClass,
 } from "../model-operations.js";
+import { generateMermaidSourceFromVisualModel } from "../../../engine/flowchart-writer.js";
 import {
   flowchartEdgeElementStyle,
   flowchartNodeElementStyle,
@@ -878,5 +880,256 @@ describe("Mermaid Flowchart family module", () => {
       "flowchart.unsupported-diagram-type",
     );
     expect(state.kind).toBe("source-only");
+  });
+
+  test("round-trips apostrophes, quotes, delimiter-colliding labels, quoted pipes, and trapezoid+parallelogram lines", () => {
+    const source = [
+      "flowchart TD",
+      '  A[Don\'t stop & R&D] -->|"a | b"| B[/Trap\\] --> C[/Para/]',
+      '  C --> D["(optional) step"]',
+    ].join("\n");
+    const parsed = mermaidFlowchartFamily.parseSource(source, "flowchart");
+    expect(parsed.model).not.toBeNull();
+    if (!parsed.model) return;
+
+    expect(
+      parsed.model.nodes.map((node) => [node.id, node.shape, node.label]),
+    ).toEqual([
+      ["A", "rect", "Don't stop & R&D"],
+      ["B", "trapezoid", "Trap"],
+      ["C", "parallelogram", "Para"],
+      ["D", "rect", "(optional) step"],
+    ]);
+    expect(parsed.model.edges[0]?.label).toBe("a | b");
+
+    const edited = structuredClone(parsed.model);
+    edited.nodes.find((node) => node.id === "A")!.label = 'Say "hi" [now]';
+    edited.nodes.find((node) => node.id === "D")!.label = "(optional) step";
+    edited.edges[0]!.label = '"Quoted" | pipe';
+
+    const written = applyFlowchartGfxVisualToSource(source, edited);
+    const reparsed = mermaidFlowchartFamily.parseSource(
+      written,
+      "flowchart",
+    ).model;
+    expect(reparsed).not.toBeNull();
+    expect(reparsed?.nodes.find((node) => node.id === "A")).toMatchObject({
+      label: 'Say "hi" [now]',
+      shape: "rect",
+    });
+    expect(reparsed?.nodes.find((node) => node.id === "D")).toMatchObject({
+      label: "(optional) step",
+      shape: "rect",
+    });
+    expect(reparsed?.edges[0]?.label).toBe('"Quoted" | pipe');
+
+    const generated = generateMermaidSourceFromVisualModel(edited);
+    const reparsedGenerated = mermaidFlowchartFamily.parseSource(
+      generated,
+      "flowchart",
+    ).model;
+    expect(
+      reparsedGenerated?.nodes.find((node) => node.id === "A")?.label,
+    ).toBe('Say "hi" [now]');
+    expect(
+      reparsedGenerated?.nodes.find((node) => node.id === "B")?.shape,
+    ).toBe("trapezoid");
+    expect(
+      reparsedGenerated?.nodes.find((node) => node.id === "C")?.shape,
+    ).toBe("parallelogram");
+  });
+
+  test("prunes style/class/click and re-indexes linkStyle statements when deleting nodes or edges", () => {
+    const source = [
+      "flowchart TD",
+      "  A[Start] e1@--> B[Mid]",
+      "  B e2@--> C[End]",
+      "  classDef accent fill:#eef,stroke:#33f;",
+      "  class A,B accent;",
+      "  style B fill:#eee,stroke:#222;",
+      "  linkStyle 0 stroke:#f00,stroke-width:2px;",
+      "  linkStyle 1 stroke:#0a0,stroke-width:2px;",
+      '  click B href "https://example.com/mid"',
+    ].join("\n");
+    const parsed = mermaidFlowchartFamily.parseSource(
+      source,
+      "flowchart",
+    ).model;
+    expect(parsed).not.toBeNull();
+    if (!parsed) return;
+
+    const withoutEdge1 = deleteFlowchartGfxSelection(parsed, { edgeId: "e1" });
+    expect(withoutEdge1.styleStatements).not.toContain(
+      "linkStyle 0 stroke:#f00,stroke-width:2px;",
+    );
+    expect(withoutEdge1.styleStatements).toContain(
+      "linkStyle 0 stroke:#0a0,stroke-width:2px;",
+    );
+
+    const withoutNodeB = deleteFlowchartGfxSelection(parsed, { nodeId: "B" });
+    expect(withoutNodeB.edges).toHaveLength(0);
+    expect(withoutNodeB.styleStatements).toContain("class A accent;");
+    expect(
+      withoutNodeB.styleStatements?.some(
+        (statement) =>
+          statement.startsWith("style B") ||
+          statement.startsWith("linkStyle") ||
+          statement.startsWith("click B"),
+      ),
+    ).toBe(false);
+  });
+
+  test("clears symmetric endpoint markers on edge style change and preserves nested subgraph directions", () => {
+    const source = [
+      "flowchart TD",
+      '  subgraph OUT ["Outer"]',
+      "    direction LR",
+      '    subgraph IN ["Inner"]',
+      "      direction TD",
+      "      A[One] e1@o--o B[Two]",
+      "      A e2@--> C[Three]",
+      "    end",
+      "  end",
+    ].join("\n");
+    const parsed = mermaidFlowchartFamily.parseSource(
+      source,
+      "flowchart",
+    ).model;
+    expect(parsed).not.toBeNull();
+    if (!parsed) return;
+
+    const restyled = setMermaidVisualEdgeStyle(parsed, "e1", "dotted");
+    expect(restyled.edges.find((edge) => edge.id === "e1")).toMatchObject({
+      linkType: "dotted",
+      sourceMarker: undefined,
+      style: "dotted",
+      targetMarker: undefined,
+    });
+    const generated = generateMermaidSourceFromVisualModel(restyled);
+    expect(generated).toContain("e1@-.->");
+    expect(generated).toContain("direction LR");
+    expect(generated).toContain("direction TD");
+    // Repeated node reference inside a subgraph must reuse bare ID once emitted.
+    expect(generated.match(/A\[One\]/g)).toHaveLength(1);
+
+    // Simultaneously removing one subgraph direction and inserting another
+    // must not shift line indices.
+    const toggledDirections = structuredClone(parsed);
+    toggledDirections.subgraphs!.find((sg) => sg.id === "OUT")!.direction =
+      undefined;
+    toggledDirections.subgraphs!.find((sg) => sg.id === "IN")!.direction = "RL";
+    const patched = applyFlowchartGfxVisualToSource(source, toggledDirections);
+    const reparsed = mermaidFlowchartFamily.parseSource(
+      patched,
+      "flowchart",
+    ).model;
+    expect(
+      reparsed?.subgraphs?.find((sg) => sg.id === "OUT")?.direction,
+    ).toBeUndefined();
+    expect(reparsed?.subgraphs?.find((sg) => sg.id === "IN")?.direction).toBe(
+      "RL",
+    );
+  });
+
+  test("disambiguates same-line nested delimiters, unbalanced quote edge labels, and comments on titled subgraphs", () => {
+    const source = [
+      "flowchart TD",
+      "  %% Billing section",
+      '  subgraph "Billing & Ops"',
+      "    A[(Database) note] --> B[(Other)]",
+      "    C[/api/v1] --> D[/api/v2/]",
+      '    E[("a] --> b")] --> F(((Done)))',
+      "  end",
+    ].join("\n");
+    const parsed = mermaidFlowchartFamily.parseSource(source, "flowchart");
+    expect(parsed.model).not.toBeNull();
+    if (!parsed.model) return;
+
+    expect(
+      parsed.model.nodes.map((node) => [node.id, node.shape, node.label]),
+    ).toEqual([
+      ["A", "rect", "(Database) note"],
+      ["B", "database", "Other"],
+      ["C", "rect", "/api/v1"],
+      ["D", "parallelogram", "/api/v2"],
+      ["E", "database", "a] --> b"],
+      ["F", "doublecircle", "Done"],
+    ]);
+    expect(parsed.model.subgraphs?.[0]?.id).toBe("SG1");
+    expect(parsed.model.subgraphs?.[0]?.title).toBe("Billing & Ops");
+    const comments = (
+      parsed.model.familyData?.payload as {
+        comments?: Array<{ anchorId?: string; anchorKind: string }>;
+      }
+    )?.comments;
+    expect(comments).toEqual([
+      expect.objectContaining({ anchorId: "SG1", anchorKind: "subgraph" }),
+    ]);
+
+    const edited = structuredClone(parsed.model);
+    edited.edges[0]!.label = '"unclosed quote';
+    edited.edges[1]!.label = '"5" pipe';
+    const written = applyFlowchartGfxVisualToSource(source, edited);
+    const reparsed = mermaidFlowchartFamily.parseSource(
+      written,
+      "flowchart",
+    ).model;
+    expect(reparsed).not.toBeNull();
+    expect(reparsed?.edges[0]?.label).toBe('"unclosed quote');
+    expect(reparsed?.edges[1]?.label).toBe('"5" pipe');
+  });
+
+  test("round-trips markdown node labels with delimiter characters across classic shapes and handles case-insensitive subgraph/end/direction semicolons", () => {
+    const source = [
+      "flowchart TD",
+      "  %% Mixed-case group",
+      '  Subgraph "Ops & Billing"',
+      "    direction LR;",
+      '    A["`**[Docs](https://example.com)** [0]`"] --> B[/"`path /a/b/`"/]',
+      '    B --> C>"`step [1]`"]',
+      "  END;",
+    ].join("\n");
+    const parsed = mermaidFlowchartFamily.parseSource(source, "flowchart");
+    expect(parsed.model).not.toBeNull();
+    if (!parsed.model) return;
+
+    expect(parsed.model.subgraphs?.[0]).toEqual(
+      expect.objectContaining({
+        direction: "LR",
+        id: "SG1",
+        title: "Ops & Billing",
+      }),
+    );
+    expect(
+      parsed.model.nodes.map((node) => [node.id, node.shape, node.label]),
+    ).toEqual([
+      ["A", "rect", "**[Docs](https://example.com)** [0]"],
+      ["B", "parallelogram", "path /a/b/"],
+      ["C", "asymmetric", "step [1]"],
+    ]);
+
+    // Mutate markdown labels with delimiter chars and rename the mixed-case subgraph.
+    const edited = structuredClone(parsed.model);
+    edited.nodes[0]!.label = "[API](https://example.com) [v2]";
+    edited.nodes[1]!.label = "a/b/]c";
+    edited.nodes[2]!.label = "flag [done]";
+    edited.subgraphs![0]!.title = "Platform Ops";
+    const written = applyFlowchartGfxVisualToSource(source, edited);
+    expect(written).toContain('A["`[API](https://example.com) [v2]`"]');
+    expect(written).toContain('B[/"`a/b/]c`"/]');
+    expect(written).toContain('C>"`flag [done]`"]');
+    const reparsed = mermaidFlowchartFamily.parseSource(
+      written,
+      "flowchart",
+    ).model;
+    expect(reparsed).not.toBeNull();
+    expect(
+      reparsed?.nodes.map((node) => [node.id, node.shape, node.label]),
+    ).toEqual([
+      ["A", "rect", "[API](https://example.com) [v2]"],
+      ["B", "parallelogram", "a/b/]c"],
+      ["C", "asymmetric", "flag [done]"],
+    ]);
+    expect(reparsed?.subgraphs?.[0]?.title).toBe("Platform Ops");
   });
 });

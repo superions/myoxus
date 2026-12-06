@@ -2,7 +2,8 @@ import type { DialogComponentProps } from "@myoxus/core/modules/dialogs";
 import type { WORKSPACE_DIALOG_SCHEMA } from "@myoxus/core/modules/dialogs/constant";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
-import { DatePicker, Menu } from "@myoxus/ui-facade";
+import { DatePicker } from "@myoxus/ui-facade/dates";
+import { Menu } from "@myoxus/ui-facade";
 import { useCallback, useState } from "react";
 
 import { VirtualKeyboardService } from "../../modules/virtual-keyboard";

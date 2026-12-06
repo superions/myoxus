@@ -4,10 +4,8 @@ import { useI18n } from "@myoxus/i18n";
 import {
   LocalizedDateInput,
   LocalizedDateTimeInput,
-  MyoxusText,
-  Stack,
-  Switch,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/dates";
+import { MyoxusText, Stack, Switch } from "@myoxus/ui-facade";
 import { type ComponentProps, useEffect, useId, useRef } from "react";
 
 export type TaskDueDraft = {

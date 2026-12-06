@@ -23,10 +23,10 @@ import {
   DatePickerDayContent,
   LocalizedDateInput,
   LocalizedDateTimeInput,
-  Modal,
   MiniCalendar,
   WeekDatePicker,
-} from "./index";
+} from "./date-picker";
+import { Modal } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
 describe("facade date picker semantics", () => {

@@ -7,7 +7,6 @@ import {
   Button,
   Group,
   MyoxusTextInput,
-  JourneyMap,
   Select,
   Menu,
   MenuItem,
@@ -16,8 +15,11 @@ import {
   PopoverContent,
   Stack,
   Scrollable,
-  type JourneyMapSelection,
 } from "@myoxus/ui-facade";
+import {
+  JourneyMap,
+  type JourneyMapSelection,
+} from "@myoxus/ui-facade/data-views";
 import {
   mermaidJourneyRendererToken,
   mermaidMessages as messages,

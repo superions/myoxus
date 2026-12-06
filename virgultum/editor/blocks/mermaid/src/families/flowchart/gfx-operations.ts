@@ -18,7 +18,7 @@ import {
   measureFlowchartNode,
 } from "./label-geometry.js";
 import { resolveMermaidGfxTheme } from "../../mermaid-gfx-theme.js";
-import { flowchartClickStatementNodeId } from "../../engine/flowchart-node.js";
+import { reconcileRetainedFlowchartStyles } from "./owner-readback.js";
 import {
   flowchartModelData,
   withFlowchartComments,
@@ -542,10 +542,7 @@ export function deleteFlowchartGfxSelection(
       .map((edge) => edge.id),
   );
   next.edges = next.edges.filter((edge) => !removedEdgeIds.has(edge.id));
-  next.styleStatements = (next.styleStatements ?? []).filter(
-    (statement) =>
-      !selectedNodeIds.has(flowchartClickStatementNodeId(statement) ?? ""),
-  );
+  next.styleStatements = reconcileRetainedFlowchartStyles(next, model);
   return removeAnchoredComments(
     removeAnchoredComments(
       removeAnchoredComments(next, removedEdgeIds, "edge"),

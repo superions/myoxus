@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { hashMermaidSource } from "../../utils.js";
 import type {
   MermaidBlockDirection,
@@ -266,7 +267,7 @@ export type BlockSourceDocument = {
 };
 
 export function nextBlockSourceKey() {
-  return `block-source-${crypto.randomUUID()}`;
+  return `block-source-${createUuidV4()}`;
 }
 
 /** Block statements are token-delimited. A semicolon remains an ID character;

@@ -105,6 +105,8 @@ export function setMermaidVisualEdgeStyle(
   const edge = next.edges.find((candidate) => candidate.id === edgeId);
   if (edge) {
     edge.style = style;
+    edge.sourceMarker = undefined;
+    edge.targetMarker = undefined;
     edge.linkType =
       style === "dotted" ? "dotted" : style === "thick" ? "thick" : "arrow";
   }

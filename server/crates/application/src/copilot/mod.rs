@@ -2259,7 +2259,14 @@ mod tests {
       saved.content["streamObjects"].as_array().unwrap().last().unwrap()["result"]["type"],
       "error"
     );
-    let turns = super::context_prompt::assemble_chat_messages(&messages, None, None, None, HashMap::new());
+    let turns = super::context_prompt::assemble_chat_messages(
+      &messages,
+      None,
+      None,
+      None,
+      HashMap::new(),
+      super::context_prompt::WorkflowPromptKind::Chat,
+    );
     assert_eq!(
       turns.iter().map(|message| message.role.clone()).collect::<Vec<_>>(),
       vec![

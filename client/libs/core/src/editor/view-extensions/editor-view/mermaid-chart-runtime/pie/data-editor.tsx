@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DataChartValueEditor } from "@myoxus/ui-facade";
+import { DataChartValueEditor } from "@myoxus/ui-facade/charts";
 import type { MermaidPieReactHostProps } from "@virgultum/block-mermaid";
 
 export function MermaidPieDataEditor({

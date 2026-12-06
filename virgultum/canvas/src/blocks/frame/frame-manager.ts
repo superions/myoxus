@@ -11,6 +11,7 @@ import {
 import {
   Bound,
   deserializeXYWH,
+  getCommonBound,
   type IVec,
   type SerializedXYWH,
 } from "@virgultum/core/primitives/gfx";
@@ -31,7 +32,15 @@ import { type BlockModel, Text } from "@virgultum/core/store";
 import * as Y from "yjs";
 
 const FRAME_PADDING = 40;
+const FRAME_READING_ROW_TOLERANCE = 24;
 const MERMAID_FLOWCHART_STYLE_VERSION = "gfx-flowchart-v1";
+
+export interface ResolveFrameContentsOptions {
+  /** Expand nested groups and child frames with cycle protection. */
+  recursive?: boolean;
+  /** Sort top-to-bottom (row-clustered within 24 canvas units), then left-to-right. */
+  ordered?: boolean;
+}
 
 function textPropToString(value: unknown) {
   if (typeof value === "string") return value;
@@ -94,9 +103,9 @@ export class FrameOverlay extends Overlay {
     if (highlightElementsInBound) {
       innerElements = new Set(
         getTopElements(
-          this._frameManager.getElementsInFrameBound(frame),
+          this._frameManager.getContainedElementsInFrame(frame),
         ).concat(
-          this._frameManager.getChildElementsInFrame(frame).filter((child) => {
+          this._frameManager.resolveFrameContents(frame).filter((child) => {
             return frame.intersectsBound(child.elementBound);
           }),
         ),
@@ -122,24 +131,26 @@ export class FrameOverlay extends Overlay {
   }
 
   override render(ctx: CanvasRenderingContext2D): void {
-    ctx.beginPath();
     ctx.strokeStyle = "#1E96EB";
     ctx.lineWidth = 2 / this.gfx.viewport.zoom;
     const radius = 2 / this.gfx.viewport.zoom;
 
     if (this._frame) {
       const { x, y, w, h } = this._frame.elementBound;
+      ctx.beginPath();
       ctx.roundRect(x, y, w, h, radius);
       ctx.stroke();
     }
 
     this._innerElements.forEach((element) => {
       const [x, y, w, h] = deserializeXYWH(element.xywh);
+      ctx.save();
+      ctx.beginPath();
       ctx.translate(x + w / 2, y + h / 2);
       ctx.rotate((element.rotate * Math.PI) / 180);
       ctx.roundRect(-w / 2, -h / 2, w, h, radius);
-      ctx.translate(-x - w / 2, -y - h / 2);
       ctx.stroke();
+      ctx.restore();
     });
   }
 }
@@ -153,9 +164,9 @@ export class EdgelessFrameManager extends GfxExtension {
   private readonly _disposable = new DisposableGroup();
 
   /**
-   * Get all sorted frames by presentation orderer,
-   * the legacy frame that uses `index` as presentation order
-   * will be put at the beginning of the array.
+   * Get all frames sorted in canonical presentation order: frames with a
+   * non-empty `presentationIndex` sort first lexicographically, followed by
+   * unindexed legacy frames ordered by `props.index` (tie-broken by `id`).
    */
   get frames() {
     return Object.values(this.gfx.doc.blocks.value)
@@ -172,49 +183,131 @@ export class EdgelessFrameManager extends GfxExtension {
   static framePresentationComparator<
     T extends
       | FrameBlockModel
-      | { props: { index: string; presentationIndex?: string } },
+      | { id?: string; props: { index: string; presentationIndex?: string } },
   >(a: T, b: T) {
-    function stringCompare(a: string, b: string) {
-      if (a < b) return -1;
-      if (a > b) return 1;
+    function stringCompare(left: string, right: string) {
+      if (left < right) return -1;
+      if (left > right) return 1;
       return 0;
     }
 
-    const isModel = (
-      x:
-        | FrameBlockModel
-        | { props: { index: string; presentationIndex?: string } },
-    ): x is FrameBlockModel => {
-      return "presentationIndex$" in x;
+    const readPresentationIndex = (frame: T): string => {
+      const props = frame.props as {
+        presentationIndex?: string;
+        presentationIndex$?: { value?: string };
+      };
+      return props.presentationIndex$?.value ?? props.presentationIndex ?? "";
     };
 
-    if (
-      isModel(a) &&
-      isModel(b) &&
-      a.props.presentationIndex$.value &&
-      b.props.presentationIndex$.value
-    ) {
-      return stringCompare(
-        a.props.presentationIndex$.value,
-        b.props.presentationIndex$.value,
-      );
-    } else if (a.props.presentationIndex && b.props.presentationIndex) {
-      return stringCompare(
-        a.props.presentationIndex,
-        b.props.presentationIndex,
-      );
-    } else if (a.props.presentationIndex) {
+    const aPre = readPresentationIndex(a);
+    const bPre = readPresentationIndex(b);
+
+    if (aPre && bPre) {
+      const byPre = stringCompare(aPre, bPre);
+      if (byPre !== 0) return byPre;
+    } else if (aPre) {
       return -1;
-    } else if (b.props.presentationIndex) {
+    } else if (bPre) {
       return 1;
-    } else {
-      return stringCompare(a.props.index, b.props.index);
     }
+
+    const byIndex = stringCompare(a.props.index ?? "", b.props.index ?? "");
+    if (byIndex !== 0) return byIndex;
+
+    return stringCompare(
+      (a as { id?: string }).id ?? "",
+      (b as { id?: string }).id ?? "",
+    );
+  }
+
+  private _isAncestorOfFrame(candidate: GfxModel, frame: FrameBlockModel) {
+    if (candidate === frame) return true;
+    let current = frame.group;
+    while (current) {
+      if (current === candidate) return true;
+      current = current.group;
+    }
+    if (
+      isGfxGroupCompatibleModel(candidate) &&
+      candidate.hasDescendant(frame)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  private _pickWinningFrame(candidates: FrameBlockModel[]) {
+    if (candidates.length === 0) return null;
+    if (candidates.length === 1) return candidates[0];
+
+    // Innermost contained frame takes precedence over any enclosing outer frame.
+    const innermost = candidates.filter(
+      (candidate) =>
+        !candidates.some(
+          (other) =>
+            other !== candidate &&
+            (candidate.hasDescendant(other) ||
+              (candidate.elementBound.contains(other.elementBound) &&
+                !other.elementBound.contains(candidate.elementBound))),
+        ),
+    );
+    const pool = innermost.length > 0 ? innermost : candidates;
+
+    // Break remaining overlap ties by topmost visual canvas layer order, never presentationIndex.
+    return pool.reduce((winner, candidate) => {
+      const layerOrder = this.gfx.layer.compare(winner, candidate);
+      if (layerOrder < 0) return candidate;
+      if (layerOrder > 0) return winner;
+      return candidate.id > winner.id ? candidate : winner;
+    });
+  }
+
+  private _sortResolvedContents(elements: GfxModel[]) {
+    if (elements.length <= 1) return elements;
+    const compareTie = (a: GfxModel, b: GfxModel) => {
+      const layerOrder = this.gfx.layer.compare(a, b);
+      if (layerOrder !== 0) return layerOrder;
+      return a.id.localeCompare(b.id);
+    };
+
+    const byY = [...elements].sort((a, b) => {
+      const dy = a.elementBound.y - b.elementBound.y;
+      if (dy !== 0) return dy;
+      const dx = a.elementBound.x - b.elementBound.x;
+      if (dx !== 0) return dx;
+      return compareTie(a, b);
+    });
+
+    const ordered: GfxModel[] = [];
+    let row: GfxModel[] = [byY[0]];
+    let rowAnchorY = byY[0].elementBound.y;
+
+    const flushRow = () => {
+      row.sort((a, b) => {
+        const dx = a.elementBound.x - b.elementBound.x;
+        if (dx !== 0) return dx;
+        return compareTie(a, b);
+      });
+      ordered.push(...row);
+    };
+
+    for (let i = 1; i < byY.length; i++) {
+      const item = byY[i];
+      if (item.elementBound.y - rowAnchorY <= FRAME_READING_ROW_TOLERANCE) {
+        row.push(item);
+      } else {
+        flushRow();
+        row = [item];
+        rowAnchorY = item.elementBound.y;
+      }
+    }
+    flushRow();
+    return ordered;
   }
 
   private _addChildrenToLegacyFrame(frame: FrameBlockModel) {
     if (frame.props.childElementIds !== undefined) return;
-    const elements = this.getElementsInFrameBound(frame);
+    const elements = getTopElements(this.getContainedElementsInFrame(frame));
     const childElements = elements.filter(
       (element) => this.getParentFrame(element) === null && element !== frame,
     );
@@ -298,12 +391,16 @@ export class EdgelessFrameManager extends GfxExtension {
       doc.slots.blockUpdated.subscribe((payload) => {
         if (
           payload.type === "add" &&
+          payload.isLocal &&
           payload.model instanceof GfxBlockElementModel &&
           renderableInEdgeless(doc, surfaceModel, payload.model)
         ) {
-          const frame = this.getFrameFromPoint(
-            payload.model.elementBound.center,
-            isFrameBlock(payload.model) ? [payload.model] : [],
+          const ignoreFrames = isFrameBlock(payload.model)
+            ? [payload.model]
+            : [];
+          const frame = this.getTargetFrameForElements(
+            [payload.model],
+            ignoreFrames,
           );
           if (!frame) return;
 
@@ -320,7 +417,8 @@ export class EdgelessFrameManager extends GfxExtension {
   }
 
   /**
-   * Reset parent of elements to the frame
+   * Reset parent of elements to the frame, enforcing exclusive single-frame
+   * ownership across all non-protected elements in one transaction.
    */
   addElementsToFrame(frame: FrameBlockModel, elements: GfxModel[]) {
     if (frame.isLocked()) return;
@@ -329,15 +427,35 @@ export class EdgelessFrameManager extends GfxExtension {
       this._addChildrenToLegacyFrame(frame);
     }
 
-    const candidates = elements.filter((el) => el !== frame);
-    const newElements = candidates.filter(
-      (el) => el !== frame && !frame.childElements.includes(el),
+    const candidates = elements.filter(
+      (el) => !this._isAncestorOfFrame(el, frame),
     );
+    if (candidates.length === 0) return;
 
-    if (newElements.length > 0) {
-      frame.addChildren(newElements);
-    }
-    this._normalizeMermaidFlowchartFrameChildren(frame, candidates);
+    const attachable: GfxModel[] = [];
+    this.gfx.doc.transact(() => {
+      for (const el of candidates) {
+        const previousParent = this.getParentFrame(el);
+        if (previousParent && previousParent !== frame) {
+          // Preserve elements whose previous parent refuses detachment (e.g. managed Mermaid flowchart nodes).
+          if (this._isProtectedMermaidFrameChild(previousParent, el)) {
+            continue;
+          }
+          // oxlint-disable-next-line unicorn/prefer-dom-node-remove
+          previousParent.removeChild(el);
+        }
+        attachable.push(el);
+      }
+
+      const newElements = attachable.filter(
+        (el) => !frame.childElements.includes(el),
+      );
+      if (newElements.length > 0) {
+        frame.addChildren(newElements);
+      }
+    });
+
+    this._normalizeMermaidFlowchartFrameChildren(frame, attachable);
   }
 
   private _getMermaidFlowchartOwner(frame: FrameBlockModel) {
@@ -502,10 +620,7 @@ export class EdgelessFrameManager extends GfxExtension {
   createFrameOnBound(bound: Bound) {
     const frameModel = this._addFrameBlock(bound);
 
-    this.addElementsToFrame(
-      frameModel,
-      getTopElements(this.getElementsInFrameBound(frameModel)),
-    );
+    this.reconcileFrameMembership(frameModel);
 
     this.gfx.doc.captureSync();
 
@@ -518,14 +633,33 @@ export class EdgelessFrameManager extends GfxExtension {
   }
 
   createFrameOnElements(elements: GfxModel[]) {
-    // make sure all elements are in the same level
-    for (const element of elements) {
-      if (element.group !== elements[0].group) return;
-    }
+    if (elements.length === 0) return;
 
-    const parentFrameBound = this.getParentFrame(elements[0])?.elementBound;
+    // Lift children inside non-frame groups to their enclosing top-level group
+    // so mixed-group selections frame whole groups cleanly without detaching them.
+    const lifted = elements.map((el) => {
+      let current = el;
+      while (current.group && !isFrameBlock(current.group)) {
+        current = current.group;
+      }
+      return current;
+    });
+    const topElements = getTopElements(lifted);
+    if (topElements.length === 0) return;
 
-    let bound = this.gfx.selection.selectedBound;
+    const firstParent = this.getParentFrame(topElements[0]);
+    const sharedParent =
+      firstParent &&
+      topElements.every((el) => this.getParentFrame(el) === firstParent)
+        ? firstParent
+        : null;
+    const parentFrameBound = sharedParent?.elementBound;
+
+    let bound =
+      getCommonBound(topElements.map((el) => el.elementBound)) ??
+      this.gfx.selection.selectedBound;
+    if (!bound) return;
+    bound = Bound.from(bound);
 
     if (parentFrameBound?.contains(bound)) {
       bound.x -= Math.min(0.5 * (bound.x - parentFrameBound.x), FRAME_PADDING);
@@ -544,7 +678,7 @@ export class EdgelessFrameManager extends GfxExtension {
 
     const frameModel = this._addFrameBlock(bound);
 
-    this.addElementsToFrame(frameModel, getTopElements(elements));
+    this.addElementsToFrame(frameModel, topElements);
 
     this.gfx.doc.captureSync();
 
@@ -560,7 +694,7 @@ export class EdgelessFrameManager extends GfxExtension {
     return this.createFrameOnElements(this.gfx.selection.selectedElements);
   }
 
-  createFrameOnViewportCenter(wh: [number, number]) {
+  createFrameOnViewportCenter(wh: [number, number]): FrameBlockModel {
     const center = this.gfx.viewport.center;
     const bound = new Bound(
       center.x - wh[0] / 2,
@@ -569,33 +703,189 @@ export class EdgelessFrameManager extends GfxExtension {
       wh[1],
     );
 
-    this.createFrameOnBound(bound);
+    return this.createFrameOnBound(bound);
   }
 
   generatePresentationIndex() {
-    const before =
-      this.frames[this.frames.length - 1]?.props.presentationIndex ?? null;
+    let before: string | null = null;
+    for (const frame of this.frames) {
+      if (frame.props.presentationIndex) {
+        before = frame.props.presentationIndex;
+      }
+    }
 
     return generateKeyBetweenV2(before, null);
   }
 
   /**
-   * Get all elements in the frame, there are three cases:
-   * 1. The frame doesn't have `childElements`, return all elements in the frame bound but not owned by another frame.
-   * 2. Return all child elements of the frame if `childElements` exists.
+   * Canonical geometric containment predicate shared by authoring tools,
+   * resize, highlight, and read-safe spatial fallback:
+   * - Excludes `frame` itself and any ancestor container of `frame`.
+   * - Matches when `element.elementBound.center` lies strictly inside
+   *   `frame.elementBound`, OR when the AABB overlap covers >= 50% of
+   *   `element.elementBound` area (zero-area lines/connectors use strict
+   *   interior center-point containment only).
    */
-  getChildElementsInFrame(frame: FrameBlockModel): GfxModel[] {
-    if (frame.props.childElementIds === undefined) {
-      return this.getElementsInFrameBound(frame).filter(
-        (element) => this.getParentFrame(element) !== null,
-      );
+  isElementContainedInFrame(
+    frame: FrameBlockModel,
+    element: GfxModel,
+  ): boolean {
+    if (this._isAncestorOfFrame(element, frame)) return false;
+    const frameBound = frame.elementBound;
+    if (frameBound.w <= 0 || frameBound.h <= 0) return false;
+
+    const elBound = element.elementBound;
+    const [cx, cy] = elBound.center;
+    if (
+      cx > frameBound.x &&
+      cx < frameBound.maxX &&
+      cy > frameBound.y &&
+      cy < frameBound.maxY
+    ) {
+      return true;
     }
 
-    const childElements = frame.childIds
-      .map((id) => this.gfx.getElementById(id))
-      .filter((element) => element !== null);
+    const elArea = elBound.w * elBound.h;
+    if (elArea <= 0) return false;
 
-    return childElements as GfxModel[];
+    const overlapW = Math.max(
+      0,
+      Math.min(frameBound.maxX, elBound.maxX) -
+        Math.max(frameBound.x, elBound.x),
+    );
+    const overlapH = Math.max(
+      0,
+      Math.min(frameBound.maxY, elBound.maxY) -
+        Math.max(frameBound.y, elBound.y),
+    );
+    return (overlapW * overlapH) / elArea >= 0.5;
+  }
+
+  /**
+   * Return all canvas elements geometrically contained in `frame` according to
+   * the unified `isElementContainedInFrame` predicate.
+   */
+  getContainedElementsInFrame(frame: FrameBlockModel): GfxModel[] {
+    const bound = Bound.deserialize(frame.xywh);
+    return this.gfx.grid
+      .search(bound, { strict: false })
+      .filter((element) => this.isElementContainedInFrame(frame, element));
+  }
+
+  /**
+   * Pick the winning target frame for a set of top-level elements based on
+   * unified geometric containment (innermost frame first, then topmost visual layer).
+   */
+  getTargetFrameForElements(
+    elements: GfxModel[],
+    ignoreFrames: FrameBlockModel[] = [],
+  ): FrameBlockModel | null {
+    if (elements.length === 0) return null;
+    const frames = this.frames.filter((frame) => !ignoreFrames.includes(frame));
+    if (frames.length === 0) return null;
+
+    const matching = frames.filter((frame) =>
+      elements.every((el) => this.isElementContainedInFrame(frame, el)),
+    );
+    return this._pickWinningFrame(matching);
+  }
+
+  /**
+   * Explicitly reconcile `frame.props.childElementIds` against spatially
+   * contained elements where `frame` wins the nesting/z-order tiebreaker.
+   */
+  reconcileFrameMembership(frame: FrameBlockModel) {
+    if (frame.isLocked()) return;
+    const allFrames = this.frames;
+    const candidates = getTopElements(
+      this.getContainedElementsInFrame(frame),
+    ).filter((el) => {
+      const competing = allFrames.filter((candidate) =>
+        this.isElementContainedInFrame(candidate, el),
+      );
+      return this._pickWinningFrame(competing) === frame;
+    });
+    this.addElementsToFrame(frame, candidates);
+  }
+
+  /**
+   * Canonical read-safe frame content resolver (never mutates Yjs).
+   * Merges live explicit `childElementIds` with unowned spatially contained
+   * elements where `frame` wins the nesting/z-order tiebreaker.
+   */
+  resolveFrameContents(
+    frame: FrameBlockModel,
+    options: ResolveFrameContentsOptions = {},
+  ): GfxModel[] {
+    const { recursive = false, ordered = false } = options;
+    const direct: GfxModel[] = [];
+    const seenDirect = new Set<string>([frame.id]);
+
+    for (const id of frame.childIds) {
+      if (seenDirect.has(id)) continue;
+      const child = this.gfx.getElementById(id);
+      if (
+        !child ||
+        !("elementBound" in child) ||
+        this._isAncestorOfFrame(child, frame)
+      ) {
+        continue;
+      }
+      seenDirect.add(id);
+      direct.push(child);
+    }
+
+    const allFrames = this.frames;
+    const spatialCandidates = getTopElements(
+      this.getContainedElementsInFrame(frame),
+    );
+    for (const candidate of spatialCandidates) {
+      if (seenDirect.has(candidate.id)) continue;
+      if (this.getParentFrame(candidate) !== null) continue;
+      const competing = allFrames.filter((f) =>
+        this.isElementContainedInFrame(f, candidate),
+      );
+      if (this._pickWinningFrame(competing) === frame) {
+        seenDirect.add(candidate.id);
+        direct.push(candidate);
+      }
+    }
+
+    let resolved: GfxModel[];
+    if (!recursive) {
+      resolved = direct;
+    } else {
+      resolved = [];
+      const visited = new Set<string>([frame.id]);
+      const visit = (items: GfxModel[]) => {
+        for (const item of items) {
+          if (visited.has(item.id)) continue;
+          visited.add(item.id);
+          resolved.push(item);
+          if (isFrameBlock(item)) {
+            visit(
+              this.resolveFrameContents(item, {
+                recursive: false,
+                ordered: false,
+              }),
+            );
+          } else if (isGfxGroupCompatibleModel(item)) {
+            visit(item.childElements);
+          }
+        }
+      };
+      visit(direct);
+    }
+
+    return ordered ? this._sortResolvedContents(resolved) : resolved;
+  }
+
+  /**
+   * Get direct elements belonging to the frame via the canonical read-safe
+   * `resolveFrameContents` contract.
+   */
+  getChildElementsInFrame(frame: FrameBlockModel): GfxModel[] {
+    return this.resolveFrameContents(frame);
   }
 
   /**
@@ -612,16 +902,13 @@ export class EdgelessFrameManager extends GfxExtension {
   }
 
   /**
-   * Get most top frame from the point.
+   * Get the innermost, topmost-layer frame containing the given point.
    */
   getFrameFromPoint([x, y]: IVec, ignoreFrames: FrameBlockModel[] = []) {
-    for (let i = this.frames.length - 1; i >= 0; i--) {
-      const frame = this.frames[i];
-      if (frame.includesPoint(x, y, {}) && !ignoreFrames.includes(frame)) {
-        return frame;
-      }
-    }
-    return null;
+    const matching = this.frames.filter(
+      (frame) => frame.includesPoint(x, y, {}) && !ignoreFrames.includes(frame),
+    );
+    return this._pickWinningFrame(matching);
   }
 
   getParentFrame(element: GfxModel) {
@@ -630,26 +917,52 @@ export class EdgelessFrameManager extends GfxExtension {
   }
 
   /**
-   * This method will populate `presentationIndex` for all legacy frames,
-   * and keep the orderer of the legacy frames.
+   * Assign monotonic `presentationIndex` keys to every frame missing one
+   * (appending after the last existing `presentationIndex`) and repair any
+   * colliding keys while preserving canonical `framePresentationComparator`
+   * order inside a single Yjs transaction.
    */
   refreshLegacyFrameOrder() {
-    const frames = this.frames.splice(0, this.frames.length);
+    const frames = this.frames;
+    if (frames.length === 0) return;
 
-    let splitIndex = frames.findIndex((frame) => frame.props.presentationIndex);
-    if (splitIndex === 0) return;
+    const needsNormalization = frames.some((frame, index) => {
+      const key = frame.props.presentationIndex;
+      if (!key) return true;
+      const prev =
+        index > 0 ? frames[index - 1]?.props.presentationIndex : null;
+      return Boolean(prev && key <= prev);
+    });
+    if (!needsNormalization) return;
 
-    if (splitIndex === -1) splitIndex = frames.length;
-
-    let afterPreIndex =
-      frames[splitIndex]?.props.presentationIndex ||
-      generateKeyBetweenV2(null, null);
-
-    for (let index = splitIndex - 1; index >= 0; index--) {
-      const preIndex = generateKeyBetweenV2(null, afterPreIndex);
-      frames[index].props.presentationIndex = preIndex;
-      afterPreIndex = preIndex;
-    }
+    this.gfx.doc.transact(() => {
+      let prevKey: string | null = null;
+      for (let index = 0; index < frames.length; index++) {
+        const frame = frames[index];
+        const currentKey = frame.props.presentationIndex;
+        if (currentKey && (prevKey === null || currentKey > prevKey)) {
+          prevKey = currentKey;
+          continue;
+        }
+        // Look ahead for the next strictly greater existing key so repairing
+        // a duplicate key stays in place without shifting subsequent frames.
+        let nextKey: string | null = null;
+        for (
+          let lookahead = index + 1;
+          lookahead < frames.length;
+          lookahead++
+        ) {
+          const candidate = frames[lookahead]?.props.presentationIndex;
+          if (candidate && (prevKey === null || candidate > prevKey)) {
+            nextKey = candidate;
+            break;
+          }
+        }
+        const assigned = generateKeyBetweenV2(prevKey, nextKey);
+        frame.props.presentationIndex = assigned;
+        prevKey = assigned;
+      }
+    });
   }
 
   removeAllChildrenFromFrame(frame: FrameBlockModel) {
@@ -658,19 +971,28 @@ export class EdgelessFrameManager extends GfxExtension {
     });
   }
 
-  removeFromParentFrame(element: GfxModel) {
-    const parentFrame = this.getParentFrame(element);
+  private _isProtectedMermaidFrameChild(
+    parentFrame: FrameBlockModel,
+    element: GfxModel,
+  ) {
     const role = String(
       (element as { yMap?: { get?: (key: string) => unknown } }).yMap?.get?.(
         "mermaidRole",
       ) ?? "",
     );
-    if (
-      parentFrame &&
-      this._getMermaidFlowchartOwner(parentFrame) &&
+    return (
+      Boolean(this._getMermaidFlowchartOwner(parentFrame)) &&
       (role === "mermaid-flowchart-node" ||
         role === "mermaid-flowchart-edge" ||
         role === "mermaid-flowchart-subgraph")
+    );
+  }
+
+  removeFromParentFrame(element: GfxModel) {
+    const parentFrame = this.getParentFrame(element);
+    if (
+      parentFrame &&
+      this._isProtectedMermaidFrameChild(parentFrame, element)
     ) {
       return;
     }

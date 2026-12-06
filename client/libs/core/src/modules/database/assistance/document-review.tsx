@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { MemberSelectorInline } from "@myoxus/core/components/member-selector";
 import { GlobalState } from "@myoxus/core/modules/storage";
@@ -27,7 +28,6 @@ import {
   FormRow,
   FormSelect,
   Group,
-  LocalizedDateTimeInput,
   Loading,
   MyoxusText,
   Modal,
@@ -35,6 +35,7 @@ import {
   Stack,
   Textarea,
 } from "@myoxus/ui-facade";
+import { LocalizedDateTimeInput } from "@myoxus/ui-facade/dates";
 import {
   useCallback,
   useEffect,
@@ -734,7 +735,7 @@ function DocumentReviewTaskOwner({
         runId: latest.run.id,
         waitId: latest.waitId,
         // An explicit correction keeps the reserved identity; late acceptance wins.
-        requestId: attempt?.requestId ?? crypto.randomUUID(),
+        requestId: attempt?.requestId ?? createOperationUuid(),
         expectedDocumentRevision: latest.currentSourceRevision,
         expectedTaskEditRevision: latest.expectedTaskEditRevision,
         expectedStatusEditRevision: latest.expectedStatusEditRevision,

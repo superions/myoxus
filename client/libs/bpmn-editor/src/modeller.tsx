@@ -3,6 +3,7 @@
 // package's explicit subpaths instead of importing through this modeller barrel.
 // Emitted UI assets use the host bundler's same-origin URLs (assets:// in native
 // packages); this entry needs no iframe, remote loader or CSP relaxation.
+import { createUuidV4 } from "./xyflow/uuid/uuid";
 import {
   forwardRef,
   useCallback,
@@ -109,7 +110,7 @@ export const BpmnEditor = forwardRef<BpmnEditorRef, BpmnEditorProps>(
     // older model against the newest source's lexical envelope. Weak keys keep
     // retention bounded by the existing retained history owner.
     const exactSources = useRef(new WeakMap<BpmnLatestModel, string>());
-    const session = useRef(globalThis.crypto.randomUUID());
+    const session = useRef(createUuidV4());
     const sequence = useRef(0);
     const acknowledgedSequence = useRef(0);
     const retiredSequence = useRef(0);

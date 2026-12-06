@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { hashMermaidSource } from "../../utils.js";
 import type { SequenceSourceDiagnostic } from "./diagnostics.js";
 
@@ -55,7 +56,7 @@ export type SequenceSourceDocument = {
 };
 
 export function nextSequenceSourceKey() {
-  return `sequence-source-${crypto.randomUUID()}`;
+  return `sequence-source-${createUuidV4()}`;
 }
 
 /** Preserve physical bytes and delimiters; the single parser assigns semantics

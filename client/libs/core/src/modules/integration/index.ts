@@ -26,6 +26,10 @@ export {
 } from "./events/calendar";
 export type { CalendarEvent } from "./type";
 export { IntegrationTypeIcon } from "./views/icon";
+export {
+  isWebCryptoAvailable,
+  WebCryptoUnavailableError,
+} from "./utils/encrypt";
 
 export function configureIntegrationModule(framework: Framework) {
   framework

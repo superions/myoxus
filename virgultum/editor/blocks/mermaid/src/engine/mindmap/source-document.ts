@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { getMermaidSourceHeaderIndex } from "../diagram-types.js";
 import {
   mindmapRuntimeContract,
@@ -78,7 +79,7 @@ export function scanMindmapSource(
     const raw = source.slice(cursor, end);
     const eol = /^(?:\r\n|\r|\n)/.exec(source.slice(end))?.[0] ?? "";
     const record: MindmapRecord = {
-      sourceKey: `mindmap-source-${crypto.randomUUID()}`,
+      sourceKey: `mindmap-source-${createUuidV4()}`,
       kind,
       raw,
       range: mindmapRange(source, cursor, end),

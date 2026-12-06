@@ -1,3 +1,4 @@
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import { useEffect, useRef, useState } from "react";
 import { ChevronUpIcon, ChevronDownIcon, DeleteIcon } from "@myoxus/icons";
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -205,7 +206,7 @@ export function GitGraphTags({
       <Button
         disabled={readonly}
         onClick={() =>
-          onChange([...value, { key: crypto.randomUUID(), value: "" }])
+          onChange([...value, { key: createOperationUuid(), value: "" }])
         }
       >
         {m.selectedC4Tags()}

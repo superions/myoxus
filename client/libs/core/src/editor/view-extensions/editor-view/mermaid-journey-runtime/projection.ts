@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { JourneyMapSection, JourneyMapStep } from "@myoxus/ui-facade";
+import type {
+  JourneyMapSection,
+  JourneyMapStep,
+} from "@myoxus/ui-facade/data-views";
 import type { MermaidJourneyModel } from "@virgultum/block-mermaid";
 import type { JourneyDraft } from "./drafts";
 /** Source keys adapt to neutral IDs; only uncommitted creation adds a transient projection. */

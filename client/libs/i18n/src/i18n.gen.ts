@@ -4097,13 +4097,13 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.profiles.status.running"](): string;
   /** Success */
   ["admin.git-sync.profiles.status.success"](): string;
-  /** GitLab token rotation completed */
+  /** Token rotation completed */
   ["admin.git-sync.rotation.completed"](): string;
   /** Current credential expiry */
   ["admin.git-sync.rotation.current-expiry"](): string;
   /** Enter whole numbers from 1 to 365; the renewal window must be shorter than the requested lifetime. */
   ["admin.git-sync.rotation.days-error"](): string;
-  /** Renew the active GitLab project token without changing provider-owned permissions. */
+  /** Renew the active project token without changing provider-owned permissions. */
   ["admin.git-sync.rotation.description"](): string;
   /** Automatic token rotation */
   ["admin.git-sync.rotation.enabled"](): string;
@@ -4113,7 +4113,7 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.rotation.last-attempt"](): string;
   /** Last success */
   ["admin.git-sync.rotation.last-success"](): string;
-  /** GitLab may already have revoked the previous token. Replace the credential with the established myoxus-cli git-sync set-credential workflow before enabling rotation again. */
+  /** The provider may already have revoked the previous token. Replace the credential with the established myoxus-cli git-sync set-credential workflow before enabling rotation again. */
   ["admin.git-sync.rotation.manual-intervention"](): string;
   /** Next eligible attempt */
   ["admin.git-sync.rotation.next-attempt"](): string;
@@ -12747,6 +12747,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.readwise.import.todo-update"](): string;
   /** Readwise */
   ["com.myoxus.integration.readwise.name"](): string;
+  /** Readwise requires HTTPS (a secure browser context) to protect your token. */
+  ["com.myoxus.integration.readwise.secure-context-required"](): string;
   /** Configuration */
   ["com.myoxus.integration.readwise.setting.caption"](): string;
   /** Import */
@@ -15603,24 +15605,38 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.sidebar.document-versions.restore.title"](options: { readonly ["label"]: string; }): string;
   /** Document versions */
   ["com.myoxus.sidebar.document-versions.title"](): string;
+  /** Add 16:9 slide */
+  ["com.myoxus.sidebar.frame.add-slide"](): string;
   /** All Frames */
   ["com.myoxus.sidebar.frame.all-frames"](): string;
   /** All Frames Settings */
   ["com.myoxus.sidebar.frame.all-frames-settings"](): string;
   /** Dark background */
   ["com.myoxus.sidebar.frame.dark-background"](): string;
+  /** {{count}} item */
+  ["com.myoxus.sidebar.frame.element-count_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} items */
+  ["com.myoxus.sidebar.frame.element-count_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** Add frames to organize and present your Edgeless. */
   ["com.myoxus.sidebar.frame.empty-placeholder"](): string;
+  /** Empty slide */
+  ["com.myoxus.sidebar.frame.empty-slide"](): string;
   /** Fill screen */
   ["com.myoxus.sidebar.frame.fill-screen"](): string;
   /** Hide toolbar */
   ["com.myoxus.sidebar.frame.hide-toolbar"](): string;
   /** Playback settings */
   ["com.myoxus.sidebar.frame.playback-settings"](): string;
+  /** Present from this slide */
+  ["com.myoxus.sidebar.frame.present-from-slide"](): string;
   /** Presentation */
   ["com.myoxus.sidebar.frame.presentation"](): string;
   /** Preview settings */
   ["com.myoxus.sidebar.frame.preview-settings"](): string;
+  /** {{count}} slide */
+  ["com.myoxus.sidebar.frame.slide-count_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} slides */
+  ["com.myoxus.sidebar.frame.slide-count_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** Current document */
   ["com.myoxus.sidebar.hierarchy.current-document"](): string;
   /** Folders */
@@ -22625,6 +22641,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.action.regenerate-mindmap"](): string;
   /** Create presentation */
   ["com.myoxus.ai.action.create-slides"](): string;
+  /** Select canvas content or a populated frame, or enter a topic to create a presentation. */
+  ["com.myoxus.ai.create-slides.empty-selection"](): string;
+  /** No slides could be generated from this response. Please try again. */
+  ["com.myoxus.ai.create-slides.empty-result"](): string;
   /** Make it real */
   ["com.myoxus.ai.action.make-it-real"](): string;
   /** Check code error */

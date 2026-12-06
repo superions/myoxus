@@ -101,7 +101,8 @@ function projectFlowchartActions(context: MermaidGfxActionContext) {
   );
   const addComment = (anchor: MermaidFlowchartCommentAnchor, value: string) => {
     if (context.readonly) return flowchartMutationError();
-    const next = addFlowchartComment(context.visualModel, anchor, value);
+    const current = context.getVisualModel?.() ?? context.visualModel;
+    const next = addFlowchartComment(current, anchor, value);
     if (!next) return flowchartMutationError();
     const result = context.applyVisualModel(next);
     return result.applied
@@ -115,14 +116,12 @@ function projectFlowchartActions(context: MermaidGfxActionContext) {
           value: textFormat,
           readonly: context.readonly,
           onChange: (patch) => {
-            if (!context.readonly)
+            if (!context.readonly) {
+              const current = context.getVisualModel?.() ?? context.visualModel;
               context.applyVisualModel(
-                setFlowchartTextFormat(
-                  context.visualModel,
-                  context.selectedItems,
-                  patch,
-                ),
+                setFlowchartTextFormat(current, context.selectedItems, patch),
               );
+            }
           },
         }
       : null,
@@ -299,8 +298,9 @@ function projectFlowchartActions(context: MermaidGfxActionContext) {
       addComment({ anchorKind: "diagram" }, value),
     onAccessibilityApply: ({ description, title }) => {
       if (context.readonly) return flowchartMutationError();
+      const current = context.getVisualModel?.() ?? context.visualModel;
       const result = context.applyVisualModel(
-        withFlowchartAccessibility(context.visualModel, {
+        withFlowchartAccessibility(current, {
           description,
           title,
         }),
@@ -320,11 +320,8 @@ function projectFlowchartActions(context: MermaidGfxActionContext) {
     onConnect: context.connect,
     onCommentChange: (commentId, value) => {
       if (context.readonly) return flowchartMutationError();
-      const next = updateFlowchartComment(
-        context.visualModel,
-        commentId,
-        value,
-      );
+      const current = context.getVisualModel?.() ?? context.visualModel;
+      const next = updateFlowchartComment(current, commentId, value);
       if (!next) return flowchartMutationError();
       const result = context.applyVisualModel(next);
       return result.applied
@@ -333,7 +330,8 @@ function projectFlowchartActions(context: MermaidGfxActionContext) {
     },
     onCommentDelete: (commentId) => {
       if (context.readonly) return flowchartMutationError();
-      const next = deleteFlowchartComment(context.visualModel, commentId);
+      const current = context.getVisualModel?.() ?? context.visualModel;
+      const next = deleteFlowchartComment(current, commentId);
       if (!next) return flowchartMutationError();
       const result = context.applyVisualModel(next);
       return result.applied
@@ -349,25 +347,27 @@ function projectFlowchartActions(context: MermaidGfxActionContext) {
     onEditNodeLabel: context.editNodeLabel,
     onNodeLinkChange: (value) => {
       if (!inspector.selectedNode || context.readonly) return false;
+      const current = context.getVisualModel?.() ?? context.visualModel;
       const next = setFlowchartNodeLink(
-        context.visualModel,
+        current,
         inspector.selectedNode.id,
         value,
       );
       if (!next) return false;
       if (
         JSON.stringify(next.styleStatements ?? []) ===
-        JSON.stringify(context.visualModel.styleStatements ?? [])
+        JSON.stringify(current.styleStatements ?? [])
       ) {
         return true;
       }
       return context.applyVisualModel(next).applied;
     },
     onNodeMarkdownChange: (value) => {
-      if (!inspector.selectedNode) return;
+      if (!inspector.selectedNode || context.readonly) return;
+      const current = context.getVisualModel?.() ?? context.visualModel;
       context.applyVisualModel({
-        ...context.visualModel,
-        nodes: context.visualModel.nodes.map((node) =>
+        ...current,
+        nodes: current.nodes.map((node) =>
           node.id === inspector.selectedNode?.id
             ? withFlowchartNodeMarkdown(node, value)
             : node,
@@ -375,10 +375,11 @@ function projectFlowchartActions(context: MermaidGfxActionContext) {
       });
     },
     onNodeSubgraphChange: (subgraphId) => {
-      if (!inspector.selectedNode) return;
+      if (!inspector.selectedNode || context.readonly) return;
+      const current = context.getVisualModel?.() ?? context.visualModel;
       context.applyVisualModel(
         reparentFlowchartGfxNodes(
-          context.visualModel,
+          current,
           context.selectedNodeIds.length
             ? context.selectedNodeIds
             : [inspector.selectedNode.id],
@@ -391,20 +392,22 @@ function projectFlowchartActions(context: MermaidGfxActionContext) {
     onEmbeddedActionsInsetChange: context.onEmbeddedActionsInsetChange,
     onSubgraphDirectionChange: context.setSubgraphDirection,
     onSubgraphReorder: (delta) => {
-      if (!inspector.selectedSubgraph) return;
+      if (!inspector.selectedSubgraph || context.readonly) return;
+      const current = context.getVisualModel?.() ?? context.visualModel;
       context.applyVisualModel(
         reorderFlowchartGfxSubgraph(
-          context.visualModel,
+          current,
           inspector.selectedSubgraph.id,
           delta,
         ),
       );
     },
     onSubgraphParentChange: (parentId) => {
-      if (!inspector.selectedSubgraph) return;
+      if (!inspector.selectedSubgraph || context.readonly) return;
+      const current = context.getVisualModel?.() ?? context.visualModel;
       context.applyVisualModel(
         reparentFlowchartGfxSubgraph(
-          context.visualModel,
+          current,
           inspector.selectedSubgraph.id,
           parentId,
         ),

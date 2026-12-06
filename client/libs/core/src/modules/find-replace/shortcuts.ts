@@ -54,25 +54,45 @@ export function shouldIgnoreFindHotkey(event: KeyboardEvent): boolean {
 }
 
 /**
- * Capture a short single-line editor selection for `$mod+f` prefill, ignoring
+ * Capture a short single-line editor selection for `$mod+f` prefill, including
+ * selections inside code-block / caption `<textarea>` elements, while ignoring
  * selections inside the Find & Replace dashlet itself.
  */
 export function captureSingleLineSelection(
   maxLength = MAX_PREFILL_SELECTION_LENGTH,
 ): string | null {
   if (typeof window === "undefined") return null;
-  const sel = window.getSelection();
-  if (!sel || sel.isCollapsed) return null;
 
-  const anchorEl =
-    sel.anchorNode instanceof Element
-      ? sel.anchorNode
-      : sel.anchorNode?.parentElement;
-  if (anchorEl?.closest('[data-testid="find-replace-panel"]')) {
-    return null;
+  let text = "";
+  const activeEl =
+    typeof document !== "undefined" ? document.activeElement : null;
+  if (
+    (activeEl instanceof HTMLTextAreaElement ||
+      (activeEl instanceof HTMLInputElement && activeEl.type !== "password")) &&
+    !activeEl.closest('[data-testid="find-replace-panel"]')
+  ) {
+    const start = activeEl.selectionStart;
+    const end = activeEl.selectionEnd;
+    if (start !== null && end !== null && end > start) {
+      text = activeEl.value.slice(start, end);
+    }
   }
 
-  const text = sel.toString();
+  if (!text) {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) return null;
+
+    const anchorEl =
+      sel.anchorNode instanceof Element
+        ? sel.anchorNode
+        : sel.anchorNode?.parentElement;
+    if (anchorEl?.closest('[data-testid="find-replace-panel"]')) {
+      return null;
+    }
+
+    text = sel.toString();
+  }
+
   if (!text || text.trim().length === 0) return null;
   if (text.length > maxLength) return null;
   if (/[\r\n]/.test(text)) return null;

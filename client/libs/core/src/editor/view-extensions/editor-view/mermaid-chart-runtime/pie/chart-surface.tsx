@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { PlusIcon } from "@myoxus/icons";
-import { Button, DataPieChart, type DataPieChartItem } from "@myoxus/ui-facade";
+import { Button } from "@myoxus/ui-facade";
+import { DataPieChart, type DataPieChartItem } from "@myoxus/ui-facade/charts";
 import type {
   MermaidPieAppearanceDraft,
   MermaidPieReactHostProps,

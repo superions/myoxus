@@ -2,14 +2,11 @@
 
 import type { ReactNode } from "react";
 
+import { Alert, Button, Group, MyoxusText } from "@myoxus/ui-facade";
 import {
-  Alert,
-  Button,
   DataTreemapChart,
   d3ChartNumberFormatter,
-  Group,
-  MyoxusText,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/charts";
 import {
   mermaidMessages as messages,
   treemapDescendantIds,

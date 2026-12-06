@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "domain": "mobile",
+  "suites": [
+    {
+      "id": "mobile.browser.manual",
+      "tier": "browser-manual",
+      "owner_domain": "mobile",
+      "command": "npx playwright test tests/client/mobile/app --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["manual mobile smoke"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-only",
+      "default_gate": false,
+      "default_inclusion_reason": "Mobile browser/device smoke is not a default push gate until runtime and device assumptions are measured.",
+      "estimated_cost_center": "browser/device bootstrap",
+      "cheaper_layer_candidate": "mobile-shared focused unit specs",
+      "removal_or_quarantine_candidate": "retired from default desktop-only verification policy; keep manual-only discoverable entry",
+      "changed_path_selectors": [
+        "client/apps/mobile/**",
+        "tests/client/mobile/**"
+      ],
+      "required_services": ["mobile test runtime optional"],
+      "expected_artifacts": ["test-results/"],
+      "timeout_seconds": 1800,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "manual serial",
+      "cleanup_isolation_rule": "mobile harness controlled",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/clients/mobile/README.md",
+      "replacement_notes": "Desktop-only verification policy excludes mobile suites from default and --tier browser-smoke runs; explicit --suite or --include-manual only.",
+      "tier_default": false
+    }
+  ],
+  "path_rules": [
+    {
+      "id": "mobile",
+      "paths": [
+        "client/apps/mobile/**",
+        "client/apps/mobile-shared/**",
+        "tests/client/mobile/**"
+      ],
+      "select_suites": ["mobile.browser.manual"],
+      "reason": "Mobile app browser/device checks are explicit manual suites until default value is measured."
+    }
+  ]
+}

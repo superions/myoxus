@@ -13,8 +13,8 @@ import {
   PopoverTarget,
   PopoverContent,
   Scrollable,
-  type PacketFragment,
 } from "@myoxus/ui-facade";
+import { type PacketFragment } from "@myoxus/ui-facade/data-views";
 import {
   mermaidMessages as messages,
   type MermaidPacketReactHostProps,

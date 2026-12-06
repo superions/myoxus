@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "./xyflow/uuid/uuid";
 import {
   BPMN_PARSERS,
   getMarshaller,
@@ -171,12 +172,7 @@ export function resolveBpmnProcessOwner(
 
 /** New content only: one unnamed standard process and its empty process-owned DI plane. */
 export function createBlankBpmnSource(): string {
-  // WebCrypto exists in supported browsers, workers and Node 26. Describe only
-  // this capability so the source-only compilation does not require DOM types.
-  const crypto = (
-    globalThis as typeof globalThis & { crypto: { randomUUID(): string } }
-  ).crypto;
-  const id = (kind: string) => `${kind}_${crypto.randomUUID()}`;
+  const id = (kind: string) => `${kind}_${createUuidV4()}`;
   const processId = id("Process");
   const model: BpmnLatestModel = {
     definitions: {

@@ -26,7 +26,7 @@ import {
   Tooltip,
   useElementSize,
 } from "@myoxus/ui-facade";
-import { GanttView, type GanttMoveIntent } from "@myoxus/ui-facade";
+import { GanttView, type GanttMoveIntent } from "@myoxus/ui-facade/data-views";
 import {
   formatGanttDateValue,
   ganttDiagnosticText,

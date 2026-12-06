@@ -277,11 +277,13 @@ export class MermaidEdgelessBlockComponent extends NativeGfxBlockComponent<Merma
     this.disposables.add(
       subscribeMermaidNativeValidation((source) => {
         if (source === getMermaidBlockSource(this.model.props)) {
-          this.std.command.exec(ensureMermaidProjectionOwnerCommand, {
-            model: this.model,
-            capture: false,
-            preferSource: true,
-          });
+          if (!this.store.readonly) {
+            this.std.command.exec(ensureMermaidProjectionOwnerCommand, {
+              model: this.model,
+              capture: false,
+              preferSource: false,
+            });
+          }
         } else if (source !== this.model.props.lastValidSource) return;
         // Retained Source is validated again after cold load. Its verdict
         // updates the notice without reconciling the invalid current Source.

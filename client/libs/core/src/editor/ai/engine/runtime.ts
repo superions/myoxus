@@ -7,12 +7,16 @@ import type { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { ContextEmbedStatus } from "@myoxus/graphql";
 import { captureException } from "@sentry/react";
 import { BehaviorSubject, Subject } from "rxjs";
-import { z } from "zod";
 
 import { persistAttachmentWithBlobSync } from "../provider/request-attachments";
 import {
+  parseSlideDeckOutline,
+  serializeSlideDeckOutline,
+} from "../slides/slide-builder";
+import {
   type CopilotClient,
   downloadSavedCopilotFile,
+  extractStreamDeltaText,
   StreamEndpoint,
   textToText,
 } from "./transport";
@@ -81,33 +85,6 @@ const DIRECT_PROMPTS: Record<DirectActionKey, PromptKey> = {
   makeItReal: "Make it real",
   makeItRealWithText: "Make it real with text",
 };
-
-const SlideRowSchema = z.object({
-  page: z.number(),
-  type: z.enum(["name", "title", "content"]),
-  content: z.string(),
-});
-
-function formatSlideOutline(rawJsonl: string): string {
-  const rows: string[] = [];
-  for (const line of rawJsonl.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    try {
-      const parsed = SlideRowSchema.parse(JSON.parse(trimmed));
-      if (parsed.type === "name") rows.push(`- ${parsed.content}`);
-      else if (parsed.type === "title") rows.push(`  - ${parsed.content}`);
-      else {
-        for (const segment of parsed.content.split("\n")) {
-          rows.push(`    - ${segment}`);
-        }
-      }
-    } catch {
-      // Ignore partial NDJSON lines during streaming.
-    }
-  }
-  return rows.join("\n");
-}
 
 function accountToProfile(account: AuthAccountInfo | null): AIUserInfo | null {
   return account
@@ -654,6 +631,8 @@ export function setupAIProvider(
         retry: opts.retry,
       }),
       content: opts.input,
+      attachments: opts.attachments,
+      persistAttachment: makeAttachmentPersister(opts.signal),
       params: { contents: opts.contents, images: opts.images },
       stream: opts.stream,
       retry: opts.retry,
@@ -663,18 +642,36 @@ export function setupAIProvider(
       host: opts.host,
     });
     if (!opts.stream) {
-      return Promise.resolve(output as Promise<string>).then(
-        formatSlideOutline,
-      );
+      return Promise.resolve(output as Promise<string>).then((raw) => {
+        const text = extractStreamDeltaText(raw);
+        const slides = parseSlideDeckOutline(text);
+        return slides.length > 0 ? serializeSlideDeckOutline(slides) : "";
+      });
     }
     const streamSource = output as VirgultumPresets.TextStream;
     return {
       async *[Symbol.asyncIterator]() {
-        let acc = "";
+        let rawBuffer = "";
+        let lastSnapshot = "";
         for await (const chunk of streamSource) {
-          acc += chunk;
-          const formatted = formatSlideOutline(acc);
-          if (formatted) yield formatted;
+          const delta = extractStreamDeltaText(chunk);
+          if (!delta) continue;
+          rawBuffer += delta;
+          const slides = parseSlideDeckOutline(rawBuffer);
+          if (slides.length > 0) {
+            const snapshot = serializeSlideDeckOutline(slides);
+            if (snapshot !== lastSnapshot) {
+              lastSnapshot = snapshot;
+              yield snapshot;
+            }
+          }
+        }
+        const finalSlides = parseSlideDeckOutline(rawBuffer);
+        if (finalSlides.length > 0) {
+          const finalSnapshot = serializeSlideDeckOutline(finalSlides);
+          if (finalSnapshot !== lastSnapshot) {
+            yield finalSnapshot;
+          }
         }
       },
     };

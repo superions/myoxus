@@ -8,7 +8,6 @@ import {
   Badge,
   Button,
   Group,
-  KanbanBoard,
   MyoxusText,
   Menu,
   MenuItem,
@@ -17,8 +16,11 @@ import {
   PopoverContent,
   Stack,
   Scrollable,
-  type KanbanSelection,
 } from "@myoxus/ui-facade";
+import {
+  KanbanBoard,
+  type KanbanSelection,
+} from "@myoxus/ui-facade/data-views";
 import {
   mermaidKanbanRendererToken,
   mermaidMessages as messages,

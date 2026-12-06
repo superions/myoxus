@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import {
   mindmapSubtree,
   mindmapChildIndent,
@@ -212,7 +213,7 @@ function insertMindmapNode(
     target > 0 && !/[\r\n]/.test(model.sourceDocument.source[target - 1])
       ? model.sourceDocument.newline
       : "";
-  const key = options.sourceKey ?? `mindmap-source-${crypto.randomUUID()}`;
+  const key = options.sourceKey ?? `mindmap-source-${createUuidV4()}`;
   if (
     !key.trim() ||
     model.sourceDocument.records.some((record) => record.sourceKey === key)

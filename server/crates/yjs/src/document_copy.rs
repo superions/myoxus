@@ -147,11 +147,18 @@ pub(crate) fn duplicate_text_subtree(
   let mut fields = HashMap::new();
   for (id, _) in ordered {
     let original = native_block(blocks, txn, &id)?;
+    let kind = flavour(&original, txn);
     let new_id = &ids[&id];
     let copy = original.as_prelim(txn);
     let copied = blocks.insert(txn, new_id.as_str(), copy);
     copied.insert(txn, "sys:id", new_id.as_str());
-    copied.insert(txn, "sys:flavour", flavour(&original, txn));
+    copied.insert(txn, "sys:flavour", kind.as_str());
+    if kind == "myoxus:mermaid" {
+      // Never alias the original Mermaid block's Surface projection elements;
+      // the client materializes fresh independent children from copied Source.
+      copied.insert(txn, "prop:childElementIds", yrs::MapPrelim::default());
+      copied.remove(txn, "prop:reference");
+    }
     let children = block_array(&copied, txn, "children").ok_or(DocumentMutationError::InvalidBlockProperties)?;
     let rewritten = array_string_values(&children, txn)
       .into_iter()
@@ -564,5 +571,47 @@ mod tests {
       unique_parent(&maps, &txn, &inserted.inserted_block_ids[0]).unwrap().0,
       native_block(&maps, &txn, &ids[0]).unwrap()
     );
+  }
+
+  #[test]
+  fn duplicating_subtree_with_mermaid_clears_copied_child_element_ids() {
+    let state = crate::markdown_to_yjs("Copy Mermaid", "Root").unwrap();
+    let (doc, blocks) = decode(&state);
+    let (list_id, mermaid_id, state) = {
+      let mut txn = doc.transact_mut();
+      let content = find_content_root(&blocks, &txn).unwrap();
+      let list = create_yjs_text_block(&blocks, &mut txn, "list-1", "myoxus:list", &[]);
+      content.push_back(&mut txn, "list-1");
+      let (mermaid, _) = create_yjs_block(&blocks, &mut txn, "mermaid-1", "myoxus:mermaid");
+      mermaid.insert(&mut txn, "prop:source", yrs::TextPrelim::new("flowchart TD\n  A --> B"));
+      let children = mermaid.insert(&mut txn, "prop:childElementIds", yrs::MapPrelim::default());
+      children.insert(&mut txn, "shape-1", true);
+      mermaid.insert(&mut txn, "prop:reference", "legacy-frame-1");
+      block_array(&list, &txn, "children")
+        .unwrap()
+        .push_back(&mut txn, "mermaid-1");
+      (
+        "list-1".to_string(),
+        "mermaid-1".to_string(),
+        txn.encode_state_as_update_v1(&Default::default()),
+      )
+    };
+
+    let copied = duplicate(&state, &list_id).expect("duplicate list with mermaid");
+    let (peer, maps) = decode(&copied.state);
+    let txn = peer.transact();
+    let original = native_block(&maps, &txn, &mermaid_id).unwrap();
+    assert_eq!(
+      crate::mermaid_gc::block_child_element_ids(&original, &txn),
+      vec!["shape-1".to_string()]
+    );
+    let copied_mermaid_id = copied
+      .inserted_block_ids
+      .iter()
+      .find(|id| flavour(&native_block(&maps, &txn, id).unwrap(), &txn) == "myoxus:mermaid")
+      .expect("copied mermaid");
+    let copied_mermaid = native_block(&maps, &txn, copied_mermaid_id).unwrap();
+    assert!(crate::mermaid_gc::block_child_element_ids(&copied_mermaid, &txn).is_empty());
+    assert!(copied_mermaid.get(&txn, "prop:reference").is_none());
   }
 }

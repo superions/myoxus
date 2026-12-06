@@ -268,8 +268,11 @@ export class MermaidInlineShapeTextEditorController {
     currentModel.textDisplay = active.originalTextDisplay;
     const shouldCommit =
       !cancel && active.dirty && value !== active.initialValue.trim();
-    const committedByHost = shouldCommit && active.commitValue?.(value);
-    if (shouldCommit && !committedByHost) {
+    if (shouldCommit && active.commitValue) {
+      // Semantic hosts own the accepted Source/history commit. If they reject
+      // the edited label, keep Y.Text and GFX metadata untouched.
+      active.commitValue(value);
+    } else if (shouldCommit) {
       this.writeModelText(currentModel, value);
       if (active.syncNodeMetadata) {
         syncMermaidGfxNodeLabelsFromVisibleText(currentModel, value);

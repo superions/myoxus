@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import { useService } from "@myoxus/infra";
 import { MemberSelectorInline } from "@myoxus/core/components/member-selector";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
@@ -570,7 +571,7 @@ function ProjectCreationSession({
                 identity: prepared.package,
                 answers: assistantAnswerPayload(planAnswers),
                 planDigest: prepared.planDigest,
-                requestId: crypto.randomUUID(),
+                requestId: createOperationUuid(),
                 locale: prepared.locale,
                 clientVersion: prepared.clientVersion,
               },

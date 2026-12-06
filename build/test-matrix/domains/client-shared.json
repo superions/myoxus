@@ -1,0 +1,1138 @@
+{
+  "schema_version": 1,
+  "domain": "client-shared",
+  "suites": [
+    {
+      "id": "client.native.rust",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "bash build/scripts/ci/verify-client-native-rust.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml for native persistence or protocol changes",
+        "electron-packaging.yml before platform packaging"
+      ],
+      "replaces_scripts": [],
+      "subsumes_suites": ["client.local-store.current"],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Root-native protocol and persistence changes must prove the complete host Rust graph, indexer behavior, local-store behavior, N-API library and mobile library before platform packaging.",
+      "estimated_cost_center": "one shared root Cargo graph followed by focused indexer/storage tests and cached release libraries",
+      "cheaper_layer_candidate": "focused cargo-diagnostic invocation while debugging",
+      "removal_or_quarantine_candidate": "keep while Electron or mobile ships the root Rust workspace",
+      "changed_path_selectors": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "client/apps/mobile-native/**",
+        "client/libs/doc-indexer/**",
+        "client/libs/local-store/Cargo.toml",
+        "client/libs/local-store/src/**",
+        "client/libs/local-store/schema/**",
+        "client/libs/local-store/storage/**",
+        "build/scripts/ci/verify-client-native-rust.sh"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 3600,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "strictly serial through the bounded repository Cargo diagnostic wrapper",
+      "cleanup_isolation_rule": "test-owned temporary SQLite data and repository Cargo targets only",
+      "quality_budget": {
+        "new_skip": 0,
+        "rust_cleanup_ok_new": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Canonical host owner for root-native Rust. It subsumes the narrower local-store suite when both select; target-specific Android, iOS, macOS and Windows packaging remains in the existing release matrix."
+    },
+    {
+      "id": "client.local-store.current",
+      "tier": "precommit",
+      "owner_domain": "client-shared",
+      "command": "cargo test -p client_storage",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when current local-store persistence changes"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Current native document and blob persistence must preserve its SQLite schema and storage behavior.",
+      "estimated_cost_center": "focused current Rust local-store compile and tests",
+      "cheaper_layer_candidate": "none; TypeScript tests cannot prove native SQLite persistence behavior",
+      "removal_or_quarantine_candidate": "keep while native clients use the current local store",
+      "changed_path_selectors": [
+        "client/libs/local-store/storage/**",
+        "client/libs/local-store/schema/**",
+        "client/libs/local-store/Cargo.toml",
+        "client/libs/local-store/src/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 600,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial focused Cargo gate",
+      "cleanup_isolation_rule": "isolated temporary SQLite files and Cargo target artifacts",
+      "quality_budget": {
+        "new_skip": 0,
+        "rust_cleanup_ok_new": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Owns the current native local store; historical SQLite-v1 import remains in server.workspace-import.unit."
+    },
+    {
+      "id": "icons.provenance",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn lint:icons",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Icon provenance prevents direct SVG regressions in shared icon packages.",
+      "estimated_cost_center": "package script startup",
+      "cheaper_layer_candidate": "source guard already cheap",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/libs/icons/**",
+        "virgultum/**/icons/**",
+        "assets/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 180,
+      "execution_class": "light-parallel",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "read-only package validation",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Retained development matrix gate; no automatic branch-push or merge execution."
+    },
+    {
+      "id": "branding.theme-db-cutover",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "yarn branding:theme-db-cutover:check",
+      "cwd": ".",
+      "current_workflows": ["frontend-quality.yml"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Theme DB cutover is a generated/runtime contract for all clients.",
+      "estimated_cost_center": "Node source/generated artifact validation",
+      "cheaper_layer_candidate": "none; generated contract",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/branding/**",
+        "client/libs/theme/**",
+        "server/crates/api/src/branding/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 180,
+      "execution_class": "light-parallel",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "read-only generated artifact validation",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/branding/validation/ci-overview.md",
+      "replacement_notes": "Development matrix gate and explicit manual frontend-quality diagnostic."
+    },
+    {
+      "id": "bpmn.source",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "yarn workspace @myoxus/bpmn-editor source:check && yarn vitest run --config client/libs/bpmn-editor/vitest.config.ts",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Protect persisted BPMN semantics and DI against independent schema, codegen and parser changes.",
+      "estimated_cost_center": "Offline schema generation, isolated package compile and Node roundtrip fixtures",
+      "cheaper_layer_candidate": "Individual source fixture during diagnosis",
+      "removal_or_quarantine_candidate": "Keep the single source owner gate; no GUI or service startup",
+      "changed_path_selectors": [
+        "client/libs/bpmn-editor/src/source.ts",
+        "client/libs/bpmn-editor/src/process-source.ts",
+        "client/libs/bpmn-editor/src/source-profile.ts",
+        "client/libs/bpmn-editor/src/editor/mutations/element-visitor.ts",
+        "client/libs/bpmn-editor/src/editor/normalization/normalize.ts",
+        "client/libs/bpmn-editor/src/marshaller.ts",
+        "client/libs/bpmn-editor/src/xml-parser/**",
+        "client/libs/bpmn-editor/src/schemas/**",
+        "client/libs/bpmn-editor/src/fixtures/**",
+        "client/libs/bpmn-editor/src/source.spec.ts",
+        "client/libs/bpmn-editor/scripts/**",
+        "client/libs/bpmn-editor/tsconfig.source.json",
+        "client/libs/bpmn-editor/vitest.config.ts",
+        "client/libs/bpmn-editor/package.json"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 120,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "Serial matrix suite, bounded Vitest workers",
+      "cleanup_isolation_rule": "Codegen check removes its temporary directory; worker terminates in finally; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/virgultum/bpmn-block-architecture.md",
+      "replacement_notes": "Source slice only; no mounted modeller or Page journey coverage. Changed-path and explicit --suite only; excluded from generic --tier contract."
+    },
+    {
+      "id": "bpmn.runtime",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "yarn workspace @myoxus/bpmn-editor build && yarn exec oxlint client/libs/bpmn-editor/src/modeller.tsx client/libs/bpmn-editor/src/editor client/libs/bpmn-editor/src/xyflow && yarn vitest run --config client/libs/bpmn-editor/vitest.editor.config.ts && node build/scripts/test/run-vitest-diagnostic.mjs run src/__tests__/bpmn-sanitize.spec.ts --config \"$PWD/virgultum/integration-test/vitest.config.ts\" --root virgultum/integration-test",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "The retained connected editor must compile against one React/XYFlow/Facade contract and preserve working-model data and history without rebuilding Web or rerunning unchanged XML fixtures.",
+      "estimated_cost_center": "Composite package build, scoped lint, model state tests and the existing SVG sanitizer case in desktop Chromium/Firefox",
+      "cheaper_layer_candidate": "Focused package compiler diagnostic; pointer behavior uses the existing browser harness at the runtime checkpoint",
+      "removal_or_quarantine_candidate": "Keep the narrow package owner instead of root typecheck",
+      "changed_path_selectors": [
+        "client/libs/bpmn-editor/src/source-profile.ts",
+        "client/libs/bpmn-editor/src/modeller.tsx",
+        "client/libs/bpmn-editor/src/xyflow/**",
+        "client/libs/bpmn-editor/src/editor/**",
+        "client/libs/bpmn-editor/src/preview.ts",
+        "virgultum/integration-test/src/__tests__/bpmn-sanitize.spec.ts",
+        "client/libs/bpmn-editor/tsconfig.json",
+        "client/libs/bpmn-editor/tsconfig.tools.json",
+        "client/libs/bpmn-editor/vitest.editor.config.ts",
+        "client/libs/bpmn-editor/package.json"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 180,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "Serial compiler/lint, bounded model tests and the existing headless browser harness; no external services",
+      "cleanup_isolation_rule": "Package compiler artifacts and disposable browser contexts; no persisted documents",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/virgultum/bpmn-block-architecture.md",
+      "replacement_notes": "Changed-path and explicit --suite only; excluded from generic --tier contract. Runtime build is not visual or BPMN product-readiness evidence."
+    },
+    {
+      "id": "storage.vitest",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run client/libs/storage/src --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Client storage changes need their own sync, persistence and transport behavior gate.",
+      "estimated_cost_center": "Focused client storage Vitest runtime",
+      "cheaper_layer_candidate": "individual storage specs for local diagnostics",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": ["client/libs/storage/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "test-local in-memory or fake IndexedDB fixtures; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/webfrontend/testing.md",
+      "replacement_notes": "Added by P-BUG-WEB-METADATA-SYNC-01 so storage product code and specs cannot fall through to generic client-only checks. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "frontend.no-vanilla-extract",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn frontend:no-vanilla-extract:check",
+      "cwd": ".",
+      "current_workflows": ["frontend-quality.yml"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Frontend style migration must not reintroduce vanilla-extract.",
+      "estimated_cost_center": "source scan",
+      "cheaper_layer_candidate": "none",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": ["client/**", "virgultum/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 180,
+      "execution_class": "light-parallel",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "read-only source validation",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/clients/webfrontend/mantine-facade-foundation.md",
+      "replacement_notes": "frontend-quality subguard."
+    },
+    {
+      "id": "frontend.ui-framework-graph",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn frontend:ui-framework-graph:final-check && yarn frontend:admin-ui-dependency-graph:check",
+      "cwd": ".",
+      "current_workflows": ["frontend-quality.yml"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "UI framework dependency boundaries must stay clean for Web/Admin facade migration.",
+      "estimated_cost_center": "source graph scans",
+      "cheaper_layer_candidate": "path-specific graph scanners are already cheaper than unit/browser gates",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/admin/**",
+        "client/web/**",
+        "client/libs/ui-facade/**",
+        "client/libs/core/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "light-parallel",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "read-only source validation",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/clients/webfrontend/ui-framework-inventory.md",
+      "replacement_notes": "frontend-quality subguard."
+    },
+    {
+      "id": "frontend.theme.boundary",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn frontend:theme-boundary:guard",
+      "cwd": ".",
+      "current_workflows": ["frontend-quality.yml"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Theme token boundary prevents raw visible styling regressions.",
+      "estimated_cost_center": "source scan",
+      "cheaper_layer_candidate": "none",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": ["client/**", "virgultum/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 240,
+      "execution_class": "light-parallel",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "read-only source validation",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/clients/webfrontend/global-theme-css-consolidation.md",
+      "replacement_notes": "frontend-quality subguard."
+    },
+    {
+      "id": "frontend.build-identity",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run --config tools/utils/vitest.config.ts",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Client bundles must derive product and worker identity from the root Workspace version and reject unbound package inputs.",
+      "estimated_cost_center": "five focused Node-only build and release identity contract tests",
+      "cheaper_layer_candidate": "none; this is the direct producer contract before the release artifact consumer check",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "tools/utils/src/build-config.ts",
+        "tools/utils/src/build-config.spec.ts",
+        "tools/utils/src/package.ts",
+        "tools/utils/src/workspace.ts",
+        "tools/utils/package.json",
+        "tools/utils/vitest.config.ts",
+        "tools/cli/src/rspack/**",
+        "build/scripts/release/write-release-identity.mjs",
+        "build/scripts/release/write-release-identity.d.mts",
+        "build/scripts/ci/verify-built-release-identity.mjs",
+        "build/scripts/ci/verify-built-release-identity.d.mts",
+        "build/scripts/test/setup/global.ts",
+        "build/scripts/test/setup/global-setup.ts",
+        "client/apps/electron/scripts/common.ts",
+        "client/libs/env/src/worker.ts"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 120,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "read-only workspace manifests plus process-owned temporary fixture directories",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/app/build-and-release.md",
+      "replacement_notes": "Direct producer test; the real production bundle is consumed separately by verify-built-release-identity.mjs."
+    },
+    {
+      "id": "tools.s3-compat.vitest",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run --config tools/s3-compat/vitest.config.ts",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "S3 signing and control-XML changes require their package-owned parser boundary tests.",
+      "estimated_cost_center": "one Node-only package spec",
+      "cheaper_layer_candidate": "none",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": ["tools/s3-compat/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 120,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "service-free parser fixtures only",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/dependency-audit.md",
+      "replacement_notes": "Direct consumer gate for bounded native S3 control-response parsing."
+    },
+    {
+      "id": "branding.font-audit",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "bash build/scripts/ci/audit-fonts.sh",
+      "cwd": ".",
+      "current_workflows": ["frontend-quality.yml"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Theme typography and PDF/export need materialized font assets.",
+      "estimated_cost_center": "Python font parsing",
+      "cheaper_layer_candidate": "none for binary font validation",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "server/static/fonts/**",
+        "build/scripts/fonts/**",
+        "client/branding/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "read-only font validation",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/branding/validation/ci-overview.md",
+      "replacement_notes": "frontend-quality font subguard."
+    },
+    {
+      "id": "client.source-provenance",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "node build/scripts/ci/verify-client-source-provenance.mjs && node build/scripts/ci/verify-client-source-provenance.mjs --self-test && node build/scripts/ci/verify-internal-package-release-surface.mjs",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-only",
+      "default_gate": false,
+      "default_inclusion_reason": "Explicit provenance audit only; never selected by normal builds, changed-path checks or release-container builds.",
+      "estimated_cost_center": "Single repository manifest scan plus two temporary negative fixtures",
+      "cheaper_layer_candidate": "none; this is the direct client source-provenance contract",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 60,
+      "execution_class": "light-parallel",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "read-only repository and process-owned temporary negative fixtures",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/provenance-inventory.md",
+      "replacement_notes": "Opt-in client copyright/source audit plus package-license contract. Invoke by exact suite id only."
+    },
+    {
+      "id": "i18n.time.vitest",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run client/libs/i18n/src/utils/__tests__/time.spec.ts --maxWorkers=2",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Time formatting changes need the complete locale, absolute and relative-time consumer contract.",
+      "estimated_cost_center": "one time-formatting contract spec",
+      "cheaper_layer_candidate": "none; already one deterministic spec",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/libs/i18n/src/utils/time.ts",
+        "client/libs/i18n/src/utils/__tests__/time.spec.ts"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 60,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "two workers; in-memory Intl formatting",
+      "cleanup_isolation_rule": "constructor spies restored; no durable state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/i18n-glossary.md",
+      "replacement_notes": "Selects the existing time formatter spec and its causal formatter-reuse tests without a broad root frontend run. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "i18n.locales.vitest",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run client/libs/i18n/src --maxWorkers=2",
+      "cwd": ".",
+      "current_workflows": ["frontend-quality.yml"],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "subsumes_suites": ["i18n.time.vitest"],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Locale, terminology, diacritics and editor copy changes need the complete client i18n Vitest suite at its owning boundary.",
+      "estimated_cost_center": "complete client/libs/i18n/src locale, terminology and editor coverage Vitest specs",
+      "cheaper_layer_candidate": "i18n.time.vitest for time-formatting-only changes",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/libs/i18n/src/**",
+        "virgultum/editor/**/*.ts",
+        "client/libs/core/src/editor/**",
+        "build/scripts/test/setup/vi-mock.ts"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 60,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "two workers; unchanged per-test isolation",
+      "cleanup_isolation_rule": "in-memory locale imports only",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/test-ci-consolidation.md",
+      "replacement_notes": "Reuses existing locale tests and adds the owning editor descriptor/literal guards; removes repeated eager locale validation from unrelated component tests. No Admin test is restored. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "i18n.codegen.vitest",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run client/libs/i18n/generate.spec.ts --maxWorkers=2",
+      "cwd": ".",
+      "current_workflows": ["frontend-quality.yml"],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "i18n generator changes need their direct deterministic type-contract fixture.",
+      "estimated_cost_center": "single Node-only Vitest file",
+      "cheaper_layer_candidate": "none; this is the direct generator behavior contract",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/libs/i18n/build.ts",
+        "client/libs/i18n/generate.ts",
+        "client/libs/i18n/source-files.ts",
+        "client/libs/i18n/generate.spec.ts",
+        "client/libs/i18n/package.json"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 60,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at two workers",
+      "cleanup_isolation_rule": "in-memory generation and temporary source inventory removed in finally",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/i18n-glossary.md",
+      "replacement_notes": "Direct guard for the repository-owned generator that replaced the deprecated TypeScript-5-only dependency. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "frontend.quality",
+      "tier": "compatibility",
+      "owner_domain": "client-shared",
+      "command": "bash build/scripts/ci/verify-frontend-quality.sh",
+      "cwd": ".",
+      "current_workflows": ["frontend-quality.yml"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-only",
+      "default_gate": false,
+      "default_inclusion_reason": "Composite compatibility wrapper; broad tier/path selection uses focused subguards directly.",
+      "estimated_cost_center": "multiple source scans plus font audit",
+      "cheaper_layer_candidate": "run selected subguards via matrix path rules",
+      "removal_or_quarantine_candidate": "keep only as explicit frontend-quality workflow compatibility",
+      "changed_path_selectors": ["build/scripts/ci/verify-frontend-quality.sh"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 1200,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial composite to preserve readable logs",
+      "cleanup_isolation_rule": "read-only validation; may create isolated font audit venv under /tmp",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/test/client/frontend-release-gate.md",
+      "replacement_notes": "Explicit compatibility wrapper for frontend-quality.yml; not selected by --tier fast."
+    },
+    {
+      "id": "playwright.shared-kit.typecheck",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "yarn tsc -p tests/client/shared/kit/tsconfig.json --noEmit --pretty false",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when shared kit paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Shared Playwright kit changes affect Web/Admin/Mobile/Desktop browser suites and need a cheap compile contract.",
+      "estimated_cost_center": "TypeScript project compile for shared test kit",
+      "cheaper_layer_candidate": "focused source review is weaker because consumers import package exports",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": ["tests/client/shared/kit/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe TypeScript compile",
+      "cleanup_isolation_rule": "writes no runtime state; --noEmit prevents dist churn",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Added after dry-run review found shared kit changes only selected the quality ratchet."
+    },
+    {
+      "id": "ui-facade.vitest",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run client/libs/ui-facade/src --exclude 'client/libs/ui-facade/src/mobile-*.spec.tsx' --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml when facade paths change"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Facade changes need product-neutral primitive contracts without running unrelated Admin/Core route suites.",
+      "estimated_cost_center": "focused Vitest package run",
+      "cheaper_layer_candidate": "individual facade spec during implementation",
+      "removal_or_quarantine_candidate": "keep focused package gate",
+      "changed_path_selectors": ["client/libs/ui-facade/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 600,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "Vitest parallelism capped at 16 workers to protect shared development hosts",
+      "cleanup_isolation_rule": "jsdom/node test-local fixtures only",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "P-TCI-A-08 owner-domain suite for UI Facade. The 2026-07-15 content review removed a 100-test exact-source projection and one contradictory typography file-existence assertion. The remaining 260 tests exercise focused runtime, component and narrow negative guard contracts; architecture boundaries remain owned by frontend.ui-framework-graph and frontend.theme.boundary. Worker and timeout settings were not changed. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "branding.vitest",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run client/branding client/libs/theme --maxWorkers=4",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when branding or theme paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Brand identity, static-export hygiene and theme contrast/schema contracts need their complete package-owned Vitest scope.",
+      "estimated_cost_center": "focused Vitest package run",
+      "cheaper_layer_candidate": "individual branding or theme spec during implementation",
+      "removal_or_quarantine_candidate": "keep focused package gate",
+      "changed_path_selectors": ["client/branding/**", "client/libs/theme/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 600,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "Vitest-managed parallelism",
+      "cleanup_isolation_rule": "read-only generated/static artifact contracts",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "P-TCI-A-08 owner-domain suite for brand identity and static-export hygiene. Theme fallback completeness is owned directly by branding:theme-fallback:check, not a source-string Vitest. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "client.infra.vitest",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run client/libs/infra/src --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when client infra paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Client infrastructure utilities need focused cross-runtime contract coverage.",
+      "estimated_cost_center": "focused Vitest package run",
+      "cheaper_layer_candidate": "individual utility spec during implementation",
+      "removal_or_quarantine_candidate": "keep focused package gate",
+      "changed_path_selectors": [
+        "client/libs/infra/src/**",
+        "build/fixtures/contracts/organizer-fractional-indexing.json"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 600,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "Vitest parallelism capped at 8 workers on shared development hosts",
+      "cleanup_isolation_rule": "read-only utility and shared contract fixtures",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Organizer order-key fixture and production wrapper owner suite."
+    },
+    {
+      "id": "graphql.client.vitest",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "yarn vitest run client/libs/graphql/src/__tests__",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "graphql-codegen.yml when client-only GraphQL paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "GraphQL client changes need generated-operation contract specs without broad frontend-unit execution.",
+      "estimated_cost_center": "focused Vitest package run",
+      "cheaper_layer_candidate": "individual GraphQL client spec during implementation",
+      "removal_or_quarantine_candidate": "keep focused client contract gate",
+      "changed_path_selectors": ["client/libs/graphql/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 600,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "Vitest-managed parallelism",
+      "cleanup_isolation_rule": "read-only generated artifact contracts",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "P-TCI-A-08 owner-domain suite for GraphQL client contracts."
+    },
+    {
+      "id": "graphql.client.typecheck",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "bash build/scripts/ci/verify-graphql-client-typecheck.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["graphql-codegen.yml"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "GraphQL package changes need generated client and dependency type coverage without compiling the complete Core UI.",
+      "estimated_cost_center": "GraphQL package TypeScript project build",
+      "cheaper_layer_candidate": "none for package-owned type coverage",
+      "removal_or_quarantine_candidate": "keep focused package typecheck",
+      "changed_path_selectors": ["client/libs/graphql/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe but CPU-bound",
+      "cleanup_isolation_rule": "writes GraphQL package TS build info only",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/clients/shared/graphql-client-library.md",
+      "replacement_notes": "Package-owned replacement for core.typecheck on transport or package-only changes."
+    },
+    {
+      "id": "graphql.codegen.stack",
+      "tier": "contract",
+      "owner_domain": "client-shared",
+      "command": "bash build/scripts/ci/verify-graphql-codegen-stack.sh --start-stack",
+      "cwd": ".",
+      "current_workflows": ["graphql-codegen.yml"],
+      "replaces_scripts": [
+        "build/scripts/test/verify-codegen.sh --require-server"
+      ],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "GraphQL generated artifacts must match the live server schema.",
+      "estimated_cost_center": "stack startup plus codegen",
+      "cheaper_layer_candidate": "verify-codegen.sh --require-server when stack already runs",
+      "removal_or_quarantine_candidate": "keep contract gate",
+      "changed_path_selectors": [
+        "client/libs/graphql/**",
+        "server/crates/api/src/graphql/**"
+      ],
+      "required_services": ["dev-stack or self-started stack"],
+      "expected_artifacts": [],
+      "timeout_seconds": 1800,
+      "execution_class": "service-serial",
+      "parallelism_rule": "serial stack/codegen gate",
+      "cleanup_isolation_rule": "script owns stack lifecycle when --start-stack is set",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/clients/shared/graphql-client-library.md",
+      "replacement_notes": "GraphQL codegen workflow gate."
+    },
+    {
+      "id": "client.routes.vitest",
+      "owner_domain": "client-shared",
+      "command": "yarn workspace @myoxus/routes build && yarn vitest run client/libs/routes --maxWorkers=2",
+      "tier": "contract",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Generated route parameter types and raw URL factories must survive router consolidation.",
+      "estimated_cost_center": "Focused client data-contract Vitest",
+      "cheaper_layer_candidate": "individual failing spec diagnostics",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": ["client/libs/routes/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 120,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; at most two workers",
+      "cleanup_isolation_rule": "test-local dates, DOM and numeric fixtures; restore clocks and locales",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/dependency-audit.md",
+      "replacement_notes": "Dependency consolidation data contracts; changed-path and explicit --suite only; excluded from generic --tier contract."
+    }
+  ],
+  "path_rules": [
+    {
+      "id": "bpmn-source",
+      "paths": [
+        "client/libs/bpmn-editor/src/source.ts",
+        "client/libs/bpmn-editor/src/process-source.ts",
+        "client/libs/bpmn-editor/src/source-profile.ts",
+        "client/libs/bpmn-editor/src/editor/mutations/element-visitor.ts",
+        "client/libs/bpmn-editor/src/editor/normalization/normalize.ts",
+        "client/libs/bpmn-editor/src/marshaller.ts",
+        "client/libs/bpmn-editor/src/xml-parser/**",
+        "client/libs/bpmn-editor/src/schemas/**",
+        "client/libs/bpmn-editor/src/fixtures/**",
+        "client/libs/bpmn-editor/src/source.spec.ts",
+        "client/libs/bpmn-editor/scripts/**",
+        "client/libs/bpmn-editor/tsconfig.source.json",
+        "client/libs/bpmn-editor/vitest.config.ts",
+        "client/libs/bpmn-editor/package.json"
+      ],
+      "select_suites": ["bpmn.source"],
+      "reason": "Verify generated schema reproducibility, independent build, semantic/DI roundtrips and worker-safe source loading."
+    },
+    {
+      "id": "bpmn-runtime",
+      "paths": [
+        "client/libs/bpmn-editor/src/source-profile.ts",
+        "client/libs/bpmn-editor/src/modeller.tsx",
+        "client/libs/bpmn-editor/src/xyflow/**",
+        "client/libs/bpmn-editor/src/editor/**",
+        "client/libs/bpmn-editor/src/preview.ts",
+        "virgultum/integration-test/src/__tests__/bpmn-sanitize.spec.ts",
+        "client/libs/bpmn-editor/tsconfig.json",
+        "client/libs/bpmn-editor/tsconfig.tools.json",
+        "client/libs/bpmn-editor/vitest.editor.config.ts",
+        "client/libs/bpmn-editor/package.json"
+      ],
+      "select_suites": ["bpmn.runtime"],
+      "reason": "Build, lint and check retained editor model/history invariants at their package owner without repeating source-only fixtures."
+    },
+    {
+      "id": "client-native-rust",
+      "paths": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "client/apps/mobile-native/**",
+        "client/libs/doc-indexer/**",
+        "client/libs/local-store/Cargo.toml",
+        "client/libs/local-store/src/**",
+        "client/libs/local-store/schema/**",
+        "client/libs/local-store/storage/**",
+        "build/scripts/ci/verify-client-native-rust.sh"
+      ],
+      "select_suites": ["client.native.rust"],
+      "reason": "Root-native protocol, persistence and manifest changes must execute the complete bounded host Rust owner before platform packaging."
+    },
+    {
+      "id": "client-local-store-current",
+      "paths": [
+        "client/libs/local-store/storage/**",
+        "client/libs/local-store/schema/**",
+        "client/libs/local-store/Cargo.toml",
+        "client/libs/local-store/src/**"
+      ],
+      "select_suites": ["client.local-store.current"],
+      "reason": "Current local-store and schema changes must execute the native SQLite persistence contract."
+    },
+    {
+      "id": "client-storage",
+      "paths": ["client/libs/storage/**"],
+      "select_suites": ["storage.vitest", "core.typecheck"],
+      "reason": "Client storage changes need storage-owned behavior coverage and consuming Core type coverage."
+    },
+    {
+      "id": "client-infra-contract",
+      "paths": ["client/libs/infra/src/**"],
+      "select_suites": [
+        "client.infra.vitest",
+        "core.typecheck",
+        "admin.typecheck"
+      ],
+      "reason": "Client infrastructure utilities, LiveData and ORM changes require the complete infra Vitest suite plus consuming Core and Admin type coverage."
+    },
+    {
+      "id": "client-infra-fixture",
+      "paths": ["build/fixtures/contracts/organizer-fractional-indexing.json"],
+      "select_suites": ["client.infra.vitest"],
+      "reason": "Shared Organizer ordering fixture changes require the consuming infra Vitest contract."
+    },
+    {
+      "id": "graphql-codegen-tooling",
+      "paths": [
+        "client/libs/graphql/codegen.mjs",
+        "client/libs/graphql/schema-loader.cjs",
+        "client/libs/graphql/operations-emitter.d.mts",
+        "client/libs/graphql/operations-emitter.mjs"
+      ],
+      "select_suites": [
+        "graphql.client.vitest",
+        "graphql.client.typecheck",
+        "graphql.codegen.stack",
+        "core.typecheck",
+        "admin.typecheck"
+      ],
+      "reason": "GraphQL generator, schema-loader and custom-plugin changes require live output parity plus package and consuming Core/Admin type contracts."
+    },
+    {
+      "id": "graphql-generated-client-contract",
+      "paths": [
+        "client/libs/graphql/src/graphql/**",
+        "client/libs/graphql/src/schema.ts",
+        "client/libs/graphql/src/operations.ts",
+        "client/libs/graphql/src/index.ts"
+      ],
+      "select_suites": [
+        "graphql.client.vitest",
+        "graphql.client.typecheck",
+        "graphql.codegen.stack",
+        "core.typecheck",
+        "admin.typecheck"
+      ],
+      "reason": "GraphQL documents and generated exports require codegen, package contracts and consuming Core/Admin type coverage."
+    },
+    {
+      "id": "graphql-server-schema-contract",
+      "paths": [
+        "server/crates/api/src/graphql/**",
+        "server/crates/api/tests/**/*graphql*"
+      ],
+      "select_suites": ["graphql.codegen.stack"],
+      "reason": "Server GraphQL schema changes must regenerate and compare real client artifacts; generated-file changes independently select their consuming checks."
+    },
+    {
+      "id": "graphql-client-package",
+      "paths": [
+        "client/libs/graphql/package.json",
+        "client/libs/graphql/tsconfig.json",
+        "client/libs/graphql/src/transport.ts"
+      ],
+      "select_suites": ["graphql.client.vitest", "graphql.client.typecheck"],
+      "reason": "GraphQL package and transport changes need package-owned behavior and type coverage without the complete Core project."
+    },
+    {
+      "id": "graphql-client-unit",
+      "paths": ["client/libs/graphql/src/__tests__/**"],
+      "select_suites": ["graphql.client.vitest"],
+      "reason": "GraphQL client test/fetcher changes need focused client contract specs without starting the codegen stack."
+    },
+    {
+      "id": "i18n-time-formatting",
+      "paths": [
+        "client/libs/i18n/src/utils/time.ts",
+        "client/libs/i18n/src/utils/__tests__/time.spec.ts"
+      ],
+      "select_suites": ["i18n.time.vitest"],
+      "reason": "Date formatter reuse must preserve locale, options and relative-time output through the existing formatter consumer tests."
+    },
+    {
+      "id": "i18n-locale-resources",
+      "paths": [
+        "client/libs/i18n/src/**",
+        "virgultum/editor/**/*.ts",
+        "client/libs/core/src/editor/**",
+        "build/scripts/test/setup/vi-mock.ts"
+      ],
+      "exclude_paths": [
+        "client/libs/i18n/src/utils/time.ts",
+        "client/libs/i18n/src/utils/__tests__/time.spec.ts"
+      ],
+      "select_suites": ["i18n.locales.vitest"],
+      "reason": "Run the complete locale, terminology, diacritics and editor copy Vitest suite at its owning boundary while keeping time-formatting-only edits scoped to i18n.time.vitest."
+    },
+    {
+      "id": "i18n-codegen",
+      "paths": [
+        "client/libs/i18n/build.ts",
+        "client/libs/i18n/generate.ts",
+        "client/libs/i18n/source-files.ts",
+        "client/libs/i18n/generate.spec.ts",
+        "client/libs/i18n/package.json"
+      ],
+      "select_suites": ["i18n.codegen.vitest"],
+      "reason": "The server-neutral i18n generator must preserve interpolation, plural and rich-component contracts without a TypeScript compiler API dependency."
+    },
+    {
+      "id": "playwright-shared-kit",
+      "paths": ["tests/client/shared/kit/**"],
+      "select_suites": ["playwright.shared-kit.typecheck"],
+      "reason": "Shared Playwright kit changes need a cheap package compile contract because all browser suites import it."
+    },
+    {
+      "id": "ui-facade-client",
+      "paths": ["client/libs/ui-facade/**"],
+      "select_suites": [
+        "ui-facade.vitest",
+        "admin.typecheck",
+        "core.typecheck",
+        "frontend.theme.boundary",
+        "frontend.ui-framework-graph"
+      ],
+      "reason": "UI Facade changes need focused primitive tests, consuming Admin/Core incremental typechecks and facade/theme boundary guards."
+    },
+    {
+      "id": "branding-theme-client",
+      "paths": ["client/libs/theme/**", "client/branding/**"],
+      "select_suites": [
+        "branding.vitest",
+        "frontend.theme.boundary",
+        "branding.theme-db-cutover",
+        "branding.font-audit"
+      ],
+      "reason": "Branding and theme projection changes need focused branding/theme contracts and theme/font artifact guards."
+    },
+    {
+      "id": "client-theme-consumers",
+      "paths": ["client/libs/theme/**"],
+      "select_suites": ["admin.typecheck", "core.typecheck"],
+      "reason": "Theme library API/token changes are imported by both Admin and Core and require consuming incremental type coverage."
+    },
+    {
+      "id": "server-font-assets",
+      "paths": ["server/static/fonts/**"],
+      "select_suites": ["branding.font-audit"],
+      "reason": "Server font asset changes only need the font materialization audit by default."
+    },
+    {
+      "id": "frontend-quality-infra",
+      "paths": [
+        "build/scripts/ci/verify-frontend-quality.sh",
+        "build/scripts/branding/**",
+        "build/scripts/fonts/**"
+      ],
+      "select_suites": ["frontend.quality"],
+      "reason": "Frontend quality wrapper changes must validate the composite gate they own."
+    },
+    {
+      "id": "frontend-build-identity",
+      "paths": [
+        "tools/utils/src/build-config.ts",
+        "tools/utils/src/build-config.spec.ts",
+        "tools/utils/src/package.ts",
+        "tools/utils/src/workspace.ts",
+        "tools/utils/package.json",
+        "tools/utils/vitest.config.ts",
+        "tools/cli/src/rspack/**",
+        "build/scripts/release/write-release-identity.mjs",
+        "build/scripts/release/write-release-identity.d.mts",
+        "build/scripts/ci/verify-built-release-identity.mjs",
+        "build/scripts/ci/verify-built-release-identity.d.mts",
+        "build/scripts/test/setup/global.ts",
+        "build/scripts/test/setup/global-setup.ts",
+        "client/apps/electron/scripts/common.ts",
+        "client/libs/env/src/worker.ts"
+      ],
+      "select_suites": ["frontend.build-identity"],
+      "reason": "Client product identity changes need the direct Workspace-version producer contract before any release artifact is accepted."
+    },
+    {
+      "id": "frontend-packaged-release-identity",
+      "paths": [
+        "build/web/Dockerfile",
+        "build/admin/Dockerfile",
+        "build/scripts/release/write-release-identity.mjs",
+        "build/scripts/ci/verify-built-release-identity.mjs",
+        "build/scripts/frontends/materialize-static-artifacts.sh",
+        "build/scripts/frontends/test-static-artifact-image.sh",
+        "build/scripts/frontends/test-materialize-release-identity.sh",
+        "build/scripts/frontends/test-packaged-artifacts.sh"
+      ],
+      "select_suites": [
+        "frontend.build-identity",
+        "frontend.packaged-artifacts"
+      ],
+      "reason": "Release identity and materialization changes need the direct producer contract plus one consuming Web/Admin OCI build pair."
+    },
+    {
+      "id": "client-routes-vitest",
+      "paths": ["client/libs/routes/**"],
+      "select_suites": ["client.routes.vitest", "admin.typecheck"],
+      "reason": "Generated route parameter types and raw URL factories must preserve package contracts and consuming Admin type coverage."
+    }
+  ]
+}

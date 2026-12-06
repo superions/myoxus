@@ -5,7 +5,6 @@ import {
   Alert,
   Button,
   CountIndicator,
-  DataChartCommentMarker,
   Group,
   IconButton,
   MyoxusText,
@@ -17,6 +16,7 @@ import {
   Scrollable,
   Stack,
 } from "@myoxus/ui-facade";
+import { DataChartCommentMarker } from "@myoxus/ui-facade/charts";
 import type {
   MermaidRadarCommentAnchor,
   MermaidRadarCommentCommand,

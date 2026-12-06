@@ -19,14 +19,14 @@ describe("SearchHighlightOverlay", () => {
     const theme$ = signal<"light" | "dark">("light");
     const themeMap: Record<"light" | "dark", Record<string, string>> = {
       light: {
-        "--myoxus-text-highlight-yellow": "rgba(255, 235, 59, 0.4)",
-        "--myoxus-text-highlight-orange": "rgba(255, 152, 0, 0.55)",
-        "--myoxus-text-highlight-foreground-orange": "#d97706",
+        "--myoxus-text-highlight-yellow": "#fef3a1",
+        "--myoxus-text-highlight-orange": "#fedfbb",
+        "--myoxus-text-highlight-foreground-orange": "#d34f0b",
       },
       dark: {
-        "--myoxus-text-highlight-yellow": "rgba(250, 204, 21, 0.3)",
-        "--myoxus-text-highlight-orange": "rgba(251, 146, 60, 0.45)",
-        "--myoxus-text-highlight-foreground-orange": "#fb923c",
+        "--myoxus-text-highlight-yellow": "#6a540f",
+        "--myoxus-text-highlight-orange": "#703a15",
+        "--myoxus-text-highlight-foreground-orange": "#fca863",
       },
     };
 
@@ -48,8 +48,16 @@ describe("SearchHighlightOverlay", () => {
     const overlay = new SearchHighlightOverlay(gfx);
     overlay.setRenderer({ refresh, removeOverlay } as never);
 
-    const fills: string[] = [];
-    const strokes: string[] = [];
+    const fills: Array<{
+      fillStyle: string;
+      alpha: number;
+      composite: GlobalCompositeOperation;
+    }> = [];
+    const strokes: Array<{
+      strokeStyle: string;
+      alpha: number;
+      composite: GlobalCompositeOperation;
+    }> = [];
     const ctx = {
       save: vi.fn(),
       restore: vi.fn(),
@@ -58,16 +66,33 @@ describe("SearchHighlightOverlay", () => {
       beginPath: vi.fn(),
       closePath: vi.fn(),
       roundRect: vi.fn(),
-      fill: vi.fn(function (this: { fillStyle: string }) {
-        fills.push(this.fillStyle);
+      fill: vi.fn(function (this: {
+        fillStyle: string;
+        globalAlpha: number;
+        globalCompositeOperation: GlobalCompositeOperation;
+      }) {
+        fills.push({
+          fillStyle: this.fillStyle,
+          alpha: this.globalAlpha,
+          composite: this.globalCompositeOperation,
+        });
       }),
-      stroke: vi.fn(function (this: { strokeStyle: string }) {
-        strokes.push(this.strokeStyle);
+      stroke: vi.fn(function (this: {
+        strokeStyle: string;
+        globalAlpha: number;
+        globalCompositeOperation: GlobalCompositeOperation;
+      }) {
+        strokes.push({
+          strokeStyle: this.strokeStyle,
+          alpha: this.globalAlpha,
+          composite: this.globalCompositeOperation,
+        });
       }),
       fillStyle: "",
       strokeStyle: "",
       lineWidth: 1,
       globalAlpha: 1,
+      globalCompositeOperation: "source-over" as GlobalCompositeOperation,
     } as unknown as CanvasRenderingContext2D;
 
     overlay.setHighlights([
@@ -77,21 +102,30 @@ describe("SearchHighlightOverlay", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
 
     overlay.render(ctx);
-    // Inactive match painted first, active match painted on top
+    // Light theme composites opaque server highlight tokens via `multiply` so
+    // underlying canvas text stays crisp, painting inactive before active.
     expect(fills).toEqual([
-      "rgba(255, 235, 59, 0.4)",
-      "rgba(255, 152, 0, 0.55)",
+      { fillStyle: "#fef3a1", alpha: 0.72, composite: "multiply" },
+      { fillStyle: "#fedfbb", alpha: 0.88, composite: "multiply" },
     ]);
-    expect(strokes).toEqual(["#d97706", "#d97706"]);
+    expect(strokes).toEqual([
+      { strokeStyle: "#d34f0b", alpha: 0.6, composite: "source-over" },
+      { strokeStyle: "#d34f0b", alpha: 1, composite: "source-over" },
+    ]);
 
-    // Theme change refreshes colors & renderer
+    // Theme change refreshes colors & switches fill compositing to `screen`
     theme$.value = "dark";
     expect(refresh).toHaveBeenCalledTimes(2);
     fills.length = 0;
+    strokes.length = 0;
     overlay.render(ctx);
     expect(fills).toEqual([
-      "rgba(250, 204, 21, 0.3)",
-      "rgba(251, 146, 60, 0.45)",
+      { fillStyle: "#6a540f", alpha: 0.55, composite: "screen" },
+      { fillStyle: "#703a15", alpha: 0.78, composite: "screen" },
+    ]);
+    expect(strokes).toEqual([
+      { strokeStyle: "#fca863", alpha: 0.6, composite: "source-over" },
+      { strokeStyle: "#fca863", alpha: 1, composite: "source-over" },
     ]);
 
     // Clear removes all items and triggers refresh; render becomes a no-op

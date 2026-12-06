@@ -36,6 +36,8 @@ pub enum DocCommand {
   /// Canonical document metadata and status transitions.
   #[command(subcommand)]
   Metadata(doc_metadata::MetadataCommand),
+  /// Scan or prune orphaned Mermaid GFX surface elements (dry-run by default).
+  MermaidGc(crate::doc_mermaid_gc::MermaidGcArgs),
 }
 
 #[derive(Subcommand)]
@@ -175,6 +177,7 @@ pub async fn run(cmd: DocCommand, svc: &Services, json: bool) -> anyhow::Result<
       },
     },
     DocCommand::Metadata(cmd) => doc_metadata::run(cmd, svc, json).await,
+    DocCommand::MermaidGc(args) => crate::doc_mermaid_gc::run(args, svc, json).await,
   }
 }
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { AlertTriangleIcon } from "@myoxus/icons";
+import { DataCompositeChart } from "@myoxus/ui-facade/charts";
 import {
-  DataCompositeChart,
   Group,
   MyoxusText,
   Stack,

@@ -19,6 +19,7 @@ mod config;
 mod container;
 mod copilot;
 mod database;
+mod doc_mermaid_gc;
 mod doc_metadata;
 mod doc_projection;
 mod doc_versions;

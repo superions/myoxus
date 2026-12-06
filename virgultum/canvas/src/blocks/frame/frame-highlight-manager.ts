@@ -45,11 +45,21 @@ export class FrameHighlightManager extends InteractivityExtension {
         },
         onDragMove(context) {
           const { dragLastPos } = context;
-
-          hoveredFrame = frameMgr.getFrameFromPoint(
-            [dragLastPos.x, dragLastPos.y],
-            draggedFrames,
+          const topElements = getTopElements(
+            context.elements.map(
+              (elem) => getGfxManagedOwner(elem.model) ?? elem.model,
+            ),
           );
+          const hasDraggedBounds = topElements.some(
+            (elem) => elem.elementBound.w > 0 || elem.elementBound.h > 0,
+          );
+
+          hoveredFrame = hasDraggedBounds
+            ? frameMgr.getTargetFrameForElements(topElements, draggedFrames)
+            : frameMgr.getFrameFromPoint(
+                [dragLastPos.x, dragLastPos.y],
+                draggedFrames,
+              );
 
           if (hoveredFrame && !hoveredFrame.isLocked()) {
             frameHighlightOverlay.highlight(hoveredFrame);
@@ -67,9 +77,15 @@ export class FrameHighlightManager extends InteractivityExtension {
               (elem) => getGfxManagedOwner(elem.model) ?? elem.model,
             ),
           );
+          const hasDraggedBounds = topElements.some(
+            (elem) => elem.elementBound.w > 0 || elem.elementBound.h > 0,
+          );
+          const targetFrame = hasDraggedBounds
+            ? frameMgr.getTargetFrameForElements(topElements, draggedFrames)
+            : hoveredFrame;
 
-          if (hoveredFrame) {
-            frameMgr.addElementsToFrame(hoveredFrame, topElements);
+          if (targetFrame) {
+            frameMgr.addElementsToFrame(targetFrame, topElements);
           } else {
             topElements.forEach((elem) => frameMgr.removeFromParentFrame(elem));
           }

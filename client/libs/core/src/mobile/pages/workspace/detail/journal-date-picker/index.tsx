@@ -5,12 +5,14 @@ import {
   type DateCell,
   DatePicker,
   DatePickerDayContent,
+  WeekDatePicker,
+} from "@myoxus/ui-facade/dates";
+import {
   IconButton,
   MobileJournalDatePickerFrame,
   Popover,
   PopoverContent,
   PopoverTarget,
-  WeekDatePicker,
 } from "@myoxus/ui-facade";
 import { type HTMLAttributes, useCallback, useMemo, useState } from "react";
 

@@ -25,6 +25,7 @@ import {
 } from "../utils.js";
 import {
   cleanupPartialMermaidOwner,
+  collectForeignMermaidChildIds,
   createMermaidBlockInsertProps,
   createMermaidOwnerDuplicatePlan,
   duplicateMermaidOwnerChildren,
@@ -137,12 +138,19 @@ export const deleteMermaidBlockCommand: Command<
       ownerId: block.id,
     }),
   );
+  const deletingOwnerIds = new Set(ready.map(({ block }) => block.id));
+  const foreignChildIds = collectForeignMermaidChildIds(
+    ctx.std.store,
+    deletingOwnerIds,
+  );
   const crud = ctx.std.get(EdgelessCRUDIdentifier);
   ctx.std.store.captureSync();
   ctx.std.store.transact(() => {
     for (const { block, childIds } of ready) {
       for (const childId of [...childIds].reverse()) {
-        crud.removeElement(childId);
+        if (!foreignChildIds.has(childId)) {
+          crud.removeElement(childId);
+        }
       }
       ctx.std.store.deleteBlock(block);
     }
@@ -309,7 +317,7 @@ export const insertMermaidBlockCommand: Command<
   }
 > = (ctx, next) => {
   const { place = "after", removeEmptyLine = false, selectedModels, std } = ctx;
-  if (!selectedModels?.length) return;
+  if (std.store.readonly || !selectedModels?.length) return;
   const targetModel =
     place === "before"
       ? selectedModels[0]
@@ -559,6 +567,7 @@ export const convertMermaidCodeBlockCommand: Command<
     convertedBlockId: string | null;
   }
 > = (ctx, next) => {
+  if (ctx.std.store.readonly) return;
   const raw = ctx.model as unknown as {
     props?: {
       language?: string | null;

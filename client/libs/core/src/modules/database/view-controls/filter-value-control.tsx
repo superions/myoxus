@@ -13,13 +13,15 @@ import {
 import { useI18n } from "@myoxus/i18n";
 import {
   Input,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   MultiSelect,
   NumberInput,
   Select,
   Stack,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
 
 import { getSelectOptions } from "../model";
 import type { DatabaseField, DatabaseRowRecord } from "../types";

@@ -115,27 +115,29 @@ impl GitTokenRotationStatus {
     {
       return None;
     }
+    let due = self
+      .current_credential_expires_at?
+      .checked_sub_days(Days::new(u64::from(self.renew_before_days)))?;
     if self.state == GitTokenRotationState::Failed {
-      return self.last_attempt_at.and_then(|attempt| {
+      let next_utc_day = self.last_attempt_at.and_then(|attempt| {
         attempt
           .date_naive()
           .succ_opt()?
           .and_hms_opt(0, 0, 0)
           .map(|value| DateTime::from_naive_utc_and_offset(value, Utc))
-      });
+      })?;
+      return Some(due.max(next_utc_day));
     }
-    self
-      .current_credential_expires_at
-      .and_then(|expiry| expiry.checked_sub_days(Days::new(u64::from(self.renew_before_days))))
+    Some(due)
   }
 }
 
 /// Secret-bearing HTTPS credential with deliberately redacted debug output.
 #[derive(Clone)]
 pub struct GitTokenCredential {
-  /// Preserve the stored optional username shape exactly. GitLab authenticates
-  /// the REST request with the token itself; the username is retained only for
-  /// the replacement Git credential.
+  /// Preserve the stored optional username shape exactly. The provider adapter
+  /// authenticates the renewal request with the token itself; the username is
+  /// retained only for the replacement Git credential.
   pub username: Option<String>,
   pub token: String,
 }

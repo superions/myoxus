@@ -24,6 +24,7 @@ export class SearchHighlightOverlay extends Overlay {
   private _matchFill = "";
   private _activeFill = "";
   private _activeBorder = "";
+  private _isDarkTheme = false;
   private _themeDisposer: (() => void) | null = null;
   private _themeRafId: number | null = null;
 
@@ -34,6 +35,10 @@ export class SearchHighlightOverlay extends Overlay {
   }
 
   private _readThemeColors(): void {
+    const themeService = this.gfx.std.getOptional(ThemeProvider);
+    if (themeService) {
+      this._isDarkTheme = themeService.theme$.value === "dark";
+    }
     const host = this.gfx.std.host;
     if (!host || typeof getComputedStyle !== "function") return;
     const style = getComputedStyle(host);
@@ -130,18 +135,30 @@ export class SearchHighlightOverlay extends Overlay {
         ctx.rect(-rw / 2, -rh / 2, rw, rh);
       }
 
+      // Theme highlight tokens (`--myoxus-text-highlight-*`) are opaque colors.
+      // Composite non-destructively over canvas text: `multiply` keeps dark text
+      // razor-sharp in light mode, while `screen` preserves bright text in dark mode.
       const fill = item.active ? this._activeFill : this._matchFill;
       if (fill) {
+        ctx.globalCompositeOperation = this._isDarkTheme
+          ? "screen"
+          : "multiply";
+        ctx.globalAlpha = this._isDarkTheme
+          ? item.active
+            ? 0.78
+            : 0.55
+          : item.active
+            ? 0.88
+            : 0.72;
         ctx.fillStyle = fill;
         ctx.fill();
       }
 
       if (this._activeBorder) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = item.active ? 1 : 0.6;
         ctx.strokeStyle = this._activeBorder;
         ctx.lineWidth = (item.active ? 2.5 : 1.25) / zoom;
-        if (!item.active) {
-          ctx.globalAlpha = 0.55;
-        }
         ctx.stroke();
       }
 

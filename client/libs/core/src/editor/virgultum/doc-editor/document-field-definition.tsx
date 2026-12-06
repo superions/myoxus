@@ -14,11 +14,13 @@ import {
   Group,
   IconButton,
   Input,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   MultiSelect,
   Stack,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
 import { DocumentFieldSchema, type DocumentField } from "@virgultum/core/types";
 import { useState } from "react";
 import { normalizeDocumentField } from "../../../modules/template-doc/services/template-inputs";

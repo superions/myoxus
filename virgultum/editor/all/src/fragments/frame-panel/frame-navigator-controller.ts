@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
-import { computed, signal, type ReadonlySignal } from "@preact/signals-core";
+import {
+  computed,
+  effect,
+  signal,
+  type ReadonlySignal,
+} from "@preact/signals-core";
 import {
   EdgelessFrameManager,
+  EdgelessFrameManagerIdentifier,
   PresentTool,
   type NavigatorMode,
 } from "@virgultum/canvas/blocks";
-import { EdgelessLegacySlotIdentifier } from "@virgultum/canvas-runtime/surface";
+import {
+  EdgelessLegacySlotIdentifier,
+  getSurfaceBlock,
+} from "@virgultum/canvas-runtime/surface";
 import { ViewExtensionManagerIdentifier } from "@virgultum/core/extensions";
-import type { FrameBlockModel } from "@virgultum/core/models";
+import { DefaultTheme, type FrameBlockModel } from "@virgultum/core/models";
 import { DisposableGroup } from "@virgultum/core/primitives/disposable";
 import { Bound, deserializeXYWH } from "@virgultum/core/primitives/gfx";
 import {
@@ -25,9 +34,16 @@ import {
   DocModeExtension,
   DocModeProvider,
   EditPropsStore,
+  ThemeProvider,
   ViewportElementExtension,
 } from "@virgultum/core/services";
-import type { Doc, ExtensionType, Query, Store } from "@virgultum/core/store";
+import {
+  Text,
+  type Doc,
+  type ExtensionType,
+  type Query,
+  type Store,
+} from "@virgultum/core/store";
 
 export type FrameNavigatorSettings = Readonly<{
   darkBackground: boolean;
@@ -42,6 +58,7 @@ export type FrameNavigatorItem = Readonly<{
   title: string;
   selected: boolean;
   xywh: string;
+  elementCount: number;
 }>;
 
 export type FrameNavigatorState = Readonly<{
@@ -62,10 +79,17 @@ export type FramePreviewOptions = {
 
 const DEFAULT_PREVIEW_WIDTH = 280;
 const DEFAULT_PREVIEW_HEIGHT = 166;
+const PREVIEW_ZOOM_MIN = 0.02;
+const DEFAULT_SLIDE_SIZE: [number, number] = [1600, 900];
 
 const PREVIEW_STYLE_ID = "myoxus-frame-navigator-preview-styles";
-const PREVIEW_BACKGROUND_RESET =
-  "[data-frame-preview-viewport] .edgeless-background { background: transparent none; }";
+const PREVIEW_BACKGROUND_RESET = [
+  "[data-frame-preview-viewport] .edgeless-background { background: transparent none; }",
+  // Descendant edgeless blocks (e.g. `.myoxus-edgeless-block-child`, notes)
+  // declare `pointer-events: all`, which would otherwise intercept clicks and
+  // drags on the thumbnail card. Keep the entire readonly preview inert.
+  "[data-frame-preview-viewport], [data-frame-preview-viewport] * { pointer-events: none !important; }",
+].join("\n");
 
 const PREVIEW_DOC_QUERY: Query = {
   mode: "loose",
@@ -159,6 +183,11 @@ export class FrameNavigatorController {
   private _hostDisposables: DisposableGroup | null = null;
   private _titleDisposables: DisposableGroup | null = null;
   private _lastDocId: string | null = null;
+  private _pendingPresentationStart: {
+    readonly docId: string;
+    readonly mode: NavigatorMode;
+    readonly startFrameId?: string;
+  } | null = null;
 
   constructor(host: EditorHost | null, options: FrameNavigatorOptions = {}) {
     this._host = host;
@@ -182,9 +211,11 @@ export class FrameNavigatorController {
     if (!host) {
       this._selected$.value = [];
       this._lastDocId = null;
+      this._pendingPresentationStart = null;
     } else if (prevDocId && prevDocId !== host.store.id) {
       this._selected$.value = [];
       this._lastDocId = host.store.id;
+      this._pendingPresentationStart = null;
     } else {
       this._lastDocId = host.store.id;
       const selected = this._selected$.peek();
@@ -199,6 +230,20 @@ export class FrameNavigatorController {
     if (this._subscribers > 0) {
       this._attachHost();
     }
+
+    if (
+      host &&
+      this._pendingPresentationStart &&
+      this._pendingPresentationStart.docId === host.store.id
+    ) {
+      const pending = this._pendingPresentationStart;
+      if (
+        this._tryActivatePresentation(host, pending.mode, pending.startFrameId)
+      ) {
+        this._pendingPresentationStart = null;
+      }
+    }
+
     this._bump();
   }
 
@@ -212,6 +257,7 @@ export class FrameNavigatorController {
     return () => {
       stop();
       if (--this._subscribers === 0) {
+        this._pendingPresentationStart = null;
         this._detachHost();
       }
     };
@@ -234,11 +280,17 @@ export class FrameNavigatorController {
     const settings = this._settings$.value;
     const selectedSet = new Set(this._selected$.value);
     const frames = this._getSortedFrames();
+    const frameManager = this._host?.std.getOptional(
+      EdgelessFrameManagerIdentifier,
+    );
     const validSelected: string[] = [];
 
     const items: FrameNavigatorItem[] = frames.map((frame, index) => {
       const selected = selectedSet.has(frame.id);
       if (selected) validSelected.push(frame.id);
+      const elementCount = frameManager
+        ? frameManager.resolveFrameContents(frame).length
+        : frame.childIds.length;
       return {
         id: frame.id,
         index,
@@ -247,6 +299,7 @@ export class FrameNavigatorController {
         title: frame.props.title.toString(),
         selected,
         xywh: frame.xywh,
+        elementCount,
       };
     });
 
@@ -309,7 +362,17 @@ export class FrameNavigatorController {
 
     group.add(
       host.store.slots.blockUpdated.subscribe(({ type, flavour }) => {
-        if (flavour !== "myoxus:frame") return;
+        if (flavour !== "myoxus:frame") {
+          // Keep per-slide `elementCount` live when canvas blocks are added or
+          // removed spatially without mutating `frame.props`.
+          if (
+            (type === "add" || type === "delete") &&
+            this._getSortedFrames().length > 0
+          ) {
+            scheduleUpdateBump();
+          }
+          return;
+        }
         if (type === "update") {
           // Canvas drag emits `update` on every pointermove; coalesce revision
           // bumps to once per frame without rebuilding Y.Text title observers.
@@ -325,6 +388,18 @@ export class FrameNavigatorController {
         }
       }),
     );
+
+    const surface = getSurfaceBlock(host.store);
+    if (surface) {
+      const onSurfaceChange = () => {
+        if (this._getSortedFrames().length > 0) {
+          scheduleUpdateBump();
+        }
+      };
+      group.add(surface.elementAdded.subscribe(onSurfaceChange));
+      group.add(surface.elementRemoved.subscribe(onSurfaceChange));
+      group.add(surface.elementUpdated.subscribe(onSurfaceChange));
+    }
 
     const legacySlots = host.std.getOptional(EdgelessLegacySlotIdentifier);
     if (legacySlots) {
@@ -429,7 +504,9 @@ export class FrameNavigatorController {
 
   /**
    * Reorders the selected frames to `insertIndex` within the sorted frame list
-   * by rewriting their `presentationIndex` keys via fractional indexing.
+   * by normalizing any missing or colliding `presentationIndex` keys first and
+   * writing strictly monotonic fractional keys against the remaining neighbors
+   * in a single Yjs transaction.
    */
   reorderFrames = (
     selectedIds: readonly string[],
@@ -451,14 +528,80 @@ export class FrameNavigatorController {
     const moving = allFrames.filter((frame) => selectedSet.has(frame.id));
     if (moving.length === 0) return;
 
-    let before = allFrames[insertIndex - 1]?.props.presentationIndex || null;
-    const after = allFrames[insertIndex]?.props.presentationIndex || null;
-
-    for (const frame of moving) {
-      const nextKey = generateKeyBetweenV2(before, after);
-      host.store.updateBlock(frame, { presentationIndex: nextKey });
-      before = nextKey;
+    const remaining = allFrames.filter((frame) => !selectedSet.has(frame.id));
+    let targetRemainingIndex = 0;
+    for (let index = 0; index < insertIndex; index++) {
+      if (!selectedSet.has(allFrames[index].id)) {
+        targetRemainingIndex++;
+      }
     }
+
+    const nextOrder = [
+      ...remaining.slice(0, targetRemainingIndex),
+      ...moving,
+      ...remaining.slice(targetRemainingIndex),
+    ];
+    const orderChanged = nextOrder.some(
+      (frame, index) => frame.id !== allFrames[index]?.id,
+    );
+    const hasNonMonotonicKeys = allFrames.some((frame, index) => {
+      const key = frame.props.presentationIndex;
+      if (!key) return true;
+      const prev =
+        index > 0 ? allFrames[index - 1]?.props.presentationIndex : null;
+      return Boolean(prev && key <= prev);
+    });
+    if (!orderChanged && !hasNonMonotonicKeys) return;
+
+    host.store.transact(() => {
+      // Match `EdgelessFrameManager.refreshLegacyFrameOrder()` so mixed
+      // indexed + legacy frames acquire strictly monotonic keys in place
+      // before neighbor lookup for fractional key insertion.
+      let prevKey: string | null = null;
+      const normalizedKeys = new Map<string, string>();
+      for (let index = 0; index < allFrames.length; index++) {
+        const frame = allFrames[index];
+        const currentKey = frame.props.presentationIndex;
+        if (currentKey && (prevKey === null || currentKey > prevKey)) {
+          prevKey = currentKey;
+          normalizedKeys.set(frame.id, currentKey);
+          continue;
+        }
+        let nextKey: string | null = null;
+        for (
+          let lookahead = index + 1;
+          lookahead < allFrames.length;
+          lookahead++
+        ) {
+          const candidate = allFrames[lookahead]?.props.presentationIndex;
+          if (candidate && (prevKey === null || candidate > prevKey)) {
+            nextKey = candidate;
+            break;
+          }
+        }
+        const assigned = generateKeyBetweenV2(prevKey, nextKey);
+        host.store.updateBlock(frame, { presentationIndex: assigned });
+        prevKey = assigned;
+        normalizedKeys.set(frame.id, assigned);
+      }
+
+      if (!orderChanged) return;
+
+      let before =
+        targetRemainingIndex > 0
+          ? (normalizedKeys.get(remaining[targetRemainingIndex - 1].id) ?? null)
+          : null;
+      const after =
+        targetRemainingIndex < remaining.length
+          ? (normalizedKeys.get(remaining[targetRemainingIndex].id) ?? null)
+          : null;
+
+      for (const frame of moving) {
+        const nextKey = generateKeyBetweenV2(before, after);
+        host.store.updateBlock(frame, { presentationIndex: nextKey });
+        before = nextKey;
+      }
+    });
 
     host.store.captureSync();
     this._bump();
@@ -490,32 +633,124 @@ export class FrameNavigatorController {
     }
   };
 
-  /** Switches to Edgeless mode if necessary and activates Presentation mode. */
-  enterPresentationMode = (): void => {
+  /**
+   * Creates a standard 16:9 (`1600×900`) slide frame at the viewport center,
+   * selects and focuses it, and refreshes state. No-op in read-only mode.
+   */
+  createSlideFrame = (): FrameBlockModel | null => {
+    const host = this._host;
+    if (!host || host.store.readonly) return null;
+
+    const frameManager = host.std.getOptional(EdgelessFrameManagerIdentifier);
+    if (frameManager) {
+      const created =
+        frameManager.createFrameOnViewportCenter(DEFAULT_SLIDE_SIZE);
+      if (!created) return null;
+      this.select(created.id, false);
+      this.fitFrame(created.id);
+      this._bump();
+      return created;
+    }
+
+    const surface = getSurfaceBlock(host.store);
+    if (!surface) return null;
+
+    const existing = this._getSortedFrames();
+    let lastPresentationIndex: string | null = null;
+    for (const frame of existing) {
+      if (frame.props.presentationIndex) {
+        lastPresentationIndex = frame.props.presentationIndex;
+      }
+    }
+    const presentationIndex = generateKeyBetweenV2(lastPresentationIndex, null);
+    const [w, h] = DEFAULT_SLIDE_SIZE;
+    host.store.captureSync();
+    const frameId = host.store.addBlock(
+      "myoxus:frame",
+      {
+        title: new Text(`Frame ${existing.length + 1}`),
+        xywh: new Bound(0, 0, w, h).serialize(),
+        presentationIndex,
+      },
+      surface.id,
+    );
+    host.store.captureSync();
+    const created =
+      (host.store.getBlock(frameId)?.model as FrameBlockModel | undefined) ??
+      null;
+    if (!created) return null;
+    this.select(created.id, false);
+    this.fitFrame(created.id);
+    this._bump();
+    return created;
+  };
+
+  private _tryActivatePresentation(
+    host: EditorHost,
+    mode: NavigatorMode,
+    startFrameId?: string,
+  ): boolean {
+    const docMode = host.std.getOptional(DocModeProvider);
+    if (docMode && docMode.getEditorMode() !== "edgeless") {
+      return false;
+    }
+    const gfx = host.std.getOptional(GfxControllerIdentifier);
+    if (!gfx) return false;
+
+    const validStartFrameId =
+      startFrameId &&
+      this._getSortedFrames().some((frame) => frame.id === startFrameId)
+        ? startFrameId
+        : undefined;
+
+    if (validStartFrameId) {
+      this._selected$.value = [validStartFrameId];
+      gfx.selection.set({
+        elements: [validStartFrameId],
+        editing: false,
+      });
+    }
+
+    // Pass `startFrameId` in tool options because `ToolController.setTool`
+    // clears `gfx.selection` before activating the target tool.
+    gfx.tool.setTool(
+      PresentTool,
+      validStartFrameId ? { mode, startFrameId: validStartFrameId } : { mode },
+    );
+    return true;
+  }
+
+  /**
+   * Switches to Edgeless mode if necessary and activates Presentation mode
+   * deterministically, optionally starting on `startFrameId`.
+   */
+  enterPresentationMode = (startFrameId?: string): void => {
     const host = this._host;
     if (!host) return;
-
-    const docMode = host.std.get(DocModeProvider);
-    if (docMode.getEditorMode() !== "edgeless") {
-      docMode.setEditorMode("edgeless");
-    }
 
     const mode: NavigatorMode = this._settings$.peek().fillScreen
       ? "fill"
       : "fit";
-    window.setTimeout(() => {
-      const activeHost = this._host;
-      if (!activeHost) return;
-      activeHost.std
-        .getOptional(GfxControllerIdentifier)
-        ?.tool.setTool(PresentTool, { mode });
-    }, 100);
+
+    if (this._tryActivatePresentation(host, mode, startFrameId)) {
+      this._pendingPresentationStart = null;
+      return;
+    }
+
+    // Arm a deterministic one-shot start fulfilled in `setHost` once the
+    // Edgeless host attaches (and cancelled on unmount or doc switch).
+    this._pendingPresentationStart = {
+      docId: host.store.id,
+      mode,
+      startFrameId,
+    };
+    host.std.getOptional(DocModeProvider)?.setEditorMode("edgeless");
   };
 
   /**
    * Mounts a readonly `preview-edgeless` thumbnail for `frameId` into
-   * `container` and keeps its viewport fitted to the frame's bounds and
-   * `fillScreen` setting.
+   * `container` and keeps its viewport fitted to the frame's bounds, theme
+   * background, container width, and `fillScreen` setting.
    */
   mountPreview = (
     container: HTMLElement,
@@ -533,14 +768,29 @@ export class FrameNavigatorController {
     const ownerDoc = container.ownerDocument;
     ensurePreviewStyles(ownerDoc);
 
-    const surfaceWidth = options.width ?? DEFAULT_PREVIEW_WIDTH;
-    const surfaceHeight = options.height ?? DEFAULT_PREVIEW_HEIGHT;
+    const resolveSurfaceSize = () => {
+      const measuredWidth =
+        options.width ??
+        (container.clientWidth > 0
+          ? container.clientWidth
+          : DEFAULT_PREVIEW_WIDTH);
+      const measuredHeight =
+        options.height ??
+        Math.max(
+          1,
+          Math.round(
+            (measuredWidth * DEFAULT_PREVIEW_HEIGHT) / DEFAULT_PREVIEW_WIDTH,
+          ),
+        );
+      return { width: measuredWidth, height: measuredHeight };
+    };
 
     const surfaceEl = ownerDoc.createElement("div");
     surfaceEl.dataset.framePreviewSurface = "";
+    const initialSize = resolveSurfaceSize();
     Object.assign(surfaceEl.style, {
-      width: `${surfaceWidth}px`,
-      height: `${surfaceHeight}px`,
+      width: options.width !== undefined ? `${initialSize.width}px` : "100%",
+      height: `${initialSize.height}px`,
       display: "grid",
       placeItems: "center",
       position: "relative",
@@ -563,10 +813,26 @@ export class FrameNavigatorController {
     let previewHost: EditorHost | null = null;
     let disposed = false;
 
-    const refreshViewport = () => {
+    const syncBackground = () => {
+      if (disposed) return;
+      const themeProvider = host.std.getOptional(ThemeProvider);
+      if (!themeProvider) return;
+      viewportEl.style.backgroundColor = themeProvider.generateColorProperty(
+        frame.props.background,
+        DefaultTheme.transparent,
+      );
+    };
+
+    const refreshViewport = (syncRect = false) => {
       if (disposed || !previewHost || !frame.xywh) return;
       const gfx = previewHost.std.getOptional(GfxControllerIdentifier);
       if (!gfx) return;
+      // Wide 16:9 / 1920x1080 slides in narrow sidecards require zooming below
+      // the interactive canvas floor of 0.1 so thumbnail content stays unclipped.
+      gfx.viewport.ZOOM_MIN = PREVIEW_ZOOM_MIN;
+      if (syncRect) {
+        gfx.viewport.refreshClientRect?.();
+      }
       gfx.viewport.setViewportByBound(Bound.deserialize(frame.xywh));
     };
 
@@ -574,39 +840,59 @@ export class FrameNavigatorController {
       if (disposed || !frame.xywh) return;
       const [, , w, h] = deserializeXYWH(frame.xywh);
       if (w <= 0 || h <= 0) return;
+      const { width: surfaceWidth, height: surfaceHeight } =
+        resolveSurfaceSize();
+      surfaceEl.style.width =
+        options.width !== undefined ? `${surfaceWidth}px` : "100%";
+      surfaceEl.style.height = `${surfaceHeight}px`;
+
       const fill = this._settings$.peek().fillScreen;
       const scale = fill
         ? Math.max(surfaceWidth / w, surfaceHeight / h)
         : Math.min(surfaceWidth / w, surfaceHeight / h);
       viewportEl.style.width = `${w * scale}px`;
       viewportEl.style.height = `${h * scale}px`;
-      refreshViewport();
+      syncBackground();
+      refreshViewport(true);
     };
 
     class FrameThumbnailWatcher extends LifeCycleWatcher {
       static override key = "frame-thumbnail-watcher";
-      private _stopViewSync: (() => void) | null = null;
+      private _disposables: DisposableGroup | null = null;
 
       override mounted() {
+        const watcherDisposables = new DisposableGroup();
+        let sizeSub: { unsubscribe(): void } | null = null;
+        const attachViewport = () => {
+          const gfx = this.std.getOptional(GfxControllerIdentifier);
+          if (!gfx) return;
+          sizeSub?.unsubscribe();
+          gfx.viewport.ZOOM_MIN = PREVIEW_ZOOM_MIN;
+          sizeSub = gfx.viewport.sizeUpdated.subscribe(() => {
+            refreshViewport();
+          });
+          refreshViewport(true);
+        };
+        watcherDisposables.add(() => sizeSub?.unsubscribe());
+
         const viewSub = this.std.view.viewUpdated.subscribe((event) => {
           const isPageMount =
             event.type === "block" &&
             event.method === "add" &&
             event.view.model.flavour === "myoxus:page";
           if (!isPageMount) return;
-          const gfx = this.std.getOptional(GfxControllerIdentifier);
-          if (!gfx) return;
-          const onceSub = gfx.viewport.sizeUpdated.subscribe(() => {
-            onceSub.unsubscribe();
-            refreshViewport();
-          });
+          attachViewport();
         });
-        this._stopViewSync = () => viewSub.unsubscribe();
+        watcherDisposables.add(() => viewSub.unsubscribe());
+        // Attach immediately in case `GfxController` and page view mounted
+        // before this watcher registered its `viewUpdated` listener.
+        attachViewport();
+        this._disposables = watcherDisposables;
       }
 
       override unmounted() {
-        this._stopViewSync?.();
-        this._stopViewSync = null;
+        this._disposables?.dispose();
+        this._disposables = null;
       }
     }
 
@@ -618,15 +904,36 @@ export class FrameNavigatorController {
       DocModeExtension(docModeService),
     ];
 
+    // Size `viewportEl` and project the frame background BEFORE mounting the
+    // preview host so initial `Viewport.setShellElement` never caches 0x0.
+    syncDimensions();
     previewHost = new BlockStdScope({
       store: previewStore,
       extensions: viewManager.get("preview-edgeless").concat(runtimeExtensions),
     }).render();
     viewportEl.replaceChildren(previewHost);
-    syncDimensions();
+    refreshViewport();
+
+    let containerObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      containerObserver = new ResizeObserver(() => {
+        syncDimensions();
+      });
+      containerObserver.observe(container);
+    }
+
+    const themeProvider = host.std.getOptional(ThemeProvider);
+    const stopTheme = themeProvider
+      ? effect(() => {
+          void themeProvider.edgeless$?.value;
+          void themeProvider.app$?.value;
+          syncBackground();
+        })
+      : null;
 
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
     const propsSub = frame.propsUpdated.subscribe(() => {
+      syncBackground();
       if (resizeTimer !== null) clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         resizeTimer = null;
@@ -640,6 +947,9 @@ export class FrameNavigatorController {
     return () => {
       disposed = true;
       if (resizeTimer !== null) clearTimeout(resizeTimer);
+      containerObserver?.disconnect();
+      containerObserver = null;
+      stopTheme?.();
       propsSub.unsubscribe();
       stopSettings();
       previewHost = null;

@@ -69,11 +69,13 @@ export function EditorFrameOrder({
             >
               <NavLink
                 component="div"
+                active={item.id === c.activeId}
                 label={item.title}
                 title={item.title}
-                leftSection={<DragHandle />}
+                leftSection={c.readonly ? undefined : <DragHandle />}
                 draggable={!c.readonly}
                 data-frame-order-id={item.id}
+                onClick={() => c.select?.(item.id)}
                 onPointerDown={(event) => event.stopPropagation()}
                 onDragStart={(event: DragEvent<HTMLElement>) => {
                   if (c.readonly) {

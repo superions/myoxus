@@ -38,10 +38,11 @@ export function frameBoxSelection(
   { box }: BoxSelectionContext,
 ) {
   const bound = new Bound(box.x, box.y, box.w, box.h);
-  return (
-    view.model.childElements.length === 0 ||
-    bound.contains(view.model.elementBound)
-  );
+  const frameManager = view.std.getOptional(EdgelessFrameManagerIdentifier);
+  const hasChildren = frameManager
+    ? frameManager.resolveFrameContents(view.model).length > 0
+    : view.model.childElements.length > 0;
+  return !hasChildren || bound.contains(view.model.elementBound);
 }
 
 export function frameBodyStyle(view: FrameBlockComponent, showBorder: boolean) {
@@ -88,18 +89,26 @@ export const FrameBlockInteraction =
               return;
             }
 
-            const oldChildren = frameManager.getChildElementsInFrame(model);
+            const oldChildren = frameManager.resolveFrameContents(model);
 
-            const newChildren = getTopElements(
-              frameManager.getElementsInFrameBound(model),
+            const desiredChildren = getTopElements(
+              frameManager.getContainedElementsInFrame(model),
             ).concat(
               oldChildren.filter((oldChild) => {
                 return model.intersectsBound(oldChild.elementBound);
               }),
             );
+            const desiredSet = new Set(desiredChildren);
 
-            frameManager.removeAllChildrenFromFrame(model);
-            frameManager.addElementsToFrame(model, newChildren);
+            for (const oldChild of oldChildren) {
+              if (
+                !desiredSet.has(oldChild) &&
+                frameManager.getParentFrame(oldChild) === model
+              ) {
+                frameManager.removeFromParentFrame(oldChild);
+              }
+            }
+            frameManager.addElementsToFrame(model, [...desiredSet]);
 
             overlay?.highlight(model, true, false);
           },

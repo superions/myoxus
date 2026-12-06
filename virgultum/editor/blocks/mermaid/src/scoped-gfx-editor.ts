@@ -47,6 +47,7 @@ import {
   readMermaidGfxEdgeId,
   readMermaidGfxMeta,
   readMermaidGfxNodeId,
+  readMermaidGfxOwnerId,
   readMermaidGfxRole,
   readMermaidGfxSubgraphId,
   writeMermaidGfxMeta,
@@ -628,6 +629,8 @@ export function createMermaidScopedGfxEditorExtension({
         if (allowed.has(id)) return false;
         const model = surface.getElementById(id) as
           | {
+              source?: { id?: string };
+              target?: { id?: string };
               type?: string;
               xywh?: string;
             }
@@ -638,13 +641,28 @@ export function createMermaidScopedGfxEditorExtension({
         }
         if (
           readMermaidGfxRole(model) ||
+          readMermaidGfxOwnerId(model) ||
           readMermaidGfxNodeId(model) ||
           readMermaidGfxSubgraphId(model) ||
           readMermaidGfxEdgeId(model)
         ) {
           return false;
         }
-        if (!model.xywh) return model.type === "connector";
+        if (model.type === "connector") {
+          // A scoped Mermaid editor may only adopt connectors wired between
+          // endpoints already owned by this diagram. Adopting a connector whose
+          // endpoints sit outside `allowed` would hijack foreign or regular
+          // canvas shapes.
+          const sourceId = model.source?.id;
+          const targetId = model.target?.id;
+          return Boolean(
+            sourceId &&
+            targetId &&
+            allowed.has(sourceId) &&
+            allowed.has(targetId),
+          );
+        }
+        if (!model.xywh) return false;
         return Bound.deserialize(model.xywh).isIntersectWithBound(
           currentBound(),
         );
@@ -802,6 +820,7 @@ export function createMermaidScopedGfxEditorExtension({
                 return `SG${index}`;
               })();
           writeMermaidGfxMeta(shape, "mermaidSubgraphId", nextSubgraphId);
+          writeMermaidGfxMeta(shape, "mermaidOwnerId", ownerId);
           return;
         }
         const sourceBound = shape.xywh
@@ -831,17 +850,20 @@ export function createMermaidScopedGfxEditorExtension({
         node.id = uniqueIdentity(node.id, usedSemanticIds());
         const text = shape.text?.toString();
         if (text) node.label = text;
-        const updates = finalizeTypeOwnedMermaidAdoptedNodeElementProps(
-          currentModel,
-          shape,
-          toMermaidShapeElementProps(
-            node,
-            bound,
-            currentModel.direction,
-            currentModel.diagramTitle,
-            typeOwnedMermaidNodeElementProjection(currentModel, node),
+        const updates: Record<string, unknown> = {
+          ...finalizeTypeOwnedMermaidAdoptedNodeElementProps(
+            currentModel,
+            shape,
+            toMermaidShapeElementProps(
+              node,
+              bound,
+              currentModel.direction,
+              currentModel.diagramTitle,
+              typeOwnedMermaidNodeElementProjection(currentModel, node),
+            ),
           ),
-        );
+          mermaidOwnerId: ownerId,
+        };
         if (!shape.text) {
           updates.text = new Y.Text();
           (updates.text as Y.Text).insert(0, node.label);
@@ -887,14 +909,18 @@ export function createMermaidScopedGfxEditorExtension({
         }
         const sourceElementId = connector.source?.id;
         const targetElementId = connector.target?.id;
-        const sourceElement = sourceElementId
-          ? (surface.getElementById(sourceElementId) as
-              { yMap?: { get?: (key: string) => unknown } } | null | undefined)
-          : null;
-        const targetElement = targetElementId
-          ? (surface.getElementById(targetElementId) as
-              { yMap?: { get?: (key: string) => unknown } } | null | undefined)
-          : null;
+        if (
+          !sourceElementId ||
+          !targetElementId ||
+          !allowed.has(sourceElementId) ||
+          !allowed.has(targetElementId)
+        ) {
+          return;
+        }
+        const sourceElement = surface.getElementById(sourceElementId) as
+          { yMap?: { get?: (key: string) => unknown } } | null | undefined;
+        const targetElement = surface.getElementById(targetElementId) as
+          { yMap?: { get?: (key: string) => unknown } } | null | undefined;
         normalizeAdoptedShape(sourceElement);
         normalizeAdoptedShape(targetElement);
         const sourceNodeId =
@@ -915,6 +941,7 @@ export function createMermaidScopedGfxEditorExtension({
           ? undefined
           : existingMermaidId || edge.mermaidId;
         writeMermaidGfxMeta(connector, "mermaidRole", MERMAID_GFX_EDGE_ROLE);
+        writeMermaidGfxMeta(connector, "mermaidOwnerId", ownerId);
         writeMermaidGfxMeta(connector, "mermaidEdgeId", edge.id);
         writeMermaidGfxMeta(
           connector,
@@ -946,7 +973,7 @@ export function createMermaidScopedGfxEditorExtension({
       };
 
       const adopt = (id: string) => {
-        if (!shouldAdopt(id)) return false;
+        if (this.std.store.readonly || !shouldAdopt(id)) return false;
         const model = surface.getElementById(id);
         if (!model) return false;
         const role = readMermaidGfxRole(model);
@@ -977,7 +1004,12 @@ export function createMermaidScopedGfxEditorExtension({
         if (projectingLocalAppearance) return;
         if (allowed.has(id)) {
           const model = surface.getElementById(id);
-          if (model && !owner?.childIds?.includes(id)) {
+          if (
+            local &&
+            !this.std.store.readonly &&
+            model &&
+            !owner?.childIds?.includes(id)
+          ) {
             owner?.addChildren?.([model]);
           }
           visibleElementIds.add(id);
@@ -985,9 +1017,10 @@ export function createMermaidScopedGfxEditorExtension({
           if (local) callbacks?.onSurfaceMutation?.();
           return;
         }
+        if (!local || this.std.store.readonly) return;
         const adopted = adopt(id);
         if (!allowed.has(id) && !adopted) return;
-        if (local) callbacks?.onSurfaceMutation?.();
+        callbacks?.onSurfaceMutation?.();
       };
       if (editable) {
         this._disposables.add(

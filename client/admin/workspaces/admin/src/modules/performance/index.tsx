@@ -28,7 +28,6 @@ import { useI18n } from "@myoxus/i18n";
 import {
   Button,
   notify,
-  Sparkline,
   SettingsListItemMeta,
   SettingsStatusText,
   SettingsRow,
@@ -46,6 +45,7 @@ import {
   Tabs,
   TabsContent,
 } from "@myoxus/ui-facade";
+import { Sparkline } from "@myoxus/ui-facade/charts";
 import { type ReactNode, useCallback, useState } from "react";
 
 import { PageConfigErrorBoundary } from "../../components/page-config-error-boundary";

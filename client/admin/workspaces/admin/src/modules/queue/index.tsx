@@ -29,7 +29,6 @@ import {
   AccordionItem,
   AccordionPanel,
   Badge,
-  Sparkline,
   Tooltip,
   Text,
   Button,
@@ -59,6 +58,7 @@ import {
   Tabs,
   TabsContent,
 } from "@myoxus/ui-facade";
+import { Sparkline } from "@myoxus/ui-facade/charts";
 import { useCallback, useEffect, useState } from "react";
 
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import type { MermaidMindmapModel } from "../model.js";
 import type { MindmapRecord } from "../source-document.js";
 import {
@@ -52,7 +53,7 @@ export function editMindmapComment(
   const after = change.position !== "before";
   const at = after ? anchor.range.end + anchor.eol.length : anchor.range.start;
   const prefix = after && !anchor.eol ? model.sourceDocument.newline : "";
-  const key = `mindmap-source-${crypto.randomUUID()}`;
+  const key = `mindmap-source-${createUuidV4()}`;
   return writeMindmapPatches(
     model,
     [

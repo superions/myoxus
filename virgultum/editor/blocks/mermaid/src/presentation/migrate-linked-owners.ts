@@ -13,7 +13,9 @@ import type { BlockModel, Store } from "@virgultum/core/store";
 import {
   materializeMermaidElements,
   readMermaidVisualModelFromProjectionGroup,
+  resolveMermaidProjectionOwnerBoundForVisualModel,
 } from "../commands/materialization.js";
+import { resolveMermaidEffectiveBlockTitle } from "../mermaid-title-projection.js";
 import { detectMermaidDiagramType } from "../engine/diagram-types.js";
 import { isMermaidProductDiagramType } from "../engine/product-types.js";
 import { getMermaidVisualNodeDetailElementEntries } from "../families/runtime/gfx-element-projection.js";
@@ -68,6 +70,7 @@ type OwnerMigrationPlan = {
   readonly ownerLocked: boolean;
   readonly ownerXYWH: SerializedXYWH | null;
   readonly technicalNote: NoteBlockModel | null;
+  readonly visualModel: MermaidVisualModel | null;
 };
 
 export type MermaidLegacyOwnerMigrationDecision =
@@ -186,6 +189,7 @@ function projectElements(
       },
       projectionOwner: {
         addChildren() {},
+        id: owner.id,
         surface: null,
       } as unknown as MermaidBlockModel,
       ownerBound: ownerBound,
@@ -508,6 +512,7 @@ export function planLinkedMermaidOwnerMigration(
           : Boolean(owner.lockedBySelf),
       ownerXYWH: frame ? ownerBound.serialize() : null,
       technicalNote,
+      visualModel: visualModel ?? null,
     };
     decisions.push({ kind: "migrate", plan });
     if (frame) {
@@ -584,6 +589,34 @@ export function planLinkedMermaidOwnerMigration(
         plan.childIds.map((id) => [id, true]),
       );
       plan.owner.yBlock.delete("prop:reference");
+      if (plan.visualModel && plan.childIds.length > 0) {
+        // Legacy frames can have bounds offset from or larger than their adopted
+        // children. Tighten owner.xywh inside the same atomic migration write so
+        // headless and mounted owners converge to the canonical projection bound
+        // without requiring a forced post-mount Source rewrite.
+        const adoptedVisual = readMermaidVisualModelFromProjectionGroup(
+          store,
+          plan.owner,
+          plan.visualModel,
+          plan.visualModel.diagramType,
+        );
+        if (adoptedVisual) {
+          if (store.getParent(plan.owner)?.flavour === "myoxus:surface") {
+            adoptedVisual.diagramTitle = resolveMermaidEffectiveBlockTitle(
+              plan.owner.props,
+            );
+          }
+          const canonicalBound =
+            resolveMermaidProjectionOwnerBoundForVisualModel(
+              plan.owner,
+              adoptedVisual,
+              adoptedVisual,
+            ).serialize();
+          if (plan.owner.xywh !== canonicalBound) {
+            plan.owner.xywh = canonicalBound;
+          }
+        }
+      }
       if (plan.moveToSurface && plan.technicalNote) {
         store.deleteBlock(plan.technicalNote, { deleteChildren: false });
       }

@@ -28,7 +28,9 @@ export {
   getMermaidVisualFrameGeometry,
   getMermaidVisualModelForEditing,
   getMermaidVisualModelFromProjectionOwner,
+  inspectMermaidVisualModelFromProjectionGroup,
   materializeMermaidVisualModelWithStd,
+  mermaidVisualModelsHaveSameSourceSemantics,
   readMermaidVisualModelFromProjectionGroup,
   reconcileMermaidProjectionOwnerWithVisualModel,
   resolveMermaidProjectionGroup,
@@ -36,6 +38,7 @@ export {
   updateMermaidElementsInPlaceIfCompatible,
   visualNodeWithDiagramDetails,
   type MermaidCompoundCommandOptions,
+  type MermaidProjectionOwnerReadResult,
 } from "./commands/materialization.js";
 export { resolveMermaidBlockInsertIdentity } from "./mermaid-insert-identity.js";
 export {

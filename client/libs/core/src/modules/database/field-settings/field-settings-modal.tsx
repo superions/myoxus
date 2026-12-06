@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import { useWorkspaceTagColorOptions } from "@myoxus/core/components/tags/color-options";
 import { useMutation } from "@myoxus/core/components/hooks/use-mutation";
 import {
@@ -538,7 +539,7 @@ export function FieldSettingsModal({
                 variant="secondary"
                 disabled={statusPending}
                 onClick={() => {
-                  const id = crypto.randomUUID();
+                  const id = createOperationUuid();
                   setStatusOptions((options) => [
                     ...options,
                     {

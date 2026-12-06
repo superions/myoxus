@@ -15,8 +15,8 @@ import {
   Scrollable,
   Select,
   Stack,
-  type DataSankeyConnectionDraft,
 } from "@myoxus/ui-facade";
+import { type DataSankeyConnectionDraft } from "@myoxus/ui-facade/charts";
 import {
   mermaidMessages as messages,
   mermaidSankeyRendererToken,

@@ -11,13 +11,13 @@ import {
   Button,
   Group,
   IconButton,
-  localizedChartNumber,
   MyoxusText,
   Popover,
   PopoverContent,
   PopoverTarget,
   Stack,
 } from "@myoxus/ui-facade";
+import { localizedChartNumber } from "@myoxus/ui-facade/charts";
 import {
   DEFAULT_MERMAID_XY_CONFIG,
   mermaidXyRendererToken,

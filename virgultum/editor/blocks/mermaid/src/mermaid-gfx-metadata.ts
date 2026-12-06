@@ -1,4 +1,5 @@
 import {
+  MERMAID_GFX_DETAIL_ROLE,
   MERMAID_GFX_EDGE_ROLE,
   MERMAID_GFX_NODE_ROLE,
   MERMAID_GFX_SUBGRAPH_ROLE,
@@ -6,6 +7,7 @@ import {
 } from "./families/runtime/gfx-element-roles.js";
 
 export type MermaidGfxRole =
+  | typeof MERMAID_GFX_DETAIL_ROLE
   | typeof MERMAID_GFX_EDGE_ROLE
   | typeof MERMAID_GFX_NODE_ROLE
   | typeof MERMAID_GFX_SUBGRAPH_ROLE
@@ -63,6 +65,20 @@ export function writeMermaidGfxMeta(
 
 export function readMermaidGfxRole(model: unknown) {
   return readMermaidGfxMeta(model, "mermaidRole") as MermaidGfxRole;
+}
+
+export function readMermaidGfxOwnerId(model: unknown) {
+  return readMermaidGfxMeta(model, "mermaidOwnerId");
+}
+
+export function isManagedMermaidGfxRole(role: string) {
+  return (
+    role === MERMAID_GFX_NODE_ROLE ||
+    role === MERMAID_GFX_EDGE_ROLE ||
+    role === MERMAID_GFX_SUBGRAPH_ROLE ||
+    role === MERMAID_GFX_DETAIL_ROLE ||
+    role === MERMAID_GFX_TITLE_ROLE
+  );
 }
 
 export function readMermaidGfxElementType(model: unknown) {

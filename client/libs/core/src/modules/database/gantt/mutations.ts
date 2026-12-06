@@ -11,7 +11,10 @@ import {
   type DatabaseCellValueInput,
   type BulkDatabaseCellPatchInput,
 } from "@myoxus/graphql";
-import type { GanttMoveIntent, GanttCreateDraft } from "@myoxus/ui-facade";
+import type {
+  GanttMoveIntent,
+  GanttCreateDraft,
+} from "@myoxus/ui-facade/data-views";
 
 import {
   createCellValueInput,

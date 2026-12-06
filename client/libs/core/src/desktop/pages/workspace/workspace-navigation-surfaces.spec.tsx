@@ -152,7 +152,7 @@ vi.mock("@myoxus/infra", async (importOriginal) => {
   };
 });
 
-import { DiagramsPage } from "./diagrams";
+import { DiagramsPage, diagramEdgelessOpenTarget } from "./diagrams";
 import { EmptyTrashState, TrashHeader } from "./workspace-trash";
 
 const repoRoot = process.cwd();
@@ -310,10 +310,52 @@ describe("workspace navigation surfaces", () => {
       }),
     );
     await waitFor(() =>
-      expect(mocks.open).toHaveBeenCalledWith("/created-diagram?editBpmn=1", {
-        at: "active",
-        replaceHistory: true,
+      expect(mocks.open).toHaveBeenCalledWith(
+        "/created-diagram?mode=edgeless&editBpmn=1",
+        {
+          at: "active",
+          replaceHistory: true,
+        },
+      ),
+    );
+  });
+
+  test("diagram overview opens newly created Mermaid diagrams uniformly in edgeless mode", async () => {
+    mocks.diagrams = [];
+    mocks.open.mockImplementation((to: string) =>
+      location$.next({
+        search: to.includes("?") ? to.slice(to.indexOf("?")) : "",
       }),
+    );
+    mocks.createDiagram.mockImplementationOnce(async () => {
+      const state = {
+        docId: "created-mermaid-diagram",
+        busy: true,
+        failed: false,
+        stage: "classification" as const,
+      };
+      creation$.next(state);
+      await Promise.resolve();
+      creation$.next({ ...state, busy: false });
+      return { status: "ready", docId: state.docId };
+    });
+
+    renderWithFacadeProvider(<DiagramsPage />);
+    fireEvent.click(screen.getByTestId("diagram-type-flowchart"));
+    fireEvent.click(screen.getByTestId("create-selected-diagram-button"));
+
+    await waitFor(() =>
+      expect(mocks.open).toHaveBeenCalledWith(
+        "/created-mermaid-diagram?mode=edgeless",
+        {
+          at: "active",
+          replaceHistory: true,
+        },
+      ),
+    );
+    expect(diagramEdgelessOpenTarget("abc")).toBe("/abc?mode=edgeless");
+    expect(diagramEdgelessOpenTarget("abc", { editBpmn: true })).toBe(
+      "/abc?mode=edgeless&editBpmn=1",
     );
   });
 
@@ -334,7 +376,29 @@ describe("workspace navigation surfaces", () => {
     act(() => lifecycleState$.next("creating"));
     await waitFor(() => expect(row.disabled).toBe(false));
     fireEvent.click(row);
-    expect(mocks.openDoc).toHaveBeenCalledWith("recent-qa", { at: "active" });
+    expect(mocks.openDoc).toHaveBeenCalledWith(
+      { docId: "recent-qa", mode: "edgeless" },
+      { at: "active" },
+    );
+    mocks.openDoc.mockClear();
+    fireEvent.click(row, { ctrlKey: true });
+    expect(mocks.openDoc).toHaveBeenCalledWith(
+      { docId: "recent-qa", mode: "edgeless" },
+      { at: "new-tab" },
+    );
+    mocks.openDoc.mockClear();
+    fireEvent(
+      row,
+      new MouseEvent("auxclick", {
+        bubbles: true,
+        cancelable: true,
+        button: 1,
+      }),
+    );
+    expect(mocks.openDoc).toHaveBeenCalledWith(
+      { docId: "recent-qa", mode: "edgeless" },
+      { at: "new-tab" },
+    );
     mocks.openDoc.mockClear();
     act(() => {
       lifecycleState$.next("available");

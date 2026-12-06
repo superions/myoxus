@@ -7,16 +7,18 @@ import { useI18n } from "@myoxus/i18n";
 import {
   Alert,
   Button,
-  type DateCell,
-  DatePicker,
-  DatePickerDayContent,
   Loading,
-  MiniCalendar,
   SidebarCalendarPanel,
   SidebarControlStrip,
   Stack,
   ViewSwitcher,
 } from "@myoxus/ui-facade";
+import {
+  type DateCell,
+  DatePicker,
+  DatePickerDayContent,
+  MiniCalendar,
+} from "@myoxus/ui-facade/dates";
 import { useCallback } from "react";
 
 import type { CalendarView } from "./event-sections";

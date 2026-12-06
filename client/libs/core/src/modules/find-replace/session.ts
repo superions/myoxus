@@ -445,7 +445,6 @@ export class FindReplaceService extends Service {
       this.options$.value,
       {
         trashed: this.isTrashed,
-        capped: this.capped$.value,
       },
     );
 
@@ -481,7 +480,7 @@ export class FindReplaceService extends Service {
     }
 
     // Stale match (e.g. concurrent edit during debounce window): refresh immediately.
-    if (summary.skippedReadonlyCount === 0 && !this.capped$.value) {
+    if (summary.skippedReadonlyCount === 0) {
       this.clearDebounceTimer();
       this.recompute({ preserveAnchor: true });
     }

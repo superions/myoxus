@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { copyTextToClipboard } from "@myoxus/core/utils/clipboard";
 import { useI18n } from "@myoxus/i18n";
 import { LockIcon } from "@myoxus/icons/react";
 import { useLiveData, useServiceOptional } from "@myoxus/infra";
@@ -628,12 +629,10 @@ export default function PageTable({
         selectionController: {
           doCopyOrCut: (s, cut) => {
             const cap = manager.captureArea(s);
-            void navigator.clipboard
-              .writeText(cap.values.map((r) => r.join("\t")).join("\n"))
-              .then(() => {
-                if (cut && live()) cap.clearIfCurrent();
-              })
-              .catch(console.error);
+            const text = cap.values.map((r) => r.join("\t")).join("\n");
+            void copyTextToClipboard(text).then((copied) => {
+              if (copied && cut && live()) cap.clearIfCurrent();
+            });
           },
           doPaste: (value, s) =>
             manager.pasteArea(
@@ -863,9 +862,9 @@ export default function PageTable({
         disabled: false,
         run: () => {
           const cap = manager.captureArea(selected);
-          void navigator.clipboard
-            ?.writeText(cap.values.map((r) => r.join("\t")).join("\n"))
-            .catch(() => undefined);
+          void copyTextToClipboard(
+            cap.values.map((r) => r.join("\t")).join("\n"),
+          );
         },
       },
       {

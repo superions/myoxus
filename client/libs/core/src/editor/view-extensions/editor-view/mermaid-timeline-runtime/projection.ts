@@ -3,7 +3,7 @@
 import type {
   OrdinalTimelineViewProps,
   TimelineObject,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/data-views";
 import type { TimelineDraft } from "./interaction";
 import {
   mermaidMessages as messages,

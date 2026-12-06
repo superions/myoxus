@@ -165,6 +165,23 @@ export const replaceIdMiddleware =
 
     // Before Import
 
+    const beforeImportSliceSubscription = slots.beforeImport
+      .pipe(filter((payload) => payload.type === "slice"))
+      .subscribe((payload) => {
+        // Pasted/cloned slices land inside an existing document whose Surface
+        // already owns the original diagram's GFX children. Never alias those
+        // Surface element IDs or legacy frame links on newly pasted Mermaid
+        // blocks; mount reconciliation materializes independent children.
+        const scrubMermaidProjectionRefs = (node: BlockSnapshot) => {
+          if (node.flavour === "myoxus:mermaid" && !retainedIds?.has(node.id)) {
+            node.props.childElementIds = {};
+            delete node.props.reference;
+          }
+          node.children.forEach(scrubMermaidProjectionRefs);
+        };
+        payload.snapshot.content.forEach(scrubMermaidProjectionRefs);
+      });
+
     const beforeImportPageSubscription = slots.beforeImport
       .pipe(filter((payload) => payload.type === "page"))
       .subscribe((payload) => {
@@ -322,6 +339,7 @@ export const replaceIdMiddleware =
       replaceLinkedPageIdSubscription.unsubscribe();
       replaceSurfaceRefIdSubscription.unsubscribe();
       replaceLinkedDocIdSubscription.unsubscribe();
+      beforeImportSliceSubscription.unsubscribe();
       beforeImportPageSubscription.unsubscribe();
       beforeImportBlockSubscription.unsubscribe();
     };

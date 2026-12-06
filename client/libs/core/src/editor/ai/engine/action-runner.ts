@@ -14,6 +14,7 @@ import {
   getCommonBoundWithRotation,
 } from "@virgultum/editor/global/gfx";
 import { TextElementModel } from "@virgultum/editor/model";
+import { NotificationProvider } from "@virgultum/editor/shared/services";
 import type { EditorHost } from "@virgultum/editor/std";
 import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
 import { Text } from "@virgultum/editor/store";
@@ -29,16 +30,16 @@ import {
   sourceMindmapSelection,
 } from "../actions/mindmap-source";
 import { chatI18n } from "../components/chat-i18n";
-import {
-  type AIItemGroupConfig,
-  StreamObjectSchema,
-} from "../conversation/types";
+import type { AIItemGroupConfig } from "../conversation/types";
 import {
   markdownToMindmap,
   type MindmapTreeNode,
   MiniMindmapPreview,
 } from "../mini-mindmap";
-import { createSlideDeckBuilder } from "../slides/slide-builder";
+import {
+  createSlideDeckBuilder,
+  parseSlideDeckOutline,
+} from "../slides/slide-builder";
 import { preprocessHtml } from "../utils/html";
 import { AIPanelControllerIdentifier } from "../widgets/ai-panel/controller";
 import {
@@ -54,6 +55,9 @@ import {
   replace,
 } from "./editor-context";
 import { AIProvider, reportResponse } from "./runtime";
+import { extractStreamDeltaText } from "./transport";
+
+export { extractStreamDeltaText };
 import {
   type AIActionAnswer,
   type AIError,
@@ -72,29 +76,6 @@ export interface ExecuteActionParams {
   lang?: (typeof TRANSLATION_LANGUAGES)[number];
   tone?: (typeof WRITING_TONES)[number];
   customInput?: string;
-}
-
-/**
- * Extracts displayable markdown text from a streamed SSE chunk.
- *
- * `StreamEndpoint.StreamObject` emits JSON frames such as
- * `{"type":"text-delta","textDelta":"..."}`, reasoning frames, and tool frames.
- * Plain text streams emit raw strings. Returning `""` for non-text JSON frames
- * prevents raw JSON from leaking into inline AI panels or inserted blocks.
- */
-export function extractStreamDeltaText(chunk: string): string {
-  const trimmed = chunk.trim();
-  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-    try {
-      const parsed = StreamObjectSchema.safeParse(JSON.parse(trimmed));
-      if (parsed.success) {
-        return parsed.data.type === "text-delta" ? parsed.data.textDelta : "";
-      }
-    } catch {
-      // Not valid JSON; fall through as raw text.
-    }
-  }
-  return chunk;
 }
 
 function extractHtmlAnswer(answer: string): string {
@@ -242,7 +223,28 @@ function buildResponseGroups(
       handler: () => {
         const answer = getAnswer();
         hide();
-        void createSlideDeckBuilder(host).process(answer).catch(console.error);
+        void createSlideDeckBuilder(host)
+          .process(answer)
+          .then(() => {
+            reportResponse("result:insert");
+          })
+          .catch((error: unknown) => {
+            const message =
+              error instanceof Error && error.message
+                ? error.message
+                : t["com.myoxus.ai.chat-panel.error"]();
+            const notifications = host.std.getOptional(NotificationProvider);
+            if (notifications?.notify) {
+              notifications.notify({
+                title: t["com.myoxus.ai.action.create-slides"](),
+                message,
+                accent: "error",
+                onClose: () => {},
+              });
+            } else {
+              notifications?.toast(message);
+            }
+          });
       },
     });
   } else if (spec.outputMode === "mindmap") {
@@ -547,11 +549,34 @@ export function buildPanelConfigForAction(
           }
         }
 
+        if (
+          spec.actionKey === "createSlides" &&
+          promptInput.trim().length === 0 &&
+          attachments.length === 0
+        ) {
+          finish(
+            "error",
+            new Error(
+              chatI18n()["com.myoxus.ai.create-slides.empty-selection"](),
+            ) as AIError,
+          );
+          return;
+        }
+
+        // Forward image blobs to `createSlides` only for image-only selections
+        // so text+image frames succeed on text-only models without tripping the
+        // server's strict vision capability guard.
+        const effectiveAttachments =
+          spec.actionKey === "createSlides" &&
+          extracted.markdown.trim().length > 0
+            ? []
+            : attachments;
+
         const response = invokeRuntimeStream(host, spec, {
           input: promptInput,
           mindmapOutline,
           mindmapNodeText,
-          attachments,
+          attachments: effectiveAttachments,
           signal,
           params,
         });
@@ -575,6 +600,18 @@ export function buildPanelConfigForAction(
             latestAnswer = acc;
             update({ content: acc });
           }
+          if (
+            spec.outputMode === "slides" &&
+            parseSlideDeckOutline(latestAnswer).length === 0
+          ) {
+            finish(
+              "error",
+              new Error(
+                chatI18n()["com.myoxus.ai.create-slides.empty-result"](),
+              ) as AIError,
+            );
+            return;
+          }
           finish("success");
         } else {
           const rawText = await response;
@@ -582,6 +619,18 @@ export function buildPanelConfigForAction(
             ? extractStreamDeltaText(rawText)
             : rawText;
           latestAnswer = text;
+          if (
+            spec.outputMode === "slides" &&
+            parseSlideDeckOutline(latestAnswer).length === 0
+          ) {
+            finish(
+              "error",
+              new Error(
+                chatI18n()["com.myoxus.ai.create-slides.empty-result"](),
+              ) as AIError,
+            );
+            return;
+          }
           update({ content: text });
           finish("success");
         }

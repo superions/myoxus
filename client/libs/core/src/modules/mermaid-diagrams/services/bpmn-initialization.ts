@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import {
   createBpmnBlockInsertProps,
   insertPreparedBpmnBlockAt,
@@ -32,7 +33,7 @@ export function prepareBpmnInitialization(
   preserveUnsupported = false,
 ): BpmnInitialization {
   return {
-    blockId: crypto.randomUUID(),
+    blockId: createOperationUuid(),
     props: createBpmnBlockInsertProps({ source, preserveUnsupported }),
   };
 }

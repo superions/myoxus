@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import type { ErSourceDiagnostic } from "./diagnostics.js";
 import { takeErAttributeWord } from "./parser.js";
 import { hashMermaidSource } from "../../utils.js";
@@ -49,7 +50,7 @@ export type ErSourceDocument = {
   diagnostics: ErSourceDiagnostic[];
 };
 export function nextErSourceKey() {
-  return `er-source-${crypto.randomUUID()}`;
+  return `er-source-${createUuidV4()}`;
 }
 
 /** Physical records preserve delimiters; the one ER parser assigns semantic scope.

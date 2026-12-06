@@ -2,6 +2,7 @@ import { WorkspaceTagsInlineEditor } from "@myoxus/core/components/tags";
 import {
   IntegrationService,
   IntegrationTypeIcon,
+  isWebCryptoAvailable,
 } from "@myoxus/core/modules/integration";
 import type { ReadwiseConfig } from "@myoxus/core/modules/integration/type";
 import { useI18n } from "@myoxus/i18n";
@@ -13,6 +14,7 @@ import {
   Button,
   PlaceholderText,
   SettingsField,
+  SettingsStatusText,
   Stack,
   SurfaceList,
 } from "../../../primitives";
@@ -184,7 +186,13 @@ function UpdateStrategySetting() {
   );
 }
 
-function StartImportRow({ onImport }: { onImport: () => void }) {
+function StartImportRow({
+  disabled,
+  onImport,
+}: {
+  disabled?: boolean;
+  onImport: () => void;
+}) {
   const t = useI18n();
   const readwise = useService(IntegrationService).readwise;
 
@@ -202,7 +210,7 @@ function StartImportRow({ onImport }: { onImport: () => void }) {
       name={t["com.myoxus.integration.readwise.setting.start-import-name"]()}
       desc={t["com.myoxus.integration.readwise.setting.start-import-desc"]()}
     >
-      <Button onClick={handleClick}>
+      <Button disabled={disabled} onClick={handleClick}>
         {t["com.myoxus.integration.readwise.setting.start-import-button"]()}
       </Button>
     </IntegrationSettingItem>
@@ -210,9 +218,20 @@ function StartImportRow({ onImport }: { onImport: () => void }) {
 }
 
 export const ReadwiseSettingPanel = () => {
+  const t = useI18n();
   const readwise = useService(IntegrationService).readwise;
   const token = useLiveData(readwise.settings$)?.token;
   const [importOpen, setImportOpen] = useState(false);
+  const webCryptoAvailable = isWebCryptoAvailable();
+
+  const secureContextNotice = !webCryptoAvailable ? (
+    <SettingsStatusText
+      tone="error"
+      data-testid="readwise-secure-context-required"
+    >
+      {t["com.myoxus.integration.readwise.secure-context-required"]()}
+    </SettingsStatusText>
+  ) : null;
 
   if (!token) {
     return (
@@ -220,12 +239,14 @@ export const ReadwiseSettingPanel = () => {
         <ReadwiseHeader
           action={
             <ReadwiseConnectButton
+              disabled={!webCryptoAvailable}
               onSuccess={(nextToken) => readwise.connect(nextToken)}
               prefix={<PlusIcon />}
               data-testid="readwise-connect-button"
             />
           }
         />
+        {secureContextNotice}
       </Stack>
     );
   }
@@ -233,13 +254,17 @@ export const ReadwiseSettingPanel = () => {
   return (
     <Stack data-myoxus-ui-role="readwise-connected-panel">
       <ReadwiseHeader action={<ReadwiseDisconnectButton />} />
+      {secureContextNotice}
       <SurfaceList label="Readwise settings">
         <TagsSetting />
         <NewHighlightSetting />
         <UpdateStrategySetting />
-        <StartImportRow onImport={() => setImportOpen(true)} />
+        <StartImportRow
+          disabled={!webCryptoAvailable}
+          onImport={() => setImportOpen(true)}
+        />
       </SurfaceList>
-      {importOpen ? (
+      {importOpen && webCryptoAvailable ? (
         <ImportDialog onClose={() => setImportOpen(false)} />
       ) : null}
     </Stack>

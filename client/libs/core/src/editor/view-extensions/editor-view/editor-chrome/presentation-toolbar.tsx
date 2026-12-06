@@ -91,6 +91,14 @@ export function EditorPresentationToolbar({
   );
 
   const initialFrameIndex = () => {
+    const toolOption = gfx.tool.currentToolOption$.peek();
+    const opts = toolOption?.options as ToolOptions<PresentTool> | undefined;
+    if (opts?.startFrameId) {
+      const idx = frameManager.frames.findIndex(
+        (f) => f.id === opts.startFrameId,
+      );
+      if (idx !== -1) return idx;
+    }
     const selected = gfx.selection.selectedElements[0];
     if (selected && isFrameBlock(selected)) {
       const idx = frameManager.frames.findIndex((f) => f.id === selected.id);
@@ -107,7 +115,7 @@ export function EditorPresentationToolbar({
     return editProps.getStorage("presentFillScreen") === true ? "fill" : "fit";
   });
   const [blackBackground, setBlackBackground] = useState<boolean>(
-    () => editProps.getStorage("presentBlackBackground") ?? false,
+    () => editProps.getStorage("presentBlackBackground") ?? true,
   );
   const [hideToolbar, setHideToolbar] = useState<boolean>(() =>
     Boolean(editProps.getStorage("presentHideToolbar")),
@@ -223,6 +231,18 @@ export function EditorPresentationToolbar({
     }
   }, [std]);
 
+  const handleFillScreenChange = useCallback(
+    (checked: boolean) => {
+      const nextMode: NavigatorMode = checked ? "fill" : "fit";
+      navigatorModeRef.current = nextMode;
+      setNavigatorMode(nextMode);
+      editProps.setStorage("presentFillScreen", checked);
+      slots.navigatorSettingUpdated.next({ fillScreen: checked });
+      moveToFrame(currentFrameIndexRef.current, true);
+    },
+    [editProps, moveToFrame, slots],
+  );
+
   const handleBlackBackgroundChange = useCallback(
     (checked: boolean) => {
       setBlackBackground(checked);
@@ -236,8 +256,22 @@ export function EditorPresentationToolbar({
     (checked: boolean) => {
       setHideToolbar(checked);
       editProps.setStorage("presentHideToolbar", checked);
+      slots.navigatorSettingUpdated.next({ hideToolbar: checked });
     },
-    [editProps],
+    [editProps, slots],
+  );
+
+  const jumpToFrame = useCallback(
+    (frameId: string) => {
+      const idx = frameManager.frames.findIndex(
+        (frame) => frame.id === frameId,
+      );
+      if (idx === -1) return;
+      currentFrameIndexRef.current = idx;
+      setCurrentFrameIndex(idx);
+      moveToFrame(idx, true);
+    },
+    [frameManager, moveToFrame],
   );
 
   const moveFrame = useCallback(
@@ -293,10 +327,19 @@ export function EditorPresentationToolbar({
       }
 
       let nextIndex = currentFrameIndexRef.current;
-      const selected = gfx.selection.selectedElements[0];
-      if (selected && isFrameBlock(selected)) {
-        const idx = frameManager.frames.findIndex((f) => f.id === selected.id);
+      if (opts?.startFrameId) {
+        const idx = frameManager.frames.findIndex(
+          (f) => f.id === opts.startFrameId,
+        );
         if (idx !== -1) nextIndex = idx;
+      } else {
+        const selected = gfx.selection.selectedElements[0];
+        if (selected && isFrameBlock(selected)) {
+          const idx = frameManager.frames.findIndex(
+            (f) => f.id === selected.id,
+          );
+          if (idx !== -1) nextIndex = idx;
+        }
       }
       cachedIndexRef.current = nextIndex;
       currentFrameIndexRef.current = nextIndex;
@@ -341,14 +384,24 @@ export function EditorPresentationToolbar({
     );
 
     const settingSub = slots.navigatorSettingUpdated.subscribe(
-      ({ fillScreen, blackBackground: nextBg }) => {
+      ({ fillScreen, blackBackground: nextBg, hideToolbar: nextHide }) => {
         if (fillScreen !== undefined) {
           const nextMode: NavigatorMode = fillScreen ? "fill" : "fit";
+          const modeChanged = navigatorModeRef.current !== nextMode;
           navigatorModeRef.current = nextMode;
           setNavigatorMode(nextMode);
+          if (
+            modeChanged &&
+            gfx.tool.currentToolOption$.peek()?.toolType === PresentTool
+          ) {
+            moveToFrame(currentFrameIndexRef.current, true);
+          }
         }
         if (nextBg !== undefined) {
           setBlackBackground(nextBg);
+        }
+        if (nextHide !== undefined) {
+          setHideToolbar(nextHide);
         }
       },
     );
@@ -436,7 +489,7 @@ export function EditorPresentationToolbar({
   );
 
   const frameOrderPopover: EditorCanvasPopoverControls = {
-    opened: frameMenuShow && !readonly,
+    opened: frameMenuShow,
     onClose: () => setFrameMenuShow(false),
     position: "top",
     offset: 16,
@@ -446,9 +499,9 @@ export function EditorPresentationToolbar({
         id: "presentation-frame-order",
         icon: "LayerIcon",
         label: frameOrderLabel,
-        disabled: readonly,
+        disabled: frames.length === 0,
         run: () => {
-          if (readonly) return;
+          if (frames.length === 0) return;
           setFrameMenuShow(!frameMenuShow);
         },
       },
@@ -461,9 +514,11 @@ export function EditorPresentationToolbar({
           id: item.id,
           title: item.props.title.toString(),
         })),
+        activeId: currentFrame?.id,
         embedded: false,
         readonly,
         move: moveFrame,
+        select: jumpToFrame,
       },
     },
   };
@@ -497,6 +552,21 @@ export function EditorPresentationToolbar({
               ),
             ),
             disabled: false,
+          },
+          {
+            id: "presentation-fill-screen",
+            label: resolveText(
+              editorMessage(
+                "com.myoxus.sidebar.frame.fill-screen",
+                "Fill screen",
+              ),
+            ),
+            disabled: false,
+            control: {
+              type: "toggle",
+              checked: navigatorMode === "fill",
+              change: handleFillScreenChange,
+            },
           },
           {
             id: "presentation-dark-background",

@@ -3,12 +3,8 @@
 import { useLiveData, useService } from "@myoxus/infra";
 import { useI18n } from "@myoxus/i18n";
 import { DatabaseFieldKind, DatabaseFilesPreviewPolicy } from "@myoxus/graphql";
-import {
-  type KanbanCardModel,
-  MyoxusText,
-  Progress,
-  Stack,
-} from "@myoxus/ui-facade";
+import { type KanbanCardModel } from "@myoxus/ui-facade/data-views";
+import { MyoxusText, Progress, Stack } from "@myoxus/ui-facade";
 
 import { TagService } from "@myoxus/core/modules/tag/service/tag";
 import {

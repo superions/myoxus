@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import { MemberSelectorInline } from "@myoxus/core/components/member-selector";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { projectCreationInputAdapter } from "@myoxus/core/desktop/pages/workspace/databases/creation-assistant/project-creation-form";
@@ -1150,7 +1151,7 @@ function ContextDocumentsSession({
           locale: plan.locale,
           clientVersion: plan.clientVersion,
           planDigest: plan.planDigest,
-          requestId: crypto.randomUUID(),
+          requestId: createOperationUuid(),
         },
       };
     else if (
@@ -1319,7 +1320,7 @@ function ContextDocumentsSession({
       return;
     const correction = {
       runId: latest.run.id,
-      requestId: attempt.correction?.requestId ?? crypto.randomUUID(),
+      requestId: attempt.correction?.requestId ?? createOperationUuid(),
       waitId: latest.waitId,
       proposalDigest: latest.acceptedPlan.proposal.digest,
       outcome: choice,

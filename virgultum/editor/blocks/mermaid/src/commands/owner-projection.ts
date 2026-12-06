@@ -1,6 +1,10 @@
 import { getSurfaceBlock } from "@virgultum/canvas-runtime/surface";
+import { Bound } from "@virgultum/core/primitives/gfx";
 import type { MermaidBlockModel } from "@virgultum/core/models";
 import type { Command } from "@virgultum/core/runtime";
+import { getMermaidGfxFamilyHooks } from "../families/runtime/gfx-family-hooks-registry.js";
+import { getMermaidGfxTitleBandHeight } from "../families/runtime/gfx-element-projection.js";
+import { serializeMermaidVisualFamilyData } from "../families/runtime/gfx-family-data.js";
 import { resolveMermaidSourceLifecycle } from "../families/runtime/source-lifecycle.js";
 import {
   MermaidGfxThemeUnavailableError,
@@ -11,11 +15,11 @@ import { getMermaidVisualModel } from "./model-resolution.js";
 import { resolveMermaidEffectiveBlockTitle } from "../mermaid-title-projection.js";
 import { getMermaidBlockSource, hashMermaidSource } from "../utils.js";
 import {
+  inspectMermaidVisualModelFromProjectionGroup,
   materializeMermaidVisualModelWithStd,
   mermaidProjectionOwnerAppearanceMatchesTheme,
   mermaidProjectionOwnerMatchesVisualModel,
   preserveMermaidProjectionOwnerGeometry,
-  readMermaidVisualModelFromProjectionGroup,
   reconcileMermaidProjectionOwnerWithVisualModel,
   removeMermaidProjectionOwnerChildren,
   type MermaidMaterializationResult,
@@ -34,6 +38,10 @@ export const ensureMermaidProjectionOwnerCommand: Command<
     changed: boolean;
   }
 > = (ctx, next) => {
+  if (ctx.std.store.readonly) {
+    next({ changed: false });
+    return;
+  }
   const source = getMermaidBlockSource(ctx.model.props);
   if (!source.trim() || !getSurfaceBlock(ctx.std.store)) return;
   try {
@@ -134,15 +142,53 @@ export const ensureMermaidProjectionOwnerCommand: Command<
       next({ changed: Boolean(materialized) });
       return;
     }
-    const ownerAnchorModel = readMermaidVisualModelFromProjectionGroup(
+    const ownerRead = inspectMermaidVisualModelFromProjectionGroup(
       ctx.std.store,
       directOwner.model,
       visualModel,
     );
-    if (!ownerAnchorModel) {
+    if (ownerRead.kind === "incomplete") {
       next({ changed: false });
       return;
     }
+    if (ownerRead.kind === "conflict") {
+      // Every child is hydrated on the surface, yet duplicate semantic IDs or
+      // broken endpoints prevent readback. Reconcile cleanly from authoritative
+      // Source (using family-measured insert layout) and prune excess children
+      // instead of leaving the diagram permanently stuck.
+      const healedVisualModel =
+        getMermaidGfxFamilyHooks(visualModel)?.prepareInsertProjection?.(
+          source,
+          visualModel,
+          ctx.std.provider,
+        ) ?? visualModel;
+      healedVisualModel.diagramTitle = resolveMermaidEffectiveBlockTitle(
+        ctx.model.props,
+      );
+      const previousBound = Bound.deserialize(directOwner.model.xywh);
+      const anchorX = Number.isFinite(previousBound.x) ? previousBound.x : 0;
+      const anchorY = Number.isFinite(previousBound.y) ? previousBound.y : 0;
+      const titleBandHeight =
+        nativeOwner && Boolean(healedVisualModel.diagramTitle?.trim())
+          ? getMermaidGfxTitleBandHeight(healedVisualModel)
+          : 0;
+      run(() => {
+        if (ctx.capture !== false) ctx.std.store.captureSync();
+        reconcileMermaidProjectionOwnerWithVisualModel(
+          ctx,
+          directOwner.model,
+          healedVisualModel,
+          healedVisualModel,
+          { x: anchorX, y: anchorY + titleBandHeight },
+        );
+        ctx.model.props.lastValidSource = source;
+        updateMermaidBlockVisualProps(ctx.model, source, healedVisualModel);
+        if (ctx.capture !== false) ctx.std.store.captureSync();
+      });
+      next({ changed: true });
+      return;
+    }
+    const ownerAnchorModel = ownerRead.visualModel;
     const projectedVisualModel = preserveMermaidProjectionOwnerGeometry(
       ctx.std.store,
       directOwner.model,
@@ -161,6 +207,18 @@ export const ensureMermaidProjectionOwnerCommand: Command<
     const shouldReconcile = Boolean(
       ctx.preferSource || sourceChanged || themeChanged || !ownerMatchesSource,
     );
+    const nextFamilyData = serializeMermaidVisualFamilyData(
+      projectedVisualModel.familyData,
+    );
+    const needsPropUpdate =
+      ctx.model.props.lastValidSource !== source ||
+      ctx.model.props.diagramType !== projectedVisualModel.diagramType ||
+      ctx.model.props.sourceHash !== sourceHash ||
+      ctx.model.props.familyData !== nextFamilyData;
+    if (!shouldReconcile && !needsPropUpdate) {
+      next({ changed: false });
+      return;
+    }
     run(() => {
       if (shouldReconcile) {
         if (ctx.capture !== false) ctx.std.store.captureSync();
@@ -171,7 +229,9 @@ export const ensureMermaidProjectionOwnerCommand: Command<
           ownerAnchorModel,
         );
       }
-      ctx.model.props.lastValidSource = source;
+      if (ctx.model.props.lastValidSource !== source) {
+        ctx.model.props.lastValidSource = source;
+      }
       updateMermaidBlockVisualProps(ctx.model, source, projectedVisualModel);
       if (shouldReconcile && ctx.capture !== false) {
         ctx.std.store.captureSync();

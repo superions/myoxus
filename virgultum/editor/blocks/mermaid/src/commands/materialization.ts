@@ -9,7 +9,10 @@ import {
   readTypeOwnedMermaidSourceProjection,
   reconcileTypeOwnedMermaidVisualProjection,
 } from "../families/runtime/gfx-owner-hooks.js";
-import { EdgelessCRUDIdentifier } from "@virgultum/canvas-runtime/surface";
+import {
+  EdgelessCRUDIdentifier,
+  getSurfaceBlock,
+} from "@virgultum/canvas-runtime/surface";
 import { ConnectorPathGenerator } from "@virgultum/canvas/gfx";
 import { getMermaidGfxFamilyHooks } from "../families/runtime/gfx-family-hooks-registry.js";
 import { Bound } from "@virgultum/core/primitives/gfx";
@@ -76,7 +79,13 @@ import {
   parseMermaidSourceToGfxVisualModel,
   prepareMermaidGfxVisualTransfer,
 } from "../mermaid-gfx-graph-adapters.js";
-import { readMermaidGfxMeta } from "../mermaid-gfx-metadata.js";
+import {
+  isManagedMermaidGfxRole,
+  readMermaidGfxMeta,
+  readMermaidGfxOwnerId,
+  readMermaidGfxRole,
+} from "../mermaid-gfx-metadata.js";
+import { restoreExpectedMermaidOwnerChildrenFromActiveGfx } from "../mermaid-owner-source-sync.js";
 import { resolveMermaidBlockInsertIdentity } from "../mermaid-insert-identity.js";
 import { writeMermaidSourceModelState } from "../mermaid-source-write.js";
 import { resolveMermaidEffectiveBlockTitle } from "../mermaid-title-projection.js";
@@ -113,6 +122,85 @@ function shouldMaterializeNativeDiagramTitle(
       "myoxus:surface" &&
     Boolean(visualModel.diagramTitle?.trim())
   );
+}
+
+export function collectForeignMermaidChildIds(
+  store: Store,
+  excludedOwnerIds: string | ReadonlySet<string>,
+) {
+  const excluded =
+    typeof excludedOwnerIds === "string"
+      ? new Set([excludedOwnerIds])
+      : excludedOwnerIds;
+  const foreignChildIds = new Set<string>();
+  for (const flavour of ["myoxus:mermaid", "myoxus:frame"] as const) {
+    for (const block of store.getBlocksByFlavour?.(flavour) ?? []) {
+      const model = block.model as {
+        id?: string;
+        childIds?: readonly string[];
+      };
+      if (!model || (model.id && excluded.has(model.id))) continue;
+      for (const childId of model.childIds ?? []) {
+        foreignChildIds.add(childId);
+      }
+    }
+  }
+  const surface = getSurfaceBlock(store);
+  for (const element of surface?.elementModels ?? []) {
+    const raw = element as { type?: string; childIds?: readonly string[] };
+    if (raw.type !== "group") continue;
+    for (const childId of raw.childIds ?? []) {
+      foreignChildIds.add(childId);
+    }
+  }
+  return foreignChildIds;
+}
+
+function ownerTagProps(ownerId: string | undefined) {
+  return ownerId ? { mermaidOwnerId: ownerId } : {};
+}
+
+function pickReusableMermaidChild(
+  candidates: readonly GfxModel[],
+  usedIds: ReadonlySet<string>,
+  foreignChildIds: ReadonlySet<string>,
+  ownerId: string,
+  matches: (candidate: GfxModel) => boolean,
+) {
+  const eligible = candidates.filter((candidate) => {
+    if (usedIds.has(candidate.id) || foreignChildIds.has(candidate.id)) {
+      return false;
+    }
+    const candidateOwnerId = readMermaidGfxOwnerId(candidate);
+    if (candidateOwnerId && ownerId && candidateOwnerId !== ownerId) {
+      return false;
+    }
+    return matches(candidate);
+  });
+  if (eligible.length === 0) return undefined;
+  return (
+    eligible.find(
+      (candidate) => readMermaidGfxOwnerId(candidate) === ownerId,
+    ) ??
+    eligible.find((candidate) => !readMermaidGfxOwnerId(candidate)) ??
+    eligible[0]
+  );
+}
+
+function removeExcessMermaidChildren(
+  ctx: Parameters<Command>[0],
+  projectionOwner: MermaidGfxProjectionGroup,
+  excess: readonly GfxModel[],
+  foreignChildIds: ReadonlySet<string>,
+) {
+  if (excess.length === 0) return;
+  projectionOwner.removeChildren([...excess]);
+  const crud = ctx.std.get(EdgelessCRUDIdentifier);
+  for (const element of [...excess].reverse()) {
+    if (!foreignChildIds.has(element.id)) {
+      crud.removeElement(element.id);
+    }
+  }
 }
 
 export function getMermaidProjectionChildModel(
@@ -458,6 +546,7 @@ export function materializeMermaidElements({
   const addedConnectorModels: GfxModel[] = [];
   const addedModelProps: Array<[GfxModel, Record<string, unknown>]> = [];
   const zIndexes = createMermaidElementIndexMaps(visualModel, nextIndex);
+  const ownerTag = ownerTagProps(projectionOwner.id);
   if (shouldMaterializeNativeDiagramTitle(projectionOwner, visualModel)) {
     const props = {
       ...toMermaidDiagramTitleElementProps(
@@ -465,6 +554,7 @@ export function materializeMermaidElements({
         ownerBound,
         visualModel,
       ),
+      ...ownerTag,
       index: nextIndex(),
     };
     const id = addElement("shape", props);
@@ -485,6 +575,7 @@ export function materializeMermaidElements({
         elementOriginBound,
         typeOwnedMermaidSubgraphElementProjection(visualModel, subgraph),
       ),
+      ...ownerTag,
       index: zIndexes.subgraphs.get(subgraph.id),
     };
     const id = addElement("shape", props);
@@ -510,6 +601,7 @@ export function materializeMermaidElements({
         visualModel.diagramTitle,
         typeOwnedMermaidNodeElementProjection(visualModel, node),
       ),
+      ...ownerTag,
       index: zIndexes.shapes.get(node.id),
     };
     const id = addElement("shape", props);
@@ -549,6 +641,7 @@ export function materializeMermaidElements({
         rowIndex,
       }),
       ...(edge ? { mermaidNodeId: "", mermaidEdgeId: edge.id } : {}),
+      ...ownerTag,
       index: zIndexes.details.get(elementId),
     };
     const id = addElement("shape", props);
@@ -583,6 +676,7 @@ export function materializeMermaidElements({
         }),
         elementProjection,
       ),
+      ...ownerTag,
       index: zIndexes.connectors.get(edge.id),
     };
     const id = addElement("connector", props);
@@ -657,6 +751,10 @@ export function removeMermaidProjectionOwnerChildren(
   projectionOwner: MermaidGfxProjectionGroup,
 ) {
   const crud = ctx.std.get(EdgelessCRUDIdentifier);
+  const foreignChildIds = collectForeignMermaidChildIds(
+    ctx.std.store,
+    projectionOwner.id,
+  );
   const childIds = [...projectionOwner.childIds];
   const childModels = childIds
     .map((id) =>
@@ -665,7 +763,9 @@ export function removeMermaidProjectionOwnerChildren(
     .filter((model): model is GfxModel => Boolean(model));
   projectionOwner.removeChildren(childModels);
   for (const id of childIds.reverse()) {
-    crud.removeElement(id);
+    if (!foreignChildIds.has(id)) {
+      crud.removeElement(id);
+    }
   }
 }
 export function getMermaidProjectionOwnerChildrenByType(
@@ -770,6 +870,9 @@ export function addMermaidProjectionOwnerChild(
       group.removeChild(child);
     }
   }
+  if (projectionOwner.id) {
+    assignGfxProps(child, { mermaidOwnerId: projectionOwner.id });
+  }
   projectionOwner.addChildren([child]);
   if (projectionOwner.childIds.includes(child.id)) return;
   projectionOwner.store.transact(() => {
@@ -852,12 +955,24 @@ export function getMermaidGfxElementIdMap(
   }
   return idMap;
 }
-export function readMermaidVisualModelFromProjectionGroup(
+export type MermaidProjectionOwnerReadResult =
+  | { readonly kind: "ok"; readonly visualModel: MermaidVisualModel }
+  | { readonly kind: "incomplete" }
+  | { readonly kind: "conflict" };
+
+/**
+ * Distinguishes partial hydration (`incomplete`: persisted child IDs not yet
+ * present on the surface) from structural corruption (`conflict`: every child
+ * is hydrated, yet duplicate semantic identities or broken endpoints prevent
+ * readback). Callers must bail out on `incomplete`, whereas `ensure` can
+ * self-heal `conflict` from authoritative Mermaid Source.
+ */
+export function inspectMermaidVisualModelFromProjectionGroup(
   store: Store,
   projectionOwner: MermaidGfxProjectionGroup,
   previousModel: MermaidVisualModel | null,
   fallbackDiagramType?: string | null,
-) {
+): MermaidProjectionOwnerReadResult {
   const direction = previousModel?.direction ?? "TD";
   const fallbackProductDiagramType = fallbackDiagramType as
     MermaidVisualModel["diagramType"] | undefined;
@@ -867,13 +982,13 @@ export function readMermaidVisualModelFromProjectionGroup(
     isMermaidProductDiagramType(fallbackProductDiagramType)
       ? fallbackProductDiagramType
       : null);
-  if (!diagramType) return null;
+  if (!diagramType) return { kind: "incomplete" };
   const children = projectionOwner.childIds.map((id) =>
     getMermaidProjectionChildModel(store, projectionOwner, id),
   );
   // A partially hydrated owner is not a smaller diagram. Never feed partial
   // geometry into reconciliation or write it back as authoritative Source.
-  if (children.some((model) => !model)) return null;
+  if (children.some((model) => !model)) return { kind: "incomplete" };
   const elements = children.filter((model): model is GfxModel =>
     Boolean(model),
   );
@@ -895,36 +1010,37 @@ export function readMermaidVisualModelFromProjectionGroup(
         ? { ...previousModel, familyData: ownerFamilyData }
         : previousModel,
   });
-  if (!visual) return null;
+  if (!visual) return { kind: "conflict" };
   // A cold/invalid read has no previous semantic model. Retain the owner’s
   // Source bindings and presentation metadata independently of that cache.
-  return readTypeOwnedMermaidProjectionOwnerModel(
+  const visualModel = readTypeOwnedMermaidProjectionOwnerModel(
     ownerFamilyData ? { ...visual, familyData: ownerFamilyData } : visual,
   );
+  if (!visualModel) return { kind: "conflict" };
+  return { kind: "ok", visualModel };
+}
+export function readMermaidVisualModelFromProjectionGroup(
+  store: Store,
+  projectionOwner: MermaidGfxProjectionGroup,
+  previousModel: MermaidVisualModel | null,
+  fallbackDiagramType?: string | null,
+) {
+  const result = inspectMermaidVisualModelFromProjectionGroup(
+    store,
+    projectionOwner,
+    previousModel,
+    fallbackDiagramType,
+  );
+  return result.kind === "ok" ? result.visualModel : null;
 }
 export function restoreExpectedMermaidProjectionOwnerChildren(
   projectionOwner: MermaidGfxProjectionGroup,
   previousModel: MermaidVisualModel | null,
 ) {
   if (!previousModel) return;
-  const childIds = new Set(projectionOwner.childIds);
-  // Semantic IDs repeat across diagrams. Frames can mask the native owner in
-  // an element's cached group chain, so persisted membership decides ownership.
-  const foreignChildIds = new Set(
-    projectionOwner.store
-      .getBlocksByFlavour("myoxus:mermaid")
-      .filter(({ model }) => model.id !== projectionOwner.id)
-      .flatMap(({ model }) => (model as MermaidBlockModel).childIds),
-  );
-  const expectedNodeIds = new Set(previousModel.nodes.map((node) => node.id));
-  const expectedSubgraphIds = new Set(
-    (previousModel.subgraphs ?? []).map((subgraph) => subgraph.id),
-  );
-  const expectedEdgeIds = new Set(previousModel.edges.map((edge) => edge.id));
-  const expectedDetailIds = new Set(
-    getMermaidVisualNodeDetailElementEntries(previousModel).map(
-      ({ elementId }) => elementId,
-    ),
+  const foreignChildIds = collectForeignMermaidChildIds(
+    projectionOwner.store,
+    projectionOwner.id,
   );
   const surfaceElements =
     ((
@@ -935,40 +1051,16 @@ export function restoreExpectedMermaidProjectionOwnerChildren(
         | null
         | undefined
     )?.elementModels as GfxModel[] | undefined) ?? [];
-  const missing = surfaceElements.filter((model) => {
-    if (childIds.has(model.id) || foreignChildIds.has(model.id)) return false;
-    const role = getGfxMeta(model, "mermaidRole");
-    if (
-      role !== MERMAID_GFX_NODE_ROLE &&
-      role !== MERMAID_GFX_SUBGRAPH_ROLE &&
-      role !== MERMAID_GFX_EDGE_ROLE &&
-      role !== MERMAID_GFX_DETAIL_ROLE &&
-      role !== MERMAID_GFX_TITLE_ROLE
-    ) {
-      return false;
-    }
-    const nodeId = getGfxMeta(model, "mermaidNodeId");
-    if (nodeId && expectedNodeIds.has(nodeId)) return true;
-    const subgraphId = getGfxMeta(model, "mermaidSubgraphId");
-    if (subgraphId && expectedSubgraphIds.has(subgraphId)) return true;
-    const edgeId = getGfxMeta(model, "mermaidEdgeId");
-    if (edgeId && expectedEdgeIds.has(edgeId)) return true;
-    if (role === MERMAID_GFX_DETAIL_ROLE) {
-      const ownerId = getGfxMeta(model, "mermaidDetailOwnerNodeId");
-      const detailId = getGfxMeta(model, "mermaidDetailId");
-      return expectedDetailIds.has(`${ownerId}::detail::${detailId}`);
-    }
-    if (role === MERMAID_GFX_TITLE_ROLE) {
-      return shouldMaterializeNativeDiagramTitle(
-        projectionOwner,
-        previousModel,
-      );
-    }
-    return false;
+  restoreExpectedMermaidOwnerChildrenFromActiveGfx({
+    candidates: surfaceElements as Array<{ id: string }>,
+    foreignChildIds,
+    includeTitle: shouldMaterializeNativeDiagramTitle(
+      projectionOwner,
+      previousModel,
+    ),
+    projectionOwner,
+    visualModel: previousModel,
   });
-  if (missing.length > 0) {
-    projectionOwner.addChildren(missing);
-  }
 }
 export function getMermaidVisualModelFromProjectionOwner(
   std: Pick<Parameters<Command>[0]["std"], "store" | "workspace">,
@@ -1102,10 +1194,22 @@ export function updateMermaidElementsInPlaceIfCompatible({
     projectionOwner,
     "connector",
   );
+  const previousChildIds = [...projectionOwner.childIds];
+  const foreignChildIds = collectForeignMermaidChildIds(
+    ctx.std.store,
+    projectionOwner.id,
+  );
+  const ownerTag = ownerTagProps(projectionOwner.id);
   const nextIndex = createMermaidProjectionOwnerIndexGenerator(ctx);
   const zIndexes = createMermaidElementIndexMaps(visualModel, nextIndex);
   const nextTitleIds: string[] = [];
-  const titleShape = titleShapes[0];
+  const titleShape = pickReusableMermaidChild(
+    titleShapes,
+    new Set<string>(),
+    foreignChildIds,
+    projectionOwner.id,
+    () => true,
+  );
   if (shouldMaterializeNativeDiagramTitle(projectionOwner, visualModel)) {
     const props = {
       ...toMermaidDiagramTitleElementProps(
@@ -1113,6 +1217,7 @@ export function updateMermaidElementsInPlaceIfCompatible({
         ownerBound,
         visualModel,
       ),
+      ...ownerTag,
       index: nextIndex(),
     };
     if (titleShape) {
@@ -1155,21 +1260,22 @@ export function updateMermaidElementsInPlaceIfCompatible({
   const excessTitles = titleShapes.filter(
     (shape) => shape.id !== nextTitleIds[0],
   );
-  if (excessTitles.length > 0) {
-    projectionOwner.removeChildren(excessTitles);
-    const crud = ctx.std.get(EdgelessCRUDIdentifier);
-    for (const title of [...excessTitles].reverse()) {
-      crud.removeElement(title.id);
-    }
-  }
+  removeExcessMermaidChildren(
+    ctx,
+    projectionOwner,
+    excessTitles,
+    foreignChildIds,
+  );
   const idMap = new Map<string, string>();
   const nextSubgraphIds: string[] = [];
   const usedSubgraphElementIds = new Set<string>();
   for (const subgraph of visualModel.subgraphs ?? []) {
-    const shape = subgraphs.find(
-      (candidate) =>
-        !usedSubgraphElementIds.has(candidate.id) &&
-        getGfxMeta(candidate, "mermaidSubgraphId") === subgraph.id,
+    const shape = pickReusableMermaidChild(
+      subgraphs,
+      usedSubgraphElementIds,
+      foreignChildIds,
+      projectionOwner.id,
+      (candidate) => getGfxMeta(candidate, "mermaidSubgraphId") === subgraph.id,
     );
     const props = {
       ...toMermaidSubgraphElementProps(
@@ -1177,6 +1283,7 @@ export function updateMermaidElementsInPlaceIfCompatible({
         elementOriginBound,
         typeOwnedMermaidSubgraphElementProjection(visualModel, subgraph),
       ),
+      ...ownerTag,
       index: zIndexes.subgraphs.get(subgraph.id),
     };
     if (shape) {
@@ -1203,19 +1310,21 @@ export function updateMermaidElementsInPlaceIfCompatible({
   const excessSubgraphs = subgraphs.filter(
     (shape) => !usedSubgraphElementIds.has(shape.id),
   );
-  if (excessSubgraphs.length > 0) {
-    projectionOwner.removeChildren(excessSubgraphs);
-    const crud = ctx.std.get(EdgelessCRUDIdentifier);
-    for (const shape of [...excessSubgraphs].reverse())
-      crud.removeElement(shape.id);
-  }
+  removeExcessMermaidChildren(
+    ctx,
+    projectionOwner,
+    excessSubgraphs,
+    foreignChildIds,
+  );
   const nextShapeIds: string[] = [];
   const usedShapeElementIds = new Set<string>();
   for (const node of visualModel.nodes) {
-    const shape = shapes.find(
-      (candidate) =>
-        !usedShapeElementIds.has(candidate.id) &&
-        getGfxMeta(candidate, "mermaidNodeId") === node.id,
+    const shape = pickReusableMermaidChild(
+      shapes,
+      usedShapeElementIds,
+      foreignChildIds,
+      projectionOwner.id,
+      (candidate) => getGfxMeta(candidate, "mermaidNodeId") === node.id,
     );
     const props = {
       ...toMermaidShapeElementProps(
@@ -1225,6 +1334,7 @@ export function updateMermaidElementsInPlaceIfCompatible({
         visualModel.diagramTitle,
         typeOwnedMermaidNodeElementProjection(visualModel, node),
       ),
+      ...ownerTag,
       index: zIndexes.shapes.get(node.id),
     };
     if (shape) {
@@ -1250,12 +1360,12 @@ export function updateMermaidElementsInPlaceIfCompatible({
   const excessShapes = shapes.filter(
     (shape) => !usedShapeElementIds.has(shape.id),
   );
-  if (excessShapes.length > 0) {
-    projectionOwner.removeChildren(excessShapes);
-    const crud = ctx.std.get(EdgelessCRUDIdentifier);
-    for (const shape of [...excessShapes].reverse())
-      crud.removeElement(shape.id);
-  }
+  removeExcessMermaidChildren(
+    ctx,
+    projectionOwner,
+    excessShapes,
+    foreignChildIds,
+  );
   const detailEntries = getMermaidVisualNodeDetailElementEntries(visualModel);
   const nextDetailIds: string[] = [];
   const usedDetailElementIds = new Set<string>();
@@ -1275,9 +1385,12 @@ export function updateMermaidElementsInPlaceIfCompatible({
         `Mermaid ${visualModel.diagramType} does not own detail projection`,
       );
     }
-    const detailShape = detailShapes.find(
+    const detailShape = pickReusableMermaidChild(
+      detailShapes,
+      usedDetailElementIds,
+      foreignChildIds,
+      projectionOwner.id,
       (candidate) =>
-        !usedDetailElementIds.has(candidate.id) &&
         getGfxMeta(candidate, "mermaidDetailOwnerNodeId") === node.id &&
         getGfxMeta(candidate, "mermaidDetailId") === detail.id,
     );
@@ -1290,6 +1403,7 @@ export function updateMermaidElementsInPlaceIfCompatible({
         rowIndex,
       }),
       ...(edge ? { mermaidNodeId: "", mermaidEdgeId: edge.id } : {}),
+      ...ownerTag,
       index: zIndexes.details.get(elementId),
     };
     if (detailShape) {
@@ -1316,13 +1430,12 @@ export function updateMermaidElementsInPlaceIfCompatible({
   const excessDetails = detailShapes.filter(
     (shape) => !usedDetailElementIds.has(shape.id),
   );
-  if (excessDetails.length > 0) {
-    projectionOwner.removeChildren(excessDetails);
-    const crud = ctx.std.get(EdgelessCRUDIdentifier);
-    for (const detailShape of [...excessDetails].reverse()) {
-      crud.removeElement(detailShape.id);
-    }
-  }
+  removeExcessMermaidChildren(
+    ctx,
+    projectionOwner,
+    excessDetails,
+    foreignChildIds,
+  );
   const nextConnectorIds: string[] = [];
   const usedConnectorElementIds = new Set<string>();
   for (let index = 0; index < visualModel.edges.length; index++) {
@@ -1332,10 +1445,12 @@ export function updateMermaidElementsInPlaceIfCompatible({
       edge,
       index,
     );
-    const connector = connectors.find(
-      (candidate) =>
-        !usedConnectorElementIds.has(candidate.id) &&
-        getGfxMeta(candidate, "mermaidEdgeId") === edge.id,
+    const connector = pickReusableMermaidChild(
+      connectors,
+      usedConnectorElementIds,
+      foreignChildIds,
+      projectionOwner.id,
+      (candidate) => getGfxMeta(candidate, "mermaidEdgeId") === edge.id,
     );
     const props = {
       ...toMermaidConnectorElementProps(
@@ -1350,6 +1465,7 @@ export function updateMermaidElementsInPlaceIfCompatible({
         }),
         elementProjection,
       ),
+      ...ownerTag,
       index: zIndexes.connectors.get(edge.id),
     };
     if (connector) {
@@ -1397,21 +1513,37 @@ export function updateMermaidElementsInPlaceIfCompatible({
   const excessConnectors = connectors.filter(
     (connector) => !usedConnectorElementIds.has(connector.id),
   );
-  if (excessConnectors.length > 0) {
-    projectionOwner.removeChildren(excessConnectors);
-    const crud = ctx.std.get(EdgelessCRUDIdentifier);
-    for (const connector of [...excessConnectors].reverse()) {
-      crud.removeElement(connector.id);
-    }
-  }
+  removeExcessMermaidChildren(
+    ctx,
+    projectionOwner,
+    excessConnectors,
+    foreignChildIds,
+  );
+  const nextAllChildIds = [
+    ...nextSubgraphIds,
+    ...nextConnectorIds,
+    ...nextShapeIds,
+    ...nextDetailIds,
+    ...nextTitleIds,
+  ];
+  const nextChildIdSet = new Set(nextAllChildIds);
+  const remainingExcess = previousChildIds
+    .filter((id) => !nextChildIdSet.has(id))
+    .map((id) =>
+      getMermaidProjectionChildModel(ctx.std.store, projectionOwner, id),
+    )
+    .filter(
+      (model): model is GfxModel =>
+        Boolean(model) && isManagedMermaidGfxRole(readMermaidGfxRole(model)),
+    );
+  removeExcessMermaidChildren(
+    ctx,
+    projectionOwner,
+    remainingExcess,
+    foreignChildIds,
+  );
   const childElementIds = Object.fromEntries(
-    [
-      ...nextSubgraphIds,
-      ...nextConnectorIds,
-      ...nextShapeIds,
-      ...nextDetailIds,
-      ...nextTitleIds,
-    ].map((id) => [id, true]),
+    nextAllChildIds.map((id) => [id, true]),
   );
   if (
     mermaidSemanticCollectionKey(projectionOwner.props.childElementIds) !==
@@ -2085,6 +2217,7 @@ export function duplicateMermaidOwnerChildren({
       const sourceId = cloned.source?.id;
       const targetId = cloned.target?.id;
       const { id: _id, type: _type, ...props } = cloned;
+      props.mermaidOwnerId = targetOwner.id;
       props.index = indexBySourceId.get(snapshot.id);
       const xywh = offsetMermaidDuplicateXYWH(props.xywh, dx, dy);
       if (xywh) props.xywh = xywh;

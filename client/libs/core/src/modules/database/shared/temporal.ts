@@ -4,8 +4,8 @@ import { DatabaseTimelineZoom } from "@myoxus/graphql";
 import type {
   TemporalAxisModel,
   TemporalAxisLayoutInput,
-} from "@myoxus/ui-facade";
-import { getLocaleWeekStart } from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/data-views";
+import { getLocaleWeekStart } from "@myoxus/ui-facade/data-views";
 
 export function databaseTemporalAxis(
   date: string,

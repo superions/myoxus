@@ -13,6 +13,7 @@ import { useI18n } from "@myoxus/i18n";
 import { ViewLayersIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
+import { DatePicker } from "@myoxus/ui-facade/dates";
 import {
   type ReactNode,
   type RefObject,
@@ -288,7 +289,7 @@ export function DateSelectorDialog({
       }}
       contentOptions={{ side: "bottom", sideOffset: 8, align: "start" }}
       items={
-        <UI.DatePicker
+        <DatePicker
           weekDays={t["com.myoxus.common.calendar.week-days"]()}
           monthNames={t["com.myoxus.common.calendar.month-names"]()}
           todayLabel={t["com.myoxus.common.calendar.today"]()}

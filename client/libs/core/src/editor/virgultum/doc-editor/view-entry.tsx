@@ -50,6 +50,8 @@ function ReadonlyCanvas(props: EditorProps) {
     selector = useLiveData(editor.selector$);
   const findReplace = useServiceOptional(FindReplaceService);
   const findActive = Boolean(useLiveData(findReplace?.active$));
+  const findQuery = useLiveData(findReplace?.query$) ?? "";
+  const hasActiveFindQuery = findActive && findQuery.length > 0;
   const [interactive, setInteractive] = useState(false),
     origin = useRef<HTMLDivElement>(null),
     present = useRef(false);
@@ -72,7 +74,7 @@ function ReadonlyCanvas(props: EditorProps) {
     page.readonly &&
     (!targetId || !!surface.getElementById(targetId)) &&
     !selector?.commentId &&
-    !findActive;
+    !hasActiveFindQuery;
   useLayoutEffect(() => {
     if (native && origin.current)
       return editor.bindCanvasOrigin(origin.current, () => {

@@ -20,7 +20,6 @@ import {
   SearchInput,
   SelectionCardGrid,
   Input,
-  LocalizedDateInput,
   Loading,
   OnboardingStep,
   Stack,
@@ -31,6 +30,7 @@ import {
   TableCell,
   TableRow,
 } from "@myoxus/ui-facade";
+import { LocalizedDateInput } from "@myoxus/ui-facade/dates";
 import type { ReactNode, RefObject } from "react";
 import type { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import type { WorkspaceFolderOption } from "@myoxus/core/modules/workspace-pages";

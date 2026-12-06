@@ -1,0 +1,1326 @@
+{
+  "schema_version": 1,
+  "domain": "browser-web",
+  "suites": [
+    {
+      "id": "core.typecheck",
+      "tier": "contract",
+      "owner_domain": "browser-web",
+      "command": "bash build/scripts/ci/verify-core-typecheck.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Core/Web shared code needs focused compile coverage without full root typecheck.",
+      "estimated_cost_center": "TypeScript incremental build",
+      "cheaper_layer_candidate": "package-level tsc already cheaper than root tsc",
+      "removal_or_quarantine_candidate": "keep; split further by library in P-TCI-A-08",
+      "changed_path_selectors": [
+        "client/libs/core/**",
+        "client/web/**",
+        "client/libs/graphql/**",
+        "client/libs/ui-facade/**",
+        "client/libs/storage/**",
+        "client/libs/infra/src/**",
+        "client/libs/theme/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 900,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe but CPU-heavy",
+      "cleanup_isolation_rule": "writes TS build info only",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/clients/webfrontend/testing.md",
+      "replacement_notes": "Retained development matrix gate; no automatic branch-push or merge execution."
+    },
+    {
+      "id": "core.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src --exclude 'client/libs/core/src/mobile/**' --exclude 'client/libs/core/src/components/mobile/**' --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml when Core spec paths change"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "subsumes_suites": [
+        "core.database.vitest",
+        "core.desktop-pages.vitest",
+        "core.desktop-dialogs.vitest",
+        "core.editor.vitest",
+        "core.template-doc.vitest",
+        "core.i18n-quality.vitest",
+        "core.components.vitest",
+        "core.modules-docs.vitest",
+        "core.modules-workspace.vitest"
+      ],
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Core spec changes must execute Core-owned Vitest without running Admin, UI Facade, Branding or Electron unit suites.",
+      "estimated_cost_center": "Core Vitest happy-dom/node package run",
+      "cheaper_layer_candidate": "focused Core owner-domain suite or individual Core spec filter during implementation",
+      "removal_or_quarantine_candidate": "split further by Core feature area after runtime measurement",
+      "changed_path_selectors": [
+        "client/libs/core/**/*.spec.ts",
+        "client/libs/core/**/*.spec.tsx",
+        "client/libs/core/**/*.test.ts",
+        "client/libs/core/**/*.test.tsx"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 900,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest runs on threads with automatic isolate:false/true partitioning and the shared eight-worker cap while preserving the complete Core owner and per-test deadlines",
+      "cleanup_isolation_rule": "happy-dom/node test-local fixtures only",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Changed-path and explicit Core gate; not selected by --tier fast after P-TCI-C-01. When another changed Core spec requires this broad package gate, it subsumes the focused Core owner suites instead of executing those tests twice. Under Vitest 5 threads, fsModuleCache and automatic mock-isolation partitioning, eight workers pass the complete 409-file/2409-test Core scope faster than four without interaction timeouts."
+    },
+    {
+      "id": "core.i18n-quality.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src/__tests__/i18n-quality.spec.ts --maxWorkers=2",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when the Core locale-quality contract changes"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "The Core locale-resource quality contract can execute independently of unrelated Core feature specs.",
+      "estimated_cost_center": "Single Core locale-resource quality Vitest spec",
+      "cheaper_layer_candidate": "none; the spec directly validates generated and hand-maintained locale resources",
+      "removal_or_quarantine_candidate": "keep focused owner contract",
+      "changed_path_selectors": [
+        "client/libs/core/src/__tests__/i18n-quality.spec.ts",
+        "client/libs/i18n/src/resources/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 120,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at two workers",
+      "cleanup_isolation_rule": "read-only locale-resource imports; no server or durable browser state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Focused changed-path gate for the global i18n quality spec; broad core.vitest still subsumes it when another changed Core spec requires the package scope. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "core.database.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src/modules/database --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when Database Core spec paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Database Core spec changes can execute the measured owner-domain suite instead of the full Core Vitest package run.",
+      "estimated_cost_center": "Database Core model, route-state, facade surface and editor-embed Vitest specs",
+      "cheaper_layer_candidate": "individual Database spec filter during implementation",
+      "removal_or_quarantine_candidate": "keep while Databases own server-backed database UI/editor contracts",
+      "changed_path_selectors": ["client/libs/core/src/modules/database/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers while the strict timeout and process-tree cleanup remain authoritative",
+      "cleanup_isolation_rule": "happy-dom/node test-local fixtures only; no server or durable browser state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "P-TCI-C-03R split: Database specs proved complete inside this owner-domain scope and no longer need the full Core Vitest package gate on spec-only changes. The 2026-07-15 content review reduced the current 32-file scope to 290 executed tests by deleting positive source-string checklists, duplicate host journeys and two assertions that could not detect their claimed visual/state regressions. Five negative architecture guards remain. The gate uses the shared eight-worker cap and unchanged 60-second strict budget; the shared host must use the repository-owned 24/27/4 GB user-slice guard. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "core.desktop-pages.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src/desktop/pages --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when Desktop Pages Core spec paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Desktop Page spec changes can execute their focused owner-domain suite instead of the full 409-file Core Vitest package gate.",
+      "estimated_cost_center": "Desktop Pages Core Vitest specs",
+      "cheaper_layer_candidate": "individual Desktop Page spec filter during implementation",
+      "removal_or_quarantine_candidate": "keep focused Core owner-domain gate",
+      "changed_path_selectors": ["client/libs/core/src/desktop/pages/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom/node test-local fixtures only; no server or durable browser state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Owner-domain split analogous to core.database.vitest; core.vitest subsumes this suite when another changed Core spec requires the full package gate. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "core.desktop-dialogs.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src/desktop/dialogs --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when Desktop Dialogs Core spec paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Desktop Dialog spec changes can execute their focused owner-domain suite instead of the full 409-file Core Vitest package gate.",
+      "estimated_cost_center": "Desktop Dialogs Core Vitest specs",
+      "cheaper_layer_candidate": "individual Desktop Dialog spec filter during implementation",
+      "removal_or_quarantine_candidate": "keep focused Core owner-domain gate",
+      "changed_path_selectors": ["client/libs/core/src/desktop/dialogs/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom/node test-local fixtures only; no server or durable browser state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Owner-domain split analogous to core.database.vitest; core.vitest subsumes this suite when another changed Core spec requires the full package gate. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "core.editor.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src/editor --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when Core Editor integration spec paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Core Editor spec changes can execute their focused owner-domain suite instead of the full 409-file Core Vitest package gate.",
+      "estimated_cost_center": "Core Editor integration, view-extension, AI and attachment-viewer Vitest specs",
+      "cheaper_layer_candidate": "individual Core Editor spec filter during implementation",
+      "removal_or_quarantine_candidate": "keep focused Core owner-domain gate",
+      "changed_path_selectors": ["client/libs/core/src/editor/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom/node test-local fixtures only; no server or durable browser state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Owner-domain split analogous to core.database.vitest; core.vitest subsumes this suite when another changed Core spec requires the full package gate. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "core.template-doc.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src/modules/template-doc --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when Template Doc Core spec paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Template Doc spec changes can execute their focused owner-domain suite instead of the full 409-file Core Vitest package gate.",
+      "estimated_cost_center": "Template Doc Core Vitest specs",
+      "cheaper_layer_candidate": "individual Template Doc spec filter during implementation",
+      "removal_or_quarantine_candidate": "keep focused Core owner-domain gate",
+      "changed_path_selectors": [
+        "client/libs/core/src/modules/template-doc/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom/node test-local fixtures only; no server or durable browser state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Owner-domain split analogous to core.database.vitest; core.vitest subsumes this suite when another changed Core spec requires the full package gate. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "web.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/web/workspaces/web/src",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml when Web spec paths change"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Web source and spec changes need Web-owned Vitest without running Admin/Core/UI Facade unit suites.",
+      "estimated_cost_center": "Small Web workspace Vitest run",
+      "cheaper_layer_candidate": "individual Web spec filter during implementation",
+      "removal_or_quarantine_candidate": "keep focused Web workspace gate",
+      "changed_path_selectors": ["client/web/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "Vitest-managed parallelism",
+      "cleanup_isolation_rule": "jsdom/node test-local fixtures only",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "P-TCI-A-08 owner-domain suite for Web workspace specs. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "client.update-control",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "bash build/scripts/test/client-update-control-e2e.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "default_gate": false,
+      "default_inclusion_reason": "The CLI-to-server-to-two-tab update lifecycle is explicit release and closeout evidence, not a default unit gate.",
+      "estimated_cost_center": "one live-stack Chromium profile, CLI transitions, service-worker reloads and real IndexedDB reset/resume",
+      "cheaper_layer_candidate": "storage.vitest and web.vitest cover component contracts but cannot prove the served cross-tab, service-worker and IndexedDB lifecycle",
+      "removal_or_quarantine_candidate": "keep as the sole served client-update lifecycle owner",
+      "changed_path_selectors": [
+        "build/scripts/test/client-update-control-e2e.sh",
+        "build/scripts/test/client-update-control-e2e.mjs"
+      ],
+      "required_services": ["local-live-stack", "docker"],
+      "expected_artifacts": [
+        "output/playwright/client-update-control/report.json"
+      ],
+      "timeout_seconds": 900,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; mutates the singleton server update policy and one persistent browser profile",
+      "cleanup_isolation_rule": "EXIT cleanup restores the authoritative server phase to normal; browser profile and evidence remain under ignored output/",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/ops/administration/client-updates.md",
+      "replacement_notes": "P-CUP-07 canonical live-stack owner for retry admission, suspended recovery, visible/hidden reload and fenced Browser Web Cloud cache reset."
+    },
+    {
+      "id": "web.smoke",
+      "tier": "browser-smoke",
+      "owner_domain": "browser-web",
+      "command": "bash build/scripts/server/playwright-frontend-smoke.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "default_gate": false,
+      "default_inclusion_reason": "Served-bundle proof is required for Web runtime changes, but not hidden in every default local run.",
+      "estimated_cost_center": "browser bootstrap, live stack and runtime route coverage",
+      "cheaper_layer_candidate": "focused Playwright file or component contract",
+      "removal_or_quarantine_candidate": "keep as runtime-only served-bundle smoke; editor and visual evidence live in separate suites",
+      "changed_path_selectors": [
+        "tests/client/webfrontend/smoke/**",
+        "tests/client/webfrontend/shared/**",
+        "build/scripts/server/playwright-frontend-smoke.sh"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 2400,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial browser smoke",
+      "cleanup_isolation_rule": "requires smoke workspace cleanup and root metadata cleanup",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/webfrontend/testing.md",
+      "replacement_notes": "Runtime-only after P-TCI-B-05. Removed from normal Web/Core changed-path defaults on 2026-06-27; run explicitly for served-bundle/runtime closeout or smoke harness changes."
+    },
+    {
+      "id": "web.flow",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "npx playwright test --config tests/client/webfrontend/flow/playwright.config.ts --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [
+        "npx playwright test --config tests/client/webfrontend/e2e/playwright.config.ts"
+      ],
+      "blocking_mode": "manual-or-strict",
+      "default_gate": false,
+      "default_inclusion_reason": "Live-stack Web product flows are high-value closeout evidence, but too expensive and stateful for default unit/typecheck gates.",
+      "estimated_cost_center": "browser bootstrap, seeded live stack, PDF/download/user-flow setup",
+      "cheaper_layer_candidate": "focused Web/Core Vitest, GraphQL contract, server integration filter",
+      "removal_or_quarantine_candidate": "keep as explicit flow suite; split visual-only cases only after timing evidence",
+      "changed_path_selectors": ["tests/client/webfrontend/flow/**"],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 2400,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; suites create users/workspaces and clean through HTTP/GraphQL",
+      "cleanup_isolation_rule": "temporary users/workspaces must be removed through public APIs; no direct DB cleanup",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "P-TCI-A-07 renamed the old webfrontend/e2e root to webfrontend/flow so purpose and cost are visible from the path.",
+      "subsumes_suites": [
+        "web.document-history",
+        "web.flow.database",
+        "web.flow.doc-metadata",
+        "web.flow.editor",
+        "web.flow.publishing",
+        "web.flow.workspace"
+      ]
+    },
+    {
+      "id": "web.document-history",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "bash build/scripts/server/playwright-web-document-history.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "default_gate": false,
+      "default_inclusion_reason": "Document-history UI changes require the existing capture, restore, diff and PDF-trigger journeys.",
+      "estimated_cost_center": "browser bootstrap and the existing document-versioning spec",
+      "cheaper_layer_candidate": "focused Core consumers and server document-history integration",
+      "removal_or_quarantine_candidate": "retain only while the browser tier proves behavior unavailable to lower owners",
+      "changed_path_selectors": [
+        "client/libs/core/src/desktop/pages/workspace/detail-page/history-view.tsx",
+        "client/libs/core/src/desktop/pages/workspace/detail-page/detail-page.tsx",
+        "client/libs/core/src/components/document-header-menu/**",
+        "client/libs/core/src/components/hooks/myoxus/use-register-virgultum-editor-commands.tsx",
+        "client/libs/core/src/components/hooks/use-document-view-context.ts",
+        "client/libs/core/src/modules/doc-versioning/**",
+        "tests/client/webfrontend/flow/tests/doc-versioning/**",
+        "build/scripts/server/playwright-web-document-history.sh"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 2400,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; the existing spec owns its lifecycle isolation",
+      "cleanup_isolation_rule": "temporary users and workspaces are removed through public APIs",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "History acceptance is independent from developing editor families; no test body moved or duplicated."
+    },
+    {
+      "id": "web.bpmn.editor",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "bash build/scripts/server/playwright-web-editor-flow.sh virgultum-bpmn-block.spec.ts --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-only",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "The existing BPMN Page test protects real slash/dialog persistence, which isolated command and host tests cannot prove.",
+      "estimated_cost_center": "One served desktop Page journey with API authentication and disposable document cleanup",
+      "cheaper_layer_candidate": "bpmn.block and bpmn.integration for model, host and native command boundaries",
+      "removal_or_quarantine_candidate": "retain the single end-to-end source-loss guard; do not restore nonblank-pixel GFX checks",
+      "changed_path_selectors": [
+        "tests/client/webfrontend/editor-flow/tests/virgultum-bpmn-block.spec.ts"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/"],
+      "timeout_seconds": 180,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "one desktop browser; one disposable collaborative document",
+      "cleanup_isolation_rule": "remove only the created test document through the authenticated server protocol and verify inventory removal; sign out its session",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/virgultum/bpmn-block-architecture.md",
+      "replacement_notes": "Rewrites the existing obsolete GFX Page spec rather than adding another test. Explicit --suite only; excluded from generic --tier browser-flow. The shared frontend wrapper retains bounded process cleanup."
+    },
+    {
+      "id": "web.mermaid.editor",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "bash build/scripts/server/playwright-web-mermaid-editor.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "default_gate": false,
+      "default_inclusion_reason": "Explicit served verification of existing Mermaid family journeys selected by playwright-web-mermaid-editor.sh; reuse valid family evidence rather than rerunning the default selection.",
+      "estimated_cost_center": "serial served family journeys; an explicit MYOXUS_MERMAID_FAMILY selects its existing Page or dedicated family spec",
+      "cheaper_layer_candidate": "Virgultum parser/writer/command owners for non-consumer invariants",
+      "removal_or_quarantine_candidate": "retain existing consuming family journeys; do not duplicate them or infer automated coverage of every Mermaid type",
+      "changed_path_selectors": [
+        "virgultum/editor/blocks/mermaid/**",
+        "tests/client/webfrontend/editor-flow/tests/virgultum-mermaid-*.spec.ts",
+        "build/scripts/server/playwright-web-mermaid-editor.sh"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 2400,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; selected family journeys own their disposable documents and cleanup",
+      "cleanup_isolation_rule": "temporary documents are removed through public APIs; no direct DB cleanup",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "todo/editor-done.md",
+      "replacement_notes": "The wrapper selects existing family journeys, including explicit dedicated Flowchart/Architecture specs; it is not a single viewport test or proof of complete automated coverage of all 25 syntax forms."
+    },
+    {
+      "id": "web.mermaid.visual",
+      "tier": "browser-visual",
+      "owner_domain": "browser-web",
+      "command": "bash build/scripts/server/playwright-web-mermaid-visual.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "default_gate": false,
+      "default_inclusion_reason": "Explicit Page viewport evidence through mermaid-page-viewport.evidence.spec.ts; not a family-wide visual acceptance requirement.",
+      "estimated_cost_center": "served Flowchart Page viewport evidence and manual screenshot review; desktop-only verification policy applies",
+      "cheaper_layer_candidate": "semantic DOM contracts for stable non-visual invariants",
+      "removal_or_quarantine_candidate": "retain as the focused Phase 3B Page viewport evidence owner; family visuals stay phase-owned",
+      "changed_path_selectors": [
+        "tests/client/webfrontend/visual/tests/mermaid-*.evidence.spec.ts",
+        "build/scripts/server/playwright-web-mermaid-visual.sh"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": [
+        "test-results/",
+        "output/playwright/",
+        "playwright/.qa/"
+      ],
+      "timeout_seconds": 2400,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; primary screenshots are reviewed manually",
+      "cleanup_isolation_rule": "the known document is read-only during the journey; locale/theme preferences are restored in afterAll",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "todo/editor-done.md",
+      "replacement_notes": "playwright-web-mermaid-visual.sh selects mermaid-page-viewport.evidence.spec.ts. Family-specific visual evidence remains with its owning product work; this entry creates neither all-type coverage nor a compact/mobile verification requirement."
+    },
+    {
+      "id": "web.visual",
+      "tier": "browser-visual",
+      "owner_domain": "browser-web",
+      "command": "bash build/scripts/server/playwright-web-visual.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "default_gate": false,
+      "default_inclusion_reason": "Visual evidence is required for UI TODO closeout, but must remain explicitly selected and tied to the affected surface.",
+      "estimated_cost_center": "browser bootstrap, live stack and owner-scoped screenshot capture",
+      "cheaper_layer_candidate": "component contract, semantic DOM assertion or focused screenshot for the exact touched surface",
+      "removal_or_quarantine_candidate": "keep as opt-in evidence only; do not merge into runtime smoke",
+      "changed_path_selectors": [
+        "tests/client/webfrontend/visual/**",
+        "tests/client/webfrontend/shared/**",
+        "build/scripts/server/playwright-web-visual.sh",
+        "build/scripts/server/playwright-frontend-smoke.sh"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": [
+        "test-results/",
+        "output/playwright/",
+        "playwright/.qa/"
+      ],
+      "timeout_seconds": 2400,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; owner evidence tests share the served development stack",
+      "cleanup_isolation_rule": "owner tests must clean disposable workspace state and write uniquely named evidence artifacts",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Owner-scoped evidence stays opt-in. Broad visual crawlers and completed task-local before/after harnesses are removed after their closeout."
+    },
+    {
+      "id": "web.local.quarantine",
+      "tier": "quarantine",
+      "owner_domain": "browser-web",
+      "command": "yarn workspace @myoxus-test/myoxus-local e2e:legacy -- --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["none until migrated"],
+      "replaces_scripts": ["yarn workspace @myoxus-test/myoxus-local e2e"],
+      "blocking_mode": "manual-only",
+      "default_gate": false,
+      "default_inclusion_reason": "Browser Web must not create or persist local workspaces; this legacy suite is visible only as quarantine debt.",
+      "estimated_cost_center": "web dev server bootstrap plus obsolete local-workspace assumptions",
+      "cheaper_layer_candidate": "web.smoke/web.flow or Electron Desktop local/offline coverage",
+      "removal_or_quarantine_candidate": "delete, consolidate into web.smoke/web.flow, or migrate to Desktop local by 2026-07-31",
+      "changed_path_selectors": ["tests/client/webfrontend/local/**"],
+      "required_services": ["local web dev server started by package script"],
+      "expected_artifacts": ["test-results/"],
+      "timeout_seconds": 1800,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "manual serial after owner review; not a default Browser Web gate",
+      "cleanup_isolation_rule": "legacy suite must not create Browser Web local-workspace product state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "tests/client/webfrontend/local/README.md",
+      "replacement_notes": "Quarantine marker for obsolete Browser Web local E2E. The runner skips manual-only changed-path selections unless --suite or --include-manual is used."
+    },
+    {
+      "id": "frontend.release-strict",
+      "tier": "release-strict",
+      "owner_domain": "browser-web",
+      "command": "bash build/scripts/server/release-gate-frontend.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["manual release frontend gate"],
+      "replaces_scripts": [
+        "build/scripts/server/release-gate-frontend.sh legacy body"
+      ],
+      "blocking_mode": "manual-only",
+      "default_gate": false,
+      "default_inclusion_reason": "Release frontend gate is strict/manual and must not be hidden in default local checks.",
+      "estimated_cost_center": "live stack, API contract filters and Web/Admin browser suites",
+      "cheaper_layer_candidate": "web.smoke plus focused contract suites",
+      "removal_or_quarantine_candidate": "keep the current matrix-era gate; reject obsolete per-file API targets",
+      "changed_path_selectors": [
+        "client/**",
+        "build/scripts/server/release-gate-frontend.sh"
+      ],
+      "required_services": [
+        "local-live-stack",
+        "postgres-test for API subsets"
+      ],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 7200,
+      "execution_class": "exclusive",
+      "parallelism_rule": "serial strict gate",
+      "cleanup_isolation_rule": "live-stack and browser smoke cleanup required",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/frontend-release-gate.md",
+      "replacement_notes": "Wrapper uses current integration filters and browser owners; the dead per-file journey runner was removed."
+    },
+    {
+      "id": "core.components.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src/components --exclude 'client/libs/core/src/components/mobile/**' --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when Core Components spec paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Core Components spec changes can execute their focused owner-domain suite instead of the full 409-file Core Vitest package gate.",
+      "estimated_cost_center": "Core Components Vitest specs",
+      "cheaper_layer_candidate": "individual Core spec filter during implementation",
+      "removal_or_quarantine_candidate": "keep focused Core owner-domain gate",
+      "changed_path_selectors": ["client/libs/core/src/components/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom/node test-local fixtures only; no server or durable browser state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Owner-domain split analogous to core.database.vitest; core.vitest subsumes this suite when another changed Core spec requires the full package gate. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "core.modules-docs.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src/modules/all-docs client/libs/core/src/modules/collection client/libs/core/src/modules/collection-rules client/libs/core/src/modules/comment client/libs/core/src/modules/doc client/libs/core/src/modules/doc-link client/libs/core/src/modules/doc-summary client/libs/core/src/modules/doc-versioning client/libs/core/src/modules/docs-search client/libs/core/src/modules/document-graph client/libs/core/src/modules/document-metadata client/libs/core/src/modules/favorite client/libs/core/src/modules/find-replace client/libs/core/src/modules/journal client/libs/core/src/modules/media client/libs/core/src/modules/mermaid-diagrams client/libs/core/src/modules/pdf client/libs/core/src/modules/pdf-export client/libs/core/src/modules/quicksearch client/libs/core/src/modules/share-doc client/libs/core/src/modules/share-menu client/libs/core/src/modules/share-setting client/libs/core/src/modules/tag --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when Core Document, Search, Tag, Metadata and Publishing Modules spec paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Core Document, Search, Tag, Metadata and Publishing Modules spec changes can execute their focused owner-domain suite instead of the full 409-file Core Vitest package gate.",
+      "estimated_cost_center": "Core Document, Search, Tag, Metadata and Publishing Modules Vitest specs",
+      "cheaper_layer_candidate": "individual Core spec filter during implementation",
+      "removal_or_quarantine_candidate": "keep focused Core owner-domain gate",
+      "changed_path_selectors": [
+        "client/libs/core/src/modules/all-docs/**",
+        "client/libs/core/src/modules/collection/**",
+        "client/libs/core/src/modules/collection-rules/**",
+        "client/libs/core/src/modules/comment/**",
+        "client/libs/core/src/modules/doc/**",
+        "client/libs/core/src/modules/doc-link/**",
+        "client/libs/core/src/modules/doc-summary/**",
+        "client/libs/core/src/modules/doc-versioning/**",
+        "client/libs/core/src/modules/docs-search/**",
+        "client/libs/core/src/modules/document-graph/**",
+        "client/libs/core/src/modules/document-metadata/**",
+        "client/libs/core/src/modules/favorite/**",
+        "client/libs/core/src/modules/find-replace/**",
+        "client/libs/core/src/modules/journal/**",
+        "client/libs/core/src/modules/media/**",
+        "client/libs/core/src/modules/mermaid-diagrams/**",
+        "client/libs/core/src/modules/pdf/**",
+        "client/libs/core/src/modules/pdf-export/**",
+        "client/libs/core/src/modules/quicksearch/**",
+        "client/libs/core/src/modules/share-doc/**",
+        "client/libs/core/src/modules/share-menu/**",
+        "client/libs/core/src/modules/share-setting/**",
+        "client/libs/core/src/modules/tag/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom/node test-local fixtures only; no server or durable browser state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Owner-domain split analogous to core.database.vitest; core.vitest subsumes this suite when another changed Core spec requires the full package gate. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "core.modules-workspace.vitest",
+      "tier": "fast",
+      "owner_domain": "browser-web",
+      "command": "yarn vitest run client/libs/core/src/modules/ai-button client/libs/core/src/modules/app-sidebar client/libs/core/src/modules/app-tabs-header client/libs/core/src/modules/at-menu-config client/libs/core/src/modules/dialogs client/libs/core/src/modules/editor client/libs/core/src/modules/editor-setting client/libs/core/src/modules/feature-flag client/libs/core/src/modules/integration client/libs/core/src/modules/navigation client/libs/core/src/modules/notification client/libs/core/src/modules/open-in-app client/libs/core/src/modules/organize client/libs/core/src/modules/peek-view client/libs/core/src/modules/permissions client/libs/core/src/modules/quota client/libs/core/src/modules/server client/libs/core/src/modules/storage client/libs/core/src/modules/theme client/libs/core/src/modules/workbench client/libs/core/src/modules/workspace client/libs/core/src/modules/workspace-content-operation client/libs/core/src/modules/workspace-engine client/libs/core/src/modules/workspace-pages --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [
+        "frontend-quality.yml when Core Workspace, Server and Workbench Modules spec paths change"
+      ],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Core Workspace, Server and Workbench Modules spec changes can execute their focused owner-domain suite instead of the full 409-file Core Vitest package gate.",
+      "estimated_cost_center": "Core Workspace, Server and Workbench Modules Vitest specs",
+      "cheaper_layer_candidate": "individual Core spec filter during implementation",
+      "removal_or_quarantine_candidate": "keep focused Core owner-domain gate",
+      "changed_path_selectors": [
+        "client/libs/core/src/modules/ai-button/**",
+        "client/libs/core/src/modules/app-sidebar/**",
+        "client/libs/core/src/modules/app-tabs-header/**",
+        "client/libs/core/src/modules/at-menu-config/**",
+        "client/libs/core/src/modules/dialogs/**",
+        "client/libs/core/src/modules/editor/**",
+        "client/libs/core/src/modules/editor-setting/**",
+        "client/libs/core/src/modules/feature-flag/**",
+        "client/libs/core/src/modules/integration/**",
+        "client/libs/core/src/modules/navigation/**",
+        "client/libs/core/src/modules/notification/**",
+        "client/libs/core/src/modules/open-in-app/**",
+        "client/libs/core/src/modules/organize/**",
+        "client/libs/core/src/modules/peek-view/**",
+        "client/libs/core/src/modules/permissions/**",
+        "client/libs/core/src/modules/quota/**",
+        "client/libs/core/src/modules/server/**",
+        "client/libs/core/src/modules/storage/**",
+        "client/libs/core/src/modules/theme/**",
+        "client/libs/core/src/modules/workbench/**",
+        "client/libs/core/src/modules/workspace/**",
+        "client/libs/core/src/modules/workspace-content-operation/**",
+        "client/libs/core/src/modules/workspace-engine/**",
+        "client/libs/core/src/modules/workspace-pages/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom/node test-local fixtures only; no server or durable browser state",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Owner-domain split analogous to core.database.vitest; core.vitest subsumes this suite when another changed Core spec requires the full package gate. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "web.flow.database",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "npx playwright test --config tests/client/webfrontend/flow/playwright.config.ts tests/database --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "Web Flow Database spec changes can execute their domain-owned Playwright slice instead of all 16 specs in web.flow.",
+      "estimated_cost_center": "focused Web Flow Database Playwright flow on live stack",
+      "cheaper_layer_candidate": "focused Web/Core Vitest and server integration owners",
+      "removal_or_quarantine_candidate": "keep focused Web Flow owner split",
+      "changed_path_selectors": [
+        "tests/client/webfrontend/flow/tests/database/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 900,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; suites create users/workspaces and clean through HTTP/GraphQL",
+      "cleanup_isolation_rule": "temporary users/workspaces must be removed through public APIs; no direct DB cleanup",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Focused Web Flow domain split; broad web.flow subsumes this suite when shared flow helpers or configs change. Changed-path and explicit --suite only; excluded from generic --tier browser-flow."
+    },
+    {
+      "id": "web.flow.doc-metadata",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "npx playwright test --config tests/client/webfrontend/flow/playwright.config.ts tests/doc-metadata --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "Web Flow Document Metadata spec changes can execute their domain-owned Playwright slice instead of all 16 specs in web.flow.",
+      "estimated_cost_center": "focused Web Flow Document Metadata Playwright flow on live stack",
+      "cheaper_layer_candidate": "focused Web/Core Vitest and server integration owners",
+      "removal_or_quarantine_candidate": "keep focused Web Flow owner split",
+      "changed_path_selectors": [
+        "tests/client/webfrontend/flow/tests/doc-metadata/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 900,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; suites create users/workspaces and clean through HTTP/GraphQL",
+      "cleanup_isolation_rule": "temporary users/workspaces must be removed through public APIs; no direct DB cleanup",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Focused Web Flow domain split; broad web.flow subsumes this suite when shared flow helpers or configs change. Changed-path and explicit --suite only; excluded from generic --tier browser-flow."
+    },
+    {
+      "id": "web.flow.editor",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "npx playwright test --config tests/client/webfrontend/flow/playwright.config.ts tests/editor tests/page-preview --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "Web Flow Editor and Page Preview spec changes can execute their domain-owned Playwright slice instead of all 16 specs in web.flow.",
+      "estimated_cost_center": "focused Web Flow Editor and Page Preview Playwright flow on live stack",
+      "cheaper_layer_candidate": "focused Web/Core Vitest and server integration owners",
+      "removal_or_quarantine_candidate": "keep focused Web Flow owner split",
+      "changed_path_selectors": [
+        "tests/client/webfrontend/flow/tests/editor/**",
+        "tests/client/webfrontend/flow/tests/page-preview/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 900,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; suites create users/workspaces and clean through HTTP/GraphQL",
+      "cleanup_isolation_rule": "temporary users/workspaces must be removed through public APIs; no direct DB cleanup",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Focused Web Flow domain split; broad web.flow subsumes this suite when shared flow helpers or configs change. Changed-path and explicit --suite only; excluded from generic --tier browser-flow."
+    },
+    {
+      "id": "web.flow.publishing",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "npx playwright test --config tests/client/webfrontend/flow/playwright.config.ts tests/templates tests/pdf-export --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "Web Flow Templates and PDF Export spec changes can execute their domain-owned Playwright slice instead of all 16 specs in web.flow.",
+      "estimated_cost_center": "focused Web Flow Templates and PDF Export Playwright flow on live stack",
+      "cheaper_layer_candidate": "focused Web/Core Vitest and server integration owners",
+      "removal_or_quarantine_candidate": "keep focused Web Flow owner split",
+      "changed_path_selectors": [
+        "tests/client/webfrontend/flow/tests/templates/**",
+        "tests/client/webfrontend/flow/tests/pdf-export/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 900,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; suites create users/workspaces and clean through HTTP/GraphQL",
+      "cleanup_isolation_rule": "temporary users/workspaces must be removed through public APIs; no direct DB cleanup",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Focused Web Flow domain split; broad web.flow subsumes this suite when shared flow helpers or configs change. Changed-path and explicit --suite only; excluded from generic --tier browser-flow."
+    },
+    {
+      "id": "web.flow.workspace",
+      "tier": "browser-flow",
+      "owner_domain": "browser-web",
+      "command": "npx playwright test --config tests/client/webfrontend/flow/playwright.config.ts tests/shared-workspace tests/workspace-home tests/workspace-import --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "Web Flow Workspace and Import spec changes can execute their domain-owned Playwright slice instead of all 16 specs in web.flow.",
+      "estimated_cost_center": "focused Web Flow Workspace and Import Playwright flow on live stack",
+      "cheaper_layer_candidate": "focused Web/Core Vitest and server integration owners",
+      "removal_or_quarantine_candidate": "keep focused Web Flow owner split",
+      "changed_path_selectors": [
+        "tests/client/webfrontend/flow/tests/shared-workspace/**",
+        "tests/client/webfrontend/flow/tests/workspace-home/**",
+        "tests/client/webfrontend/flow/tests/workspace-import/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 1200,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial; suites create users/workspaces and clean through HTTP/GraphQL",
+      "cleanup_isolation_rule": "temporary users/workspaces must be removed through public APIs; no direct DB cleanup",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Focused Web Flow domain split; broad web.flow subsumes this suite when shared flow helpers or configs change. Changed-path and explicit --suite only; excluded from generic --tier browser-flow."
+    }
+  ],
+  "path_rules": [
+    {
+      "id": "bpmn-page-journey",
+      "paths": [
+        "tests/client/webfrontend/editor-flow/tests/virgultum-bpmn-block.spec.ts"
+      ],
+      "select_suites": ["web.bpmn.editor"],
+      "reason": "Explicit persisted Page insertion/save/reload consumer; not a default browser run."
+    },
+    {
+      "id": "core-database-unit-tests",
+      "paths": ["client/libs/core/src/modules/database/**"],
+      "select_suites": ["core.database.vitest"],
+      "reason": "Database Core source and spec changes execute their focused owner-domain Vitest scope instead of leaving product edits untested or pulling in full Core Vitest."
+    },
+    {
+      "id": "core-desktop-pages-unit-tests",
+      "paths": ["client/libs/core/src/desktop/pages/**"],
+      "select_suites": ["core.desktop-pages.vitest"],
+      "reason": "Desktop Pages Core source and spec changes execute their focused owner-domain Vitest scope instead of leaving product edits untested or pulling in full Core Vitest."
+    },
+    {
+      "id": "core-desktop-dialogs-unit-tests",
+      "paths": ["client/libs/core/src/desktop/dialogs/**"],
+      "exclude_paths": [
+        "client/libs/core/src/desktop/dialogs/import/import-diagnostics.spec.tsx",
+        "client/libs/core/src/desktop/dialogs/import-workspace/import-workspace.spec.tsx"
+      ],
+      "select_suites": ["core.desktop-dialogs.vitest"],
+      "reason": "Desktop Dialogs Core source and spec changes execute their focused owner-domain Vitest scope instead of leaving product edits untested or pulling in full Core Vitest."
+    },
+    {
+      "id": "core-editor-unit-tests",
+      "paths": ["client/libs/core/src/editor/**"],
+      "exclude_paths": [
+        "client/libs/core/src/editor/view-extensions/editor-view/annotation.spec.tsx",
+        "client/libs/core/src/editor/view-extensions/editor-view/doc-embed.spec.ts",
+        "client/libs/core/src/editor/view-extensions/editor-view/notification-service-facade-contract.spec.ts",
+        "client/libs/core/src/editor/view-extensions/editor-view/bpmn-block-presentation.spec.tsx",
+        "client/libs/core/src/editor/utils/annotation-interchange.spec.ts"
+      ],
+      "select_suites": ["core.editor.vitest"],
+      "reason": "Core Editor source and spec changes execute their focused owner-domain Vitest scope instead of leaving product edits untested or pulling in full Core Vitest."
+    },
+    {
+      "id": "core-template-doc-unit-tests",
+      "paths": ["client/libs/core/src/modules/template-doc/**"],
+      "select_suites": ["core.template-doc.vitest"],
+      "reason": "Template Doc Core source and spec changes execute their focused owner-domain Vitest scope instead of leaving product edits untested or pulling in full Core Vitest."
+    },
+    {
+      "id": "core-i18n-quality-unit-test",
+      "paths": [
+        "client/libs/core/src/__tests__/i18n-quality.spec.ts",
+        "client/libs/i18n/src/resources/**"
+      ],
+      "select_suites": ["core.i18n-quality.vitest"],
+      "reason": "Locale resource and i18n-quality spec changes execute the focused locale quality contract without pulling in unrelated Core feature tests."
+    },
+    {
+      "id": "core-unit-tests",
+      "paths": [
+        "client/libs/core/**/*.spec.ts",
+        "client/libs/core/**/*.spec.tsx",
+        "client/libs/core/**/*.test.ts",
+        "client/libs/core/**/*.test.tsx"
+      ],
+      "exclude_paths": [
+        "client/libs/core/src/mobile/**",
+        "client/libs/core/src/components/mobile/**",
+        "client/libs/core/src/__tests__/i18n-quality.spec.ts",
+        "client/libs/core/src/__tests__/ai/utils/apply-model/apply-patch-to-doc.spec.ts",
+        "client/libs/core/src/editor/view-extensions/editor-view/annotation.spec.tsx",
+        "client/libs/core/src/editor/view-extensions/editor-view/doc-embed.spec.ts",
+        "client/libs/core/src/modules/workbench/view/__tests__/browser-adapter.spec.ts",
+        "client/libs/core/src/editor/view-extensions/editor-view/notification-service-facade-contract.spec.ts",
+        "client/libs/core/src/editor/view-extensions/editor-view/bpmn-block-presentation.spec.tsx",
+        "client/libs/core/src/editor/utils/annotation-interchange.spec.ts",
+        "client/libs/core/src/desktop/dialogs/import/import-diagnostics.spec.tsx",
+        "client/libs/core/src/desktop/dialogs/import-workspace/import-workspace.spec.tsx",
+        "client/libs/core/src/modules/database/**",
+        "client/libs/core/src/desktop/pages/**",
+        "client/libs/core/src/desktop/dialogs/**",
+        "client/libs/core/src/editor/**",
+        "client/libs/core/src/modules/template-doc/**",
+        "client/libs/core/src/components/**",
+        "client/libs/core/src/modules/all-docs/**",
+        "client/libs/core/src/modules/collection/**",
+        "client/libs/core/src/modules/collection-rules/**",
+        "client/libs/core/src/modules/comment/**",
+        "client/libs/core/src/modules/doc/**",
+        "client/libs/core/src/modules/doc-link/**",
+        "client/libs/core/src/modules/doc-summary/**",
+        "client/libs/core/src/modules/doc-versioning/**",
+        "client/libs/core/src/modules/docs-search/**",
+        "client/libs/core/src/modules/document-graph/**",
+        "client/libs/core/src/modules/document-metadata/**",
+        "client/libs/core/src/modules/favorite/**",
+        "client/libs/core/src/modules/find-replace/**",
+        "client/libs/core/src/modules/journal/**",
+        "client/libs/core/src/modules/media/**",
+        "client/libs/core/src/modules/mermaid-diagrams/**",
+        "client/libs/core/src/modules/pdf/**",
+        "client/libs/core/src/modules/pdf-export/**",
+        "client/libs/core/src/modules/quicksearch/**",
+        "client/libs/core/src/modules/share-doc/**",
+        "client/libs/core/src/modules/share-menu/**",
+        "client/libs/core/src/modules/share-setting/**",
+        "client/libs/core/src/modules/tag/**",
+        "client/libs/core/src/modules/ai-button/**",
+        "client/libs/core/src/modules/app-sidebar/**",
+        "client/libs/core/src/modules/app-tabs-header/**",
+        "client/libs/core/src/modules/at-menu-config/**",
+        "client/libs/core/src/modules/dialogs/**",
+        "client/libs/core/src/modules/editor/**",
+        "client/libs/core/src/modules/editor-setting/**",
+        "client/libs/core/src/modules/feature-flag/**",
+        "client/libs/core/src/modules/integration/**",
+        "client/libs/core/src/modules/navigation/**",
+        "client/libs/core/src/modules/notification/**",
+        "client/libs/core/src/modules/open-in-app/**",
+        "client/libs/core/src/modules/organize/**",
+        "client/libs/core/src/modules/peek-view/**",
+        "client/libs/core/src/modules/permissions/**",
+        "client/libs/core/src/modules/quota/**",
+        "client/libs/core/src/modules/server/**",
+        "client/libs/core/src/modules/storage/**",
+        "client/libs/core/src/modules/theme/**",
+        "client/libs/core/src/modules/workbench/**",
+        "client/libs/core/src/modules/workspace/**",
+        "client/libs/core/src/modules/workspace-content-operation/**",
+        "client/libs/core/src/modules/workspace-engine/**",
+        "client/libs/core/src/modules/workspace-pages/**"
+      ],
+      "select_suites": ["core.vitest"],
+      "reason": "Core spec changes need Core-owned Vitest without falling back to the root frontend-unit suite."
+    },
+    {
+      "id": "web-unit-tests",
+      "paths": ["client/web/**"],
+      "select_suites": ["web.vitest"],
+      "reason": "Web workspace source and spec changes execute the fast Web-owned Vitest suite without running unrelated Admin/Core suites."
+    },
+    {
+      "id": "web-core-client",
+      "paths": ["client/web/**", "client/libs/core/**"],
+      "select_suites": ["core.typecheck"],
+      "reason": "Web/Core changes need consuming type coverage first; browser smoke remains explicit unless smoke tests or UI closeout require it."
+    },
+    {
+      "id": "client-update-control-e2e",
+      "paths": [
+        "build/scripts/test/client-update-control-e2e.sh",
+        "build/scripts/test/client-update-control-e2e.mjs"
+      ],
+      "select_suites": ["client.update-control"],
+      "reason": "The served CLI/server/browser lifecycle harness must execute its own serial live-stack owner."
+    },
+    {
+      "id": "web-smoke-harness",
+      "paths": [
+        "tests/client/webfrontend/smoke/**",
+        "build/scripts/server/playwright-frontend-smoke.sh"
+      ],
+      "select_suites": ["web.smoke"],
+      "reason": "Changes to the runtime smoke harness itself should run the served-bundle smoke suite explicitly."
+    },
+    {
+      "id": "web-flow-harness",
+      "paths": ["tests/client/webfrontend/flow/**"],
+      "exclude_paths": [
+        "tests/client/webfrontend/flow/tests/doc-versioning/**",
+        "tests/client/webfrontend/flow/tests/database/**",
+        "tests/client/webfrontend/flow/tests/doc-metadata/**",
+        "tests/client/webfrontend/flow/tests/editor/**",
+        "tests/client/webfrontend/flow/tests/page-preview/**",
+        "tests/client/webfrontend/flow/tests/templates/**",
+        "tests/client/webfrontend/flow/tests/pdf-export/**",
+        "tests/client/webfrontend/flow/tests/shared-workspace/**",
+        "tests/client/webfrontend/flow/tests/workspace-home/**",
+        "tests/client/webfrontend/flow/tests/workspace-import/**"
+      ],
+      "select_suites": ["web.flow"],
+      "reason": "Browser Web flow changes need the explicit live-stack flow suite, separated from smoke and unit/typecheck gates."
+    },
+    {
+      "id": "web-document-history-owner",
+      "paths": [
+        "client/libs/core/src/desktop/pages/workspace/detail-page/history-view.tsx",
+        "client/libs/core/src/desktop/pages/workspace/detail-page/detail-page.tsx",
+        "client/libs/core/src/components/document-header-menu/**",
+        "client/libs/core/src/components/hooks/myoxus/use-register-virgultum-editor-commands.tsx",
+        "client/libs/core/src/components/hooks/use-document-view-context.ts",
+        "client/libs/core/src/modules/doc-versioning/**",
+        "tests/client/webfrontend/flow/tests/doc-versioning/**",
+        "build/scripts/server/playwright-web-document-history.sh"
+      ],
+      "select_suites": ["web.document-history"],
+      "reason": "Document History uses its existing browser journeys without executing developing editor families."
+    },
+    {
+      "id": "web-mermaid-editor-owner",
+      "paths": [
+        "virgultum/editor/blocks/mermaid/**",
+        "tests/client/webfrontend/editor-flow/tests/virgultum-mermaid-*",
+        "build/scripts/server/playwright-web-mermaid-editor.sh"
+      ],
+      "select_suites": ["web.mermaid.editor"],
+      "reason": "Mermaid product and consumer changes run the focused served Page viewport journey; family-specific browser coverage is owned by the corresponding Mermaid phase."
+    },
+    {
+      "id": "web-mermaid-visual-owner",
+      "paths": [
+        "tests/client/webfrontend/visual/tests/mermaid-*.evidence.spec.ts",
+        "build/scripts/server/playwright-web-mermaid-visual.sh"
+      ],
+      "select_suites": ["web.mermaid.visual"],
+      "reason": "Mermaid visual evidence changes must run the small Mermaid-only served report/probe owner."
+    },
+    {
+      "id": "web-visual-harness",
+      "paths": [
+        "tests/client/webfrontend/visual/**",
+        "build/scripts/server/playwright-web-visual.sh"
+      ],
+      "exclude_paths": [
+        "tests/client/webfrontend/visual/tests/mermaid-*.evidence.spec.ts"
+      ],
+      "select_suites": ["web.visual"],
+      "reason": "Visual evidence harness changes need the opt-in visual suite, separated from runtime smoke."
+    },
+    {
+      "id": "web-playwright-shared-helpers",
+      "paths": ["tests/client/webfrontend/shared/**"],
+      "select_suites": ["web.smoke", "web.visual"],
+      "reason": "Shared Browser Web Playwright auth/workspace helpers affect all served-stack Browser Web suites that import them."
+    },
+    {
+      "id": "web-local-quarantine",
+      "paths": ["tests/client/webfrontend/local/**"],
+      "select_suites": ["web.local.quarantine"],
+      "reason": "Legacy Browser Web local-workspace tests remain visible as manual-only quarantine debt and must not silently re-enter default gates."
+    },
+    {
+      "id": "core-components-unit-tests",
+      "paths": ["client/libs/core/src/components/**"],
+      "exclude_paths": ["client/libs/core/src/components/mobile/**"],
+      "select_suites": ["core.components.vitest"],
+      "reason": "Desktop Core Components source and spec changes execute their focused owner-domain Vitest scope instead of leaving product edits untested or pulling in full Core Vitest."
+    },
+    {
+      "id": "core-modules-docs-unit-tests",
+      "paths": [
+        "client/libs/core/src/modules/all-docs/**",
+        "client/libs/core/src/modules/collection/**",
+        "client/libs/core/src/modules/collection-rules/**",
+        "client/libs/core/src/modules/comment/**",
+        "client/libs/core/src/modules/doc/**",
+        "client/libs/core/src/modules/doc-link/**",
+        "client/libs/core/src/modules/doc-summary/**",
+        "client/libs/core/src/modules/doc-versioning/**",
+        "client/libs/core/src/modules/docs-search/**",
+        "client/libs/core/src/modules/document-graph/**",
+        "client/libs/core/src/modules/document-metadata/**",
+        "client/libs/core/src/modules/favorite/**",
+        "client/libs/core/src/modules/find-replace/**",
+        "client/libs/core/src/modules/journal/**",
+        "client/libs/core/src/modules/media/**",
+        "client/libs/core/src/modules/mermaid-diagrams/**",
+        "client/libs/core/src/modules/pdf/**",
+        "client/libs/core/src/modules/pdf-export/**",
+        "client/libs/core/src/modules/quicksearch/**",
+        "client/libs/core/src/modules/share-doc/**",
+        "client/libs/core/src/modules/share-menu/**",
+        "client/libs/core/src/modules/share-setting/**",
+        "client/libs/core/src/modules/tag/**"
+      ],
+      "select_suites": ["core.modules-docs.vitest"],
+      "reason": "Core Document, Search, Tag, Metadata and Publishing Modules source and spec changes execute their focused owner-domain Vitest scope without triggering full Core Vitest."
+    },
+    {
+      "id": "core-modules-workspace-unit-tests",
+      "paths": [
+        "client/libs/core/src/modules/ai-button/**",
+        "client/libs/core/src/modules/app-sidebar/**",
+        "client/libs/core/src/modules/app-tabs-header/**",
+        "client/libs/core/src/modules/at-menu-config/**",
+        "client/libs/core/src/modules/dialogs/**",
+        "client/libs/core/src/modules/editor/**",
+        "client/libs/core/src/modules/editor-setting/**",
+        "client/libs/core/src/modules/feature-flag/**",
+        "client/libs/core/src/modules/integration/**",
+        "client/libs/core/src/modules/navigation/**",
+        "client/libs/core/src/modules/notification/**",
+        "client/libs/core/src/modules/open-in-app/**",
+        "client/libs/core/src/modules/organize/**",
+        "client/libs/core/src/modules/peek-view/**",
+        "client/libs/core/src/modules/permissions/**",
+        "client/libs/core/src/modules/quota/**",
+        "client/libs/core/src/modules/server/**",
+        "client/libs/core/src/modules/storage/**",
+        "client/libs/core/src/modules/theme/**",
+        "client/libs/core/src/modules/workbench/**",
+        "client/libs/core/src/modules/workspace/**",
+        "client/libs/core/src/modules/workspace-content-operation/**",
+        "client/libs/core/src/modules/workspace-engine/**",
+        "client/libs/core/src/modules/workspace-pages/**"
+      ],
+      "exclude_paths": [
+        "client/libs/core/src/modules/workbench/view/__tests__/browser-adapter.spec.ts"
+      ],
+      "select_suites": ["core.modules-workspace.vitest"],
+      "reason": "Core Workspace, Server and Workbench Modules source and spec changes execute their focused owner-domain Vitest scope without triggering full Core Vitest."
+    },
+    {
+      "id": "web-flow-database",
+      "paths": ["tests/client/webfrontend/flow/tests/database/**"],
+      "select_suites": ["web.flow.database"],
+      "reason": "Web Flow Database specs execute their focused domain slice instead of all 16 Web Flow specs."
+    },
+    {
+      "id": "web-flow-doc-metadata",
+      "paths": ["tests/client/webfrontend/flow/tests/doc-metadata/**"],
+      "select_suites": ["web.flow.doc-metadata"],
+      "reason": "Web Flow Document Metadata specs execute their focused domain slice instead of all 16 Web Flow specs."
+    },
+    {
+      "id": "web-flow-editor",
+      "paths": [
+        "tests/client/webfrontend/flow/tests/editor/**",
+        "tests/client/webfrontend/flow/tests/page-preview/**"
+      ],
+      "select_suites": ["web.flow.editor"],
+      "reason": "Web Flow Editor and Page Preview specs execute their focused domain slice instead of all 16 Web Flow specs."
+    },
+    {
+      "id": "web-flow-publishing",
+      "paths": [
+        "tests/client/webfrontend/flow/tests/templates/**",
+        "tests/client/webfrontend/flow/tests/pdf-export/**"
+      ],
+      "select_suites": ["web.flow.publishing"],
+      "reason": "Web Flow Templates and PDF Export specs execute their focused domain slice instead of all 16 Web Flow specs."
+    },
+    {
+      "id": "web-flow-workspace",
+      "paths": [
+        "tests/client/webfrontend/flow/tests/shared-workspace/**",
+        "tests/client/webfrontend/flow/tests/workspace-home/**",
+        "tests/client/webfrontend/flow/tests/workspace-import/**"
+      ],
+      "select_suites": ["web.flow.workspace"],
+      "reason": "Web Flow Workspace and Import specs execute their focused domain slice instead of all 16 Web Flow specs."
+    }
+  ]
+}

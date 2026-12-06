@@ -13,7 +13,7 @@ import {
   type BulkDatabaseCellPatchInput,
   bulkApplyDatabaseCellPatchesMutation,
 } from "@myoxus/graphql";
-import type { TimeTimelineTimeIntent } from "@myoxus/ui-facade";
+import type { TimeTimelineTimeIntent } from "@myoxus/ui-facade/data-views";
 import { useDatabaseConflictController } from "../presence";
 import {
   getFieldById,

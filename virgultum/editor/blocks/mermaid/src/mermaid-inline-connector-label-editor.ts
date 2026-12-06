@@ -4,26 +4,13 @@ import { mountConnectorLabelEditor } from "@virgultum/canvas/gfx";
 import type { ConnectorElementModel } from "@virgultum/core/models";
 import type { BlockComponent } from "@virgultum/core/runtime";
 
-type ObservableText = {
-  observe(callback: () => void): void;
-  toString(): string;
-  unobserve(callback: () => void): void;
-};
-
-export type MermaidInlineConnectorLabelEditorHost = {
+type MermaidInlineConnectorLabelEditorHost = {
   getViewportElement(): Element | null;
   scheduleProjectionOwnerSourceSync(): void;
   setConnectorLabelEditActive(active: boolean): void;
 };
 
-function isObservableText(value: unknown): value is ObservableText {
-  const text = value as Partial<ObservableText> | null | undefined;
-  return (
-    typeof text?.observe === "function" &&
-    typeof text.toString === "function" &&
-    typeof text.unobserve === "function"
-  );
-}
+export type { MermaidInlineConnectorLabelEditorHost };
 
 /**
  * Opens the native GFX connector-label editor for Mermaid owner connectors.
@@ -126,21 +113,13 @@ export class MermaidInlineConnectorLabelEditorController {
   private observeTextEdit(
     connector: ConnectorElementModel,
     editorHost: BlockComponent,
-    attempts = 0,
   ) {
     this.cleanups.get(connector.id)?.();
-    const text = connector.text;
-    if (!isObservableText(text)) {
-      if (attempts < 4) {
-        setTimeout(
-          () => this.observeTextEdit(connector, editorHost, attempts + 1),
-          0,
-        );
-      }
-      return;
-    }
 
+    let settled = false;
     const syncLabelToSource = () => {
+      if (settled) return;
+      settled = true;
       this.host.setConnectorLabelEditActive(false);
       this.host.scheduleProjectionOwnerSourceSync();
     };
@@ -152,25 +131,31 @@ export class MermaidInlineConnectorLabelEditorController {
         }
       });
     };
-    const mutationObserver = new MutationObserver(() => {
+    const finishIfClosed = () => {
       if (!this.hasActiveEditor(editorHost)) {
         syncLabelToSource();
         cleanup();
         restoreViewportFocus();
+        return true;
       }
+      return false;
+    };
+    const mutationObserver = new MutationObserver(() => {
+      finishIfClosed();
     });
     mutationObserver.observe(editorHost, { childList: true, subtree: true });
 
-    const timeout = setTimeout(() => {
-      syncLabelToSource();
-      cleanup();
-    }, 30_000);
-
     const cleanup = () => {
       mutationObserver.disconnect();
-      clearTimeout(timeout);
       this.cleanups.delete(connector.id);
     };
     this.cleanups.set(connector.id, cleanup);
+
+    // If the connector editor failed to mount or closed synchronously before
+    // the observer attached, release the editing lock immediately so future
+    // Visual -> Source syncs are never permanently blocked.
+    queueMicrotask(() => {
+      if (!settled) finishIfClosed();
+    });
   }
 }

@@ -14,6 +14,7 @@ use axum::{
 };
 use futures_util::StreamExt;
 use myoxus_application::copilot::{
+  context_prompt::WorkflowPromptKind,
   files::{CREATE_FILE_TOOL_NAME, create_file_tool_definition, create_file_tool_result},
   provider::{
     LlmFinishReason, LlmMessage, LlmProviderError, LlmRequest, LlmRole, LlmStreamEvent, LlmToolCallBuffer,
@@ -152,6 +153,19 @@ impl LlmToolExecutor for CopilotChatTools {
     };
     read_tools.execute(tool_name, arguments).await
   }
+}
+
+/// Omits generic workspace/file tools for structured slide-deck generation so
+/// tool calls cannot hijack NDJSON presentation output.
+fn resolve_copilot_request_tools(
+  workflow_prompt: WorkflowPromptKind,
+  provider_supports_tools: bool,
+  available_definitions: impl FnOnce() -> Vec<LlmToolDefinition>,
+) -> Vec<LlmToolDefinition> {
+  if !provider_supports_tools || matches!(workflow_prompt, WorkflowPromptKind::Presentation) {
+    return Vec::new();
+  }
+  available_definitions()
 }
 
 /// `GET /api/copilot/chat/{session_id}/{endpoint}` — Copilot SSE streaming.
@@ -725,12 +739,14 @@ pub(crate) async fn copilot_chat_sse_handler(
 
   // ── Build LlmRequest ──────────────────────────────────────────────────
 
+  let workflow_prompt = WorkflowPromptKind::resolve(&endpoint, &session.metadata);
   let llm_messages = myoxus_application::copilot::context_prompt::assemble_chat_messages(
     &messages,
     session.workspace_id,
     selected_prompt,
     rag_context_block.as_deref(),
     image_content,
+    workflow_prompt,
   );
 
   let tool_byte_limit = state.config.mcp.document_export_max_bytes;
@@ -749,11 +765,11 @@ pub(crate) async fn copilot_chat_sse_handler(
       .workspace_id
       .map(|_| (std::sync::Arc::new(state.clone()), user_id, user_locale)),
   };
-  let tools = if state.llm_provider_registry().supports_tools(&default_provider, &model) {
-    tool_executor.definitions(retrieval.search_workspace)
-  } else {
-    Vec::new()
-  };
+  let tools = resolve_copilot_request_tools(
+    workflow_prompt,
+    state.llm_provider_registry().supports_tools(&default_provider, &model),
+    || tool_executor.definitions(retrieval.search_workspace),
+  );
   let mut llm_request = LlmRequest {
     reasoning: params.reasoning.map(Into::into),
     model: model.clone(),
@@ -1195,4 +1211,28 @@ pub(crate) async fn copilot_unsplash_photos_handler(
     );
   }
   Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn presentation_workflow_omits_chat_tools_even_when_provider_supports_them() {
+    let workflow_prompt = WorkflowPromptKind::resolve("workflow", &json!({ "promptName": "workflow:presentation" }));
+    assert_eq!(workflow_prompt, WorkflowPromptKind::Presentation);
+
+    let presentation_tools =
+      resolve_copilot_request_tools(workflow_prompt, true, || vec![create_file_tool_definition()]);
+    assert!(presentation_tools.is_empty());
+
+    let chat_tools =
+      resolve_copilot_request_tools(WorkflowPromptKind::Chat, true, || vec![create_file_tool_definition()]);
+    assert_eq!(chat_tools.len(), 1);
+    assert_eq!(chat_tools[0].name, CREATE_FILE_TOOL_NAME);
+
+    let unsupported_tools =
+      resolve_copilot_request_tools(WorkflowPromptKind::Chat, false, || vec![create_file_tool_definition()]);
+    assert!(unsupported_tools.is_empty());
+  }
 }

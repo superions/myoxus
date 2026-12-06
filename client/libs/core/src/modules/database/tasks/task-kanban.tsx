@@ -2,16 +2,13 @@
 
 import { useI18n } from "@myoxus/i18n";
 import { LinkIcon } from "@myoxus/icons/react";
+import { Badge, Group, MyoxusText, Tooltip } from "@myoxus/ui-facade";
 import {
-  Badge,
-  Group,
   KanbanBoard,
-  MyoxusText,
-  Tooltip,
   type KanbanBoardProps,
   type KanbanColumnModel,
   type KanbanCardModel,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/data-views";
 
 import { taskOptionDisplayName } from "../presentation/task-labels";
 import { presentTaskDue } from "./due";

@@ -21,7 +21,10 @@ import { useDocumentLinkNavigation } from "../../../components/hooks/use-documen
 import { CoreDocEmbedProvider } from "../../../modules/doc/services/doc-embed";
 import { GuardService } from "../../../modules/permissions";
 import { WorkspaceService } from "../../../modules/workspace";
-import { resolveLinkToDoc } from "../../../modules/navigation/utils";
+import {
+  parseDocSearchParams,
+  resolveLinkToDoc,
+} from "../../../modules/navigation/utils";
 import { createPortal } from "react-dom";
 import type { PageInlineObject } from "./page-inline-object";
 import {
@@ -449,6 +452,18 @@ type PageViewProps = {
   onEditorError?: (error: unknown) => void;
 };
 
+function matchesCurrentDocPathname(
+  pathname: string | undefined,
+  docId: string,
+) {
+  if (!pathname) return false;
+  const normalized = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  return (
+    normalized.endsWith(`/${docId}`) ||
+    normalized.endsWith(`/${encodeURIComponent(docId)}`)
+  );
+}
+
 export function VirgultumPageEditor(props: PageViewProps) {
   const editor = useServiceOptional(EditorService)?.editor;
   const viewport = useWorkbenchSurfaceScrollViewportOptional();
@@ -463,6 +478,20 @@ export function VirgultumPageEditor(props: PageViewProps) {
   const bpmnEditorService = useServiceOptional(BpmnEditorService);
   const docCommentManager = useServiceOptional(DocCommentManagerService);
   const destinationView = useServiceOptional(ViewService)?.view;
+  const destinationLocation = useLiveData(destinationView?.location$);
+  const docPrimaryMode = useLiveData(editor?.doc.primaryMode$);
+  const onCurrentDocRoute = matchesCurrentDocPathname(
+    destinationLocation?.pathname,
+    page.id,
+  );
+  const routeMode = onCurrentDocRoute
+    ? parseDocSearchParams(destinationLocation!.search).mode
+    : undefined;
+  const awaitingEdgelessMode =
+    routeMode === "edgeless" ||
+    (onCurrentDocRoute &&
+      routeMode === undefined &&
+      docPrimaryMode === "edgeless");
   const t = useI18n();
   const [initializationEpoch, retryInitialization] = useState(0);
   const initializationNoticeId = useId();
@@ -515,8 +544,11 @@ export function VirgultumPageEditor(props: PageViewProps) {
 
   // Preserve dedicated Mermaid/BPMN initial diagram bootstrap and editBpmn=1
   // catalog navigation intent directly on Store without a native EditorHost.
+  // Skip while an explicit `?mode=edgeless` route is pending handoff to the
+  // Edgeless container so native catalog diagrams are never inserted into a Note.
   useEffect(() => {
-    if (readonly || shared || !mermaidDiagramsService) return;
+    if (readonly || shared || awaitingEdgelessMode || !mermaidDiagramsService)
+      return;
     let canceled = false;
     let initialClaim: symbol | undefined;
     let initializationNotice: string | undefined;
@@ -654,6 +686,7 @@ export function VirgultumPageEditor(props: PageViewProps) {
       if (initializationNotice) notify.dismiss(initializationNotice);
     };
   }, [
+    awaitingEdgelessMode,
     initializationEpoch,
     initializationNoticeId,
     mermaidDiagramsService,
@@ -667,7 +700,14 @@ export function VirgultumPageEditor(props: PageViewProps) {
 
   // Honor one-use catalog `editBpmn=1` intent directly via BpmnEditorService.
   useEffect(() => {
-    if (readonly || shared || !destinationView || !bpmnEditorService) return;
+    if (
+      readonly ||
+      shared ||
+      awaitingEdgelessMode ||
+      !destinationView ||
+      !bpmnEditorService
+    )
+      return;
     let canceled = false;
     const sub = destinationView
       .queryString$<{ editBpmn?: string }>((search) => ({
@@ -677,7 +717,10 @@ export function VirgultumPageEditor(props: PageViewProps) {
         if (
           canceled ||
           editBpmn !== "1" ||
-          !destinationView.location$.value.pathname.endsWith(`/${page.id}`)
+          !matchesCurrentDocPathname(
+            destinationView.location$.value.pathname,
+            page.id,
+          )
         )
           return;
         const blocks = page.getBlocksByFlavour("myoxus:bpmn" as never);
@@ -720,6 +763,7 @@ export function VirgultumPageEditor(props: PageViewProps) {
       sub.unsubscribe();
     };
   }, [
+    awaitingEdgelessMode,
     bpmnEditorService,
     destinationView,
     page,
@@ -999,12 +1043,15 @@ function PageView({
   const root = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const selector = useLiveData(editor?.selector$);
+  const readonlyRef = useRef(readonly);
+  readonlyRef.current = readonly;
   useLayoutEffect(() => {
     if (!editor) return;
     return editor.bindPageOrigin(
       root.current!,
       viewport?.current ?? null,
       () => controller.current?.selectedBlocks() ?? [],
+      { readonly: readonlyRef.current },
     );
   }, [editor, controller, viewport]);
   const props = useRef({ lines: visibleLines, readonly });

@@ -11,7 +11,6 @@ import {
   Button,
   Group,
   IconButton,
-  localizedChartNumber,
   MyoxusSegmentedControl,
   MyoxusText,
   MyoxusTextInput,
@@ -27,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from "@myoxus/ui-facade";
+import { localizedChartNumber } from "@myoxus/ui-facade/charts";
 import {
   mermaidXyTextFitsForm,
   type MermaidXyReactHostProps,

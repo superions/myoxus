@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { hashMermaidSource } from "../source-hash.js";
 import { reconcileSourceRecordBindings } from "../source-record-bindings.js";
 import type { RequirementSourceDiagnostic } from "./diagnostics.js";
@@ -47,7 +48,7 @@ export type RequirementSourceDocument = {
 };
 
 export function nextRequirementSourceKey() {
-  return `requirement-source-${crypto.randomUUID()}`;
+  return `requirement-source-${createUuidV4()}`;
 }
 
 export function requirementRecordRange(

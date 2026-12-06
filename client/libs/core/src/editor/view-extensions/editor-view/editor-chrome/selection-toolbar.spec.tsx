@@ -2,21 +2,39 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { I18nextProvider, getOrCreateI18n } from "@myoxus/i18n";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import {
+  EdgelessFrameManagerIdentifier,
+  PresentTool,
+} from "@virgultum/editor/blocks/frame";
+import { EdgelessLegacySlotIdentifier } from "@virgultum/editor/blocks/surface";
+import {
   DefaultEditorI18nService,
+  EditPropsStore,
   interpolateEditorMessage,
   presentToolbarActions,
   ToolbarContext,
+  ViewportElementProvider,
 } from "@virgultum/core/services";
+import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
 import { createHighlightActionGroup } from "../../../../../../../../virgultum/editor/all/src/blocks/root/configs/root-toolbar";
 import { signal } from "@preact/signals-core";
+import { Subject } from "rxjs";
 import { afterEach, expect, it, vi } from "vitest";
 import de from "../../../../../../i18n/src/resources/de.json";
 import fr from "../../../../../../i18n/src/resources/fr.json";
+import { EditorFramePanel } from "../../../../desktop/pages/workspace/detail-page/sidecards/frames/panel";
 import { EditorFrameNavigator } from "./frame-navigator";
+import { EditorFrameOrder } from "./frame-order";
+import { EditorPresentationToolbar } from "./presentation-toolbar";
 import { EditorCanvasTool } from "./canvas-toolbar";
 import { renderControl } from "./selection-toolbar";
 import { SelectionActions } from "./selection-toolbar/block-actions";
@@ -90,6 +108,8 @@ it("suppresses trailing click after drag-reorder in EditorFrameNavigator and gua
   const select = vi.fn();
   const reorderFrames = vi.fn();
   const renameFrame = vi.fn();
+  const enterPresentationMode = vi.fn();
+  const createSlideFrame = vi.fn();
   const snapshot = {
     frames: [
       {
@@ -99,6 +119,7 @@ it("suppresses trailing click after drag-reorder in EditorFrameNavigator and gua
         title: "Frame 1",
         selected: true,
         xywh: "[0,0,400,300]",
+        elementCount: 0,
       },
       {
         id: "frame-2",
@@ -107,6 +128,7 @@ it("suppresses trailing click after drag-reorder in EditorFrameNavigator and gua
         title: "Frame 2",
         selected: true,
         xywh: "[500,0,400,300]",
+        elementCount: 3,
       },
     ],
     selectedIds: ["frame-1", "frame-2"],
@@ -122,19 +144,39 @@ it("suppresses trailing click after drag-reorder in EditorFrameNavigator and gua
     fitFrame: vi.fn(),
     renameFrame,
     reorderFrames,
+    createSlideFrame,
+    enterPresentationMode,
   };
 
   render(
     <MyoxusUIProvider>
-      <EditorFrameNavigator
-        controller={controller as never}
-        emptyLabel="Empty"
-      />
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <EditorFrameNavigator
+          controller={controller as never}
+          emptyLabel="Empty"
+        />
+      </I18nextProvider>
     </MyoxusUIProvider>,
   );
 
+  // Live slide item-count metadata on cards.
+  expect(screen.getByText("Empty slide")).toBeTruthy();
+  expect(screen.getByText("3 items")).toBeTruthy();
+
+  // Per-card "Present from this slide" button must stay isolated from select & drag.
+  const presentSlideButtons = screen.getAllByTestId(
+    "frame-navigator-present-slide",
+  );
+  fireEvent.mouseDown(presentSlideButtons[1], { button: 0 });
+  fireEvent.click(presentSlideButtons[1]);
+  expect(enterPresentationMode).toHaveBeenCalledWith("frame-2");
+  expect(select).not.toHaveBeenCalled();
+
   const list = screen.getByTestId("frame-navigator-list");
   list.getBoundingClientRect = () => new DOMRect(0, 0, 280, 400);
+  const cards = list.querySelectorAll<HTMLElement>("[data-frame-id]");
+  cards[0].getBoundingClientRect = () => new DOMRect(0, 0, 280, 180);
+  cards[1].getBoundingClientRect = () => new DOMRect(0, 190, 280, 180);
   const triggers = screen.getAllByTestId("frame-preview-trigger");
   const firstPreviewHost = triggers[0];
 
@@ -146,6 +188,9 @@ it("suppresses trailing click after drag-reorder in EditorFrameNavigator and gua
   fireEvent.mouseMove(document, { clientX: 50, clientY: 120 });
   expect(screen.getByTestId("frame-drag-ghost")).toBeTruthy();
   expect(screen.getByTestId("frame-drag-count").textContent).toBe("2");
+  // Drop feedback uses shared DropIndicator rather than raw transform Box.
+  expect(list.querySelector(".myoxus-dnd-edge-line")).toBeTruthy();
+  expect(screen.queryByTestId("frame-insert-indicator")).toBeNull();
 
   fireEvent.mouseUp(document);
   // Trailing browser click right after drag-end mouseup must NOT deselect!
@@ -162,6 +207,286 @@ it("suppresses trailing click after drag-reorder in EditorFrameNavigator and gua
   fireEvent.compositionEnd(input);
   fireEvent.keyDown(input, { key: "Enter" });
   expect(renameFrame).toHaveBeenCalledWith("frame-1", "Frame 1");
+});
+
+it("disables Presentation and offers a 1-click 16:9 Add slide CTA when EditorFramePanel has zero frames", () => {
+  const createFrameOnViewportCenter = vi.fn(() => null);
+  const blockUpdated = new Subject();
+  const serviceMap = new Map<unknown, unknown>([
+    [
+      EdgelessFrameManagerIdentifier,
+      {
+        createFrameOnViewportCenter,
+        resolveFrameContents: () => [],
+      },
+    ],
+    [
+      EditPropsStore,
+      {
+        getStorage: () => undefined,
+        setStorage: vi.fn(),
+      },
+    ],
+  ]);
+  const emptyEditableHost = {
+    store: {
+      id: "empty-doc",
+      readonly: false,
+      getBlocksByFlavour: () => [],
+      getModelsByFlavour: () => [],
+      slots: { blockUpdated },
+    },
+    std: {
+      get: (id: unknown) => serviceMap.get(id),
+      getOptional: (id: unknown) => serviceMap.get(id),
+    },
+  };
+
+  render(
+    <MyoxusUIProvider>
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <EditorFramePanel editor={emptyEditableHost as never} />
+      </I18nextProvider>
+    </MyoxusUIProvider>,
+  );
+
+  expect(screen.getByTestId("frame-panel-count").textContent).toBe("0 slides");
+  const presentationButton = screen.getByTestId(
+    "context-presentation-button",
+  ) as HTMLButtonElement;
+  expect(presentationButton.disabled).toBe(true);
+
+  const addSlideButton = screen.getByTestId("frame-navigator-add-slide");
+  fireEvent.click(addSlideButton);
+  expect(createFrameOnViewportCenter).toHaveBeenCalledWith([1600, 900]);
+});
+
+it("supports active highlighting and read-only click-to-jump without drag handles in EditorFrameOrder", () => {
+  const move = vi.fn();
+  const select = vi.fn();
+
+  render(
+    <MyoxusUIProvider>
+      <EditorFrameOrder
+        controls={{
+          items: [
+            { id: "f-1", title: "Cover" },
+            { id: "f-2", title: "Agenda" },
+          ],
+          activeId: "f-1",
+          embedded: true,
+          readonly: true,
+          move,
+          select,
+        }}
+      />
+    </MyoxusUIProvider>,
+  );
+
+  const list = screen.getByTestId("presentation-frame-order-list");
+  const firstRow = list.querySelector<HTMLElement>(
+    '[data-frame-order-id="f-1"]',
+  )!;
+  const secondRow = list.querySelector<HTMLElement>(
+    '[data-frame-order-id="f-2"]',
+  )!;
+
+  expect(firstRow.getAttribute("data-active")).toBe("true");
+  expect(firstRow.getAttribute("draggable")).toBe("false");
+  expect(list.querySelector('[data-myoxus-ui-role="drag-handle"]')).toBeNull();
+
+  fireEvent.click(secondRow);
+  expect(select).toHaveBeenCalledWith("f-2");
+});
+
+it("defaults presentBlackBackground to true, syncs Fill screen live, and allows readonly slide jumping in EditorPresentationToolbar", () => {
+  const storage = new Map<string, unknown>();
+  const setViewportByBound = vi.fn();
+  const navigatorSettingUpdated = new Subject<{
+    blackBackground?: boolean;
+    fillScreen?: boolean;
+    hideToolbar?: boolean;
+  }>();
+  const navigatorFrameChanged = new Subject<unknown>();
+  const fullScreenToggled = new Subject<void>();
+  const blockUpdated = new Subject<unknown>();
+
+  const frames = [
+    {
+      id: "frame-a",
+      xywh: "[0,0,1600,900]",
+      props: { title: { toString: () => "Slide One" } },
+    },
+    {
+      id: "frame-b",
+      xywh: "[1800,0,1600,900]",
+      props: { title: { toString: () => "Slide Two" } },
+    },
+  ];
+  const currentToolOption$ = signal({
+    toolType: PresentTool,
+    options: { mode: "fit" as const },
+  });
+  const currentTool$ = signal({ activatedOption: undefined });
+  const serviceMap = new Map<unknown, unknown>([
+    [
+      GfxControllerIdentifier,
+      {
+        selection: { selectedElements: [] },
+        tool: {
+          currentToolOption$,
+          currentTool$,
+          setTool: vi.fn(),
+        },
+        viewport: {
+          viewportBounds: { w: 1440, h: 900 },
+          setViewportByBound,
+        },
+      },
+    ],
+    [
+      EdgelessFrameManagerIdentifier,
+      {
+        frames,
+        refreshLegacyFrameOrder: vi.fn(),
+      },
+    ],
+    [
+      EditPropsStore,
+      {
+        getStorage: (key: string) => storage.get(key),
+        setStorage: (key: string, value: unknown) => storage.set(key, value),
+      },
+    ],
+    [
+      EdgelessLegacySlotIdentifier,
+      {
+        navigatorSettingUpdated,
+        navigatorFrameChanged,
+        fullScreenToggled,
+      },
+    ],
+    [
+      ViewportElementProvider,
+      {
+        viewportElement: document.createElement("div"),
+      },
+    ],
+  ]);
+
+  const edgeless = {
+    host: {},
+    store: {
+      readonly: true,
+      captureSync: vi.fn(),
+      slots: { blockUpdated },
+    },
+    std: {
+      get: (id: unknown) => serviceMap.get(id),
+      getOptional: (id: unknown) => serviceMap.get(id),
+    },
+    bindHotKey: () => () => {},
+  };
+
+  const settingEvents: Array<{
+    blackBackground?: boolean;
+    fillScreen?: boolean;
+    hideToolbar?: boolean;
+  }> = [];
+  const sub = navigatorSettingUpdated.subscribe((evt) =>
+    settingEvents.push(evt),
+  );
+
+  const { rerender } = render(
+    <MyoxusUIProvider>
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <EditorPresentationToolbar
+          presentation={{
+            edgeless: edgeless as never,
+            frameMenuShow: true,
+            settingMenuShow: true,
+            setFrameMenuShow: vi.fn(),
+            setSettingMenuShow: vi.fn(),
+          }}
+        />
+      </I18nextProvider>
+    </MyoxusUIProvider>,
+  );
+
+  try {
+    // 1. Unified default: Dark/Black background starts ON (true) even when storage is unset.
+    const darkBgToggle = screen.getByRole("checkbox", {
+      name: /Black background|Dark background/i,
+    }) as HTMLInputElement;
+    expect(darkBgToggle.checked).toBe(true);
+
+    // 2. Fill screen toggle updates EditPropsStore, broadcasts slot, and re-fits active slide immediately.
+    setViewportByBound.mockClear();
+    const fillScreenToggle = screen.getByRole("checkbox", {
+      name: /Fill screen/i,
+    }) as HTMLInputElement;
+    expect(fillScreenToggle.checked).toBe(false);
+    fireEvent.click(fillScreenToggle);
+    expect(storage.get("presentFillScreen")).toBe(true);
+    expect(settingEvents).toContainEqual({ fillScreen: true });
+    expect(setViewportByBound).toHaveBeenCalledTimes(1);
+
+    // 3. Readonly mode keeps Frame order popover open and lets clicking Slide Two jump directly.
+    const orderList = screen.getByTestId("presentation-frame-order-list");
+    const slideTwoItem = orderList.querySelector<HTMLElement>(
+      '[data-frame-order-id="frame-b"]',
+    )!;
+    expect(slideTwoItem.getAttribute("draggable")).toBe("false");
+    setViewportByBound.mockClear();
+    fireEvent.click(slideTwoItem);
+    expect(setViewportByBound).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("presentation-frame-title").textContent).toBe(
+      "Slide Two",
+    );
+
+    // 4. Activating PresentTool with `startFrameId` selects that slide even after
+    //    `ToolController.setTool` clears `gfx.selection.selectedElements`.
+    act(() => {
+      currentToolOption$.value = {
+        toolType: PresentTool,
+        options: { mode: "fit" as const, startFrameId: "frame-a" } as never,
+      };
+    });
+    expect(screen.getByTestId("presentation-frame-title").textContent).toBe(
+      "Slide One",
+    );
+    act(() => {
+      currentToolOption$.value = {
+        toolType: PresentTool,
+        options: { mode: "fit" as const, startFrameId: "frame-b" } as never,
+      };
+    });
+    expect(screen.getByTestId("presentation-frame-title").textContent).toBe(
+      "Slide Two",
+    );
+
+    // Rerender check ensures toolbar remains stable.
+    rerender(
+      <MyoxusUIProvider>
+        <I18nextProvider i18n={getOrCreateI18n()}>
+          <EditorPresentationToolbar
+            presentation={{
+              edgeless: edgeless as never,
+              frameMenuShow: false,
+              settingMenuShow: false,
+              setFrameMenuShow: vi.fn(),
+              setSettingMenuShow: vi.fn(),
+            }}
+          />
+        </I18nextProvider>
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByTestId("presentation-frame-title").textContent).toBe(
+      "Slide Two",
+    );
+  } finally {
+    sub.unsubscribe();
+  }
 });
 
 it("renders Diagram templates through the uniform Canvas dock MenuTrigger without CSS scale overrides", async () => {

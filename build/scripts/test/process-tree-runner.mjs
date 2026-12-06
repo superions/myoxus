@@ -24,7 +24,12 @@ function terminateProcessGroup(child, signal) {
 export function runWithProcessTreeTimeout(
   command,
   args,
-  { timeoutMs, killGraceMs = DEFAULT_KILL_GRACE_MS, ...spawnOptions },
+  {
+    timeoutMs,
+    killGraceMs = DEFAULT_KILL_GRACE_MS,
+    captureOutput = false,
+    ...spawnOptions
+  },
 ) {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new Error("timeoutMs must be a positive number");
@@ -37,6 +42,7 @@ export function runWithProcessTreeTimeout(
     const startedAt = process.hrtime.bigint();
     const child = spawn(command, args, {
       ...spawnOptions,
+      stdio: captureOutput ? ["ignore", "pipe", "pipe"] : spawnOptions.stdio,
       detached: process.platform !== "win32",
     });
     let childError;
@@ -44,9 +50,22 @@ export function runWithProcessTreeTimeout(
     let childSignal = null;
     let timedOut = false;
     let settled = false;
+    let stdout = "";
+    let stderr = "";
     let timeoutTimer;
     let killTimer;
     let settleTimer;
+
+    if (captureOutput) {
+      child.stdout?.setEncoding("utf8");
+      child.stderr?.setEncoding("utf8");
+      child.stdout?.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr?.on("data", (chunk) => {
+        stderr += chunk;
+      });
+    }
 
     const elapsedMs = () =>
       Number((process.hrtime.bigint() - startedAt) / 1_000_000n);
@@ -70,6 +89,7 @@ export function runWithProcessTreeTimeout(
         error: childError,
         elapsedMs: elapsedMs(),
         timedOut,
+        ...(captureOutput ? { stdout, stderr } : {}),
       });
     };
 

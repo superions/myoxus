@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 export type TreemapRange = {
   readonly start: number;
   readonly end: number;
@@ -121,7 +122,7 @@ export function scanTreemapSource(source: string): TreemapSourceDocument {
     if (kind === "header") headerSeen = true;
     const endLine = startLine + lineCount(raw);
     records.push({
-      id: crypto.randomUUID(),
+      id: createUuidV4(),
       kind,
       range: { start, end, line: startLine, endLine },
       raw,

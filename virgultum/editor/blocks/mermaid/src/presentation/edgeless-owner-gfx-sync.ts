@@ -6,7 +6,10 @@ import {
 import { mermaidRuntimePreservesSourceBytes } from "../families/runtime/factory.js";
 import { getMermaidFamilyRuntime } from "../families/runtime/registry.js";
 import { MERMAID_GFX_TITLE_ROLE } from "../families/runtime/gfx-element-roles.js";
-import { usesTypeOwnedMermaidDocumentHistory } from "../families/runtime/gfx-owner-hooks.js";
+import {
+  usesTypeOwnedMermaidDocumentHistory,
+  usesTypeOwnedMermaidSourceGeometry,
+} from "../families/runtime/gfx-owner-hooks.js";
 import { Bound } from "@virgultum/core/primitives/gfx";
 import { getMermaidGfxFamilyHooks } from "../families/runtime/gfx-family-hooks-registry.js";
 import { readMermaidGfxMeta } from "../mermaid-gfx-metadata.js";
@@ -404,7 +407,7 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
   >();
   private readonly _sourceSyncKeys = new Map<string, string>();
   private readonly _syncingOwnerIds = new Set<string>();
-  private readonly _sourceProjectionQueuedOwnerIds = new Set<string>();
+  private readonly _sourceProjectionQueuedOwnerIds = new Map<string, boolean>();
   private readonly _initializingOwnerIds = new Set<string>();
   private readonly _interactingOwnerIds = new Set<string>();
   private readonly _placementOnlyOwnerIds = new Set<string>();
@@ -448,7 +451,7 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
     this._historyReadbackQueued = true;
     queueMicrotask(() => {
       this._historyReadbackQueued = false;
-      if (!this._surfaceBindingsMounted) return;
+      if (!this._surfaceBindingsMounted || this.std.store.readonly) return;
       // Undo/redo restores authoritative Surface positions. Follow that final
       // graph with derived owner/detail bounds, without generating another
       // history entry or allowing a stale gesture baseline to overwrite it.
@@ -513,12 +516,17 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
   }
 
   private readonly _refreshOwnerTypography = () => {
-    if (!this._surfaceBindingsMounted) return;
+    if (!this._surfaceBindingsMounted || this.std.store.readonly) return;
     // Font completion changes measured compartments even when Source is
-    // unchanged. Reuse Source projection to fit them without relaying a
-    // renderer update back as a user edit or rearranging manual positions.
-    for (const owner of this._getNativeMermaidGfxOwners())
-      this._queueOwnerSourceProjection(owner.id);
+    // unchanged. Only source-geometry families need a forced projection pass;
+    // user-positioned Flowcharts reconcile only on actual drift/theme mismatch.
+    for (const owner of this._getNativeMermaidGfxOwners()) {
+      const visualModel = getMermaidVisualModel(owner);
+      const preferSource = Boolean(
+        visualModel && usesTypeOwnedMermaidSourceGeometry(visualModel),
+      );
+      this._queueOwnerSourceProjection(owner.id, preferSource);
+    }
   };
 
   override mounted() {
@@ -626,6 +634,9 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
             this._captureOwnerGestureVisualModel(owner, true);
             this._hasOwnerInteraction = true;
             this._interactingOwnerIds.add(owner.id);
+            if (selectedIds.has(owner.id)) {
+              this._placementOnlyOwnerIds.add(owner.id);
+            }
             const pendingSync = this._syncTimers.get(owner.id);
             if (pendingSync) {
               clearTimeout(pendingSync);
@@ -647,7 +658,16 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
               const owner = owners.find(
                 (candidate) => candidate.id === ownerId,
               );
-              if (owner) this._scheduleOwnerSync(owner);
+              if (!owner) {
+                this._placementOnlyOwnerIds.delete(ownerId);
+                continue;
+              }
+              if (this._placementOnlyOwnerIds.delete(ownerId)) {
+                this._gestureVisualModelByOwnerId.delete(ownerId);
+                this._acceptProjectionOwnerSourceSyncKey(owner);
+              } else {
+                this._scheduleOwnerSync(owner);
+              }
             }
           });
         }),
@@ -785,13 +805,15 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
     );
     queueMicrotask(() => {
       if (!this._surfaceBindingsMounted) return;
-      for (const owner of this._getNativeMermaidGfxOwners()) {
-        this._pauseProjectionOwnerSourceSync(owner);
-        this.std.command.exec(ensureMermaidProjectionOwnerCommand, {
-          capture: false,
-          model: owner,
-        });
-        this._acceptProjectionOwnerSourceSyncKey(owner);
+      if (!this.std.store.readonly) {
+        for (const owner of this._getNativeMermaidGfxOwners()) {
+          this._pauseProjectionOwnerSourceSync(owner);
+          this.std.command.exec(ensureMermaidProjectionOwnerCommand, {
+            capture: false,
+            model: owner,
+          });
+          this._acceptProjectionOwnerSourceSyncKey(owner);
+        }
       }
       this._projectLocalAppearance();
       this._refreshTextObservers();
@@ -858,12 +880,22 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
       .filter(isNativeMermaidGfxOwner);
   }
 
-  private _queueOwnerSourceProjection(ownerId: string) {
-    if (this._sourceProjectionQueuedOwnerIds.has(ownerId)) return;
-    this._sourceProjectionQueuedOwnerIds.add(ownerId);
+  private _queueOwnerSourceProjection(ownerId: string, preferSource = true) {
+    if (this.std.store.readonly) return;
+    const queuedPreferSource =
+      this._sourceProjectionQueuedOwnerIds.get(ownerId);
+    if (queuedPreferSource !== undefined) {
+      if (preferSource && !queuedPreferSource) {
+        this._sourceProjectionQueuedOwnerIds.set(ownerId, true);
+      }
+      return;
+    }
+    this._sourceProjectionQueuedOwnerIds.set(ownerId, preferSource);
     queueMicrotask(() => {
+      const effectivePreferSource =
+        this._sourceProjectionQueuedOwnerIds.get(ownerId) ?? preferSource;
       this._sourceProjectionQueuedOwnerIds.delete(ownerId);
-      if (!this._surfaceBindingsMounted) return;
+      if (!this._surfaceBindingsMounted || this.std.store.readonly) return;
       const owner = this._getNativeMermaidGfxOwners().find(
         (candidate) => candidate.id === ownerId,
       );
@@ -872,7 +904,7 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
       this.std.command.exec(ensureMermaidProjectionOwnerCommand, {
         capture: false,
         model: owner,
-        preferSource: true,
+        preferSource: effectivePreferSource,
       });
       this._acceptProjectionOwnerSourceSyncKey(owner);
     });
@@ -1101,6 +1133,7 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
   }
 
   private _flushInlineShapeTextCommitSync() {
+    if (!this._surfaceBindingsMounted || this.std.store.readonly) return;
     // Native shape editors can close before their Y.Text observer pipeline has
     // settled. Re-read the live owner once after the current editor event so
     // one visible edit wins the next source projection and creates exactly one
@@ -1149,8 +1182,21 @@ export class MermaidEdgelessOwnerGfxSync extends GfxExtension {
     owner: MermaidBlockModel,
     timing: "async" | "immediate" = "async",
   ) {
-    if (!isMermaidGfxNodeModel(child) || !child.yMap?.set) return;
+    if (
+      this.std.store.readonly ||
+      !isMermaidGfxNodeModel(child) ||
+      !child.yMap?.set
+    ) {
+      return;
+    }
     const sync = () => {
+      if (
+        !this._surfaceBindingsMounted ||
+        this.std.store.readonly ||
+        this.std.store.getBlock(owner.id)?.model !== owner
+      ) {
+        return;
+      }
       const currentText = isMermaidTextLike(child.text) ? child.text : text;
       const visibleText = currentText.toString();
       const changed = syncMermaidGfxNodeLabelsFromVisibleText(

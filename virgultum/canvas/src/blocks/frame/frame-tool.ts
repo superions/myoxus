@@ -51,7 +51,7 @@ export class FrameTool extends BaseTool {
 
       this.frameManager.addElementsToFrame(
         frame,
-        getTopElements(this.frameManager.getElementsInFrameBound(frame)),
+        getTopElements(this.frameManager.getContainedElementsInFrame(frame)),
       );
     }
 

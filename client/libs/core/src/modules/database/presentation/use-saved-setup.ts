@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import {
   UserPreferencesService,
   type Server,
@@ -208,7 +209,7 @@ export function useSavedSetup(
       }),
     save: (capture: Omit<SaveAssistantSetupInput, "id" | "name" | "context">) =>
       void run(async (generation, owner) => {
-        const id = (saveId.current ??= crypto.randomUUID());
+        const id = (saveId.current ??= createOperationUuid());
         const values = await service!.saveSetup({
           ...capture,
           id,

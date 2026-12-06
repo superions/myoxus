@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  Button,
-  NumberInput,
-  Stack,
-  MyoxusTextInput,
-  type DataPieChartItem,
-} from "@myoxus/ui-facade";
+import { Button, NumberInput, Stack, MyoxusTextInput } from "@myoxus/ui-facade";
+import { type DataPieChartItem } from "@myoxus/ui-facade/charts";
 import type { MermaidPieReactHostProps } from "@virgultum/block-mermaid";
 import { type KeyboardEvent, useEffect, useState } from "react";
 

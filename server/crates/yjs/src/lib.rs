@@ -45,6 +45,7 @@ mod document_properties;
 pub mod document_restore;
 pub mod footnote;
 pub mod markdown;
+pub mod mermaid_gc;
 pub mod native_snapshot;
 pub mod native_text;
 pub mod table_of_contents;
@@ -73,6 +74,9 @@ pub use document_mutation::{
   DocumentTableAxisChange, DocumentTableCoordinateProperties, DocumentTableDensity, DocumentTableProperties,
   DocumentTextField, DocumentTextFormatting, DocumentTextLinkChange, DocumentTextRangeUnit, DocumentTextSegment,
   apply_document_mutation,
+};
+pub use mermaid_gc::{
+  MANAGED_MERMAID_GFX_ROLES, MermaidOrphanPruneError, MermaidOrphanPruneResult, prune_orphaned_mermaid_surface_elements,
 };
 
 mod builder;

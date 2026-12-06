@@ -6,13 +6,15 @@ import {
   Button,
   Group,
   Input,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   Modal,
   MyoxusText,
   Notice,
   Stack,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
 import { useState } from "react";
 import type { DialogComponentProps } from "../../dialogs/types";
 import type { WORKSPACE_DIALOG_SCHEMA } from "../../dialogs/constant";

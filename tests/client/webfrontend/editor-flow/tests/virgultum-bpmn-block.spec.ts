@@ -308,6 +308,9 @@ test("catalog mouse construction and Page/Edgeless entry preserve canonical BPMN
       .locator("..")
       .click();
     await expect(
+      page.getByTestId("myoxus-mermaid-edgeless-toolbar-button"),
+    ).toBeVisible();
+    await expect(
       page.getByTestId("myoxus-bpmn-edgeless-toolbar-button"),
     ).toHaveCount(0);
     await assertCanvasDockUniformIcons(page);

@@ -2,7 +2,6 @@
 
 import {
   Alert,
-  TimelineView,
   Button,
   Group,
   Stack,
@@ -15,6 +14,7 @@ import {
   MenuItem,
   IconButton,
 } from "@myoxus/ui-facade";
+import { TimelineView } from "@myoxus/ui-facade/data-views";
 import {
   mermaidTimelineRendererToken,
   mermaidMessages as messages,

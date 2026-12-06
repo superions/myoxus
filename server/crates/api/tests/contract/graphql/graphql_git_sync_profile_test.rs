@@ -357,7 +357,21 @@ async fn run_admin_token_rotation_contract() {
     .await;
     assert!(queried.get("errors").is_none(), "status query failed: {queried}");
     assert_eq!(queried["data"]["admin"]["gitTokenRotationProviders"], json!(["GitLab"]));
-    assert_eq!(queried["data"]["admin"]["gitTokenRotationStatus"]["state"], state);
+    let projected = &queried["data"]["admin"]["gitTokenRotationStatus"];
+    assert_eq!(projected["state"], state);
+    if state == "ManualIntervention" {
+      assert!(projected["nextAttemptAt"].is_null());
+    } else {
+      let next_attempt =
+        chrono::DateTime::parse_from_rfc3339(projected["nextAttemptAt"].as_str().expect("eligible nextAttemptAt"))
+          .expect("RFC3339 nextAttemptAt")
+          .with_timezone(&chrono::Utc);
+      let expected_due = credential_expires_at - chrono::Duration::days(30);
+      assert!(
+        (next_attempt - expected_due).num_seconds().abs() <= 2,
+        "nextAttemptAt for {state} must respect expiry-derived due window: got {next_attempt}, expected {expected_due}"
+      );
+    }
   }
 
   sqlx::query(

@@ -3,8 +3,12 @@
 
 import type { I18nInstance } from "@myoxus/i18n";
 import { MyoxusCodeToolbarWidget } from "@virgultum/editor/blocks/code";
+import {
+  type EdgelessFrameManager,
+  EdgelessFrameManagerIdentifier,
+} from "@virgultum/editor/blocks/frame";
 import { Bound } from "@virgultum/editor/global/gfx";
-import { ImageBlockModel } from "@virgultum/editor/model";
+import { type FrameBlockModel, ImageBlockModel } from "@virgultum/editor/model";
 import type { RichText } from "@virgultum/editor/rich-text";
 import {
   ActionPlacement,
@@ -188,9 +192,23 @@ function hasSelectedCanvasElements(host: EditorHost): boolean {
   );
 }
 
+function readCanvasTextLike(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (
+    value &&
+    typeof value === "object" &&
+    "toString" in value &&
+    typeof value.toString === "function"
+  ) {
+    return value.toString().trim();
+  }
+  return "";
+}
+
 function isTextBearingCanvasElement(
   el: unknown,
   gfx: GfxController | null | undefined,
+  frameManager: EdgelessFrameManager | null | undefined,
   visited = new Set<unknown>(),
 ): boolean {
   if (!el || typeof el !== "object" || visited.has(el)) return false;
@@ -199,8 +217,10 @@ function isTextBearingCanvasElement(
     flavour?: string;
     type?: string;
     text?: { length?: number; toString?: () => string } | null;
+    labelDisplay?: boolean;
     childElements?: unknown[];
     xywh?: string;
+    props?: { title?: unknown; source?: unknown };
   };
   if (
     record.flavour === "myoxus:note" ||
@@ -210,25 +230,61 @@ function isTextBearingCanvasElement(
     return true;
   }
   if (record.type === "shape") {
-    const textVal = record.text?.toString?.() ?? "";
-    return textVal.trim().length > 0 || (record.text?.length ?? 0) > 0;
+    const textVal = readCanvasTextLike(record.text);
+    return textVal.length > 0 || (record.text?.length ?? 0) > 0;
+  }
+  if (record.type === "connector") {
+    if (record.labelDisplay === false) return false;
+    const textVal = readCanvasTextLike(record.text);
+    return textVal.length > 0 || (record.text?.length ?? 0) > 0;
+  }
+  if (record.flavour === "myoxus:mermaid") {
+    if (!record.props) return true;
+    return (
+      readCanvasTextLike(record.props.source).length > 0 ||
+      readCanvasTextLike(record.props.title).length > 0
+    );
+  }
+  if (record.flavour === "myoxus:frame") {
+    if (readCanvasTextLike(record.props?.title).length > 0) {
+      return true;
+    }
+    if (frameManager) {
+      const resolved = frameManager.resolveFrameContents(
+        el as FrameBlockModel,
+        { recursive: true },
+      );
+      return resolved.some((child) =>
+        isTextBearingCanvasElement(child, gfx, frameManager, visited),
+      );
+    }
+    if (
+      Array.isArray(record.childElements) &&
+      record.childElements.some((child) =>
+        isTextBearingCanvasElement(child, gfx, frameManager, visited),
+      )
+    ) {
+      return true;
+    }
+    if (gfx && record.xywh) {
+      try {
+        const bound = Bound.deserialize(record.xywh);
+        const inside = gfx.getElementsByBound(bound);
+        return inside.some(
+          (child) =>
+            child !== el &&
+            isTextBearingCanvasElement(child, gfx, frameManager, visited),
+        );
+      } catch {
+        return false;
+      }
+    }
+    return false;
   }
   if (Array.isArray(record.childElements)) {
     return record.childElements.some((child) =>
-      isTextBearingCanvasElement(child, gfx, visited),
+      isTextBearingCanvasElement(child, gfx, frameManager, visited),
     );
-  }
-  if (record.flavour === "myoxus:frame" && gfx && record.xywh) {
-    try {
-      const bound = Bound.deserialize(record.xywh);
-      const inside = gfx.getElementsByBound(bound);
-      return inside.some(
-        (child) =>
-          child !== el && isTextBearingCanvasElement(child, gfx, visited),
-      );
-    } catch {
-      return false;
-    }
   }
   return false;
 }
@@ -236,8 +292,11 @@ function isTextBearingCanvasElement(
 function hasSelectedCanvasText(host: EditorHost): boolean {
   if (!isEdgelessHost(host)) return true;
   const gfx = host.std.getOptional(GfxControllerIdentifier);
+  const frameManager = host.std.getOptional(EdgelessFrameManagerIdentifier);
   const selected = gfx?.selection.selectedElements ?? [];
-  return selected.some((el) => isTextBearingCanvasElement(el, gfx));
+  return selected.some((el) =>
+    isTextBearingCanvasElement(el, gfx, frameManager),
+  );
 }
 
 /**

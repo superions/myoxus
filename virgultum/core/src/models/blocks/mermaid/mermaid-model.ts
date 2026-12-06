@@ -92,15 +92,23 @@ export class MermaidBlockModel
   readonly managesChildMembership = true;
 
   private _ownsMermaidChild(element: GfxModel) {
-    const role = (
-      element as { yMap?: { get?: (key: string) => unknown } }
-    ).yMap?.get?.("mermaidRole");
+    const yMap = (element as { yMap?: { get?: (key: string) => unknown } })
+      .yMap;
+    const role = yMap?.get?.("mermaidRole");
     const hasOwnedRole =
       role === "mermaid-flowchart-node" ||
       role === "mermaid-flowchart-edge" ||
       role === "mermaid-flowchart-subgraph" ||
       role === "mermaid-relationship-detail" ||
       role === "mermaid-diagram-title";
+    const taggedOwnerId = yMap?.get?.("mermaidOwnerId");
+    if (
+      typeof taggedOwnerId === "string" &&
+      taggedOwnerId.length > 0 &&
+      taggedOwnerId !== this.id
+    ) {
+      return false;
+    }
     return (
       hasOwnedRole &&
       !element.groups.some(

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { c4Diagnostic, type C4SourceDiagnostic } from "./diagnostics.js";
 export type { C4SourceDiagnostic } from "./diagnostics.js";
 import { hashMermaidSource } from "../../utils.js";
@@ -67,7 +68,7 @@ export type C4SourceBindings = {
 
 let sourceIdentity = 0;
 export function nextC4SourceKey() {
-  return `c4-source-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}-${++sourceIdentity}`;
+  return `c4-source-${createUuidV4()}-${++sourceIdentity}`;
 }
 function lineAt(source: string, start: number) {
   return 1 + (source.slice(0, start).match(/\r\n|\r|\n/g)?.length ?? 0);

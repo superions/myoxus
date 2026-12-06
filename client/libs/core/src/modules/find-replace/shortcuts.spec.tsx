@@ -99,6 +99,26 @@ describe("document find-replace shortcuts & Electron coexistence", () => {
     p.textContent = "a".repeat(201);
     selectTextInNode(p);
     expect(captureSingleLineSelection()).toBeNull();
+
+    // Captures selected single-line text from a code-block/caption <textarea>
+    window.getSelection()?.removeAllRanges();
+    const textarea = document.createElement("textarea");
+    textarea.value = "const targetVar = 42;\nconst other = 1;";
+    document.body.append(textarea);
+    textarea.focus();
+    textarea.setSelectionRange(6, 15);
+    expect(captureSingleLineSelection()).toBe("targetVar");
+
+    // Ignores textarea selection inside the Find & Replace panel itself
+    const panel = document.createElement("div");
+    panel.setAttribute("data-testid", "find-replace-panel");
+    const panelInput = document.createElement("input");
+    panelInput.value = "inside-panel";
+    panel.append(panelInput);
+    document.body.append(panel);
+    panelInput.focus();
+    panelInput.setSelectionRange(0, 6);
+    expect(captureSingleLineSelection()).toBeNull();
   });
 
   test("handles Ctrl+F selection prefill, Ctrl+H Replace expansion, read-only notice, and modal/PDF non-hijacking", () => {

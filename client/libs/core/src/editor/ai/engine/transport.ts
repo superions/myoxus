@@ -42,7 +42,10 @@ import {
 } from "@myoxus/graphql";
 import type { EditorHost } from "@virgultum/editor/std";
 
-import type { CopilotGeneratedFile } from "../conversation/types";
+import {
+  type CopilotGeneratedFile,
+  StreamObjectSchema,
+} from "../conversation/types";
 import {
   type AttachmentPersister,
   type MessageAttachment,
@@ -59,6 +62,29 @@ import {
 export enum StreamEndpoint {
   StreamObject = "stream-object",
   Workflow = "workflow",
+}
+
+/**
+ * Extracts displayable text from a streamed SSE chunk.
+ *
+ * `StreamEndpoint.StreamObject` and `StreamEndpoint.Workflow` emit JSON frames
+ * such as `{"type":"text-delta","textDelta":"..."}`, reasoning frames, and tool
+ * frames. Plain text streams emit raw strings. Returning `""` for non-text JSON
+ * frames prevents raw JSON from leaking into inline AI panels or workflows.
+ */
+export function extractStreamDeltaText(chunk: string): string {
+  const trimmed = chunk.trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    try {
+      const parsed = StreamObjectSchema.safeParse(JSON.parse(trimmed));
+      if (parsed.success) {
+        return parsed.data.type === "text-delta" ? parsed.data.textDelta : "";
+      }
+    } catch {
+      // Not valid JSON; fall through as raw text.
+    }
+  }
+  return chunk;
 }
 
 export type StreamFrame = { type: "message" | "attachment"; data: string };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DataScatterPointEditor } from "@myoxus/ui-facade";
+import { DataScatterPointEditor } from "@myoxus/ui-facade/charts";
 import type { MermaidQuadrantReactHostProps } from "@virgultum/block-mermaid";
 
 export function MermaidQuadrantDataEditor({

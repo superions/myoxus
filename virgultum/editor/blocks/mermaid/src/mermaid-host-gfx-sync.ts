@@ -3,7 +3,9 @@ import { GfxControllerIdentifier } from "@virgultum/core/runtime/gfx";
 import {
   getMermaidSourceAuthoritativeVisualModel,
   getMermaidVisualModel,
+  getMermaidVisualModelFromProjectionOwner,
   getMermaidVisualModelForEditing,
+  mermaidVisualModelsHaveSameSourceSemantics,
   syncMermaidVisualModelFromProjectionOwnerCommand,
 } from "./commands.js";
 
@@ -73,11 +75,75 @@ export abstract class MermaidHostGfxSync extends MermaidHostGfxSelection {
       return;
     }
     const gfx = this.std.get(GfxControllerIdentifier);
+    const foreignChildIds = new Set<string>();
+    for (const flavour of ["myoxus:mermaid", "myoxus:frame"] as const) {
+      for (const block of this.store.getBlocksByFlavour(flavour) ?? []) {
+        if (block.id === resolution.owner.id) continue;
+        const model = block.model as { childIds?: readonly string[] };
+        for (const childId of model.childIds ?? []) {
+          foreignChildIds.add(childId);
+        }
+      }
+    }
+    const includeTitle =
+      this.store.getParent(this.model.id)?.flavour === "myoxus:surface" &&
+      Boolean(visualModel.diagramTitle?.trim());
     restoreExpectedMermaidOwnerChildrenFromActiveGfx({
       candidates: (gfx.gfxElements ?? []) as Array<{ id: string }>,
+      foreignChildIds,
+      includeTitle,
       projectionOwner: resolution.owner,
       visualModel,
     });
+  }
+
+  /**
+   * Flushes pending Visual -> Source edits synchronously before leaving Visual
+   * mode. Switching Visual -> Source without an actual visual edit must remain
+   * a zero-mutation no-op instead of firing an async timer into Source mode.
+   */
+  protected _flushPendingProjectionOwnerSourceSync() {
+    if (
+      !this._ownsOwnerSourceSync() ||
+      this._visualNodePointerSessionActive ||
+      this._gfxSession.hasTransientGeometryPreview ||
+      !this.isConnected ||
+      this.store.readonly ||
+      this.store.getBlock(this.model.id)?.model !== this.model ||
+      !resolveMermaidSourceLifecycle(getMermaidBlockSource(this.model.props))
+        .canReconcileProjection ||
+      this._isInlineConnectorLabelEditing ||
+      this._hasActiveInlineShapeTextEditor()
+    ) {
+      this._ownerSourceSync.clearPendingSync();
+      return false;
+    }
+
+    const hasPendingTimer = this._ownerSourceSync.hasPendingSync;
+    const nextKey = this._getOwnerSourceSyncKey();
+    const currentKey = this._ownerSourceSync.currentKey;
+    const keyDrifted = Boolean(nextKey && currentKey && nextKey !== currentKey);
+    let semanticDrifted = false;
+    if (!hasPendingTimer && !keyDrifted && !currentKey && nextKey) {
+      const ownerModel = getMermaidVisualModelFromProjectionOwner(
+        this.std,
+        this.model,
+      );
+      const storedModel = getMermaidVisualModel(this.model);
+      // Compare source semantics rather than raw geometry hashes: a freshly
+      // loaded diagram with manually positioned nodes has different coordinates
+      // from a cold parser model even when zero edits have occurred.
+      semanticDrifted = Boolean(
+        ownerModel &&
+        storedModel &&
+        !mermaidVisualModelsHaveSameSourceSemantics(ownerModel, storedModel),
+      );
+    }
+    if (!hasPendingTimer && !keyDrifted && !semanticDrifted) {
+      return false;
+    }
+    this._ownerSourceSync.clearPendingSync();
+    return this._syncOwnerSourceNow();
   }
 
   protected _syncOwnerSourceNow() {
@@ -166,14 +232,29 @@ export abstract class MermaidHostGfxSync extends MermaidHostGfxSelection {
     ) {
       return false;
     }
-    if (this._isInlineConnectorLabelEditing) return false;
+    if (
+      this._isInlineConnectorLabelEditing ||
+      this._hasActiveInlineShapeTextEditor()
+    ) {
+      return false;
+    }
     const nextKey = this._getOwnerSourceSyncKey();
     const ownerModel = getMermaidVisualModelForEditing(this.std, this.model);
     const storedModel = getMermaidVisualModel(this.model);
-    const ownerHash = ownerModel ? createMermaidGfxModelHash(ownerModel) : "";
     const storedHash = storedModel
       ? createMermaidGfxModelHash(storedModel)
       : "";
+    // Preserve manually positioned geometry: when owner and stored models have
+    // identical source semantics, treat their hashes as matching so ensure
+    // never interprets user-authored coordinates as a pending Source write.
+    const ownerHash =
+      ownerModel && storedModel
+        ? mermaidVisualModelsHaveSameSourceSemantics(ownerModel, storedModel)
+          ? storedHash
+          : createMermaidGfxModelHash(ownerModel)
+        : ownerModel
+          ? createMermaidGfxModelHash(ownerModel)
+          : "";
     return this._ownerSourceSync.syncKnownDriftBeforeEnsure({
       ownerHash,
       isReadonly: this.store.readonly,
@@ -189,7 +270,13 @@ export abstract class MermaidHostGfxSync extends MermaidHostGfxSelection {
     this._lastScopedGfxFitKey = "";
     this._pauseProjectionOwnerSourceSync();
     setTimeout(() => {
-      if (!this.isConnected || this.store.readonly) return;
+      if (
+        !this.isConnected ||
+        this.store.readonly ||
+        this.store.getBlock(this.model.id)?.model !== this.model
+      ) {
+        return;
+      }
       this._ensureProjectionOwner(false, true);
       this._acceptProjectionOwnerSourceSyncKey();
       this._ownerSourceSync.clearPause();

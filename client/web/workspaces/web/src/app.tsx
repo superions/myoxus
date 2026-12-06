@@ -31,32 +31,13 @@ import { RouterProvider } from "react-router/dom";
 import { configureClientUpdateCacheResetAdapter } from "./client-update/cache-reset";
 import { ClientUpdateSurface } from "./client-update/surface";
 import { RuntimeThemeSurface } from "./runtime-theme-surface";
-
-let storeManagerClient: StoreManagerClient;
+import { createStorageWorkerPort } from "./storage-worker-bootstrap";
 
 const workerUrl = getWorkerUrl("storage");
-
-// Prefer a SharedWorker so that multiple tabs share a single storage instance.
-// Fall back to a dedicated Worker when SharedWorker is unavailable or explicitly
-// disabled via localStorage (useful for debugging).
-if (
-  window.SharedWorker &&
-  localStorage.getItem("disableSharedWorker") !== "true"
-) {
-  const worker = new SharedWorker(workerUrl, {
-    name: "myoxus-shared-worker",
-  });
-  storeManagerClient = new StoreManagerClient(
-    new OpClient(worker.port),
-    window.location.origin,
-  );
-} else {
-  const worker = new Worker(workerUrl);
-  storeManagerClient = new StoreManagerClient(
-    new OpClient(worker),
-    window.location.origin,
-  );
-}
+const storeManagerClient = new StoreManagerClient(
+  new OpClient(createStorageWorkerPort(workerUrl)),
+  window.location.origin,
+);
 configureClientUpdateCacheResetAdapter({
   prepare: () => storeManagerClient.prepareClientUpdateCacheReset(),
 });

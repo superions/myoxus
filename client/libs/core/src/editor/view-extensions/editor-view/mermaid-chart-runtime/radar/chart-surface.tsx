@@ -8,20 +8,22 @@ import {
   AccordionPanel,
   Alert,
   Button,
-  DataRadarChart,
   Group,
-  localizedChartNumber,
-  localizedChartPreciseNumber,
   MyoxusSegmentedControl,
   MyoxusText,
   MyoxusTextInput,
   Stack,
 } from "@myoxus/ui-facade";
+import {
+  DataRadarChart,
+  localizedChartNumber,
+  localizedChartPreciseNumber,
+} from "@myoxus/ui-facade/charts";
 import type {
   DataRadarAnnotationEditor,
   DataRadarSelection,
   DataRadarSelectionEditor,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/charts";
 import type {
   MermaidRadarCommand,
   MermaidRadarCommandSelection,

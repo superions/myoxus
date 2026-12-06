@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { hashMermaidSource } from "../../utils.js";
 import type { StateSourceDiagnostic } from "./diagnostics.js";
 
@@ -66,7 +67,7 @@ export function stateRenderReferences(record: StateSourceRecord) {
     : [];
 }
 export function nextStateSourceKey() {
-  return `state-source-${crypto.randomUUID()}`;
+  return `state-source-${createUuidV4()}`;
 }
 
 /** Existing Myoxus State sources can include href plus a tooltip. Native

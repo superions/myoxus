@@ -153,7 +153,7 @@ export class MermaidOwnerGfxBridge {
           return;
         }
         this.projectOwnerLocalAppearance();
-        if (localIds.length) {
+        if (localIds.length && !this.host.getStore().readonly) {
           for (const id of localIds) this.adoptOwnerElement(id);
           this.host.scheduleProjectionOwnerSourceSyncIfDrifted();
         }
@@ -167,8 +167,10 @@ export class MermaidOwnerGfxBridge {
     );
     if (added) this.ownerSurfaceWatchDisposables.push(added);
     if (updated) this.ownerSurfaceWatchDisposables.push(updated);
-    for (const id of projection.childElementIds) {
-      this.adoptOwnerElement(id);
+    if (!this.host.getStore().readonly) {
+      for (const id of projection.childElementIds) {
+        this.adoptOwnerElement(id);
+      }
     }
     this.projectOwnerLocalAppearance();
     // Local theme/typography projection uses stashed renderer properties but
@@ -240,6 +242,7 @@ export class MermaidOwnerGfxBridge {
   }
 
   private adoptOwnerElement(id: string) {
+    if (this.host.getStore().readonly) return;
     const model = this.host.getModel();
     const isNativeEdgelessOwner =
       this.host.isInEdgelessMode() &&
@@ -307,8 +310,12 @@ export class MermaidOwnerGfxBridge {
         })
       : null;
     if (!isOwnerChild && !updates) return;
-    if (updates && Object.keys(updates).length > 0 && gfxModel?.id) {
-      surface?.updateElement?.(gfxModel.id, updates);
+    const taggedUpdates =
+      updates && Object.keys(updates).length > 0
+        ? { ...updates, mermaidOwnerId: projection.ownerId }
+        : null;
+    if (taggedUpdates && gfxModel?.id) {
+      surface?.updateElement?.(gfxModel.id, taggedUpdates);
     }
     if (!isOwnerChild) {
       (

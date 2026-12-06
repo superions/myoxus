@@ -8,7 +8,7 @@ import {
   type MermaidPacketReactHostProps,
   mermaidMessages as messages,
 } from "@virgultum/block-mermaid";
-import type { PacketGeometryIntent } from "@myoxus/ui-facade";
+import type { PacketGeometryIntent } from "@myoxus/ui-facade/data-views";
 export type PacketDraft = {
   kind: "field" | "add" | "split" | "merge" | "delete";
   source: string;

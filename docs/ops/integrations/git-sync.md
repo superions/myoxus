@@ -205,8 +205,8 @@ may be tried again on a later UTC day. GitLab rejection, a timeout or broken
 response after transmission, malformed success data, and process loss during
 the one-time-secret boundary require `ManualIntervention`; they are never sent
 again automatically. Recover by issuing a valid project token in GitLab and
-using the existing Admin profile credential replacement or
-`myoxus-cli git-sync set-credential`. Do not place the replacement token in
+using the existing profile credential replacement (`updateGitSyncProfile` or
+`myoxus-cli git-sync set-credential`). Do not place the replacement token in
 logs, shell arguments, evidence, or rotation status fields.
 
 The REST adapter uses supported system trust roots plus the same validated

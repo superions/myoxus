@@ -35,9 +35,93 @@ import { StoreIdentifier } from "./identifier.js";
 import { type Query, runQuery } from "./query.js";
 import { syncBlockProps } from "./utils.js";
 import {
+  LEGACY_NATIVE_UNIQ_IDENTIFIER,
+  NATIVE_UNIQ_IDENTIFIER,
+} from "../../consts.js";
+import {
   canChangeFixedTextProperty,
   hasFixedBlockText,
 } from "../../reactive/text/text-protection.js";
+
+function isBoxedNativeMarker(value: unknown): boolean {
+  return (
+    value === NATIVE_UNIQ_IDENTIFIER || value === LEGACY_NATIVE_UNIQ_IDENTIFIER
+  );
+}
+
+function readYMapOrRecordEntries(raw: unknown): string[] {
+  if (raw instanceof Y.Map) {
+    const boxedValue = raw.get("value");
+    const target =
+      isBoxedNativeMarker(raw.get("type")) &&
+      (boxedValue instanceof Y.Map ||
+        (boxedValue && typeof boxedValue === "object"))
+        ? boxedValue
+        : raw;
+    if (target instanceof Y.Map) {
+      const ids: string[] = [];
+      target.forEach((value, key) => {
+        if (typeof key === "string" && value !== false && value != null) {
+          ids.push(key);
+        }
+      });
+      return ids;
+    }
+    return readYMapOrRecordEntries(target);
+  }
+  if (raw && typeof raw === "object") {
+    const record = raw as Record<string, unknown>;
+    if (
+      isBoxedNativeMarker(record.type) &&
+      record.value &&
+      typeof record.value === "object"
+    ) {
+      return readYMapOrRecordEntries(record.value);
+    }
+    return Object.entries(record)
+      .filter(([, value]) => value !== false && value != null)
+      .map(([key]) => key);
+  }
+  return [];
+}
+
+function readYBlockChildElementIds(yBlock: YBlock): string[] {
+  return readYMapOrRecordEntries(yBlock.get("prop:childElementIds"));
+}
+
+function collectSurfaceGroupChildIds(
+  elementsMap: Y.Map<unknown>,
+  retained: Set<string>,
+) {
+  elementsMap.forEach((value) => {
+    const isGroup =
+      value instanceof Y.Map
+        ? value.get("type") === "group"
+        : Boolean(
+            value &&
+            typeof value === "object" &&
+            (value as Record<string, unknown>).type === "group",
+          );
+    if (!isGroup) return;
+    const children =
+      value instanceof Y.Map
+        ? value.get("children")
+        : (value as Record<string, unknown>).children;
+    for (const childId of readYMapOrRecordEntries(children)) {
+      retained.add(childId);
+    }
+  });
+}
+
+function getSurfaceElementsYMap(yBlock: YBlock): Y.Map<unknown> | null {
+  const raw = yBlock.get("prop:elements");
+  if (!(raw instanceof Y.Map)) return null;
+  const boxedValue = raw.get("value");
+  if (typeof raw.get("type") === "string" && boxedValue instanceof Y.Map) {
+    return boxedValue;
+  }
+  return raw;
+}
 
 export type StoreOptions = {
   doc: Doc;
@@ -985,12 +1069,85 @@ export class Store {
       deleteChildren?: boolean;
     };
 
+    const targetId = typeof model === "string" ? model : model.id;
     this.transact(() => {
-      this._crud.deleteBlock(
-        typeof model === "string" ? model : model.id,
-        opts,
-      );
+      const deletingBlockIds = this._collectDeletingBlockIds(targetId, opts);
+      const mermaidCandidateElementIds = new Set<string>();
+      for (const blockId of deletingBlockIds) {
+        const yBlock = this._yBlocks.get(blockId);
+        if (!yBlock) continue;
+        if (yBlock.get("sys:flavour") === "myoxus:mermaid") {
+          for (const elementId of readYBlockChildElementIds(yBlock)) {
+            mermaidCandidateElementIds.add(elementId);
+          }
+        }
+      }
+
+      this._crud.deleteBlock(targetId, opts);
+
+      // Mermaid blocks own exclusive Surface projection elements that live
+      // outside the block tree. Remove unshared children in the same Yjs
+      // transaction so deletion leaves no canvas orphans and Undo restores both.
+      if (mermaidCandidateElementIds.size > 0) {
+        const retainedElementIds = new Set<string>();
+        const surfaceMaps: Y.Map<unknown>[] = [];
+        this._yBlocks.forEach((yBlock) => {
+          for (const elementId of readYBlockChildElementIds(yBlock)) {
+            retainedElementIds.add(elementId);
+          }
+          const flavour = yBlock.get("sys:flavour");
+          if (flavour === "myoxus:surface" || flavour === "affine:surface") {
+            const elementsMap = getSurfaceElementsYMap(yBlock);
+            if (elementsMap) surfaceMaps.push(elementsMap);
+          }
+        });
+        for (const elementsMap of surfaceMaps) {
+          collectSurfaceGroupChildIds(elementsMap, retainedElementIds);
+        }
+        for (const elementsMap of surfaceMaps) {
+          for (const elementId of mermaidCandidateElementIds) {
+            if (
+              !retainedElementIds.has(elementId) &&
+              elementsMap.has(elementId)
+            ) {
+              elementsMap.delete(elementId);
+            }
+          }
+        }
+      }
     });
+  }
+
+  private _collectDeletingBlockIds(
+    targetId: string,
+    opts: {
+      bringChildrenTo?: string;
+      deleteChildren?: boolean;
+    },
+  ): Set<string> {
+    const deleting = new Set<string>();
+    if (
+      (opts.bringChildrenTo && opts.deleteChildren) ||
+      !this._yBlocks.has(targetId) ||
+      !this._crud.getParent(targetId)
+    ) {
+      return deleting;
+    }
+    const visit = (id: string, includeChildren: boolean) => {
+      if (deleting.has(id)) return;
+      const yBlock = this._yBlocks.get(id);
+      if (!yBlock) return;
+      deleting.add(id);
+      if (!includeChildren) return;
+      const yChildren = yBlock.get("sys:children");
+      if (yChildren instanceof Y.Array) {
+        for (const childId of yChildren.toArray()) {
+          if (typeof childId === "string") visit(childId, true);
+        }
+      }
+    };
+    visit(targetId, Boolean(opts.deleteChildren) && !opts.bringChildrenTo);
+    return deleting;
   }
 
   /**

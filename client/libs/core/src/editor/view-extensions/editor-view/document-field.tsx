@@ -13,8 +13,6 @@ import {
   Group,
   Input,
   InlineActionButton,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   Modal,
   MultiSelect,
   MyoxusText,
@@ -23,6 +21,10 @@ import {
   PopoverTarget,
   Stack,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
 import type { ReadonlySignal } from "@preact/signals-core";
 import { useSignalValue } from "@myoxus/core/modules/doc-info/utils";
 import type { MountReactPortal } from "@myoxus/core/editor/portal";

@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import * as Y from "yjs";
 
 import type { BlockModel, Store } from "../model/index.js";
+import { BlockSchemaExtension } from "../extension/schema.js";
+import { defineBlockSchema } from "../model/index.js";
+import { Boxed } from "../reactive/boxed.js";
 import { createAutoIncrementIdGenerator } from "../test/index.js";
 import { TestWorkspace } from "../test/test-workspace.js";
 import {
@@ -375,6 +378,125 @@ test("store disposal releases document listeners and reload restores undo/redo",
       expect(store.canUndo).toBe(false);
       expect(store.canRedo).toBe(false);
     }
+  } finally {
+    doc.dispose();
+    workspace.dispose();
+  }
+});
+
+test("deleting a Mermaid block or containing Note cleans up unshared surface elements atomically with Undo", () => {
+  const MermaidNoteTestSchema = defineBlockSchema({
+    flavour: "myoxus:note",
+    props: () => ({}),
+    metadata: {
+      version: 1,
+      role: "hub",
+      parent: ["myoxus:page"],
+      children: ["myoxus:mermaid"],
+    },
+  });
+  const SurfaceTestSchema = defineBlockSchema({
+    flavour: "myoxus:surface",
+    props: () => ({
+      elements: new Boxed(new Y.Map<Y.Map<unknown>>()),
+    }),
+    metadata: {
+      version: 5,
+      role: "hub",
+      parent: ["myoxus:page"],
+      children: ["myoxus:mermaid"],
+    },
+  });
+  const MermaidTestSchema = defineBlockSchema({
+    flavour: "myoxus:mermaid",
+    props: () => ({
+      childElementIds: {} as Record<string, boolean>,
+    }),
+    metadata: {
+      version: 2,
+      role: "content",
+      parent: ["myoxus:note", "myoxus:surface"],
+      children: [],
+    },
+  });
+
+  const workspace = new TestWorkspace(createTestOptions());
+  workspace.meta.initialize();
+  const doc = workspace.createDoc("mermaid-delete-cleanup");
+  doc.load();
+  const store = doc.getStore({
+    extensions: [
+      RootBlockSchemaExtension,
+      BlockSchemaExtension(MermaidNoteTestSchema),
+      BlockSchemaExtension(SurfaceTestSchema),
+      BlockSchemaExtension(MermaidTestSchema),
+    ],
+  });
+  try {
+    const pageId = store.addBlock("myoxus:page");
+    const surfaceId = store.addBlock("myoxus:surface", {}, pageId);
+    const noteId = store.addBlock("myoxus:note", {}, pageId);
+    const surfaceBlock = store.getBlock(surfaceId)!;
+    const boxedElements = surfaceBlock.yBlock.get(
+      "prop:elements",
+    ) as Y.Map<unknown>;
+    const elementsMap = boxedElements.get("value") as Y.Map<Y.Map<unknown>>;
+
+    store.transact(() => {
+      for (const id of ["own-1", "own-2", "shared-1", "grouped-1", "keep-1"]) {
+        const el = new Y.Map<unknown>();
+        el.set("id", id);
+        elementsMap.set(id, el);
+      }
+      const userGroup = new Y.Map<unknown>();
+      userGroup.set("id", "group-1");
+      userGroup.set("type", "group");
+      const groupChildren = new Y.Map<unknown>();
+      groupChildren.set("grouped-1", true);
+      userGroup.set("children", new Boxed(groupChildren).yMap);
+      elementsMap.set("group-1", userGroup);
+    });
+
+    const mermaidToDeleteId = store.addBlock(
+      "myoxus:mermaid",
+      {
+        childElementIds: {
+          "own-1": true,
+          "own-2": true,
+          "shared-1": true,
+          "grouped-1": true,
+        },
+      },
+      noteId,
+    );
+    store.addBlock(
+      "myoxus:mermaid",
+      {
+        childElementIds: {
+          "own-2": false,
+          "shared-1": true,
+          "keep-1": true,
+        },
+      },
+      surfaceId,
+    );
+    store.resetHistory();
+
+    // Deleting the containing Note removes the embedded Mermaid block's
+    // unshared surface elements in one transaction, preserving shared/unrelated ones.
+    store.deleteBlock(noteId);
+    expect(store.getModelById(mermaidToDeleteId)).toBeNull();
+    expect(elementsMap.has("own-1")).toBe(false);
+    expect(elementsMap.has("own-2")).toBe(false);
+    expect(elementsMap.has("shared-1")).toBe(true);
+    expect(elementsMap.has("grouped-1")).toBe(true);
+    expect(elementsMap.has("keep-1")).toBe(true);
+
+    // Single Undo restores both the Note/Mermaid subtree and its surface elements.
+    store.undo();
+    expect(store.getModelById(mermaidToDeleteId)).not.toBeNull();
+    expect(elementsMap.has("own-1")).toBe(true);
+    expect(elementsMap.has("own-2")).toBe(true);
   } finally {
     doc.dispose();
     workspace.dispose();

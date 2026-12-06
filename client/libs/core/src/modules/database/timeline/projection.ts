@@ -10,7 +10,7 @@ import {
   temporalOverlaps,
   type TimeTimelineEntry,
   type TimeTimelineGroup,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/data-views";
 import { getDatabaseDateField } from "../shared/date-source";
 import { databaseZonedDate } from "../shared/schedule";
 import {

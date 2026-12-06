@@ -10,13 +10,13 @@ import {
 } from "@myoxus/icons";
 import {
   Button,
-  DataTree,
   IconButton,
   Menu,
   MenuItem,
   MyoxusText,
   Stack,
 } from "@myoxus/ui-facade";
+import { DataTree } from "@myoxus/ui-facade/charts";
 import {
   mermaidMessages as messages,
   treemapNodeAggregate,

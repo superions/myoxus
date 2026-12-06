@@ -3,7 +3,7 @@ import {
   detailPageEditorRootAttrs,
   DocumentHeaderImage,
 } from "@myoxus/ui-facade";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
 import {
   type MyoxusEditorContainer,
@@ -50,7 +50,7 @@ export const PageDetailEditor = ({
     ? pageWidth === "fullWidth"
     : settings.fullWidthLayout;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     editor.doc.virgultumDoc.readonly = readonly ?? false;
   }, [editor, readonly]);
 

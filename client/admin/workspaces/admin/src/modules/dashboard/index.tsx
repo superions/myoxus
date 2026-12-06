@@ -12,9 +12,8 @@ import { useQuery } from "@myoxus/admin/use-query";
 import { adminDashboardQuery } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { ROUTES } from "@myoxus/routes";
+import { AreaChart, type AreaChartProps } from "@myoxus/ui-facade/charts";
 import {
-  AreaChart,
-  type AreaChartProps,
   Button,
   DashboardChartAxis,
   DashboardChartFrame,

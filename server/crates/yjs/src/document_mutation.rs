@@ -2557,10 +2557,32 @@ fn update_block_properties(
     block.insert(txn, "prop:caption", alt.as_str());
   }
   if let Some(title) = &properties.title {
-    if !matches!(resolve_flavour(&flavour), "myoxus:bookmark" | "myoxus:mermaid") {
-      return Err(DocumentMutationError::InvalidBlockProperties);
+    match resolve_flavour(&flavour) {
+      "myoxus:bookmark" => {
+        block.insert(txn, "prop:title", title.as_str());
+      }
+      "myoxus:mermaid" => {
+        // Mermaid blocks store `prop:title` as a shared Y.Text in both
+        // Virgultum's schema and native_text extraction. Preserve that shared
+        // type when updating through UpdateBlockProperties instead of
+        // overwriting it with a plain string.
+        match block.get(txn, "prop:title") {
+          Some(yrs::Out::YText(existing)) => {
+            let len = existing.len(txn);
+            if len > 0 {
+              existing.remove_range(txn, 0, len);
+            }
+            if !title.is_empty() {
+              existing.insert_with_attributes(txn, 0, title.as_str(), Default::default());
+            }
+          }
+          _ => {
+            block.insert(txn, "prop:title", yrs::TextPrelim::new(title.as_str()));
+          }
+        }
+      }
+      _ => return Err(DocumentMutationError::InvalidBlockProperties),
     }
-    block.insert(txn, "prop:title", title.as_str());
   }
   if let Some(url) = &properties.url {
     if resolve_flavour(&flavour) != "myoxus:bookmark" || url.trim().is_empty() {
@@ -3107,26 +3129,75 @@ fn create_fragment_block(
   Ok(id)
 }
 
+fn collect_and_remove_subtree_inner(
+  blocks: &yrs::MapRef,
+  txn: &mut yrs::TransactionMut<'_>,
+  id: &str,
+  removed: &mut Vec<String>,
+  mermaid_element_ids: &mut Vec<String>,
+) {
+  if removed.iter().any(|candidate| candidate == id) {
+    return;
+  }
+  let children = match blocks.get(txn, id) {
+    Some(yrs::Out::YMap(block)) => {
+      if block_string(&block, txn, "flavour").is_some_and(|flavour| resolve_flavour(&flavour) == "myoxus:mermaid") {
+        mermaid_element_ids.extend(crate::mermaid_gc::block_child_element_ids(&block, txn));
+      }
+      block_array(&block, txn, "children")
+        .map(|children| array_string_values(&children, txn))
+        .unwrap_or_default()
+    }
+    _ => Vec::new(),
+  };
+  for child in children {
+    collect_and_remove_subtree_inner(blocks, txn, &child, removed, mermaid_element_ids);
+  }
+  blocks.remove(txn, id);
+  removed.push(id.to_string());
+}
+
 fn collect_and_remove_subtree(
   blocks: &yrs::MapRef,
   txn: &mut yrs::TransactionMut<'_>,
   id: &str,
   removed: &mut Vec<String>,
 ) {
-  if removed.iter().any(|candidate| candidate == id) {
+  let mut mermaid_element_ids = Vec::new();
+  collect_and_remove_subtree_inner(blocks, txn, id, removed, &mut mermaid_element_ids);
+  if mermaid_element_ids.is_empty() {
     return;
   }
-  let children = match blocks.get(txn, id) {
-    Some(yrs::Out::YMap(block)) => block_array(&block, txn, "children")
-      .map(|children| array_string_values(&children, txn))
-      .unwrap_or_default(),
-    _ => Vec::new(),
-  };
-  for child in children {
-    collect_and_remove_subtree(blocks, txn, &child, removed);
+  // Removing a Mermaid block must also delete its unshared Surface projection
+  // elements so server-side mutations (for example MCP replacements) do not
+  // leave orphaned shapes on the Edgeless canvas.
+  let mut retained = HashSet::new();
+  let mut surface_maps = Vec::new();
+  for (_, value) in blocks.iter(txn) {
+    let yrs::Out::YMap(block) = value else {
+      continue;
+    };
+    for element_id in crate::mermaid_gc::block_child_element_ids(&block, txn) {
+      retained.insert(element_id);
+    }
+    if block_string(&block, txn, "flavour").is_some_and(|flavour| resolve_flavour(&flavour) == "myoxus:surface")
+      && let Some(elements_map) = crate::mermaid_gc::surface_elements_map(&block, txn)
+    {
+      surface_maps.push(elements_map);
+    }
   }
-  blocks.remove(txn, id);
-  removed.push(id.to_string());
+  for elements_map in &surface_maps {
+    for (_, value) in elements_map.iter(txn) {
+      crate::mermaid_gc::collect_surface_group_child_ids(&value, txn, &mut retained);
+    }
+  }
+  for elements_map in surface_maps {
+    for element_id in &mermaid_element_ids {
+      if !retained.contains(element_id) {
+        elements_map.remove(txn, element_id.as_str());
+      }
+    }
+  }
 }
 
 fn insert_ids(array: &yrs::ArrayRef, txn: &mut yrs::TransactionMut<'_>, start: u32, ids: &[String]) {
@@ -4909,5 +4980,209 @@ mod tests {
     assert_eq!(merged_ids[1], inserted_id);
     let extracted = crate::extract_document_references_from_yjs(&merged).expect("extract references");
     assert_eq!(extracted.occurrences.len(), 2);
+  }
+
+  #[test]
+  fn deleting_or_replacing_mermaid_block_cleans_unshared_surface_elements() {
+    let base = crate::markdown_to_yjs(
+      "Workflow",
+      "## Section\n\n```mermaid\nflowchart TD\n  A --> B\n```\n\nKeep me",
+    )
+    .expect("fixture");
+
+    let doc = yrs::Doc::new();
+    doc
+      .transact_mut()
+      .apply_update(Update::decode_v1(&base).unwrap())
+      .unwrap();
+    let blocks = doc.get_or_insert_map("blocks");
+    let (mermaid_id, state_with_elements) = {
+      let mut txn = doc.transact_mut();
+      let mut mermaid_id = String::new();
+      let mut surface_id = String::new();
+      for (id, value) in blocks.iter(&txn) {
+        if let yrs::Out::YMap(block) = value {
+          match block_string(&block, &txn, "flavour").as_deref() {
+            Some("myoxus:mermaid") => mermaid_id = id.to_string(),
+            Some("myoxus:surface") => surface_id = id.to_string(),
+            _ => {}
+          }
+        }
+      }
+      assert!(!mermaid_id.is_empty());
+      assert!(!surface_id.is_empty());
+
+      let yrs::Out::YMap(mermaid) = blocks.get(&txn, &mermaid_id).unwrap() else {
+        panic!("mermaid block");
+      };
+      let child_ids = mermaid.insert(&mut txn, "prop:childElementIds", yrs::MapPrelim::default());
+      child_ids.insert(&mut txn, "shape-own", true);
+      child_ids.insert(&mut txn, "edge-own", true);
+      child_ids.insert(&mut txn, "shape-shared", true);
+      child_ids.insert(&mut txn, "shape-grouped", true);
+
+      let (survivor, _) = create_yjs_block(&blocks, &mut txn, "mermaid-survivor", "myoxus:mermaid");
+      let survivor_children = survivor.insert(&mut txn, "prop:childElementIds", yrs::MapPrelim::default());
+      survivor_children.insert(&mut txn, "shape-shared", true);
+      let yrs::Out::YMap(surface) = blocks.get(&txn, &surface_id).unwrap() else {
+        panic!("surface block");
+      };
+      block_array(&surface, &txn, "children")
+        .unwrap()
+        .push_back(&mut txn, "mermaid-survivor");
+
+      let elements = crate::mermaid_gc::surface_elements_map(&surface, &txn).expect("surface elements");
+      for element_id in ["shape-own", "edge-own", "shape-shared", "shape-grouped", "user-shape"] {
+        let el = elements.insert(&mut txn, element_id, yrs::MapPrelim::default());
+        el.insert(&mut txn, "id", element_id);
+      }
+      let group = elements.insert(&mut txn, "user-group", yrs::MapPrelim::default());
+      group.insert(&mut txn, "id", "user-group");
+      group.insert(&mut txn, "type", "group");
+      let group_children = group.insert(&mut txn, "children", yrs::MapPrelim::default());
+      group_children.insert(&mut txn, "shape-grouped", true);
+      (mermaid_id, txn.encode_state_as_update_v1(&Default::default()))
+    };
+
+    let surface_element_keys = |state: &[u8]| -> Vec<String> {
+      let check_doc = yrs::Doc::new();
+      check_doc
+        .transact_mut()
+        .apply_update(Update::decode_v1(state).unwrap())
+        .unwrap();
+      let check_blocks = check_doc.get_or_insert_map("blocks");
+      let txn = check_doc.transact();
+      for (_, value) in check_blocks.iter(&txn) {
+        if let yrs::Out::YMap(block) = value
+          && block_string(&block, &txn, "flavour").as_deref() == Some("myoxus:surface")
+        {
+          let elements = crate::mermaid_gc::surface_elements_map(&block, &txn).expect("surface elements");
+          let mut keys = elements.iter(&txn).map(|(k, _)| k.to_string()).collect::<Vec<_>>();
+          keys.sort();
+          return keys;
+        }
+      }
+      Vec::new()
+    };
+
+    let deleted = apply_document_mutation(
+      &state_with_elements,
+      &DocumentMutation::DeleteBlock {
+        block_id: mermaid_id.clone(),
+      },
+    )
+    .expect("delete mermaid block");
+    assert_eq!(
+      surface_element_keys(&deleted.state),
+      vec![
+        "shape-grouped".to_string(),
+        "shape-shared".to_string(),
+        "user-group".to_string(),
+        "user-shape".to_string(),
+      ]
+    );
+
+    let replaced = apply_document_mutation(
+      &state_with_elements,
+      &DocumentMutation::ReplaceBlock {
+        block_id: mermaid_id,
+        fragment: DocumentFragment {
+          schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_string(),
+          blocks: vec![DocumentFragmentBlock::Mermaid {
+            source: "flowchart TD\n  C --> D".to_string(),
+            title: "Updated".to_string(),
+            caption: String::new(),
+          }],
+        },
+      },
+    )
+    .expect("replace mermaid block");
+    assert_eq!(
+      surface_element_keys(&replaced.state),
+      vec![
+        "shape-grouped".to_string(),
+        "shape-shared".to_string(),
+        "user-group".to_string(),
+        "user-shape".to_string(),
+      ]
+    );
+  }
+
+  #[test]
+  fn updating_mermaid_title_preserves_ytext_property() {
+    let base = crate::markdown_to_yjs("Workflow", "```mermaid\nflowchart TD\n  A --> B\n```").expect("fixture");
+    let doc = yrs::Doc::new();
+    doc
+      .transact_mut()
+      .apply_update(Update::decode_v1(&base).unwrap())
+      .unwrap();
+    let blocks = doc.get_or_insert_map("blocks");
+    let mermaid_id = {
+      let txn = doc.transact();
+      blocks
+        .iter(&txn)
+        .find_map(|(id, value)| {
+          let yrs::Out::YMap(block) = value else {
+            return None;
+          };
+          (block_string(&block, &txn, "flavour").as_deref() == Some("myoxus:mermaid")).then(|| id.to_string())
+        })
+        .expect("mermaid block")
+    };
+
+    let updated = apply_document_mutation(
+      &base,
+      &DocumentMutation::UpdateBlockProperties {
+        block_id: mermaid_id.clone(),
+        properties: DocumentBlockProperties {
+          title: Some("Production Workflow".to_string()),
+          ..Default::default()
+        },
+      },
+    )
+    .expect("update mermaid title");
+
+    let check_doc = yrs::Doc::new();
+    check_doc
+      .transact_mut()
+      .apply_update(Update::decode_v1(&updated.state).unwrap())
+      .unwrap();
+    let check_blocks = check_doc.get_or_insert_map("blocks");
+    let txn = check_doc.transact();
+    let yrs::Out::YMap(block) = check_blocks.get(&txn, &mermaid_id).expect("mermaid block") else {
+      panic!("mermaid map");
+    };
+    match block.get(&txn, "prop:title") {
+      Some(yrs::Out::YText(text)) => assert_eq!(text.get_string(&txn), "Production Workflow"),
+      other => panic!("expected YText for myoxus:mermaid prop:title, got {other:?}"),
+    }
+
+    // Re-updating an existing non-empty Y.Text with multi-byte UTF-8 characters
+    // must replace the full byte length cleanly without trailing garbage.
+    let updated_utf8 = apply_document_mutation(
+      &updated.state,
+      &DocumentMutation::UpdateBlockProperties {
+        block_id: mermaid_id.clone(),
+        properties: DocumentBlockProperties {
+          title: Some("Prüfung & Übergabe ✅".to_string()),
+          ..Default::default()
+        },
+      },
+    )
+    .expect("update mermaid title utf8");
+    let check_utf8 = yrs::Doc::new();
+    check_utf8
+      .transact_mut()
+      .apply_update(Update::decode_v1(&updated_utf8.state).unwrap())
+      .unwrap();
+    let check_utf8_blocks = check_utf8.get_or_insert_map("blocks");
+    let txn_utf8 = check_utf8.transact();
+    let yrs::Out::YMap(block_utf8) = check_utf8_blocks.get(&txn_utf8, &mermaid_id).expect("mermaid block") else {
+      panic!("mermaid map");
+    };
+    match block_utf8.get(&txn_utf8, "prop:title") {
+      Some(yrs::Out::YText(text)) => assert_eq!(text.get_string(&txn_utf8), "Prüfung & Übergabe ✅"),
+      other => panic!("expected YText after UTF-8 update, got {other:?}"),
+    }
   }
 }

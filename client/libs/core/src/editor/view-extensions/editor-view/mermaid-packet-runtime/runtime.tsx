@@ -8,15 +8,17 @@ import {
   Menu,
   MenuItem,
   MyoxusText,
-  PacketBitGrid,
   Popover,
   PopoverTarget,
   PopoverContent,
   Scrollable,
   Stack,
+} from "@myoxus/ui-facade";
+import {
+  PacketBitGrid,
   type PacketFragment,
   type PacketGeometryIntent,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/data-views";
 import {
   layoutPacket,
   packetSourceDiagnostic,

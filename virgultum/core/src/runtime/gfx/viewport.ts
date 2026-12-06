@@ -362,6 +362,12 @@ export class Viewport {
   onResize() {
     if (!this._shell) return;
 
+    // External ResizeObserver triggers (such as preview hosts) can call
+    // `onResize()` directly without going through the internal observer, so
+    // invalidate cached geometry before reading `boundingClientRect`.
+    this._cachedBoundingClientRect = null;
+    this._cachedOffsetWidth = null;
+
     if (!this._isResizing) {
       this._isResizing = true;
       this._initialTopLeft = this.toModelCoord(0, 0);

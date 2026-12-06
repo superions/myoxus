@@ -23,6 +23,7 @@ import {
   HistoryIcon,
   LocalWorkspaceIcon,
   PageIcon,
+  PresentationIcon,
   ReplaceIcon,
   SearchIcon,
 } from "@myoxus/icons/react";
@@ -119,26 +120,18 @@ export function useRegisterVirgultumEditorCommands(
     const preconditionStrategy = () =>
       PreconditionStrategy.InPaperOrEdgeless && !trash;
 
-    // TODO(@Peng): add back when edgeless presentation is ready
-
-    // this is pretty hack and easy to break. need a better way to communicate with virgultum editor
-    // unsubs.push(
-    //   registerMyoxusCommand({
-    //     id: 'editor:edgeless-presentation-start',
-    //     preconditionStrategy: () => PreconditionStrategy.InEdgeless && !trash,
-    //     category: 'editor:edgeless',
-    //     icon: <EdgelessIcon />,
-    //     label: t['com.myoxus.cmdk.editor.edgeless.presentation-start'](),
-    //     run() {
-    //       document
-    //         .querySelector<HTMLElement>('edgeless-toolbar')
-    //         ?.shadowRoot?.querySelector<HTMLElement>(
-    //           '.edgeless-toolbar-left-part > edgeless-tool-icon-button:last-child'
-    //         )
-    //         ?.click();
-    //     },
-    //   })
-    // );
+    unsubs.push(
+      registerMyoxusCommand({
+        id: "editor:edgeless-presentation-start",
+        preconditionStrategy: () => mode === "edgeless" && !trash,
+        category: "editor:edgeless",
+        icon: <PresentationIcon />,
+        label: t["com.myoxus.cmdk.editor.edgeless.presentation-start"](),
+        run() {
+          editor.togglePresentation();
+        },
+      }),
+    );
 
     unsubs.push(
       registerMyoxusCommand({

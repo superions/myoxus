@@ -86,6 +86,27 @@ export default defineConfig({
       "@myoxus/core": fileURLToPath(
         new URL("./client/libs/core/src", import.meta.url),
       ),
+      "@myoxus/ui-facade/charts": fileURLToPath(
+        new URL(
+          "./client/libs/ui-facade/src/data-views/charts/index.ts",
+          import.meta.url,
+        ),
+      ),
+      "@myoxus/ui-facade/code-highlight": fileURLToPath(
+        new URL(
+          "./client/libs/ui-facade/src/code-highlight.tsx",
+          import.meta.url,
+        ),
+      ),
+      "@myoxus/ui-facade/data-views": fileURLToPath(
+        new URL(
+          "./client/libs/ui-facade/src/data-views/index.ts",
+          import.meta.url,
+        ),
+      ),
+      "@myoxus/ui-facade/dates": fileURLToPath(
+        new URL("./client/libs/ui-facade/src/date-picker.tsx", import.meta.url),
+      ),
       "@myoxus/ui-facade/provider": fileURLToPath(
         new URL("./client/libs/ui-facade/src/provider.tsx", import.meta.url),
       ),
@@ -183,6 +204,9 @@ export default defineConfig({
         },
       },
     },
+    globalSetup: [
+      resolve(rootDir, "./build/scripts/test/setup/global-setup.ts"),
+    ],
     setupFiles: [
       resolve(rootDir, "./build/scripts/test/setup/polyfill.ts"),
       resolve(rootDir, "./build/scripts/test/setup/custom-elements.ts"),

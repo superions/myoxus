@@ -82,6 +82,28 @@ describe("prepared native bundle delivery", () => {
       ).rejects.toThrow("checksum mismatch");
     }
   });
+  test("verifies payload checksums without crypto.subtle on non-local HTTP", async () => {
+    const getRandomValues = globalThis.crypto.getRandomValues.bind(
+      globalThis.crypto,
+    );
+    vi.stubGlobal("crypto", { getRandomValues, subtle: undefined });
+    try {
+      const loaded = await readNativeTemplateBundle(bundle, "de", load);
+      expect(loaded.locale).toBe("de");
+      expect(loaded.content.kind).toBe("snapshot");
+
+      const locale = bundle.contents.de;
+      await expect(
+        readNativeTemplateBundle(bundle, "de", (asset) =>
+          asset === locale.asset
+            ? Promise.resolve(new Uint8Array([1, 2, 3]))
+            : load(asset),
+        ),
+      ).rejects.toThrow("checksum mismatch");
+    } finally {
+      vi.stubGlobal("crypto", webcrypto);
+    }
+  });
   test("selects regional language once and falls back to its declared default", async () => {
     const regional = await readNativeTemplateBundle(bundle, "fr-CA", load);
     expect(regional.locale).toBe("fr");

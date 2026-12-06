@@ -13,13 +13,15 @@ import { useI18n } from "@myoxus/i18n";
 import {
   FormSelect,
   Group,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   MultiSelect,
   NumberInput,
   Stack,
   Switch,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
 
 export type RecurrenceDraft = {
   mode: RecurrenceMode;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 export type GitGraphRange = { start: number; end: number; line: number };
 export type GitGraphAttribute = {
   sourceKey: string;
@@ -56,8 +57,7 @@ export type GitGraphSourceBindings = {
   mapping?: ReadonlyMap<number, string>;
   attributeMapping?: ReadonlyMap<number, string>;
 };
-export const nextGitGraphSourceKey = () =>
-  `gitgraph-source-${crypto.randomUUID()}`;
+export const nextGitGraphSourceKey = () => `gitgraph-source-${createUuidV4()}`;
 
 import {
   GITGRAPH_REFERENCE,

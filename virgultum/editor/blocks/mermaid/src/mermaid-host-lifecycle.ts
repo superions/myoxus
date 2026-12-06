@@ -1,6 +1,8 @@
 import { GfxControllerIdentifier } from "@virgultum/core/runtime/gfx";
 import { editorHostSelector } from "@virgultum/core/runtime";
 
+import { usesTypeOwnedMermaidSourceGeometry } from "./families/runtime/gfx-owner-hooks.js";
+import { getMermaidVisualModel } from "./commands/model-resolution.js";
 import { MermaidHostState } from "./mermaid-host-state.js";
 import { reconcileMermaidTitleProjectionFromSource } from "./mermaid-title-projection.js";
 import { MermaidOwnerMigrationExtension } from "./presentation/mermaid-owner-migration-extension.js";
@@ -11,14 +13,18 @@ export abstract class MermaidHostLifecycle extends MermaidHostState {
   private _observedSource = "";
   private _themeProjectionObserver: MutationObserver | null = null;
   private _themeProjectionRefreshQueued = false;
+  private _themeProjectionForceTypography = false;
   private _projectionRefreshGeneration = 0;
 
-  private readonly _handleThemeProjectionChange = () => {
+  private readonly _handleThemeProjectionChange = (forceTypography = false) => {
+    if (forceTypography) this._themeProjectionForceTypography = true;
     if (this._themeProjectionRefreshQueued) return;
     this._themeProjectionRefreshQueued = true;
     const generation = this._projectionRefreshGeneration;
     queueMicrotask(async () => {
       try {
+        const shouldForceTypography = this._themeProjectionForceTypography;
+        this._themeProjectionForceTypography = false;
         if (
           !this.isConnected ||
           generation !== this._projectionRefreshGeneration
@@ -40,9 +46,26 @@ export abstract class MermaidHostLifecycle extends MermaidHostState {
           lifetime.disposed
         )
           return;
-        this._pauseProjectionOwnerSourceSync();
-        this._ensureProjectionOwner(false, true);
-        this._acceptProjectionOwnerSourceSyncKey();
+        if (!store.readonly && !this._gfxSession.hasTransientGeometryPreview) {
+          this._pauseProjectionOwnerSourceSync();
+          const visualModel = shouldForceTypography
+            ? getMermaidVisualModel(this.model)
+            : null;
+          // Only source-geometry families need forced typography reflow after
+          // fonts finish loading. Mount, theme, and DOM attribute observers
+          // reconcile solely on real source, theme, or conflict drift so
+          // opening an untouched document never dirties Yjs state.
+          const preferSource = Boolean(
+            shouldForceTypography &&
+            visualModel &&
+            usesTypeOwnedMermaidSourceGeometry(visualModel),
+          );
+          // Route through _ensureProjectionOwner (with syncOwnerDrift disabled)
+          // so lifecycle hooks share one reconciliation seam without turning
+          // mount/theme refreshes into Visual -> Source writes.
+          this._ensureProjectionOwner(false, preferSource, false);
+          this._acceptProjectionOwnerSourceSyncKey();
+        }
         this._scheduleRender();
         this._notifyProjectionChange();
       } finally {
@@ -51,6 +74,10 @@ export abstract class MermaidHostLifecycle extends MermaidHostState {
         }
       }
     });
+  };
+
+  private readonly _handleTypographyProjectionChange = () => {
+    this._handleThemeProjectionChange(true);
   };
 
   private readonly _handleThemeResourceLoad = (event: Event) => {
@@ -113,10 +140,10 @@ export abstract class MermaidHostLifecycle extends MermaidHostState {
     }
     document.fonts?.addEventListener(
       "loadingdone",
-      this._handleThemeProjectionChange,
+      this._handleTypographyProjectionChange,
     );
     document.addEventListener("load", this._handleThemeResourceLoad, true);
-    void document.fonts?.ready.then(this._handleThemeProjectionChange);
+    void document.fonts?.ready.then(this._handleTypographyProjectionChange);
   }
 
   private _stopObservingThemeProjection() {
@@ -124,7 +151,7 @@ export abstract class MermaidHostLifecycle extends MermaidHostState {
     this._themeProjectionObserver = null;
     document.fonts?.removeEventListener(
       "loadingdone",
-      this._handleThemeProjectionChange,
+      this._handleTypographyProjectionChange,
     );
     document.removeEventListener("load", this._handleThemeResourceLoad, true);
   }
@@ -133,6 +160,7 @@ export abstract class MermaidHostLifecycle extends MermaidHostState {
     if (!this.connectBlock()) return;
     this._projectionRefreshGeneration++;
     this._themeProjectionRefreshQueued = false;
+    this._themeProjectionForceTypography = false;
     this.contentEditable = "false";
     if (!this.hasAttribute("tabindex")) this.tabIndex = -1;
     this.addEventListener(
@@ -254,6 +282,7 @@ export abstract class MermaidHostLifecycle extends MermaidHostState {
   override disconnectedCallback() {
     this._projectionRefreshGeneration++;
     this._themeProjectionRefreshQueued = false;
+    this._themeProjectionForceTypography = false;
     this.removeEventListener(
       "keydown",
       this._handleDocumentKeydown as EventListener,

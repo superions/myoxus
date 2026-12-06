@@ -25,8 +25,6 @@ import {
   FormSelect,
   Group,
   Input,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   Modal,
   MyoxusText,
   ResponsiveGrid,
@@ -36,6 +34,10 @@ import {
   Textarea,
   notify,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import useSWR from "swr";

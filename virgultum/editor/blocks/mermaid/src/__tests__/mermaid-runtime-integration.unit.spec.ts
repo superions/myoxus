@@ -77,14 +77,17 @@ import {
   type GfxController,
 } from "@virgultum/core/runtime/gfx";
 import {
+  collectForeignMermaidChildIds,
   readMermaidVisualModelFromProjectionGroup,
   preserveMermaidProjectionOwnerGeometry,
   resolveMermaidProjectionOwnerBoundForVisualModel,
 } from "../commands/materialization.js";
+import { createMermaidScopedGfxEditorExtension } from "../scoped-gfx-editor.js";
 import { getMermaidVisualModel } from "../commands/model-resolution.js";
 
 import { preserveGitGraphOwnerTransform } from "../families/gitgraph/source-application.js";
 import { MERMAID_GFX_TITLE_ROLE } from "../families/runtime/gfx-element-roles.js";
+import { collectEmbeddedMermaidRootExclusions } from "../presentation/embedded-child-visibility.js";
 import { projectMermaidGfxForPageViewport } from "../presentation/gfx-projection-owner.js";
 import {
   parseMermaidArchitectureSource,
@@ -3794,5 +3797,449 @@ describe("Mermaid runtime integration contracts", () => {
     });
     expect(withoutTitle.childElementIds).toEqual(["node-a", "node-b"]);
     expect(withoutTitle.ownerXYWH).toBe(rawProjection.ownerXYWH);
+  });
+
+  test("self-heals hydrated owners with duplicate semantic children without deleting foreign-referenced elements", () => {
+    const source = "flowchart TD\n  A[Start] --> B[End]\n";
+    const fixture = createMermaidGfxCommandFixture(source);
+    const originalA = fixture.elements.get("shape-A")!;
+    const duplicateA = {
+      ...originalA,
+      id: "shape-A-dup",
+      xywh: "[40,40,160,88]",
+      yMap: new Map([
+        ["mermaidRole", "mermaid-flowchart-node"],
+        ["mermaidNodeId", "A"],
+        ["mermaidNodeLabel", "Start"],
+        ["mermaidNodeDisplayLabel", "Start"],
+        ["mermaidNodeShape", "rect"],
+      ]),
+    };
+    const foreignSharedA = {
+      ...originalA,
+      id: "shape-A-foreign",
+      xywh: "[90,90,160,88]",
+      yMap: new Map([
+        ["mermaidRole", "mermaid-flowchart-node"],
+        ["mermaidNodeId", "A"],
+        ["mermaidOwnerId", "other-mermaid"],
+        ["mermaidNodeLabel", "Start"],
+        ["mermaidNodeDisplayLabel", "Start"],
+        ["mermaidNodeShape", "rect"],
+      ]),
+    };
+    const deletedForeignB = {
+      ...originalA,
+      id: "shape-B-deleted-foreign",
+      xywh: "[120,120,160,88]",
+      yMap: new Map([
+        ["mermaidRole", "mermaid-flowchart-node"],
+        ["mermaidNodeId", "B"],
+        ["mermaidOwnerId", "deleted-legacy-mermaid"],
+        ["mermaidNodeLabel", "Done"],
+        ["mermaidNodeDisplayLabel", "Done"],
+        ["mermaidNodeShape", "rect"],
+      ]),
+    };
+    fixture.elements.set(duplicateA.id, duplicateA as never);
+    fixture.elements.set(foreignSharedA.id, foreignSharedA as never);
+    fixture.elements.set(deletedForeignB.id, deletedForeignB as never);
+    const indexOfB = fixture.childIds.indexOf("shape-B");
+    if (indexOfB >= 0) fixture.childIds.splice(indexOfB, 1);
+    fixture.elements.delete("shape-B");
+    fixture.childIds.push(duplicateA.id, foreignSharedA.id, deletedForeignB.id);
+    fixture.owner.props.childElementIds = Object.fromEntries(
+      fixture.childIds.map((id) => [id, true]),
+    );
+    const originalGetBlocks = fixture.std.store.getBlocksByFlavour.bind(
+      fixture.std.store,
+    );
+    vi.spyOn(fixture.std.store, "getBlocksByFlavour").mockImplementation(
+      (flavour: string | string[]) => {
+        const blocks = originalGetBlocks(flavour);
+        const matchesMermaid = Array.isArray(flavour)
+          ? flavour.includes("myoxus:mermaid")
+          : flavour === "myoxus:mermaid";
+        if (matchesMermaid) {
+          return [
+            ...blocks,
+            {
+              id: "other-mermaid",
+              model: {
+                childIds: ["shape-A-foreign"],
+                id: "other-mermaid",
+              },
+            } as never,
+          ];
+        }
+        return blocks;
+      },
+    );
+
+    // Duplicate semantic IDs make raw readback fail (conflict), yet ensure
+    // self-heals from authoritative Source, prunes unshared duplicates, and
+    // detaches foreign-referenced elements without deleting them from Surface.
+    expect(
+      readMermaidVisualModelFromProjectionGroup(
+        fixture.std.store,
+        fixture.owner as never,
+        parseMermaidSourceToGfxVisualModel(source).model,
+      ),
+    ).toBeNull();
+
+    let payload: unknown = null;
+    ensureMermaidProjectionOwnerCommand(
+      {
+        capture: false,
+        model: fixture.mermaidBlock,
+        preferSource: false,
+        std: fixture.std,
+      } as never,
+      (next: unknown) => {
+        payload = next;
+      },
+    );
+
+    expect(payload).toMatchObject({ changed: true });
+    expect(fixture.childIds).not.toContain("shape-A-dup");
+    expect(fixture.childIds).not.toContain("shape-A-foreign");
+    expect(fixture.childIds).not.toContain("shape-B-deleted-foreign");
+    expect(fixture.elements.has("shape-A-dup")).toBe(false);
+    expect(fixture.elements.has("shape-B-deleted-foreign")).toBe(false);
+    expect(fixture.elements.has("shape-A-foreign")).toBe(true);
+    const healed = readMermaidVisualModelFromProjectionGroup(
+      fixture.std.store,
+      fixture.owner as never,
+      parseMermaidSourceToGfxVisualModel(source).model,
+    );
+    expect(healed?.nodes.map((node) => node.id)).toEqual(["A", "B"]);
+    expect(healed?.edges).toHaveLength(1);
+    expect(
+      (
+        fixture.elements.get("shape-A")?.yMap as {
+          get: (key: string) => unknown;
+        }
+      )?.get("mermaidOwnerId"),
+    ).toBe(fixture.owner.id);
+
+    // Once healed and synchronized, a follow-up ensure with preferSource: false
+    // must be a strict zero-transaction no-op.
+    const transactSpy = vi.spyOn(fixture.std.store, "transact");
+    let secondPayload: unknown = null;
+    ensureMermaidProjectionOwnerCommand(
+      {
+        capture: false,
+        model: fixture.mermaidBlock,
+        preferSource: false,
+        std: fixture.std,
+      } as never,
+      (next: unknown) => {
+        secondPayload = next;
+      },
+    );
+    expect(secondPayload).toMatchObject({ changed: false });
+    expect(transactSpy).not.toHaveBeenCalled();
+  });
+
+  test("excludes orphaned Mermaid-managed elements from root Edgeless surface while keeping live native diagrams and user shapes visible", () => {
+    const embeddedOwner = {
+      childIds: ["embedded-node-1"],
+      id: "mermaid-embedded",
+      props: {},
+    };
+    const nativeOwner = {
+      childIds: ["native-node-1"],
+      id: "mermaid-native",
+      props: {},
+    };
+    const surfaceElements = [
+      {
+        id: "embedded-node-1",
+        yMap: new Map([["mermaidRole", "mermaid-flowchart-node"]]),
+      },
+      {
+        id: "native-node-1",
+        yMap: new Map([["mermaidRole", "mermaid-flowchart-node"]]),
+      },
+      {
+        id: "orphan-node-1",
+        yMap: new Map([["mermaidRole", "mermaid-flowchart-node"]]),
+      },
+      {
+        id: "orphan-edge-1",
+        yMap: new Map([["mermaidRole", "mermaid-flowchart-edge"]]),
+      },
+      {
+        id: "user-shape-1",
+        yMap: new Map(),
+      },
+    ];
+    const mockStore = {
+      getBlocksByFlavour: (flavour: string) => {
+        if (flavour === "myoxus:mermaid") {
+          return [
+            { id: embeddedOwner.id, model: embeddedOwner },
+            { id: nativeOwner.id, model: nativeOwner },
+          ];
+        }
+        if (flavour === "myoxus:surface") {
+          return [
+            { id: "surface-1", model: { elementModels: surfaceElements } },
+          ];
+        }
+        return [];
+      },
+      getParent: (id: string) =>
+        id === nativeOwner.id
+          ? { flavour: "myoxus:surface" }
+          : { flavour: "myoxus:note" },
+    };
+
+    const exclusions = collectEmbeddedMermaidRootExclusions(mockStore as never);
+    expect(exclusions.has("mermaid-embedded")).toBe(true);
+    expect(exclusions.has("embedded-node-1")).toBe(true);
+    expect(exclusions.has("orphan-node-1")).toBe(true);
+    expect(exclusions.has("orphan-edge-1")).toBe(true);
+    expect(exclusions.has("native-node-1")).toBe(false);
+    expect(exclusions.has("user-shape-1")).toBe(false);
+  });
+
+  test("ensureMermaidProjectionOwnerCommand is a strict zero-transaction no-op when store is readonly", () => {
+    const source = "flowchart TD\nA[Start] --> B[End]\n";
+    const fixture = createMermaidGfxCommandFixture(source);
+    (fixture.std.store as { readonly?: boolean }).readonly = true;
+    const transactSpy = vi.spyOn(fixture.std.store, "transact");
+
+    let payload: unknown = null;
+    ensureMermaidProjectionOwnerCommand(
+      {
+        capture: false,
+        model: fixture.mermaidBlock,
+        preferSource: true,
+        std: fixture.std,
+      } as never,
+      (next: unknown) => {
+        payload = next;
+      },
+    );
+
+    expect(payload).toMatchObject({ changed: false });
+    expect(transactSpy).not.toHaveBeenCalled();
+
+    let syncCalled = false;
+    syncMermaidVisualModelFromProjectionOwnerCommand(
+      {
+        model: fixture.mermaidBlock,
+        std: fixture.std,
+      } as never,
+      () => {
+        syncCalled = true;
+      },
+    );
+    expect(syncCalled).toBe(false);
+    expect(transactSpy).not.toHaveBeenCalled();
+  });
+
+  test("collectForeignMermaidChildIds protects sibling owners and user surface groups", () => {
+    const mockStore = {
+      getBlocksByFlavour: (flavour: string) => {
+        if (flavour === "myoxus:mermaid") {
+          return [
+            {
+              id: "owner-1",
+              model: { id: "owner-1", childIds: ["a", "shared"] },
+            },
+            {
+              id: "owner-2",
+              model: { id: "owner-2", childIds: ["shared", "b"] },
+            },
+          ];
+        }
+        if (flavour === "myoxus:frame") {
+          return [
+            {
+              id: "frame-1",
+              model: { id: "frame-1", childIds: ["frame-child"] },
+            },
+          ];
+        }
+        if (flavour === "myoxus:surface") {
+          return [
+            {
+              id: "surface-1",
+              model: {
+                elementModels: [
+                  { type: "group", childIds: ["grouped-child"] },
+                  { type: "shape", id: "plain-shape" },
+                ],
+              },
+            },
+          ];
+        }
+        return [];
+      },
+    };
+
+    const foreign = collectForeignMermaidChildIds(
+      mockStore as never,
+      "owner-1",
+    );
+    expect(foreign.has("a")).toBe(false);
+    expect(foreign.has("shared")).toBe(true);
+    expect(foreign.has("b")).toBe(true);
+    expect(foreign.has("frame-child")).toBe(true);
+    expect(foreign.has("grouped-child")).toBe(true);
+  });
+
+  test("scoped GFX editor never adopts foreign-owned shapes or connectors with non-owned endpoints", () => {
+    const ownerAdded: unknown[] = [];
+    const crudUpdated: Array<{ id: string; props: Record<string, unknown> }> =
+      [];
+    const addedListeners: Array<
+      (event: { id: string; local?: boolean }) => void
+    > = [];
+    const elements = new Map<string, Record<string, unknown>>([
+      [
+        "own-node-1",
+        {
+          id: "own-node-1",
+          type: "shape",
+          xywh: "[10,10,120,60]",
+          yMap: new Map([
+            ["mermaidRole", "mermaid-flowchart-node"],
+            ["mermaidNodeId", "A"],
+            ["mermaidOwnerId", "owner-1"],
+          ]),
+        },
+      ],
+      [
+        "foreign-owned-shape",
+        {
+          id: "foreign-owned-shape",
+          type: "shape",
+          xywh: "[20,20,100,50]",
+          yMap: new Map([["mermaidOwnerId", "owner-2"]]),
+        },
+      ],
+      [
+        "canvas-shape-1",
+        {
+          id: "canvas-shape-1",
+          type: "shape",
+          xywh: "[30,30,100,50]",
+          yMap: new Map(),
+        },
+      ],
+      [
+        "canvas-shape-2",
+        {
+          id: "canvas-shape-2",
+          type: "shape",
+          xywh: "[40,40,100,50]",
+          yMap: new Map(),
+        },
+      ],
+      [
+        "foreign-connector",
+        {
+          id: "foreign-connector",
+          type: "connector",
+          source: { id: "canvas-shape-1" },
+          target: { id: "canvas-shape-2" },
+          xywh: "[30,30,120,60]",
+          yMap: new Map(),
+        },
+      ],
+    ]);
+
+    const parsed = parseMermaidSourceToVisualModel(
+      "flowchart TD\n  A[Start]\n",
+    ).model!;
+    const Extension = createMermaidScopedGfxEditorExtension({
+      allowedElementIds: ["own-node-1"],
+      editable: true,
+      frameXYWH: "[0,0,400,300]",
+      ownerId: "owner-1",
+      visualModel: parsed,
+    }) as unknown as new (std: unknown) => {
+      mounted(): void;
+      unmounted(): void;
+    };
+
+    const noopSub = { subscribe: () => ({ unsubscribe: () => {} }) };
+    const hostEl = document.createElement("div");
+    const std = {
+      get: (token: { toString(): string }) => {
+        const key = String(token);
+        if (key.includes("crud") || key.includes("CRUD")) {
+          return {
+            updateElement: (id: string, props: Record<string, unknown>) =>
+              crudUpdated.push({ id, props }),
+          };
+        }
+        return {
+          gfxElements: [...elements.values()],
+          selection: { selectedIds: [], slots: { updated: noopSub } },
+          surface: {
+            elementAdded: {
+              subscribe: (
+                cb: (event: { id: string; local?: boolean }) => void,
+              ) => {
+                addedListeners.push(cb);
+                return { unsubscribe: () => {} };
+              },
+            },
+            elementRemoved: noopSub,
+            elementUpdated: noopSub,
+            getElementById: (id: string) => elements.get(id) ?? null,
+          },
+          surfaceComponent: { setLocallyExcludedElementIds: () => {} },
+          viewport: {
+            elementReady: noopSub,
+            height: 300,
+            setViewport: () => {},
+            setViewportByBound: () => {},
+            sizeUpdated: noopSub,
+            viewportUpdated: noopSub,
+            width: 400,
+          },
+        };
+      },
+      getOptional: () => undefined,
+      host: hostEl,
+      selection: { slots: { changed: noopSub } },
+      store: {
+        getBlock: (id: string) =>
+          id === "owner-1"
+            ? {
+                model: {
+                  addChildren: (models: unknown[]) =>
+                    ownerAdded.push(...models),
+                  childIds: ["own-node-1"],
+                },
+              }
+            : null,
+        readonly: false,
+      },
+    };
+
+    const instance = new Extension(std);
+    instance.mounted();
+    try {
+      for (const listener of addedListeners) {
+        listener({ id: "foreign-owned-shape", local: true });
+        listener({ id: "foreign-connector", local: true });
+      }
+      expect(ownerAdded).toEqual([]);
+      expect(crudUpdated).toEqual([]);
+      expect(
+        (elements.get("canvas-shape-1")!.yMap as Map<string, unknown>).size,
+      ).toBe(0);
+      expect(
+        (elements.get("foreign-connector")!.yMap as Map<string, unknown>).size,
+      ).toBe(0);
+    } finally {
+      instance.unmounted();
+    }
   });
 });

@@ -14,7 +14,6 @@ import {
   ErrorMessage,
   Group,
   Input,
-  LocalizedDateInput,
   notify,
   FormSelect,
   SettingsDefinitionItem,
@@ -39,6 +38,7 @@ import {
   Stack,
   Textarea,
 } from "@myoxus/ui-facade";
+import { LocalizedDateInput } from "@myoxus/ui-facade/dates";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AdminConfirmModal } from "../../../components/shared/admin-confirm-modal";

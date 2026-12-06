@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import * as Y from "yjs";
 
+import * as canvasGfx from "@virgultum/canvas/gfx";
+import { MermaidInlineConnectorLabelEditorController } from "../mermaid-inline-connector-label-editor.js";
 import { MermaidInlineShapeTextEditorController } from "../mermaid-inline-shape-text-editor.js";
 
 function createViewport() {
@@ -235,5 +237,112 @@ describe("Mermaid inline shape text editor", () => {
 
     viewport.remove();
     documentState.destroy();
+  });
+
+  test("does not fall back to raw Y.Text writes when semantic commitValue rejects a draft", () => {
+    const viewport = createViewport();
+    document.body.append(viewport);
+    const documentState = new Y.Doc();
+    const text = documentState.getText("node-label-reject");
+    text.insert(0, "Stable Node");
+    const metadata = new Map<string, unknown>([
+      ["mermaidNodeLabel", "Stable Node"],
+      ["mermaidNodeDisplayLabel", "Stable Node"],
+    ]);
+    const model = {
+      fontFamily: "Inter",
+      fontSize: 24,
+      fontStyle: "normal",
+      fontWeight: "400",
+      mermaidNodeDisplayLabel: "Stable Node",
+      mermaidNodeLabel: "Stable Node",
+      padding: [10, 20],
+      props: {
+        mermaidNodeDisplayLabel: "Stable Node",
+        mermaidNodeLabel: "Stable Node",
+      },
+      text,
+      textAlign: "center",
+      textDisplay: true,
+      xywh: "[0,0,180,48]",
+      yMap: {
+        get: (key: string) => metadata.get(key),
+        set: (key: string, value: unknown) => metadata.set(key, value),
+      },
+    };
+    const scheduleProjectionOwnerSourceSync = vi.fn();
+    const commitValue = vi.fn(() => false);
+    const controller = new MermaidInlineShapeTextEditorController({
+      getViewportElement: () => viewport,
+      scheduleProjectionOwnerSourceSync,
+      toViewPoint: (x, y) => ({ left: x, top: y }),
+    });
+
+    controller.start({ commitValue, model: model as never });
+    const input = viewport.querySelector<HTMLInputElement>(
+      ".myoxus-mermaid-inline-node-editor",
+    );
+    expect(input).not.toBeNull();
+    if (!input) return;
+
+    input.value = "Rejected Label";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Enter",
+      }),
+    );
+
+    expect(commitValue).toHaveBeenCalledWith("Rejected Label");
+    expect(model.text.toString()).toBe("Stable Node");
+    expect(metadata.get("mermaidNodeLabel")).toBe("Stable Node");
+    expect(metadata.get("mermaidNodeDisplayLabel")).toBe("Stable Node");
+    expect(scheduleProjectionOwnerSourceSync).not.toHaveBeenCalled();
+
+    viewport.remove();
+    documentState.destroy();
+  });
+
+  test("releases connector label edit lock for unlabeled connectors when the inline editor closes", async () => {
+    const editorHost = document.createElement("div");
+    const viewport = document.createElement("div");
+    viewport.tabIndex = 0;
+    document.body.append(editorHost, viewport);
+
+    const mountSpy = vi
+      .spyOn(canvasGfx, "mountConnectorLabelEditor")
+      .mockImplementation((_connector, host) => {
+        const editor = document.createElement(
+          "edgeless-connector-label-editor",
+        );
+        host.querySelector(".edgeless-mount-point")?.append(editor);
+      });
+    const activeStates: boolean[] = [];
+    const scheduleProjectionOwnerSourceSync = vi.fn();
+    const controller = new MermaidInlineConnectorLabelEditorController({
+      getViewportElement: () => viewport,
+      scheduleProjectionOwnerSourceSync,
+      setConnectorLabelEditActive: (active) => activeStates.push(active),
+    });
+
+    controller.start({
+      connector: { id: "edge-unlabeled", text: undefined } as never,
+      editorHost: editorHost as never,
+    });
+    expect(activeStates).toEqual([true]);
+
+    editorHost.querySelector("edgeless-connector-label-editor")?.remove();
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(activeStates).toEqual([true, false]);
+    expect(scheduleProjectionOwnerSourceSync).toHaveBeenCalledOnce();
+
+    controller.dispose();
+    mountSpy.mockRestore();
+    editorHost.remove();
+    viewport.remove();
   });
 });

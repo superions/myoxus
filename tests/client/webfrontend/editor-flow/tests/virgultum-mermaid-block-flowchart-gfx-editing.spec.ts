@@ -1117,4 +1117,416 @@ test.describe("Virgultum Mermaid block", () => {
       await signOutViaApi(request, API, cookies);
     }
   });
+
+  test("Mermaid Flowchart survives mode switches, orphan isolation, conflict self-heal and delete cleanup", async ({
+    context,
+    page,
+    request,
+  }) => {
+    const runtimeErrors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() !== "error") return;
+      const text = message.text();
+      if (FATAL_ERROR_PATTERNS.some((pattern) => pattern.test(text))) {
+        runtimeErrors.push(`console: ${text}`);
+      }
+    });
+    page.on("pageerror", (error) => {
+      runtimeErrors.push(`pageerror: ${error.message}`);
+    });
+
+    const cookies = await signInViaApi(
+      request,
+      API,
+      DEFAULT_SMOKE_USER_EMAIL,
+      DEFAULT_SMOKE_USER_PASSWORD,
+    );
+    await injectCookies(context, cookies);
+    await suppressOpenInApp(context);
+    const workspaceId = await getSmokeWorkspaceId(request, GQL, cookies);
+
+    let docId: string | undefined;
+    try {
+      docId = await createDisposableDoc(page, workspaceId);
+      await typeSlashCommand(page, "/mermaid");
+      await page.getByTestId("slash-menu-item-mermaid-flowchart-basic").click();
+
+      const mermaidBlock = page.locator("myoxus-mermaid").first();
+      const sourceEditor = mermaidBlock.getByRole("textbox", {
+        name: "Mermaid source",
+      });
+      await expect(mermaidBlock).toBeVisible({ timeout: 15_000 });
+      await mermaidBlock.getByText("Source", { exact: true }).click();
+      await sourceEditor.fill(
+        [
+          "flowchart TD",
+          "  Start([Request]) --> Review{Approved?}",
+          "  Review -->|Yes| Ship[Publish]",
+          "  Review -->|No| Revise[Revise]",
+        ].join("\n"),
+      );
+      await mermaidBlock.getByText("Visual", { exact: true }).click();
+      await expect
+        .poll(() => flowchartNodeIds(mermaidBlock))
+        .toEqual(["Start", "Review", "Ship", "Revise"]);
+
+      const readProjectionState = () =>
+        mermaidBlock.evaluate((element) => {
+          const block = element as unknown as {
+            model: {
+              id: string;
+              childIds: string[];
+              props: {
+                childElementIds: Record<string, boolean>;
+                source: { toString: () => string };
+              };
+            };
+            std: {
+              store: {
+                getBlocksByFlavour: (flavour: string) => Array<{
+                  model: {
+                    elementModels: Array<{
+                      id: string;
+                      type?: string;
+                      xywh?: string;
+                      yMap?: { get?: (key: string) => unknown };
+                    }>;
+                    getElementById: (id: string) => {
+                      id: string;
+                      type?: string;
+                      xywh?: string;
+                      yMap?: { get?: (key: string) => unknown };
+                    } | null;
+                  };
+                }>;
+              };
+            };
+          };
+          const surface = block.std.store
+            .getBlocksByFlavour("myoxus:surface")
+            .at(0)?.model;
+          const childIds = [...block.model.childIds].sort();
+          const nodes = childIds
+            .map((id) => surface?.getElementById(id) ?? null)
+            .filter(
+              (el): el is NonNullable<typeof el> =>
+                el != null &&
+                String(el.yMap?.get?.("mermaidRole") ?? "") ===
+                  "mermaid-flowchart-node",
+            )
+            .map((el) => ({
+              id: el.id,
+              nodeId: String(el.yMap?.get?.("mermaidNodeId") ?? ""),
+              ownerId: String(el.yMap?.get?.("mermaidOwnerId") ?? ""),
+              xywh: String(el.xywh ?? ""),
+            }))
+            .sort((a, b) => a.nodeId.localeCompare(b.nodeId));
+          const allManagedIds = (surface?.elementModels ?? [])
+            .filter((el) => {
+              const role = String(el.yMap?.get?.("mermaidRole") ?? "");
+              return (
+                role === "mermaid-flowchart-node" ||
+                role === "mermaid-flowchart-edge" ||
+                role === "mermaid-flowchart-subgraph" ||
+                role === "mermaid-relationship-detail" ||
+                role === "mermaid-diagram-title"
+              );
+            })
+            .map((el) => el.id)
+            .sort();
+          return {
+            ownerId: block.model.id,
+            childIds,
+            nodes,
+            allManagedIds,
+            source: block.model.props.source.toString(),
+          };
+        });
+
+      // 1. Repeated Visual -> Source -> Visual switches with no edits must emit
+      // zero Yjs document updates and preserve childElementIds, positions, and source.
+      const baseline = await readProjectionState();
+      expect(baseline.nodes.map((node) => node.nodeId)).toEqual([
+        "Review",
+        "Revise",
+        "Ship",
+        "Start",
+      ]);
+      expect(
+        baseline.nodes.every((node) => node.ownerId === baseline.ownerId),
+      ).toBe(true);
+
+      await mermaidBlock.evaluate((element) => {
+        const block = element as unknown as {
+          std: {
+            store: {
+              spaceDoc: {
+                on: (event: string, fn: () => void) => void;
+                off: (event: string, fn: () => void) => void;
+              };
+            };
+          };
+        };
+        const tracker = {
+          count: 0,
+          handler: () => {
+            tracker.count += 1;
+          },
+        };
+        block.std.store.spaceDoc.on("update", tracker.handler);
+        (
+          window as unknown as { __mermaidSwitchUpdateTracker?: typeof tracker }
+        ).__mermaidSwitchUpdateTracker = tracker;
+      });
+
+      for (let cycle = 0; cycle < 3; cycle++) {
+        await mermaidBlock.getByText("Source", { exact: true }).click();
+        await expect(sourceEditor).toBeVisible();
+        await page.waitForTimeout(250);
+        await mermaidBlock.getByText("Visual", { exact: true }).click();
+        await expect
+          .poll(() => flowchartNodeIds(mermaidBlock))
+          .toEqual(["Start", "Review", "Ship", "Revise"]);
+      }
+
+      const modeSwitchYjsUpdates = await mermaidBlock.evaluate((element) => {
+        const block = element as unknown as {
+          std: {
+            store: {
+              spaceDoc: {
+                off: (event: string, fn: () => void) => void;
+              };
+            };
+          };
+        };
+        const win = window as unknown as {
+          __mermaidSwitchUpdateTracker?: { count: number; handler: () => void };
+        };
+        const tracker = win.__mermaidSwitchUpdateTracker;
+        if (tracker) {
+          block.std.store.spaceDoc.off("update", tracker.handler);
+          delete win.__mermaidSwitchUpdateTracker;
+        }
+        return tracker?.count ?? -1;
+      });
+      expect(modeSwitchYjsUpdates).toBe(0);
+
+      // View <-> Visual round-trip also keeps projection and source intact.
+      await mermaidBlock.getByText("View", { exact: true }).click();
+      await mermaidBlock.getByText("Visual", { exact: true }).click();
+      await expect
+        .poll(() => flowchartNodeIds(mermaidBlock))
+        .toEqual(["Start", "Review", "Ship", "Revise"]);
+
+      const afterSwitches = await readProjectionState();
+      expect(afterSwitches.childIds).toEqual(baseline.childIds);
+      expect(afterSwitches.nodes).toEqual(baseline.nodes);
+      expect(afterSwitches.allManagedIds).toEqual(baseline.allManagedIds);
+      expect(afterSwitches.source).toBe(baseline.source);
+
+      // 2. Apply layout recovers displaced node geometry cleanly and remains undoable.
+      await mermaidBlock.evaluate((element) => {
+        const block = element as unknown as {
+          model: { childIds: string[] };
+          std: {
+            store: {
+              transact: (fn: () => void) => void;
+              getBlocksByFlavour: (flavour: string) => Array<{
+                model: {
+                  getElementById: (id: string) => {
+                    xywh?: string;
+                    yMap?: { get?: (key: string) => unknown };
+                  } | null;
+                  updateElement: (
+                    id: string,
+                    props: Record<string, unknown>,
+                  ) => void;
+                };
+              }>;
+            };
+          };
+        };
+        const surface = block.std.store
+          .getBlocksByFlavour("myoxus:surface")
+          .at(0)?.model;
+        if (!surface) return;
+        const startId = block.model.childIds.find(
+          (id) =>
+            String(
+              surface.getElementById(id)?.yMap?.get?.("mermaidNodeId") ?? "",
+            ) === "Start",
+        );
+        if (!startId) return;
+        block.std.store.transact(() => {
+          surface.updateElement(startId, { xywh: "[9876,5432,180,64]" });
+        });
+      });
+      await mermaidBlock.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("button", { name: "Apply layout" }).click();
+      await expect
+        .poll(async () => {
+          const state = await readProjectionState();
+          return state.nodes.find((node) => node.nodeId === "Start")?.xywh;
+        })
+        .not.toBe("[9876,5432,180,64]");
+
+      // 3. Pre-existing orphaned Mermaid shapes on myoxus:surface are never
+      // stolen during Visual -> Source -> Visual and stay hidden in Edgeless.
+      const orphanId = await mermaidBlock.evaluate((element) => {
+        const block = element as unknown as {
+          std: {
+            store: {
+              transact: (fn: () => void) => void;
+              getBlocksByFlavour: (flavour: string) => Array<{
+                model: {
+                  addElement: (props: Record<string, unknown>) => string;
+                };
+              }>;
+            };
+          };
+        };
+        const surface = block.std.store
+          .getBlocksByFlavour("myoxus:surface")
+          .at(0)?.model;
+        if (!surface) throw new Error("Surface missing");
+        let createdId = "";
+        block.std.store.transact(() => {
+          createdId = surface.addElement({
+            type: "shape",
+            shapeType: "rect",
+            xywh: "[40,40,180,64]",
+            mermaidRole: "mermaid-flowchart-node",
+            mermaidNodeId: "Start",
+            mermaidNodeLabel: "Orphan duplicate",
+            mermaidOwnerId: "deleted-legacy-owner",
+          });
+        });
+        return createdId;
+      });
+      expect(orphanId).toBeTruthy();
+
+      const beforeOrphanSwitch = await readProjectionState();
+      await mermaidBlock.getByText("Source", { exact: true }).click();
+      await expect(sourceEditor).toBeVisible();
+      await mermaidBlock.getByText("Visual", { exact: true }).click();
+      await expect
+        .poll(() => flowchartNodeIds(mermaidBlock))
+        .toEqual(["Start", "Review", "Ship", "Revise"]);
+      const afterOrphanSwitch = await readProjectionState();
+      expect(afterOrphanSwitch.childIds).toEqual(beforeOrphanSwitch.childIds);
+      expect(afterOrphanSwitch.childIds).not.toContain(orphanId);
+
+      // Verify the orphan is excluded from the root Edgeless canvas.
+      await page.getByTestId("switch-edgeless-mode-button").click();
+      await expect(page).toHaveURL(/mode=edgeless/, { timeout: 20_000 });
+      await expect
+        .poll(async () =>
+          page.evaluate((targetOrphanId) => {
+            const surface = document.querySelector("myoxus-surface") as {
+              scene?: {
+                _locallyExcludedElementIds?: Set<string>;
+              };
+            } | null;
+            return (
+              surface?.scene?._locallyExcludedElementIds?.has(targetOrphanId) ??
+              false
+            );
+          }, orphanId),
+        )
+        .toBe(true);
+
+      await page.getByTestId("switch-page-mode-button").click();
+      await expect(mermaidBlock).toBeVisible({ timeout: 20_000 });
+
+      // 4. Corrupted duplicate-ID childElementIds self-heal cleanly from Source.
+      await mermaidBlock.evaluate((element, duplicateId) => {
+        const block = element as unknown as {
+          model: {
+            props: { childElementIds: Record<string, boolean> };
+          };
+          std: {
+            store: {
+              transact: (fn: () => void) => void;
+            };
+          };
+        };
+        block.std.store.transact(() => {
+          block.model.props.childElementIds = {
+            ...block.model.props.childElementIds,
+            [duplicateId]: true,
+          };
+        });
+      }, orphanId);
+
+      await mermaidBlock.getByText("Source", { exact: true }).click();
+      await expect(sourceEditor).toBeVisible();
+      await mermaidBlock.getByText("Visual", { exact: true }).click();
+      await expect
+        .poll(async () => {
+          const state = await readProjectionState();
+          const startNodes = state.nodes.filter(
+            (node) => node.nodeId === "Start",
+          );
+          return {
+            nodeCount: state.nodes.length,
+            startCount: startNodes.length,
+            containsOrphan: state.childIds.includes(orphanId),
+          };
+        })
+        .toEqual({
+          nodeCount: 4,
+          startCount: 1,
+          containsOrphan: false,
+        });
+
+      // 5. Deleting the embedded Mermaid block removes its owned surface elements
+      // atomically, and Undo restores both the block and its surface elements.
+      const beforeDelete = await readProjectionState();
+      const deleteAndCheck = await mermaidBlock.evaluate(
+        (element, ownedIds) => {
+          const block = element as unknown as {
+            model: unknown;
+            std: {
+              store: {
+                deleteBlock: (model: unknown) => void;
+                undo: () => void;
+                getBlocksByFlavour: (flavour: string) => Array<{
+                  model: {
+                    getElementById: (id: string) => unknown;
+                  };
+                }>;
+              };
+            };
+          };
+          const store = block.std.store;
+          const surface = store
+            .getBlocksByFlavour("myoxus:surface")
+            .at(0)?.model;
+          if (!surface) throw new Error("Surface missing");
+          store.deleteBlock(block.model);
+          const remainingAfterDelete = ownedIds.filter(
+            (id) => surface.getElementById(id) != null,
+          );
+          store.undo();
+          const restoredCount = ownedIds.filter(
+            (id) => surface.getElementById(id) != null,
+          ).length;
+          return {
+            remainingAfterDelete,
+            restoredCount,
+            expectedCount: ownedIds.length,
+          };
+        },
+        beforeDelete.childIds,
+      );
+      expect(deleteAndCheck.remainingAfterDelete).toEqual([]);
+      expect(deleteAndCheck.restoredCount).toBe(deleteAndCheck.expectedCount);
+      expect(runtimeErrors).toEqual([]);
+    } finally {
+      if (docId) {
+        await cleanupDoc(workspaceId, cookies, docId, request);
+      }
+      await signOutViaApi(request, API, cookies);
+    }
+  });
 });

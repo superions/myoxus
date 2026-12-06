@@ -20,9 +20,11 @@ import {
 import { createMermaidGfxVisualNode } from "./families/runtime/gfx-graph-operations.js";
 import { mermaidLegacyProjectionFingerprint } from "./families/runtime/gfx-projection-read-migration.js";
 import {
+  isManagedMermaidGfxRole,
   readMermaidGfxEdgeId,
   readMermaidGfxMeta,
   readMermaidGfxNodeId,
+  readMermaidGfxOwnerId,
   readMermaidGfxRole,
   readMermaidGfxSubgraphId,
 } from "./mermaid-gfx-metadata.js";
@@ -269,6 +271,10 @@ export class MermaidOwnerSourceSyncController {
     return this._sourceSyncKey;
   }
 
+  get hasPendingSync() {
+    return this._timer !== null;
+  }
+
   get pausedUntil() {
     return this._pausedUntil;
   }
@@ -279,6 +285,10 @@ export class MermaidOwnerSourceSyncController {
 
   clearPause() {
     this._pausedUntil = 0;
+  }
+
+  clearPendingSync() {
+    this._clearTimer();
   }
 
   dispose() {
@@ -465,38 +475,130 @@ export function isExpectedMermaidOwnerCandidate(
   return false;
 }
 
+export function mermaidElementSemanticSlotKey(model: unknown): string | null {
+  const role = readMermaidGfxRole(model);
+  if (role === MERMAID_GFX_NODE_ROLE) {
+    const nodeId = readMermaidGfxNodeId(model);
+    return nodeId ? `node:${nodeId}` : null;
+  }
+  if (role === MERMAID_GFX_EDGE_ROLE) {
+    const edgeId = readMermaidGfxEdgeId(model);
+    return edgeId ? `edge:${edgeId}` : null;
+  }
+  if (role === MERMAID_GFX_SUBGRAPH_ROLE) {
+    const subgraphId = readMermaidGfxSubgraphId(model);
+    return subgraphId ? `subgraph:${subgraphId}` : null;
+  }
+  if (role === MERMAID_GFX_DETAIL_ROLE) {
+    const ownerId = readMermaidGfxMeta(model, "mermaidDetailOwnerNodeId");
+    const detailId = readMermaidGfxMeta(model, "mermaidDetailId");
+    return ownerId && detailId
+      ? `detail:${ownerId}::detail::${detailId}`
+      : null;
+  }
+  if (role === MERMAID_GFX_TITLE_ROLE) {
+    return "title";
+  }
+  return null;
+}
+
 export function restoreExpectedMermaidOwnerChildrenFromActiveGfx({
   candidates,
+  foreignChildIds,
+  includeTitle,
   projectionOwner,
   visualModel,
 }: {
   candidates: readonly MermaidSourceSyncGfxLike[];
+  foreignChildIds?: ReadonlySet<string>;
+  includeTitle?: boolean;
   projectionOwner: Pick<MermaidBlockModel, "childIds"> & {
+    id?: string;
     addChildren?: (models: never[]) => void;
+    surface?: { getElementById?: (id: string) => unknown } | null;
   };
   visualModel: MermaidVisualModel;
 }) {
-  const expectedNodeIds = new Set(visualModel.nodes.map((node) => node.id));
-  const expectedSubgraphIds = new Set(
-    (visualModel.subgraphs ?? []).map((subgraph) => subgraph.id),
-  );
-  const expectedEdgeIds = new Set(visualModel.edges.map((edge) => edge.id));
-  const expectedDetailIds = new Set(
-    getMermaidVisualNodeDetailElementEntries(visualModel).map(
-      ({ elementId }) => elementId,
-    ),
-  );
+  const expectedSlotKeys = new Set<string>();
+  for (const node of visualModel.nodes) {
+    if (node.id) expectedSlotKeys.add(`node:${node.id}`);
+  }
+  for (const subgraph of visualModel.subgraphs ?? []) {
+    if (subgraph.id) expectedSlotKeys.add(`subgraph:${subgraph.id}`);
+  }
+  for (const edge of visualModel.edges) {
+    if (edge.id) expectedSlotKeys.add(`edge:${edge.id}`);
+  }
+  for (const { elementId } of getMermaidVisualNodeDetailElementEntries(
+    visualModel,
+  )) {
+    if (elementId) expectedSlotKeys.add(`detail:${elementId}`);
+  }
+  const expectsTitle =
+    includeTitle ?? Boolean(visualModel.diagramTitle?.trim());
+  if (expectsTitle) expectedSlotKeys.add("title");
+
+  const candidateById = new Map<string, MermaidSourceSyncGfxLike>();
+  for (const candidate of candidates) {
+    if (candidate.id) candidateById.set(candidate.id, candidate);
+  }
+
   const childIds = new Set(projectionOwner.childIds);
-  const missing = candidates.filter((model) => {
-    if (!model.id || childIds.has(model.id)) return false;
-    return isExpectedMermaidOwnerCandidate(model, {
-      edges: expectedEdgeIds,
-      details: expectedDetailIds,
-      nodes: expectedNodeIds,
-      subgraphs: expectedSubgraphIds,
-      title: Boolean(visualModel.diagramTitle?.trim()),
-    });
-  });
+  const satisfiedSlotKeys = new Set<string>();
+  for (const existingId of childIds) {
+    const existingModel =
+      projectionOwner.surface?.getElementById?.(existingId) ??
+      candidateById.get(existingId);
+    // Do not guess missing semantic slots while persisted children are still
+    // unhydrated; adopting a surface orphan for a loading child duplicates it.
+    if (!existingModel) return [];
+    const slotKey = mermaidElementSemanticSlotKey(existingModel);
+    if (slotKey) satisfiedSlotKeys.add(slotKey);
+  }
+
+  const missingSlotKeys = new Set<string>();
+  for (const slotKey of expectedSlotKeys) {
+    if (!satisfiedSlotKeys.has(slotKey)) missingSlotKeys.add(slotKey);
+  }
+  if (missingSlotKeys.size === 0) return [];
+
+  const ownerId = projectionOwner.id ?? "";
+  const candidatesBySlot = new Map<string, MermaidSourceSyncGfxLike[]>();
+  for (const model of candidates) {
+    if (!model.id || childIds.has(model.id) || foreignChildIds?.has(model.id)) {
+      continue;
+    }
+    const candidateOwnerId = readMermaidGfxOwnerId(model);
+    if (candidateOwnerId && ownerId && candidateOwnerId !== ownerId) {
+      continue;
+    }
+    const slotKey = mermaidElementSemanticSlotKey(model);
+    if (!slotKey || !missingSlotKeys.has(slotKey)) continue;
+    const list = candidatesBySlot.get(slotKey);
+    if (list) list.push(model);
+    else candidatesBySlot.set(slotKey, [model]);
+  }
+
+  // Only adopt an unambiguous missing element. Multiple orphans sharing one
+  // semantic ID (for example from earlier deleted diagrams) must never be
+  // pulled into the same owner, which causes an identity conflict on readback.
+  const missing: MermaidSourceSyncGfxLike[] = [];
+  for (const matches of candidatesBySlot.values()) {
+    const ownedMatches = ownerId
+      ? matches.filter((model) => readMermaidGfxOwnerId(model) === ownerId)
+      : [];
+    if (ownedMatches.length === 1) {
+      missing.push(ownedMatches[0]!);
+      continue;
+    }
+    if (ownedMatches.length > 1) continue;
+    const unownedMatches = matches.filter(
+      (model) => !readMermaidGfxOwnerId(model),
+    );
+    if (unownedMatches.length === 1) {
+      missing.push(unownedMatches[0]!);
+    }
+  }
 
   if (missing.length > 0) {
     projectionOwner.addChildren?.(missing as never[]);
@@ -512,12 +614,7 @@ export function isMermaidOwnerAdoptionCandidate(
   const raw = model as MermaidSourceSyncGfxLike | null | undefined;
   if (!raw) return false;
   const role = readMermaidGfxRole(raw);
-  if (
-    role === MERMAID_GFX_NODE_ROLE ||
-    role === MERMAID_GFX_EDGE_ROLE ||
-    role === MERMAID_GFX_SUBGRAPH_ROLE ||
-    role === MERMAID_GFX_TITLE_ROLE
-  ) {
+  if (isManagedMermaidGfxRole(role) || readMermaidGfxOwnerId(raw)) {
     return false;
   }
   if (

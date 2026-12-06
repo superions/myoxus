@@ -3,7 +3,6 @@
 import { MoreHorizontalIcon } from "@myoxus/icons";
 import {
   Button,
-  DataChartCommentMarker,
   Group,
   IconButton,
   MyoxusTextInput,
@@ -13,6 +12,7 @@ import {
   Stack,
   Textarea,
 } from "@myoxus/ui-facade";
+import { DataChartCommentMarker } from "@myoxus/ui-facade/charts";
 import type {
   MermaidXyCommentAnchor,
   MermaidXyCommentCommand,

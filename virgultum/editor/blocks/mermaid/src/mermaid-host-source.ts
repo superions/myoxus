@@ -111,7 +111,7 @@ export abstract class MermaidHostSource extends MermaidHostLifecycle {
     }
     const enteringVisual = currentMode === "source" && mode === "visual";
     if (transition.scheduleProjectionOwnerSourceSync) {
-      this._scheduleProjectionOwnerSourceSync();
+      this._flushPendingProjectionOwnerSourceSync();
     }
     if (transition.clearPendingVisualInsert) {
       this._pendingVisualInsertShape = null;
@@ -121,7 +121,20 @@ export abstract class MermaidHostSource extends MermaidHostLifecycle {
     }
     if (enteringVisual && !this.store.readonly) {
       this._pauseProjectionOwnerSourceSync();
-      this._ensureProjectionOwner(false, true);
+      // Returning from Source without edits must not force a full projection
+      // rewrite. Let ensure reconcile only on real source/theme/conflict drift.
+      if (
+        !this._gfxSession.hasTransientGeometryPreview &&
+        resolveMermaidSourceLifecycle(getMermaidBlockSource(this.model.props))
+          .canReconcileProjection
+      ) {
+        this.std.command.exec(ensureMermaidProjectionOwnerCommand, {
+          capture: false,
+          model: this.model,
+          preferSource: false,
+        });
+        this._remapVisualSelection();
+      }
       this._acceptProjectionOwnerSourceSyncKey();
     }
     this._mode = transition.viewMode;
@@ -231,7 +244,11 @@ export abstract class MermaidHostSource extends MermaidHostLifecycle {
     }, MERMAID_RENDER_DEBOUNCE_MS);
   }
 
-  protected _ensureProjectionOwner(capture = true, preferSource = false) {
+  protected _ensureProjectionOwner(
+    capture = true,
+    preferSource = false,
+    syncOwnerDrift = !preferSource,
+  ) {
     if (this.store.readonly || this._gfxSession.hasTransientGeometryPreview)
       return;
     if (
@@ -241,7 +258,7 @@ export abstract class MermaidHostSource extends MermaidHostLifecycle {
     ) {
       return;
     }
-    if (!preferSource && this._syncKnownProjectionOwnerDriftBeforeEnsure()) {
+    if (syncOwnerDrift && this._syncKnownProjectionOwnerDriftBeforeEnsure()) {
       return;
     }
     this.std.command.exec(ensureMermaidProjectionOwnerCommand, {

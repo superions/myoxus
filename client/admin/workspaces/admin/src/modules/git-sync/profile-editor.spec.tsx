@@ -449,13 +449,24 @@ describe("GitSyncProfileEditor Cron workflow", () => {
         nextAttemptAt: "2026-10-30T10:00:00Z",
         lastAttemptAt: state === "Configured" ? null : "2026-08-31T10:00:00Z",
         lastSuccessAt: state === "Completed" ? "2026-08-31T10:00:01Z" : null,
-        diagnosis: state === "Failed" ? "request was not transmitted" : null,
+        diagnosis:
+          state === "Failed"
+            ? "request was not transmitted"
+            : state === "ManualIntervention"
+              ? "provider outcome is unknown"
+              : null,
       };
       renderWithProvider(
         <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
       );
       expect(screen.getByText("Project token rotation")).toBeTruthy();
       expect(screen.getByText(label)).toBeTruthy();
+      if (state === "ManualIntervention") {
+        expect(screen.getByText("provider outcome is unknown")).toBeTruthy();
+        expect(
+          screen.getByText(/The provider may already have revoked/),
+        ).toBeTruthy();
+      }
       const nextAttempt = new Intl.DateTimeFormat("en", {
         dateStyle: "medium",
         timeStyle: "short",
@@ -483,8 +494,9 @@ describe("GitSyncProfileEditor Cron workflow", () => {
       lastSuccessAt: "2026-08-31T10:00:01Z",
       diagnosis: null,
     };
+    const onChanged = vi.fn().mockResolvedValue(undefined);
     renderWithProvider(
-      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={vi.fn()} />,
+      <GitSyncProfileEditor workspaceId="workspace-1" onChanged={onChanged} />,
     );
 
     fireEvent.change(screen.getByLabelText("Renew before expiry (days)"), {
@@ -505,6 +517,7 @@ describe("GitSyncProfileEditor Cron workflow", () => {
       }),
     );
     expect(rotationMutate).toHaveBeenCalledOnce();
+    expect(onChanged).toHaveBeenCalledOnce();
     expect(
       await screen.findByText("Token rotation settings saved"),
     ).toBeTruthy();
@@ -516,5 +529,25 @@ describe("GitSyncProfileEditor Cron workflow", () => {
       ).toHaveBeenCalledWith({ profileId: "profile-1" }),
     );
     expect(rotationMutate).toHaveBeenCalledTimes(2);
+    expect(onChanged).toHaveBeenCalledTimes(2);
+
+    mutationTriggers.configureGitTokenRotationMutation.mockRejectedValueOnce(
+      new Error(
+        "token rotation requires an enabled HTTPS-token profile with an expiring credential",
+      ),
+    );
+    fireEvent.change(screen.getByLabelText("Renew before expiry (days)"), {
+      target: { value: "15" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(
+        "token rotation requires an enabled HTTPS-token profile with an expiring credential",
+      ),
+    ).toBeTruthy();
+    expect(
+      (screen.getByLabelText("Renew before expiry (days)") as HTMLInputElement)
+        .value,
+    ).toBe("15");
   });
 });

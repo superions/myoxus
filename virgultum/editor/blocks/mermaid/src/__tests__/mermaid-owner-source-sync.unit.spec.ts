@@ -381,6 +381,151 @@ describe("Mermaid owner source sync key", () => {
     ]);
   });
 
+  test("never steals orphaned, foreign-owned or ambiguous duplicate GFX elements into an owner", () => {
+    const visualModel = {
+      diagramType: "flowchart" as const,
+      direction: "TD" as const,
+      edges: [
+        {
+          id: "edge-A-B",
+          label: "",
+          source: "A",
+          style: "solid" as const,
+          target: "B",
+        },
+      ],
+      nodes: [
+        {
+          height: 80,
+          id: "A",
+          label: "A",
+          shape: "rect" as const,
+          width: 160,
+          x: 0,
+          y: 0,
+        },
+        {
+          height: 80,
+          id: "B",
+          label: "B",
+          shape: "rect" as const,
+          width: 160,
+          x: 220,
+          y: 0,
+        },
+      ],
+      subgraphs: [],
+      version: 1 as const,
+    };
+
+    // Case 1: Owner already satisfies every semantic slot. Orphaned elements on
+    // the shared surface with identical semantic IDs must never be adopted.
+    const addedComplete: unknown[][] = [];
+    const completeOwner = {
+      addChildren: (models: unknown[]) => addedComplete.push(models),
+      childIds: ["own-A", "own-B", "own-edge"],
+      id: "owner-1",
+    };
+    expect(
+      restoreExpectedMermaidOwnerChildrenFromActiveGfx({
+        candidates: [
+          {
+            id: "own-A",
+            yMap: createYMap({
+              mermaidNodeId: "A",
+              mermaidOwnerId: "owner-1",
+              mermaidRole: "mermaid-flowchart-node",
+            }),
+          },
+          {
+            id: "own-B",
+            yMap: createYMap({
+              mermaidNodeId: "B",
+              mermaidOwnerId: "owner-1",
+              mermaidRole: "mermaid-flowchart-node",
+            }),
+          },
+          {
+            id: "own-edge",
+            yMap: createYMap({
+              mermaidEdgeId: "edge-A-B",
+              mermaidOwnerId: "owner-1",
+              mermaidRole: "mermaid-flowchart-edge",
+            }),
+          },
+          {
+            id: "orphan-A-old",
+            yMap: createYMap({
+              mermaidNodeId: "A",
+              mermaidRole: "mermaid-flowchart-node",
+            }),
+          },
+          {
+            id: "orphan-edge-old",
+            yMap: createYMap({
+              mermaidEdgeId: "edge-A-B",
+              mermaidRole: "mermaid-flowchart-edge",
+            }),
+          },
+        ],
+        includeTitle: false,
+        projectionOwner: completeOwner as never,
+        visualModel,
+      }),
+    ).toEqual([]);
+    expect(addedComplete).toEqual([]);
+
+    // Case 2: Missing slot with multiple unowned orphans, foreign child IDs,
+    // or mismatched mermaidOwnerId must not adopt any conflicting candidate.
+    const addedAmbiguous: unknown[][] = [];
+    const partialOwner = {
+      addChildren: (models: unknown[]) => addedAmbiguous.push(models),
+      childIds: ["own-B"],
+      id: "owner-1",
+    };
+    expect(
+      restoreExpectedMermaidOwnerChildrenFromActiveGfx({
+        candidates: [
+          {
+            id: "own-B",
+            yMap: createYMap({
+              mermaidNodeId: "B",
+              mermaidOwnerId: "owner-1",
+              mermaidRole: "mermaid-flowchart-node",
+            }),
+          },
+          {
+            id: "orphan-A-1",
+            yMap: createYMap({
+              mermaidNodeId: "A",
+              mermaidRole: "mermaid-flowchart-node",
+            }),
+          },
+          {
+            id: "orphan-A-2",
+            yMap: createYMap({
+              mermaidNodeId: "A",
+              mermaidRole: "mermaid-flowchart-node",
+            }),
+          },
+          {
+            id: "foreign-edge",
+            yMap: createYMap({
+              mermaidEdgeId: "edge-A-B",
+              mermaidOwnerId: "owner-2",
+              mermaidRole: "mermaid-flowchart-edge",
+            }),
+          },
+        ],
+        foreignChildIds: new Set(["foreign-edge"]),
+        includeTitle: false,
+        projectionOwner: partialOwner as never,
+        visualModel,
+      }),
+    ).toEqual([]);
+    expect(addedAmbiguous).toEqual([]);
+  });
+
   test("projects adopted shapes through the resolved owner", () => {
     const ownerXywh = new Bound(0, 0, 400, 240).serialize();
     expect(
@@ -399,6 +544,30 @@ describe("Mermaid owner source sync key", () => {
           type: "shape",
           xywh: new Bound(900, 900, 120, 60).serialize(),
           yMap: createYMap(),
+        },
+        ownerXywh,
+      ),
+    ).toBe(false);
+    expect(
+      isMermaidOwnerAdoptionCandidate(
+        {
+          type: "shape",
+          xywh: new Bound(20, 20, 120, 60).serialize(),
+          yMap: createYMap({
+            mermaidRole: "mermaid-relationship-detail",
+          }),
+        },
+        ownerXywh,
+      ),
+    ).toBe(false);
+    expect(
+      isMermaidOwnerAdoptionCandidate(
+        {
+          type: "shape",
+          xywh: new Bound(20, 20, 120, 60).serialize(),
+          yMap: createYMap({
+            mermaidOwnerId: "sibling-owner",
+          }),
         },
         ownerXywh,
       ),

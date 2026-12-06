@@ -20,6 +20,7 @@ import {
   useServices,
 } from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
+import { DatePicker } from "@myoxus/ui-facade/dates";
 import type { DocMode } from "@virgultum/editor/model";
 import dayjs from "dayjs";
 import type * as React from "react";
@@ -211,7 +212,7 @@ function JournalField({ readonly }: any) {
     }
   };
   const picker = (
-    <UI.DatePicker
+    <DatePicker
       monthNames={t["com.myoxus.common.calendar.month-names"]()}
       todayLabel={t["com.myoxus.common.calendar.today"]()}
       value={selectedDate}
@@ -354,7 +355,7 @@ export function PropertyValueField(p: { type: PT; hideEmpty?: boolean } & PV) {
     return readonly ? (
       cell
     ) : (
-      <UI.Menu items={<UI.DatePicker value={iso} onChange={onChange} />}>
+      <UI.Menu items={<DatePicker value={iso} onChange={onChange} />}>
         {cell}
       </UI.Menu>
     );
@@ -629,7 +630,7 @@ function DateBtn({ ref, value, onPick, onClose, isDraft }: any) {
     onPick(d);
     set(false);
   };
-  const dp = <UI.DatePicker value={value || undefined} onChange={pick} />;
+  const dp = <DatePicker value={value || undefined} onChange={pick} />;
   return (
     <FilterValueMenu
       isDraft={isDraft}

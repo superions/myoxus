@@ -39,7 +39,6 @@ import {
   IconButton,
   ListViewToolbar,
   Loading,
-  LocalizedDateInput,
   SearchInput,
   Select,
   notify,
@@ -50,6 +49,7 @@ import {
   TabsContent,
   WorkspaceListSkeleton,
 } from "@myoxus/ui-facade";
+import { LocalizedDateInput } from "@myoxus/ui-facade/dates";
 import { useCallback, useEffect, useRef } from "react";
 
 import { DatabaseCalendarView } from "../calendar";

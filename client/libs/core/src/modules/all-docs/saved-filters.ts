@@ -1,3 +1,4 @@
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import type { Memento } from "@myoxus/infra";
 import { LiveData, Service } from "@myoxus/infra";
 import { map } from "rxjs";
@@ -116,8 +117,5 @@ function normalizeName(name: string | undefined) {
 }
 
 function createSavedFilterId() {
-  return (
-    globalThis.crypto?.randomUUID?.() ??
-    `saved-filter-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  );
+  return createOperationUuid();
 }

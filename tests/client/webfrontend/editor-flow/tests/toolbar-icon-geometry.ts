@@ -46,6 +46,18 @@ export async function assertUniformToolbarIcons(
     maxButtonHeightDeltaPx = 2,
   }: UniformToolbarIconsOptions,
 ): Promise<void> {
+  if (referenceTestId) {
+    await expect(
+      page.locator(containerSelector).getByTestId(referenceTestId),
+      `Reference toolbar button "${referenceTestId}" in "${containerSelector}" must be visible`,
+    ).toBeVisible();
+  } else {
+    await expect(
+      page.locator(`${containerSelector} button`).first(),
+      `Toolbar container "${containerSelector}" must contain visible buttons`,
+    ).toBeVisible();
+  }
+
   const measurements = await page.evaluate(
     ({ selector, excluded }) => {
       const container = document.querySelector(selector);

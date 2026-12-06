@@ -7,8 +7,6 @@ import { useI18n } from "@myoxus/i18n";
 import {
   Alert,
   MyoxusTextInput,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   Checkbox,
   Select,
   useConfirmModal,
@@ -21,9 +19,15 @@ import {
   Button,
   EmptyState,
   Stack,
+} from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
+import {
   TimelineView,
   type TimeTimelineTimeIntent,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/data-views";
 import { useEffect, useRef, useState } from "react";
 import {
   DatabaseViewFieldValues,

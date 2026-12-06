@@ -37,6 +37,7 @@ import {
   syncSourceFromProjectionOwner,
   updateMermaidBlockVisualProps,
   getMermaidProjectionChildModel,
+  inspectMermaidVisualModelFromProjectionGroup,
   readMermaidVisualModelFromProjectionGroup,
   resolveMermaidProjectionGroup,
   resolveMermaidProjectionOwnerBoundForVisualModel,
@@ -179,18 +180,21 @@ export const applyMermaidVisualModelCommand: Command<
   // The parsed Source model is deliberately cold geometry. Compare the
   // candidate with the live projection owner so an explicit layout can never
   // be mistaken for a no-op merely because it equals the parser's fresh layout.
-  const ownerAnchorModel = readMermaidVisualModelFromProjectionGroup(
+  const ownerRead = inspectMermaidVisualModelFromProjectionGroup(
     ctx.std.store,
     projectionOwner,
     currentVisualModel,
     ctx.model.props.diagramType,
   );
   // A populated owner is authoritative. Cold parser coordinates must never
-  // replace it while its persisted children are still loading.
-  if (projectionOwner.childIds.length > 0 && !ownerAnchorModel) {
+  // replace it while its persisted children are still loading; an explicit
+  // conflict on fully hydrated children may self-heal through this commit.
+  if (projectionOwner.childIds.length > 0 && ownerRead.kind === "incomplete") {
     next({ applied: false });
     return;
   }
+  const ownerAnchorModel =
+    ownerRead.kind === "ok" ? ownerRead.visualModel : null;
   const activeVisualModel =
     ownerAnchorModel ??
     (projectionOwner.childIds.length === 0 ? currentVisualModel : null);
@@ -284,7 +288,11 @@ export const syncMermaidVisualModelFromProjectionOwnerCommand: Command<
   // queued event runs, leaving the callback with a detached model whose Y.Text
   // has already been cleared. Only the model currently owned by the store may
   // write source state or create a history transaction.
-  if (ctx.std.store.getBlock(ctx.model.id)?.model !== ctx.model) return;
+  if (
+    ctx.std.store.readonly ||
+    ctx.std.store.getBlock(ctx.model.id)?.model !== ctx.model
+  )
+    return;
   const projectionOwner = resolveMermaidProjectionGroup(ctx.model);
   if (!projectionOwner) return;
   const currentSource = getMermaidBlockSource(ctx.model.props);

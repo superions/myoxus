@@ -339,4 +339,37 @@ describe("workbench transient tool lifecycle", () => {
       h.dispose();
     }
   });
+
+  test("dismisses a transiently expanded pinned-collapsed tool back to its persisted collapsed state without persisting", () => {
+    const h = createTransientViewHarness({
+      initialPanelOpen: true,
+      initialOverride: override({
+        orderedToolIds: ["find-replace", "outline", "tags"],
+        visibleToolIds: ["find-replace", "outline"],
+        collapsedToolIds: ["find-replace"],
+      }),
+    });
+    try {
+      expect(h.view.toolLayout$.value.collapsedToolIds).toEqual([
+        "find-replace",
+      ]);
+
+      h.view.showTransientTool("find-replace");
+      expect(h.persist).not.toHaveBeenCalled();
+      expect(h.view.isTransientTool("find-replace")).toBe(false);
+      expect(h.view.hasTransientToolOverride("find-replace")).toBe(true);
+      expect(h.view.toolLayout$.value.collapsedToolIds).toEqual([]);
+
+      h.view.dismissTransientTool("find-replace");
+      expect(h.persist).not.toHaveBeenCalled();
+      expect(h.view.hasTransientToolOverride("find-replace")).toBe(false);
+      expect(h.view.toolLayout$.value.collapsedToolIds).toEqual([
+        "find-replace",
+      ]);
+      // Panel stays open because outline is still persisted visible.
+      expect(h.closeToolHost).not.toHaveBeenCalled();
+    } finally {
+      h.dispose();
+    }
+  });
 });

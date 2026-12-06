@@ -62,6 +62,7 @@ import {
   getTopElements,
   GfxBlockElementModel,
   GfxControllerIdentifier,
+  type GfxModel,
   GfxPrimitiveElementModel,
   type SerializedElement,
 } from "@virgultum/core/runtime/gfx";
@@ -117,6 +118,30 @@ export class EdgelessClipboardController extends PageClipboard {
     );
   };
 
+  private _collectClipboardElements(selectedElements: readonly GfxModel[]) {
+    const expanded: GfxModel[] = [];
+    const seen = new Set<string>();
+    const add = (el: GfxModel) => {
+      if (seen.has(el.id)) return;
+      seen.add(el.id);
+      expanded.push(el);
+    };
+    for (const el of selectedElements) {
+      add(el);
+      if (
+        el instanceof GfxBlockElementModel &&
+        matchModels(el, [FrameBlockModel])
+      ) {
+        for (const child of this.frame.resolveFrameContents(el, {
+          recursive: true,
+        })) {
+          add(child);
+        }
+      }
+    }
+    return getSortedCloneElements(expanded);
+  }
+
   private readonly _onCopy = async (
     _context: UIEventStateContext,
     surfaceSelection: SurfaceSelection[],
@@ -124,7 +149,7 @@ export class EdgelessClipboardController extends PageClipboard {
     const event = _context.get("clipboardState").raw;
     event.preventDefault();
 
-    const elements = getSortedCloneElements(
+    const elements = this._collectClipboardElements(
       this.selectionManager.selectedElements,
     );
 
@@ -205,7 +230,7 @@ export class EdgelessClipboardController extends PageClipboard {
       return;
     }
 
-    const elements = getSortedCloneElements(
+    const elements = this._collectClipboardElements(
       this.selectionManager.selectedElements,
     );
     if (
@@ -559,12 +584,18 @@ export class EdgelessClipboardController extends PageClipboard {
 
       if (matchModels(nodeElement, [FrameBlockModel])) {
         const blocksInsideFrame: GfxBlockElementModel[] = [];
+        const seenBlocks = new Set<string>();
+        const seenCanvas = new Set<string>(canvasElements.map((el) => el.id));
         this.frame
-          .getElementsInFrameBound(nodeElement, false)
+          .resolveFrameContents(nodeElement, { recursive: true })
           .forEach((ele) => {
             if (isTopLevelBlock(ele)) {
-              blocksInsideFrame.push(ele as GfxBlockElementModel);
-            } else {
+              if (!seenBlocks.has(ele.id)) {
+                seenBlocks.add(ele.id);
+                blocksInsideFrame.push(ele as GfxBlockElementModel);
+              }
+            } else if (!seenCanvas.has(ele.id)) {
+              seenCanvas.add(ele.id);
               canvasElements.push(ele as GfxPrimitiveElementModel);
             }
           });

@@ -34,8 +34,6 @@ import {
   Group,
   IconButton,
   Input,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   Modal,
   MultiSelect,
   MyoxusText,
@@ -46,6 +44,10 @@ import {
   Switch,
   Textarea,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
 import {
   useCallback,
   useDeferredValue,

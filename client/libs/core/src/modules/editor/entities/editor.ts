@@ -103,14 +103,32 @@ export class Editor extends Entity {
     origin: HTMLElement,
     viewport: HTMLElement | null,
     selectedBlocks: () => string[],
+    options?: { readonly?: boolean },
   ) {
-    this.nativeOrigin$.next(origin);
-    this.pageBlockSelection = selectedBlocks;
+    // React runs descendant layout effects (`PageView`) before parent layout
+    // effects (`PageDetailEditor`). Sync explicit readonly state before
+    // resolving a pending Edgeless route so neither `false -> true` nor a
+    // previously-readonly `true -> false` transition races `ensureEdgelessSurface`.
+    if (typeof options?.readonly === "boolean") {
+      this.doc.virgultumDoc.readonly = options.readonly;
+    }
     const pending = this.pendingWorkbenchMode;
     if (pending) {
+      if (this.setMode(pending)) {
+        this.pendingWorkbenchMode = null;
+        return () => {};
+      }
+      // At page-ready time a failed surface check is terminal (for example a
+      // readonly Page-only document), so expose the actual Page mode in the
+      // route instead of leaving an impossible Edgeless URL behind.
       this.pendingWorkbenchMode = null;
-      this.setMode(pending);
+      this.workbenchView?.updateQueryString(
+        { mode: this.mode$.value },
+        { replace: true },
+      );
     }
+    this.nativeOrigin$.next(origin);
+    this.pageBlockSelection = selectedBlocks;
     if (this.scrollPosition.page !== null)
       viewport?.scrollTo(0, this.scrollPosition.page);
     const scroll = () => {
@@ -363,9 +381,49 @@ export class Editor extends Entity {
       }
     });
 
+    // A cold-opened `?mode=edgeless` route can bind before the document's root
+    // and surface blocks finish hydrating. Resolve eagerly once the persisted
+    // surface is present so Edgeless mounts directly without flashing Page UI;
+    // legacy Page-only docs wait for mount after permissions set `readonly`.
+    let workbenchBound = true;
+    let eagerSurfaceCheckQueued = false;
+    const queueEagerEdgelessResolution = () => {
+      const pending = this.pendingWorkbenchMode;
+      if (pending !== "edgeless" || eagerSurfaceCheckQueued) return;
+      eagerSurfaceCheckQueued = true;
+      queueMicrotask(() => {
+        eagerSurfaceCheckQueued = false;
+        if (!workbenchBound || this.pendingWorkbenchMode !== pending) return;
+        if (
+          this.doc.virgultumDoc.getBlocksByFlavour("myoxus:surface").length >
+            0 &&
+          this.setMode(pending)
+        ) {
+          this.pendingWorkbenchMode = null;
+        }
+      });
+    };
+    const unsubscribeRootAdded =
+      this.doc.virgultumDoc?.slots?.rootAdded?.subscribe(
+        queueEagerEdgelessResolution,
+      );
+    const unsubscribeBlockUpdated =
+      this.doc.virgultumDoc?.slots?.blockUpdated?.subscribe((event) => {
+        if (
+          event.type === "add" &&
+          (event.flavour === "myoxus:surface" ||
+            event.flavour === "affine:surface")
+        ) {
+          queueEagerEdgelessResolution();
+        }
+      });
+
     return () => {
+      workbenchBound = false;
       this.workbenchView = null;
       this.pendingWorkbenchMode = null;
+      unsubscribeBlockUpdated?.unsubscribe();
+      unsubscribeRootAdded?.unsubscribe();
       unsubscribeEditorParams.unsubscribe();
       unsubscribeViewParams.unsubscribe();
     };

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import type { MermaidMindmapModel, MermaidMindmapNode } from "../model.js";
 import type { MindmapRecord } from "../source-document.js";
 import { parseMermaidMindmapSource } from "../parser.js";
@@ -340,7 +341,7 @@ export function pasteMindmapSubtrees(
           ...unchangedMindmap(model, "selection"),
           keyMap: new Map<string, string>(),
         };
-      const fresh = `mindmap-source-${crypto.randomUUID()}`;
+      const fresh = `mindmap-source-${createUuidV4()}`;
       keyMap.set(key, fresh);
       identities.push([text.length + offset, fresh]);
       selection ??= fresh;
@@ -388,7 +389,7 @@ export function duplicateMindmapSubtrees(
         copied.text +
         (/[\r\n]$/.test(copied.text) ? "" : model.sourceDocument.newline),
       identities: copied.identities.map(([offset, key]) => {
-        const fresh = `mindmap-source-${crypto.randomUUID()}`;
+        const fresh = `mindmap-source-${createUuidV4()}`;
         keyMap.set(key, fresh);
         return [prefix.length + offset, fresh] as const;
       }),

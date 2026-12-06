@@ -127,8 +127,8 @@ import {
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
   ViewSwitcher,
-  type KanbanBoardProps,
 } from "@myoxus/ui-facade";
+import { type KanbanBoardProps } from "@myoxus/ui-facade/data-views";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAssistantPresentation } from "@myoxus/core/modules/database/presentation/use-assistant-presentation";
 import {

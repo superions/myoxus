@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
+import { copyTextToClipboard } from "@myoxus/core/utils/clipboard";
 import { useI18n } from "@myoxus/i18n";
 import {
   ExternalLinkIcon,
@@ -175,12 +176,8 @@ function VectorCodePreview({
 
   async function copyDetail(detail: string) {
     let next: "copied" | "failed";
-    try {
-      await navigator.clipboard.writeText(detail);
-      next = "copied";
-    } catch {
-      next = "failed";
-    }
+    const copied = await copyTextToClipboard(detail);
+    next = copied ? "copied" : "failed";
     if (!alive.current) return;
     setCopyState(next);
     clearTimeout(copyTimeout.current);

@@ -14,7 +14,6 @@ import {
   FormFieldset,
   FormSelect,
   Group,
-  LocalizedDateTimeInput,
   Menu,
   MenuPanel,
   MenuItem,
@@ -23,6 +22,7 @@ import {
   Stack,
   Switch,
 } from "@myoxus/ui-facade";
+import { LocalizedDateTimeInput } from "@myoxus/ui-facade/dates";
 import {
   overviewRegisterProperties,
   type OverviewRegisterPresentation,

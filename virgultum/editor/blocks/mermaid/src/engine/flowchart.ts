@@ -296,7 +296,8 @@ function flowchartLabelSource(value: string) {
 
 export function flowchartEdgeLabelSource(value: string) {
   const label = flowchartLabelSource(value);
-  return label === label.trim()
+  const hasOuterSingleQuotes = label.startsWith("'") && label.endsWith("'");
+  return label === label.trim() && !label.includes('"') && !hasOuterSingleQuotes
     ? label
     : `"${escapeFlowchartAttribute(label)}"`;
 }
@@ -374,8 +375,26 @@ function parseFlowchartHeader(header: string) {
 }
 
 function parseFlowchartSubgraphDirection(statement: string) {
-  const match = /^direction\s+(TB|TD|BT|LR|RL)$/.exec(statement);
+  const match = /^direction\s+(TB|TD|BT|LR|RL)\s*;?$/.exec(statement);
   return (match?.[1] as MermaidVisualDirection | undefined) ?? null;
+}
+
+function canParseModeledFlowchartStatement(trimmed: string) {
+  const sourceNode = parseFlowchartNodeToken(trimmed);
+  if (!sourceNode) return false;
+  let rest = trimmed.slice(sourceNode.end).trim();
+  if (!rest || rest === ";") return true;
+  while (rest && rest !== ";") {
+    const edgeIdMatch = EDGE_ID_PREFIX_RE.exec(rest);
+    if (edgeIdMatch) rest = rest.slice(edgeIdMatch[0].length).trim();
+    const edgeToken = parseFlowchartEdgeTokenWithLabel(rest);
+    if (!edgeToken) return false;
+    rest = rest.slice(edgeToken.end).trim();
+    const targetNode = parseFlowchartNodeToken(rest);
+    if (!targetNode) return false;
+    rest = rest.slice(targetNode.end).trim();
+  }
+  return true;
 }
 
 function partiallyModeledFlowchartStatement(statement: string) {
@@ -389,7 +408,8 @@ function partiallyModeledFlowchartStatement(statement: string) {
   if (
     trimmed.includes("&") &&
     /(?:-->|---|==>|-\.->|--o|--x)/.test(trimmed) &&
-    /[A-Za-z0-9_][\w-]*/.test(trimmed)
+    /[A-Za-z0-9_][\w-]*/.test(trimmed) &&
+    !canParseModeledFlowchartStatement(trimmed)
   ) {
     return true;
   }
@@ -440,6 +460,51 @@ function findFlowchartTokenClose(
   return -1;
 }
 
+function findFlowchartClassicLabelClose(
+  input: string,
+  close: string,
+  startIndex: number,
+) {
+  let index = startIndex;
+  while (index < input.length && /\s/.test(input[index]!)) index += 1;
+  // In Mermaid flowcharts, classic unquoted labels like `A[Don't stop]` treat
+  // apostrophes and stray quotes as literal text; only a leading double quote
+  // starts a quoted label string that may contain escaped quotes or delimiters.
+  if (input[index] === '"') {
+    let escaped = false;
+    let inQuote = true;
+    for (index += 1; index < input.length; index += 1) {
+      const character = input[index];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (inQuote && character === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (character === '"') {
+        inQuote = !inQuote;
+        continue;
+      }
+      if (!inQuote && input.startsWith(close, index)) return index;
+    }
+    return -1;
+  }
+  return input.indexOf(close, startIndex);
+}
+
+function isFlowchartNodeBoundary(input: string, end: number) {
+  const tail = input.slice(end).trimStart();
+  if (!tail || tail.startsWith(";")) return true;
+  return (
+    tail.startsWith(":::") ||
+    EDGE_TOKEN_RE.test(tail) ||
+    EDGE_TEXT_TOKEN_RE.test(tail) ||
+    EDGE_ID_PREFIX_RE.test(tail)
+  );
+}
+
 export function parseFlowchartNodeToken(
   input: string,
   start = 0,
@@ -474,27 +539,83 @@ export function parseFlowchartNodeToken(
       start: idStart,
     };
   }
-  for (const delimiter of FLOWCHART_SHAPE_DELIMITERS) {
-    if (!rest.startsWith(delimiter.open)) continue;
-    const labelStart = shapeStart + delimiter.open.length;
-    const closeIndex = findFlowchartTokenClose(
-      input,
-      delimiter.close,
-      labelStart,
-    );
-    if (closeIndex < 0) return null;
-    const parsedLabel = parseFlowchartNodeLabel(
-      input.slice(labelStart, closeIndex),
-    );
-    return {
-      end: closeIndex + delimiter.close.length,
-      explicit: true,
-      id,
-      label: parsedLabel.label,
-      markdown: parsedLabel.markdown,
-      shape: delimiter.shape,
-      start: idStart,
-    };
+  const matchingDelimiters = FLOWCHART_SHAPE_DELIMITERS.filter((delimiter) =>
+    rest.startsWith(delimiter.open),
+  );
+  if (matchingDelimiters.length > 0) {
+    // Evaluate all matching delimiters and prefer candidates ending on a true
+    // Flowchart token boundary. Pick the earliest token end (preventing e.g.
+    // `A[(Database) note] --> B[(Other)]` from swallowing `B`), tie-breaking
+    // by longest opener (`[(`, `[/`, `(((` over `[`, `(`), while never letting
+    // a shorter unquoted delimiter slice inside a longer fully-quoted label
+    // such as `A[("a] --> b")]`.
+    const candidates: Array<{
+      boundary: boolean;
+      closeIndex: number;
+      delimiter: (typeof FLOWCHART_SHAPE_DELIMITERS)[number];
+      end: number;
+      fullyQuoted: boolean;
+    }> = [];
+    for (const delimiter of matchingDelimiters) {
+      const labelStart = shapeStart + delimiter.open.length;
+      const closeIndex = findFlowchartClassicLabelClose(
+        input,
+        delimiter.close,
+        labelStart,
+      );
+      if (closeIndex < 0) continue;
+      const rawLabel = input.slice(labelStart, closeIndex).trim();
+      const end = closeIndex + delimiter.close.length;
+      candidates.push({
+        boundary: isFlowchartNodeBoundary(input, end),
+        closeIndex,
+        delimiter,
+        end,
+        fullyQuoted:
+          rawLabel.length >= 2 &&
+          rawLabel.startsWith('"') &&
+          rawLabel.endsWith('"'),
+      });
+    }
+    if (candidates.length > 0) {
+      const boundaryCandidates = candidates.filter(
+        (candidate) => candidate.boundary,
+      );
+      const basePool =
+        boundaryCandidates.length > 0 ? boundaryCandidates : candidates;
+      const quotedLongCandidates = basePool.filter(
+        (candidate) => candidate.fullyQuoted,
+      );
+      const pool = basePool.filter(
+        (candidate) =>
+          candidate.fullyQuoted ||
+          !quotedLongCandidates.some(
+            (quoted) =>
+              quoted.delimiter.open.length > candidate.delimiter.open.length &&
+              candidate.end < quoted.end,
+          ),
+      );
+      const sorted = (pool.length > 0 ? pool : basePool).sort(
+        (left, right) =>
+          left.end - right.end ||
+          right.delimiter.open.length - left.delimiter.open.length,
+      );
+      const best = sorted[0]!;
+      const labelStart = shapeStart + best.delimiter.open.length;
+      const parsedLabel = parseFlowchartNodeLabel(
+        input.slice(labelStart, best.closeIndex),
+      );
+      return {
+        end: best.end,
+        explicit: true,
+        id,
+        label: parsedLabel.label,
+        markdown: parsedLabel.markdown,
+        shape: best.delimiter.shape,
+        start: idStart,
+      };
+    }
+    return null;
   }
 
   return {
@@ -513,7 +634,7 @@ function parseSubgraphHeader(
   index: number,
   usedIds: ReadonlySet<string>,
 ): PendingFlowchartSubgraph | null {
-  const match = /^subgraph\s+([\s\S]+)$/.exec(input);
+  const match = /^subgraph\s+([\s\S]+)$/i.exec(input);
   const rest = match?.[1].trim() ?? "";
   if (!rest) return null;
   const titledIdMatch = rest.match(/^([A-Za-z0-9_][\w-]*)\s*\[([\s\S]*)\]$/);
@@ -607,7 +728,7 @@ export function parseFlowchartEdgeTokenWithLabel(input: string) {
   const rest = input.slice(end).trimStart();
   const skippedWhitespace = input.slice(end).length - rest.length;
   if (rest.startsWith("|")) {
-    const labelEnd = rest.indexOf("|", 1);
+    const labelEnd = findFlowchartClassicLabelClose(rest, "|", 1);
     if (labelEnd < 0) return null;
     label = cleanNodeLabel(rest.slice(1, labelEnd));
     end += skippedWhitespace + labelEnd + 1;
@@ -679,21 +800,74 @@ export function flowchartEdgeTokenSource(edge: MermaidVisualEdge) {
 export function flowchartNodeSource(node: MermaidVisualNode) {
   const delimiter =
     FLOWCHART_SHAPE_SOURCE[node.shape as keyof typeof FLOWCHART_SHAPE_SOURCE];
-  const plainLabel = flowchartLabelSource(node.label);
+  const normalizedLabel = node.label
+    .replaceAll("\r\n", "\n")
+    .replaceAll("\r", "\n");
+  const plainLabel = flowchartLabelSource(normalizedLabel);
   const markdown = flowchartNodeData(node).markdown;
   const label = markdown
     ? '"`' + escapeFlowchartAttribute(plainLabel) + '`"'
     : plainLabel;
-  if (
-    delimiter &&
-    label === label.trim() &&
-    !label.includes(delimiter.open) &&
-    !label.includes(delimiter.close)
-  ) {
-    return `${node.id}${delimiter.open}${label}${delimiter.close}`;
+  if (delimiter) {
+    if (markdown) {
+      const candidate = `${node.id}${delimiter.open}${label}${delimiter.close}`;
+      const reparsed = parseFlowchartNodeToken(candidate);
+      if (
+        reparsed?.explicit &&
+        reparsed.end === candidate.length &&
+        reparsed.shape === node.shape &&
+        reparsed.label === normalizedLabel &&
+        reparsed.markdown === true
+      ) {
+        return candidate;
+      }
+    } else {
+      const hasOuterQuotes =
+        (label.startsWith('"') && label.endsWith('"')) ||
+        (label.startsWith("'") && label.endsWith("'"));
+      const hasEmbeddedDoubleQuote = label.includes('"');
+      const unquotedSafe =
+        label === label.trim() &&
+        !hasOuterQuotes &&
+        !hasEmbeddedDoubleQuote &&
+        !label.includes(delimiter.open) &&
+        !label.includes(delimiter.close);
+      if (unquotedSafe) {
+        const candidate = `${node.id}${delimiter.open}${label}${delimiter.close}`;
+        const reparsed = parseFlowchartNodeToken(candidate);
+        if (
+          reparsed?.explicit &&
+          reparsed.end === candidate.length &&
+          reparsed.shape === node.shape &&
+          reparsed.label === normalizedLabel &&
+          reparsed.markdown === false
+        ) {
+          return candidate;
+        }
+      }
+      const quoted = `${node.id}${delimiter.open}"${escapeFlowchartAttribute(plainLabel)}"${delimiter.close}`;
+      const reparsed = parseFlowchartNodeToken(quoted);
+      if (
+        reparsed?.explicit &&
+        reparsed.end === quoted.length &&
+        reparsed.shape === node.shape &&
+        reparsed.label === normalizedLabel &&
+        reparsed.markdown === false
+      ) {
+        return quoted;
+      }
+    }
   }
+  const expandedShape =
+    node.shape === "asymmetric"
+      ? "odd"
+      : node.shape === "parallelogram"
+        ? "lean-r"
+        : node.shape === "trapezoid"
+          ? "trap-b"
+          : node.shape;
   const expandedLabel = markdown ? "`" + plainLabel + "`" : plainLabel;
-  return `${node.id}@{ shape: ${node.shape}, label: "${escapeFlowchartAttribute(expandedLabel)}" }`;
+  return `${node.id}@{ shape: ${expandedShape}, label: "${escapeFlowchartAttribute(expandedLabel)}" }`;
 }
 
 export function flowchartSubgraphSource(subgraph: MermaidVisualSubgraph) {
@@ -704,11 +878,12 @@ export function flowchartSubgraphSource(subgraph: MermaidVisualSubgraph) {
 function flowchartPositionedComments(
   lines: readonly string[],
   headerIndex: number,
-  model: Pick<MermaidVisualModel, "edges">,
+  model: Pick<MermaidVisualModel, "edges" | "subgraphs">,
 ) {
   const comments: MermaidFlowchartComment[] = [];
   let pending: MermaidFlowchartComment[] = [];
   let edgeIndex = 0;
+  let subgraphIndex = 0;
   let inDirective = false;
   const subgraphStack: string[] = [];
   const anchorPending = (
@@ -743,13 +918,18 @@ function flowchartPositionedComments(
     }
     if (!trimmed) continue;
 
-    const subgraph = /^subgraph\s+([A-Za-z0-9_][\w-]*)/.exec(trimmed);
-    if (subgraph?.[1]) {
-      anchorPending("subgraph", subgraph[1]);
-      subgraphStack.push(subgraph[1]);
-      continue;
+    if (/^subgraph\b/i.test(trimmed)) {
+      const subgraphId =
+        model.subgraphs?.[subgraphIndex]?.id ??
+        /^subgraph\s+([A-Za-z0-9_][\w-]*)/i.exec(trimmed)?.[1];
+      subgraphIndex += 1;
+      if (subgraphId) {
+        anchorPending("subgraph", subgraphId);
+        subgraphStack.push(subgraphId);
+        continue;
+      }
     }
-    if (/^end\s*;?$/.test(trimmed)) {
+    if (/^end\s*;?$/i.test(trimmed)) {
       if (pending.length) anchorPending("subgraph", subgraphStack.at(-1));
       subgraphStack.pop();
       continue;
@@ -936,7 +1116,7 @@ export function parseMermaidSourceToVisualModel(source: string) {
       subgraphStack.push(subgraph);
       continue;
     }
-    if (trimmed === "end") {
+    if (/^end\s*;?$/i.test(trimmed)) {
       if (!subgraphStack.length) {
         return {
           diagramType,

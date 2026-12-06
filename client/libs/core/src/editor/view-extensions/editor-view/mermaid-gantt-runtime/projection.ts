@@ -17,7 +17,7 @@ import {
   type GanttMarkerView,
   type GanttSectionView,
   type GanttTaskView,
-} from "@myoxus/ui-facade";
+} from "@myoxus/ui-facade/data-views";
 
 export type GanttDependencyAnchor = {
   readonly kind: "after" | "until";

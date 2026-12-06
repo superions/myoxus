@@ -5,6 +5,7 @@
 import { ContextEmbedStatus } from "@myoxus/graphql";
 import { type I18nInstance, SUPPORTED_LANGUAGES } from "@myoxus/i18n";
 import { signal } from "@preact/signals-core";
+import { EdgelessFrameManagerIdentifier } from "@virgultum/editor/blocks/frame";
 import type { EditorHost } from "@virgultum/editor/std";
 import { TextSelection } from "@virgultum/editor/std";
 import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
@@ -19,18 +20,26 @@ import {
   buildActionGroupsForScope,
   COPILOT_ACTION_CATALOG,
 } from "./action-catalog";
-import { extractStreamDeltaText } from "./action-runner";
+import {
+  buildPanelConfigForAction,
+  extractStreamDeltaText,
+} from "./action-runner";
 import {
   ADD_TO_EDGELESS_AS_NOTE,
   collectEditorSelection,
   CREATE_AS_LINKED_DOC,
   EDGELESS_INSERT,
   PAGE_INSERT,
+  renderSlidesPreview,
   SAVE_AS_BLOCK,
   SAVE_AS_DOC,
 } from "./editor-context";
 import { AIProvider, setupAIProvider } from "./runtime";
 import { CopilotClient } from "./transport";
+import {
+  buildSlideTemplate,
+  parseSlideDeckOutline,
+} from "../slides/slide-builder";
 
 function makeStubI18n(): I18nInstance {
   return new Proxy(
@@ -819,5 +828,533 @@ describe("FIX-B6 AI parity contracts", () => {
 
     document.dispatchEvent(new PointerEvent("pointerup", { button: 2 }));
     expect(setTool).toHaveBeenNthCalledWith(2, panToolCtor, { panning: false });
+  });
+
+  test("canvas AI gating recognizes frames with empty childElements, titles, nested groups, mermaid, and connector labels", () => {
+    const canvasGroups = buildActionGroupsForScope("canvas");
+    const makeHost = (
+      selectedElements: unknown[],
+      options?: {
+        boundElements?: unknown[];
+        frameManager?: { resolveFrameContents: (frame: unknown) => unknown[] };
+      },
+    ) => {
+      const edgelessRoot = document.createElement("myoxus-edgeless-root");
+      const hostEl = document.createElement("div");
+      hostEl.append(edgelessRoot);
+      return Object.assign(hostEl, {
+        command: { chain: () => ({}) },
+        selection: { filter: () => [] },
+        store: { getModelById: () => null },
+        std: {
+          getOptional: (id: unknown) => {
+            if (id === GfxControllerIdentifier) {
+              return {
+                selection: { selectedElements },
+                getElementsByBound: () => options?.boundElements ?? [],
+              };
+            }
+            if (id === EdgelessFrameManagerIdentifier) {
+              return options?.frameManager ?? null;
+            }
+            return null;
+          },
+        },
+      }) as unknown as EditorHost;
+    };
+
+    const actionIds = (host: EditorHost) =>
+      filterAIItemGroup(host, canvasGroups).flatMap((g) =>
+        g.items.map((i) => i.testId),
+      );
+
+    // 1. Frame with empty childElements but text-bearing element in resolveFrameContents.
+    const emptyChildFrame = {
+      id: "frame-1",
+      flavour: "myoxus:frame",
+      childElements: [],
+      xywh: "[0,0,800,600]",
+      props: { title: { toString: () => "" } },
+    };
+    const resolvedShape = {
+      id: "shape-1",
+      type: "shape",
+      text: { length: 12, toString: () => "Key takeaway" },
+    };
+    expect(
+      actionIds(
+        makeHost([emptyChildFrame], {
+          frameManager: { resolveFrameContents: () => [resolvedShape] },
+        }),
+      ),
+    ).toContain("action-summary");
+
+    // 2. Fallback when EdgelessFrameManager is absent still checks gfx.getElementsByBound.
+    expect(
+      actionIds(
+        makeHost([emptyChildFrame], {
+          boundElements: [emptyChildFrame, resolvedShape],
+        }),
+      ),
+    ).toContain("action-summary");
+
+    // 3. Frame with non-empty title only.
+    const titledFrame = {
+      id: "frame-titled",
+      flavour: "myoxus:frame",
+      childElements: [],
+      xywh: "[0,0,800,600]",
+      props: { title: { toString: () => "Q4 Roadmap" } },
+    };
+    expect(actionIds(makeHost([titledFrame]))).toContain("action-summary");
+
+    // 4. Nested group containing Mermaid diagram and labeled connector.
+    const nestedGroup = {
+      id: "group-1",
+      type: "group",
+      childElements: [
+        {
+          id: "mermaid-1",
+          flavour: "myoxus:mermaid",
+          props: {
+            title: { toString: () => "Flow" },
+            source: { toString: () => "flowchart LR\n  A --> B" },
+          },
+        },
+      ],
+    };
+    expect(actionIds(makeHost([nestedGroup]))).toContain("action-summary");
+
+    const labeledConnector = {
+      id: "conn-1",
+      type: "connector",
+      labelDisplay: true,
+      text: { length: 8, toString: () => "triggers" },
+    };
+    expect(actionIds(makeHost([labeledConnector]))).toContain("action-summary");
+
+    const unlabeledConnector = {
+      id: "conn-2",
+      type: "connector",
+      labelDisplay: true,
+      text: { length: 0, toString: () => "" },
+    };
+    expect(actionIds(makeHost([unlabeledConnector]))).not.toContain(
+      "action-summary",
+    );
+  });
+
+  test("collectEditorSelection expands frames in presentation order, extracts mixed content and images without duplication, and createSlides rejects empty input", async () => {
+    const imgBlob = new Blob(["fake-png"], { type: "image/png" });
+    const noteInFrame1 = {
+      id: "note-1",
+      flavour: "myoxus:note",
+      text: undefined,
+      children: [
+        {
+          id: "p-1",
+          flavour: "myoxus:paragraph",
+          text: { toString: () => "Executive summary point" },
+          children: [],
+        },
+      ],
+    };
+    const imageInFrame1 = {
+      id: "img-1",
+      flavour: "myoxus:image",
+      props: { sourceId: "blob-slide-1", caption: "Revenue chart" },
+      children: [],
+    };
+    const mermaidProjectedShape = {
+      id: "mermaid-child-shape",
+      type: "shape",
+      text: { toString: () => "Should not duplicate" },
+    };
+    const mermaidInFrame2 = {
+      id: "mermaid-2",
+      flavour: "myoxus:mermaid",
+      props: {
+        title: { toString: () => "Architecture" },
+        source: { toString: () => "flowchart TD\n  API --> DB" },
+      },
+      childIds: ["mermaid-child-shape"],
+      childElements: [mermaidProjectedShape],
+      children: [],
+    };
+    const groupInFrame2 = {
+      id: "group-2",
+      type: "group",
+      childElements: [
+        {
+          id: "shape-2",
+          type: "shape",
+          text: { toString: () => "Service Mesh" },
+        },
+        {
+          id: "conn-2",
+          type: "connector",
+          labelDisplay: true,
+          text: { toString: () => "gRPC" },
+        },
+      ],
+    };
+
+    const frameSlide2 = {
+      id: "frame-2",
+      flavour: "myoxus:frame",
+      props: {
+        title: { toString: () => "Slide Two" },
+        index: "a0",
+        presentationIndex: "a2",
+      },
+      childElements: [],
+    };
+    const frameSlide1 = {
+      id: "frame-1",
+      flavour: "myoxus:frame",
+      props: {
+        title: { toString: () => "Slide One" },
+        index: "a1",
+        presentationIndex: "a1",
+      },
+      childElements: [],
+    };
+
+    const contentsByFrame = new Map<string, unknown[]>([
+      [frameSlide1.id, [noteInFrame1, imageInFrame1]],
+      [frameSlide2.id, [groupInFrame2, mermaidInFrame2, mermaidProjectedShape]],
+    ]);
+
+    const host = {
+      selection: {
+        find: () => null,
+        filter: () => [],
+      },
+      store: {
+        id: "doc-pres-3",
+        workspace: { id: "ws-pres-3" },
+        blobSync: {
+          get: vi.fn(async (id: string) =>
+            id === "blob-slide-1" ? imgBlob : null,
+          ),
+        },
+        getModelById: () => null,
+      },
+      std: {
+        getOptional: (id: unknown) => {
+          if (id === GfxControllerIdentifier) {
+            return {
+              // Select frames out of presentation order AND overlap noteInFrame1 directly.
+              selection: {
+                selectedElements: [frameSlide2, noteInFrame1, frameSlide1],
+              },
+            };
+          }
+          if (id === EdgelessFrameManagerIdentifier) {
+            return {
+              resolveFrameContents: (frame: { id: string }) =>
+                contentsByFrame.get(frame.id) ?? [],
+            };
+          }
+          return null;
+        },
+      },
+    } as unknown as EditorHost;
+
+    const extracted = await collectEditorSelection(host);
+    expect(extracted.attachments).toEqual([imgBlob]);
+    // Slide One must precede Slide Two per presentationIndex, without duplicating noteInFrame1 or mermaid child shapes.
+    const idxSlide1 = extracted.markdown.indexOf("## Slide One");
+    const idxSlide2 = extracted.markdown.indexOf("## Slide Two");
+    expect(idxSlide1).toBeGreaterThanOrEqual(0);
+    expect(idxSlide2).toBeGreaterThan(idxSlide1);
+    expect(extracted.markdown).toContain("Executive summary point");
+    expect(extracted.markdown.split("Executive summary point")).toHaveLength(2);
+    expect(extracted.markdown).toContain("Revenue chart");
+    expect(extracted.markdown).toContain("Service Mesh");
+    expect(extracted.markdown).toContain("gRPC");
+    expect(extracted.markdown).toContain("flowchart TD\n  API --> DB");
+    expect(extracted.markdown).not.toContain("Should not duplicate");
+
+    // Empty canvas selection on createSlides must fail fast with localized guidance instead of calling Copilot.
+    const createSlidesSpy = vi.fn();
+    const prevAction = AIProvider.actions.createSlides;
+    AIProvider.actions.createSlides = createSlidesSpy as never;
+    try {
+      const emptyHost = {
+        selection: { find: () => null, filter: () => [] },
+        store: { id: "doc-empty", workspace: { id: "ws-empty" } },
+        std: {
+          getOptional: (id: unknown) =>
+            id === GfxControllerIdentifier
+              ? { selection: { selectedElements: [] } }
+              : null,
+        },
+      } as unknown as EditorHost;
+      const slideSpec = COPILOT_ACTION_CATALOG.find(
+        (s) => s.id === "create-slides",
+      )!;
+      const panelConfig = buildPanelConfigForAction(emptyHost, slideSpec);
+      const finished = await new Promise<{
+        type: string;
+        err?: Error;
+      }>((resolve) => {
+        panelConfig.generateAnswer!({
+          input: "   ",
+          update: () => {},
+          finish: (type, err) => resolve({ type, err }),
+          signal: new AbortController().signal,
+        });
+      });
+      expect(finished.type).toBe("error");
+      expect(finished.err?.message).toBeTruthy();
+      expect(createSlidesSpy).not.toHaveBeenCalled();
+    } finally {
+      AIProvider.actions.createSlides = prevAction;
+    }
+  });
+
+  test("createSlides decodes SSE text-delta NDJSON chunks, supports markdown fallback, enforces vision/empty-result guards, and builds indexed slide templates", async () => {
+    // 1. Streaming SSE text-delta chunks decode into canonical multi-slide snapshots.
+    const slide1Json = JSON.stringify({
+      page: 1,
+      title: "Product Vision",
+      sections: [
+        {
+          title: "North Star",
+          content: "Unified knowledge workspace.",
+          keywords: "workspace, collaboration",
+        },
+      ],
+    });
+    const slide2Json = JSON.stringify({
+      page: 2,
+      title: "Execution Plan",
+      sections: [
+        {
+          title: "Phase 1",
+          content: "Canonical frame ownership.",
+          keywords: "roadmap, architecture",
+        },
+        {
+          title: "Phase 2",
+          content: "Typed slide workflows.",
+          keywords: "slides, ai",
+        },
+      ],
+    });
+    const sseBody = [
+      `event: message\ndata: ${JSON.stringify({ type: "reasoning", textDelta: "planning" })}\n\n`,
+      `event: message\ndata: ${JSON.stringify({ type: "text-delta", textDelta: slide1Json.slice(0, 24) })}\n\n`,
+      `event: message\ndata: ${JSON.stringify({ type: "text-delta", textDelta: `${slide1Json.slice(24)}\n${slide2Json}\n` })}\n\n`,
+      `event: done\ndata: {"type":"done"}\n\n`,
+    ].join("");
+
+    const createMessage = vi.fn(async () => "msg-slide-1");
+    const createSession = vi.fn(async () => "sess-slide-1");
+    const fetchTextStream = vi.fn(
+      async () =>
+        new Response(sseBody, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        }),
+    );
+    const blobSet = vi.fn(async () => "blob-slide-img");
+    const blobUpload = vi.fn(async () => true);
+
+    const dispose = setupAIProvider(
+      {
+        createMessage,
+        createSession,
+        fetchTextStream,
+        fetchFile: vi.fn(),
+      } as unknown as CopilotClient,
+      { open: vi.fn() } as never,
+      {
+        session: {
+          account$: {
+            value: null,
+            subscribe: () => ({ unsubscribe: () => {} }),
+          },
+        },
+      } as never,
+      {
+        workspace: {
+          docCollection: {
+            blobSync: { set: blobSet, upload: blobUpload },
+          },
+        },
+      } as never,
+    );
+    disposers.push(dispose);
+
+    const stream = AIProvider.actions.createSlides!({
+      workspaceId: "ws-1",
+      docId: "doc-1",
+      input: "Roadmap notes",
+      contents: ["Roadmap notes"],
+      images: [],
+      stream: true,
+    }) as AsyncIterable<string>;
+
+    const snapshots: string[] = [];
+    for await (const snapshot of stream) {
+      snapshots.push(snapshot);
+    }
+    expect(snapshots.length).toBeGreaterThanOrEqual(1);
+    const parsedFromStream = parseSlideDeckOutline(snapshots.at(-1)!);
+    expect(parsedFromStream).toHaveLength(2);
+    expect(parsedFromStream[0]).toMatchObject({
+      isCover: true,
+      title: "Product Vision",
+      sections: [
+        {
+          title: "North Star",
+          content: "Unified knowledge workspace.",
+          keywords: "workspace, collaboration",
+        },
+      ],
+    });
+    expect(parsedFromStream[1]).toMatchObject({
+      isCover: false,
+      title: "Execution Plan",
+    });
+    expect(parsedFromStream[1]!.sections).toHaveLength(2);
+
+    // 2. Indented markdown bullet outline fallback (with optional code fences).
+    const fencedOutline = [
+      "```markdown",
+      "- Overview",
+      "  - Problem",
+      "    - Fragmented tooling slows teams down.",
+      "- Solution",
+      "  - Unified Canvas",
+      "    - Live slides inside Edgeless.",
+      "```",
+    ].join("\n");
+    const parsedFallback = parseSlideDeckOutline(fencedOutline);
+    expect(parsedFallback).toHaveLength(2);
+    expect(parsedFallback[0]!.isCover).toBe(true);
+    expect(parsedFallback[0]!.sections[0]).toEqual({
+      title: "Problem",
+      content: "Fragmented tooling slows teams down.",
+      keywords: "",
+    });
+    expect(parsedFallback[1]!.title).toBe("Solution");
+    expect(parsedFallback[1]!.sections[0]!.content).toBe(
+      "Live slides inside Edgeless.",
+    );
+
+    // 3. renderSlidesPreview returns null on empty/unparseable output and renders valid slides.
+    expect(renderSlidesPreview("")).toBeNull();
+    expect(renderSlidesPreview("plain prose without slides")).toBeNull();
+    expect(isValidElement(renderSlidesPreview(snapshots.at(-1)!))).toBe(true);
+
+    // 4. Empty output triggers recoverable error state, and attachment gating separates text+image vs image-only frames.
+    const slideSpec = COPILOT_ACTION_CATALOG.find(
+      (s) => s.id === "create-slides",
+    )!;
+    const prevCreateSlides = AIProvider.actions.createSlides;
+    const capturedOpts: Array<{ attachments?: Blob[] }> = [];
+    AIProvider.actions.createSlides = ((opts: { attachments?: Blob[] }) => {
+      capturedOpts.push(opts);
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield "";
+        },
+      };
+    }) as never;
+
+    try {
+      const imgBlob = new Blob(["png"], { type: "image/png" });
+      const makeSlideHost = (selectedElements: unknown[]) =>
+        ({
+          selection: { find: () => null, filter: () => [] },
+          store: {
+            id: "doc-s",
+            workspace: { id: "ws-s" },
+            blobSync: { get: vi.fn(async () => imgBlob) },
+            getModelById: () => null,
+          },
+          std: {
+            getOptional: (id: unknown) =>
+              id === GfxControllerIdentifier
+                ? { selection: { selectedElements } }
+                : null,
+          },
+        }) as unknown as EditorHost;
+
+      // Text + image selection omits binary blobs and fails cleanly on empty model output.
+      const mixedHost = makeSlideHost([
+        {
+          id: "note-m",
+          flavour: "myoxus:note",
+          text: { toString: () => "Slide topic" },
+          children: [],
+        },
+        {
+          id: "img-m",
+          flavour: "myoxus:image",
+          props: { sourceId: "blob-m" },
+          children: [],
+        },
+      ]);
+      const mixedFinish = await new Promise<{ type: string; err?: Error }>(
+        (resolve) => {
+          buildPanelConfigForAction(mixedHost, slideSpec).generateAnswer!({
+            input: "",
+            update: () => {},
+            finish: (type, err) => resolve({ type, err }),
+            signal: new AbortController().signal,
+          });
+        },
+      );
+      expect(mixedFinish.type).toBe("error");
+      expect(mixedFinish.err?.message).toBeTruthy();
+      expect(capturedOpts[0]?.attachments).toEqual([]);
+
+      // Image-only selection forwards the image blob.
+      const imageOnlyHost = makeSlideHost([
+        {
+          id: "img-only",
+          flavour: "myoxus:image",
+          props: { sourceId: "blob-only" },
+          children: [],
+        },
+      ]);
+      await new Promise<void>((resolve) => {
+        buildPanelConfigForAction(imageOnlyHost, slideSpec).generateAnswer!({
+          input: "",
+          update: () => {},
+          finish: () => resolve(),
+          signal: new AbortController().signal,
+        });
+      });
+      expect(capturedOpts[1]?.attachments).toEqual([imgBlob]);
+    } finally {
+      AIProvider.actions.createSlides = prevCreateSlides;
+    }
+
+    // 5. buildSlideTemplate writes explicit presentationIndex and complete childElementIds.
+    const built1 = await buildSlideTemplate(parsedFromStream[0]!, "a1");
+    const built2 = await buildSlideTemplate(parsedFromStream[1]!, "a2");
+    const surface1 = built1.content.blocks.children[0]!;
+    const frame1 = surface1.children.find((b) => b.flavour === "myoxus:frame")!;
+    const surface2 = built2.content.blocks.children[0]!;
+    const frame2 = surface2.children.find((b) => b.flavour === "myoxus:frame")!;
+    expect(frame1.props.presentationIndex).toBe("a1");
+    expect(frame2.props.presentationIndex).toBe("a2");
+
+    const expectedChildIds2 = [
+      ...Object.keys(surface2.props.elements as Record<string, unknown>),
+      ...surface2.children
+        .filter((b) => b.flavour !== "myoxus:frame")
+        .map((b) => b.id),
+    ];
+    expect(
+      Object.keys(
+        frame2.props.childElementIds as Record<string, boolean>,
+      ).sort(),
+    ).toEqual(expectedChildIds2.sort());
   });
 });

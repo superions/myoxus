@@ -15,9 +15,22 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  selectSuites as selectMatrixSuites,
+  validateMatrix as validateLoadedMatrix,
+} from "./matrix-engine.mjs";
+import {
+  ALLOWED_EXECUTION_CLASSES,
+  ALLOWED_TIERS,
+  loadTestMatrix,
+} from "./matrix-loader.mjs";
+import {
   classifyBlockingResult,
   suiteExitCode,
 } from "./matrix-result-policy.mjs";
+import {
+  executePlannedSuites,
+  planExecutionPhases,
+} from "./matrix-scheduler.mjs";
 import { runWithProcessTreeTimeout } from "./process-tree-runner.mjs";
 import { evaluateRuntimeBudget } from "./runtime-budget.mjs";
 import {
@@ -26,6 +39,12 @@ import {
 } from "./vitest-diagnostic-contract.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
+const loadedMatrix = loadTestMatrix(repoRoot);
+validateLoadedMatrix(loadedMatrix);
+
+function selectDryRun(options) {
+  return selectMatrixSuites(loadedMatrix, options);
+}
 
 function verifyRuntimeBudgetTolerance() {
   const runtimeBudgets = JSON.parse(
@@ -186,14 +205,62 @@ async function verifyRuntimeSummaryContract() {
   try {
     const missingInput = path.join(fixtureRoot, "missing-input");
     const noWriteReport = path.join(fixtureRoot, "no-write-report");
-    const missingPayload = await runNodeJson([
-      summaryScript,
-      "--input-dir",
-      missingInput,
-      "--report-dir",
-      noWriteReport,
-      "--json",
-    ]);
+    const writtenReport = path.join(fixtureRoot, "written-report");
+    const emptyInput = path.join(fixtureRoot, "empty-input");
+    const validInput = path.join(fixtureRoot, "valid-input");
+    const malformedInput = path.join(fixtureRoot, "malformed-input");
+    mkdirSync(emptyInput);
+    mkdirSync(validInput);
+    mkdirSync(malformedInput);
+    writeFileSync(
+      path.join(validInput, "matrix-run-valid.json"),
+      `${JSON.stringify({
+        generatedAt: "2026-07-22T00:00:00.000Z",
+        dryRun: false,
+        selected: [{ id: "fixture.suite" }],
+        results: [
+          {
+            id: "fixture.suite",
+            status: "passed",
+            elapsedMs: 42,
+            exitCode: 0,
+          },
+        ],
+      })}\n`,
+    );
+    writeFileSync(
+      path.join(malformedInput, "matrix-run-invalid.json"),
+      "{invalid-json\n",
+    );
+
+    const [missingPayload, , emptyPayload, validPayload, malformed] =
+      await Promise.all([
+        runNodeJson([
+          summaryScript,
+          "--input-dir",
+          missingInput,
+          "--report-dir",
+          noWriteReport,
+          "--json",
+        ]),
+        runNodeJson([
+          summaryScript,
+          "--input-dir",
+          missingInput,
+          "--report-dir",
+          writtenReport,
+          "--write-report",
+          "--json",
+        ]),
+        runNodeJson([summaryScript, "--input-dir", emptyInput, "--json"]),
+        runNodeJson([summaryScript, "--input-dir", validInput, "--json"]),
+        runNodeCaptured([
+          summaryScript,
+          "--input-dir",
+          malformedInput,
+          "--json",
+        ]),
+      ]);
     if (
       missingPayload.suites?.length !== 0 ||
       existsSync(missingInput) ||
@@ -203,17 +270,6 @@ async function verifyRuntimeSummaryContract() {
         "a missing runtime input must be empty without creating input or report directories",
       );
     }
-
-    const writtenReport = path.join(fixtureRoot, "written-report");
-    await runNodeJson([
-      summaryScript,
-      "--input-dir",
-      missingInput,
-      "--report-dir",
-      writtenReport,
-      "--write-report",
-      "--json",
-    ]);
     const writtenJson = JSON.parse(
       readFileSync(
         path.join(writtenReport, "matrix-runtime-summary.json"),
@@ -233,43 +289,9 @@ async function verifyRuntimeSummaryContract() {
         "--write-report must materialize an empty JSON/Markdown report without creating its missing input",
       );
     }
-
-    const emptyInput = path.join(fixtureRoot, "empty-input");
-    mkdirSync(emptyInput);
-    const emptyPayload = await runNodeJson([
-      summaryScript,
-      "--input-dir",
-      emptyInput,
-      "--json",
-    ]);
     if (emptyPayload.suites?.length !== 0) {
       throw new Error("an empty runtime input directory must yield suites: []");
     }
-
-    const validInput = path.join(fixtureRoot, "valid-input");
-    mkdirSync(validInput);
-    writeFileSync(
-      path.join(validInput, "matrix-run-valid.json"),
-      `${JSON.stringify({
-        generatedAt: "2026-07-22T00:00:00.000Z",
-        dryRun: false,
-        selected: [{ id: "fixture.suite" }],
-        results: [
-          {
-            id: "fixture.suite",
-            status: "passed",
-            elapsedMs: 42,
-            exitCode: 0,
-          },
-        ],
-      })}\n`,
-    );
-    const validPayload = await runNodeJson([
-      summaryScript,
-      "--input-dir",
-      validInput,
-      "--json",
-    ]);
     if (
       validPayload.suites?.length !== 1 ||
       validPayload.suites[0]?.suite !== "fixture.suite" ||
@@ -278,19 +300,6 @@ async function verifyRuntimeSummaryContract() {
     ) {
       throw new Error("a valid runtime artifact must remain aggregatable");
     }
-
-    const malformedInput = path.join(fixtureRoot, "malformed-input");
-    mkdirSync(malformedInput);
-    writeFileSync(
-      path.join(malformedInput, "matrix-run-invalid.json"),
-      "{invalid-json\n",
-    );
-    const malformed = await runNodeCaptured([
-      summaryScript,
-      "--input-dir",
-      malformedInput,
-      "--json",
-    ]);
     if (
       malformed.status === 0 ||
       !malformed.stderr.includes("matrix-run-invalid.json")
@@ -304,14 +313,12 @@ async function verifyRuntimeSummaryContract() {
   }
 }
 
-async function verifySuiteSubsumption() {
-  const embedSelection = await runNodeJson([
-    "build/scripts/test/run.mjs",
-    "--files",
-    "client/libs/core/src/editor/view-extensions/editor-view/doc-embed.spec.ts",
-    "--dry-run",
-    "--json",
-  ]);
+function verifySuiteSubsumption() {
+  const embedSelection = selectDryRun({
+    files: [
+      "client/libs/core/src/editor/view-extensions/editor-view/doc-embed.spec.ts",
+    ],
+  });
   const embedIds = new Set(embedSelection.selected.map((suite) => suite.id));
   if (
     !embedIds.has("editor.annotations.vitest") ||
@@ -321,53 +328,27 @@ async function verifySuiteSubsumption() {
       "native embed consumers must select their desktop owner without broad Core UI tests",
     );
   }
-  const [
-    changedSelection,
-    i18nSelection,
-    explicitSelection,
-    desktopPageSelection,
-    templateDocSelection,
-  ] = await Promise.all([
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
-      [
-        "client/libs/core/src/modules/database/availability.spec.ts",
-        "client/libs/core/src/desktop/pages/workspace/inbox/model.spec.ts",
-        "client/libs/core/src/__tests__/calendar.spec.ts",
-      ].join(","),
-      "--dry-run",
-      "--json",
-    ]),
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
-      "client/libs/core/src/__tests__/i18n-quality.spec.ts",
-      "--dry-run",
-      "--json",
-    ]),
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--suite",
-      "core.vitest,core.database.vitest,core.i18n-quality.vitest",
-      "--dry-run",
-      "--json",
-    ]),
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
+  const changedSelection = selectDryRun({
+    files: [
+      "client/libs/core/src/modules/database/availability.spec.ts",
       "client/libs/core/src/desktop/pages/workspace/inbox/model.spec.ts",
-      "--dry-run",
-      "--json",
-    ]),
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
+      "client/libs/core/src/__tests__/calendar.spec.ts",
+    ],
+  });
+  const i18nSelection = selectDryRun({
+    files: ["client/libs/core/src/__tests__/i18n-quality.spec.ts"],
+  });
+  const explicitSelection = selectDryRun({
+    suites: ["core.vitest", "core.database.vitest", "core.i18n-quality.vitest"],
+  });
+  const desktopPageSelection = selectDryRun({
+    files: ["client/libs/core/src/desktop/pages/workspace/inbox/model.spec.ts"],
+  });
+  const templateDocSelection = selectDryRun({
+    files: [
       "client/libs/core/src/modules/template-doc/services/template-doc.spec.ts",
-      "--dry-run",
-      "--json",
-    ]),
-  ]);
+    ],
+  });
 
   const changedIds = new Set(
     changedSelection.selected.map((suite) => suite.id),
@@ -425,9 +406,200 @@ async function verifySuiteSubsumption() {
       "explicit suite selection must override automatic subsumption",
     );
   }
+
+  const adminCombinedSelection = selectDryRun({
+    files: [
+      "client/admin/workspaces/admin/src/modules/workspaces/index.spec.tsx",
+      "client/admin/workspaces/admin/src/modules/templates/catalog-tab.spec.tsx",
+      "client/admin/workspaces/admin/src/app.spec.tsx",
+    ],
+  });
+  const adminSmokeDesignOnly = selectDryRun({
+    files: [
+      "tests/client/adminfrontend/e2e/tests/design/admin-redirects.spec.ts",
+    ],
+  });
+  const adminSmokeConfigOnly = selectDryRun({
+    files: [
+      "tests/client/adminfrontend/e2e/tests/config/config-roundtrip.spec.ts",
+    ],
+  });
+  const adminSmokeCombined = selectDryRun({
+    files: [
+      "tests/client/adminfrontend/e2e/tests/design/admin-redirects.spec.ts",
+      "tests/client/adminfrontend/e2e/playwright.config.ts",
+    ],
+  });
+  const webFlowDatabaseOnly = selectDryRun({
+    files: ["tests/client/webfrontend/flow/tests/database/tasks.spec.ts"],
+  });
+  const webFlowCombinedSelection = selectDryRun({
+    files: [
+      "tests/client/webfrontend/flow/tests/doc-versioning/doc-versioning-web.spec.ts",
+      "tests/client/webfrontend/flow/tests/database/tasks.spec.ts",
+      "tests/client/webfrontend/flow/playwright.config.ts",
+    ],
+  });
+  const coreComponentsSelection = selectDryRun({
+    files: [
+      "client/libs/core/src/components/explorer/docs-view/doc-list-item.spec.tsx",
+    ],
+  });
+  const coreModulesDocsSelection = selectDryRun({
+    files: [
+      "client/libs/core/src/modules/pdf-export/services/pdf-export.spec.ts",
+    ],
+  });
+  const coreModulesWorkspaceSelection = selectDryRun({
+    files: ["client/libs/core/src/modules/server/services/server.spec.ts"],
+  });
+  const browserAdapterSelection = selectDryRun({
+    files: [
+      "client/libs/core/src/modules/workbench/view/__tests__/browser-adapter.spec.ts",
+    ],
+  });
+  const rustDomainManifestSelection = selectDryRun({
+    files: [
+      "server/crates/domain/Cargo.toml",
+      "server/crates/domain/src/lib.rs",
+    ],
+  });
+  const rustRenderingManifestSelection = selectDryRun({
+    files: [
+      "server/crates/domain/Cargo.toml",
+      "server/crates/public_render/src/lib.rs",
+    ],
+  });
+
+  const adminCombinedIds = new Set(
+    adminCombinedSelection.selected.map((suite) => suite.id),
+  );
+  if (
+    !adminCombinedIds.has("admin.vitest") ||
+    adminCombinedIds.has("admin.workspaces.vitest") ||
+    adminCombinedIds.has("admin.templates.vitest")
+  ) {
+    throw new Error(
+      "broad Admin selection must subsume focused Admin module Vitest scopes",
+    );
+  }
+
+  const adminSmokeDesignIds = new Set(
+    adminSmokeDesignOnly.selected.map((suite) => suite.id),
+  );
+  if (
+    !adminSmokeDesignIds.has("admin.smoke.design") ||
+    adminSmokeDesignIds.has("admin.smoke")
+  ) {
+    throw new Error(
+      "Admin design E2E specs must select admin.smoke.design without broad admin.smoke",
+    );
+  }
+
+  const adminSmokeConfigIds = new Set(
+    adminSmokeConfigOnly.selected.map((suite) => suite.id),
+  );
+  if (
+    !adminSmokeConfigIds.has("admin.smoke.config") ||
+    adminSmokeConfigIds.has("admin.smoke") ||
+    adminSmokeConfigIds.has("admin.smoke.design")
+  ) {
+    throw new Error(
+      "Admin config E2E specs must select admin.smoke.config without broad admin.smoke or design fresh-setup stack",
+    );
+  }
+
+  const adminSmokeCombinedIds = new Set(
+    adminSmokeCombined.selected.map((suite) => suite.id),
+  );
+  if (
+    !adminSmokeCombinedIds.has("admin.smoke") ||
+    adminSmokeCombinedIds.has("admin.smoke.design")
+  ) {
+    throw new Error("admin.smoke must subsume focused admin.smoke.* slices");
+  }
+
+  const webFlowDatabaseIds = new Set(
+    webFlowDatabaseOnly.selected.map((suite) => suite.id),
+  );
+  if (
+    !webFlowDatabaseIds.has("web.flow.database") ||
+    webFlowDatabaseIds.has("web.flow")
+  ) {
+    throw new Error(
+      "Web Flow database specs must select web.flow.database without broad web.flow",
+    );
+  }
+
+  const webFlowCombinedIds = new Set(
+    webFlowCombinedSelection.selected.map((suite) => suite.id),
+  );
+  if (
+    !webFlowCombinedIds.has("web.flow") ||
+    webFlowCombinedIds.has("web.document-history") ||
+    webFlowCombinedIds.has("web.flow.database")
+  ) {
+    throw new Error(
+      "web.flow must subsume web.document-history and focused web.flow.* slices",
+    );
+  }
+
+  for (const [label, sel, expected] of [
+    ["Core components", coreComponentsSelection, "core.components.vitest"],
+    ["Core docs modules", coreModulesDocsSelection, "core.modules-docs.vitest"],
+    [
+      "Core workspace modules",
+      coreModulesWorkspaceSelection,
+      "core.modules-workspace.vitest",
+    ],
+  ]) {
+    const ids = new Set(sel.selected.map((suite) => suite.id));
+    if (!ids.has(expected) || ids.has("core.vitest")) {
+      throw new Error(
+        `${label} specs must select ${expected} without broad Core Vitest`,
+      );
+    }
+  }
+
+  const browserAdapterIds = new Set(
+    browserAdapterSelection.selected.map((suite) => suite.id),
+  );
+  if (
+    !browserAdapterIds.has("editor.annotations.vitest") ||
+    browserAdapterIds.has("core.modules-workspace.vitest") ||
+    browserAdapterIds.has("core.vitest")
+  ) {
+    throw new Error(
+      "browser-adapter.spec.ts must stay owned by editor.annotations.vitest without broader Core suites",
+    );
+  }
+
+  const rustDomainIds = new Set(
+    rustDomainManifestSelection.selected.map((suite) => suite.id),
+  );
+  if (
+    !rustDomainIds.has("server.rust.unit") ||
+    rustDomainIds.has("server.domain.unit")
+  ) {
+    throw new Error(
+      "server.rust.unit must subsume pure --lib server owner unit suites",
+    );
+  }
+
+  const rustRenderingIds = new Set(
+    rustRenderingManifestSelection.selected.map((suite) => suite.id),
+  );
+  if (
+    !rustRenderingIds.has("server.rust.unit") ||
+    !rustRenderingIds.has("server.rendering.unit")
+  ) {
+    throw new Error(
+      "server.rust.unit must not subsume server.rendering.unit because it runs the standalone public_render html target",
+    );
+  }
 }
 
-async function verifyRustChangedPathSelection() {
+function verifyRustChangedPathSelection() {
   const ownerCases = [
     ["server/crates/api/src/lib.rs", "server.api.unit"],
     ["server/crates/domain/src/lib.rs", "server.domain.unit"],
@@ -442,30 +614,9 @@ async function verifyRustChangedPathSelection() {
     ["server/crates/worker/src/lib.rs", "server.worker.redis"],
     ["server/crates/cli/src/main.rs", "server.cli.integration"],
   ];
-  const [ownerSelections, manifestSelection] = await Promise.all([
-    Promise.all(
-      ownerCases.map(([file]) =>
-        runNodeJson([
-          "build/scripts/test/run.mjs",
-          "--files",
-          file,
-          "--dry-run",
-          "--json",
-        ]),
-      ),
-    ),
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
-      "server/crates/domain/Cargo.toml",
-      "--dry-run",
-      "--json",
-    ]),
-  ]);
-  for (let index = 0; index < ownerCases.length; index += 1) {
-    const [file, expectedSuite] = ownerCases[index];
+  for (const [file, expectedSuite] of ownerCases) {
     const sourceIds = new Set(
-      ownerSelections[index].selected.map((suite) => suite.id),
+      selectDryRun({ files: [file] }).selected.map((suite) => suite.id),
     );
     if (
       !sourceIds.has(expectedSuite) ||
@@ -478,7 +629,9 @@ async function verifyRustChangedPathSelection() {
     }
   }
   const manifestIds = new Set(
-    manifestSelection.selected.map((suite) => suite.id),
+    selectDryRun({ files: ["server/crates/domain/Cargo.toml"] }).selected.map(
+      (suite) => suite.id,
+    ),
   );
   if (
     !manifestIds.has("server.rust.unit") ||
@@ -491,15 +644,7 @@ async function verifyRustChangedPathSelection() {
 }
 
 function verifyClientNativeRustOwnership() {
-  const suites = JSON.parse(
-    readFileSync(path.join(repoRoot, "build/test-matrix/suites.json"), "utf8"),
-  );
-  const rules = JSON.parse(
-    readFileSync(
-      path.join(repoRoot, "build/test-matrix/path-rules.json"),
-      "utf8",
-    ),
-  );
+  const { suites, pathRules: rules } = loadTestMatrix(repoRoot);
   const requiredSelectors = [
     "Cargo.toml",
     "Cargo.lock",
@@ -548,54 +693,34 @@ function verifyClientNativeRustOwnership() {
   }
 }
 
-async function verifyGraphqlChangedPathSelection() {
-  const [fetcher, codegen, serverSchema, document, generated] =
-    await Promise.all([
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--files",
-        "client/libs/graphql/src/transport.ts",
-        "--dry-run",
-        "--json",
-      ]),
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--files",
-        "client/libs/graphql/codegen.mjs",
-        "--dry-run",
-        "--json",
-      ]),
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--files",
-        "server/crates/api/src/graphql/mod.rs",
-        "--dry-run",
-        "--json",
-      ]),
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--files",
-        "client/libs/graphql/src/graphql/operations/workspaces-and-server.gql",
-        "--dry-run",
-        "--json",
-      ]),
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--files",
-        "client/libs/graphql/src/operations.ts",
-        "--dry-run",
-        "--json",
-      ]),
-    ]);
+function verifyGraphqlChangedPathSelection() {
+  const fetcher = selectDryRun({
+    files: ["client/libs/graphql/src/transport.ts"],
+  });
+  const codegen = selectDryRun({
+    files: ["client/libs/graphql/codegen.mjs"],
+  });
+  const serverSchema = selectDryRun({
+    files: ["server/crates/api/src/graphql/mod.rs"],
+  });
+  const document = selectDryRun({
+    files: [
+      "client/libs/graphql/src/graphql/operations/workspaces-and-server.gql",
+    ],
+  });
+  const generated = selectDryRun({
+    files: ["client/libs/graphql/src/operations.ts"],
+  });
   const fetcherIds = new Set(fetcher.selected.map((suite) => suite.id));
   if (
     !fetcherIds.has("graphql.client.vitest") ||
     !fetcherIds.has("graphql.client.typecheck") ||
     fetcherIds.has("graphql.codegen.stack") ||
-    fetcherIds.has("core.typecheck")
+    fetcherIds.has("core.typecheck") ||
+    fetcherIds.has("admin.typecheck")
   ) {
     throw new Error(
-      "GraphQL transport changes must stay package-scoped without codegen/Core",
+      "GraphQL transport changes must stay package-scoped without codegen or Core/Admin consumers",
     );
   }
   const codegenIds = new Set(codegen.selected.map((suite) => suite.id));
@@ -604,6 +729,7 @@ async function verifyGraphqlChangedPathSelection() {
     "graphql.client.typecheck",
     "graphql.codegen.stack",
     "core.typecheck",
+    "admin.typecheck",
   ]) {
     if (!codegenIds.has(expected)) {
       throw new Error(`GraphQL codegen tooling must select ${expected}`);
@@ -614,6 +740,7 @@ async function verifyGraphqlChangedPathSelection() {
     !serverIds.has("graphql.codegen.stack") ||
     !serverIds.has("server.api.unit") ||
     serverIds.has("core.typecheck") ||
+    serverIds.has("admin.typecheck") ||
     serverIds.has("graphql.client.vitest")
   ) {
     throw new Error(
@@ -630,6 +757,7 @@ async function verifyGraphqlChangedPathSelection() {
       "graphql.client.typecheck",
       "graphql.codegen.stack",
       "core.typecheck",
+      "admin.typecheck",
     ]) {
       if (!ids.has(expected)) {
         throw new Error(`${label} must select ${expected}`);
@@ -638,7 +766,7 @@ async function verifyGraphqlChangedPathSelection() {
   }
 }
 
-async function verifyAdminChangedPathSelection() {
+function verifyAdminChangedPathSelection() {
   const cases = [
     [
       "client/admin/workspaces/admin/src/modules/workspaces/index.spec.tsx",
@@ -652,21 +780,31 @@ async function verifyAdminChangedPathSelection() {
       "client/admin/workspaces/admin/src/modules/pdf-export/components/upload-template-dialog.spec.tsx",
       "admin.pdf-export.vitest",
     ],
+    [
+      "client/admin/workspaces/admin/src/modules/templates/catalog-tab.spec.tsx",
+      "admin.templates.vitest",
+    ],
+    [
+      "client/admin/workspaces/admin/src/modules/typography/__tests__/hierarchy-tab.spec.tsx",
+      "admin.appearance.vitest",
+    ],
+    [
+      "client/admin/workspaces/admin/src/modules/documents/components/overview-tab.spec.tsx",
+      "admin.documents.vitest",
+    ],
+    [
+      "client/admin/workspaces/admin/src/modules/config-wizard/index.spec.tsx",
+      "admin.config-wizard.vitest",
+    ],
+    [
+      "client/admin/workspaces/admin/src/modules/settings/config-form-fields.spec.tsx",
+      "admin.settings.vitest",
+    ],
   ];
-  const selections = await Promise.all(
-    cases.map(([file]) =>
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--files",
-        file,
-        "--dry-run",
-        "--json",
-      ]),
-    ),
-  );
-  for (let index = 0; index < cases.length; index += 1) {
-    const [file, expectedSuite] = cases[index];
-    const ids = new Set(selections[index].selected.map((suite) => suite.id));
+  for (const [file, expectedSuite] of cases) {
+    const ids = new Set(
+      selectDryRun({ files: [file] }).selected.map((suite) => suite.id),
+    );
     if (
       !ids.has(expectedSuite) ||
       !ids.has("admin.typecheck") ||
@@ -689,14 +827,8 @@ async function verifyAdminChangedPathSelection() {
   }
 }
 
-async function verifyFastTierSelection() {
-  const selection = await runNodeJson([
-    "build/scripts/test/run.mjs",
-    "--tier",
-    "fast",
-    "--dry-run",
-    "--json",
-  ]);
+function verifyFastTierSelection() {
+  const selection = selectDryRun({ tiers: ["fast"] });
   const selected = new Set(selection.selected.map((suite) => suite.id));
   const pathOwnedSuites = [
     "admin.queue.vitest",
@@ -704,6 +836,11 @@ async function verifyFastTierSelection() {
     "admin.workspaces.vitest",
     "admin.git-sync.vitest",
     "admin.pdf-export.vitest",
+    "admin.templates.vitest",
+    "admin.appearance.vitest",
+    "admin.documents.vitest",
+    "admin.config-wizard.vitest",
+    "admin.settings.vitest",
     "storage.vitest",
     "core.i18n-quality.vitest",
     "core.database.vitest",
@@ -711,6 +848,9 @@ async function verifyFastTierSelection() {
     "core.desktop-dialogs.vitest",
     "core.editor.vitest",
     "core.template-doc.vitest",
+    "core.components.vitest",
+    "core.modules-docs.vitest",
+    "core.modules-workspace.vitest",
     "web.vitest",
     "virgultum.store.vitest",
     "virgultum.std.vitest",
@@ -771,9 +911,7 @@ function verifyStandardCargoProfiles() {
     );
   }
 
-  const suites = JSON.parse(
-    readFileSync(path.join(repoRoot, "build/test-matrix/suites.json"), "utf8"),
-  );
+  const { suites } = loadTestMatrix(repoRoot);
   const qualitySuite = suites.find(
     (suite) => suite.id === "test.quality-ratchet",
   );
@@ -959,33 +1097,7 @@ async function verifyCargoDiagnosticContract() {
     "-p",
     "myoxus-api",
   ];
-  const diagnostic = await runNodeJson(diagnosticArguments, defaultEnvironment);
-  if (
-    diagnostic.command !== "cargo" ||
-    diagnostic.cwd !== repoRoot ||
-    diagnostic.timeoutSeconds !== 17 ||
-    diagnostic.environment?.CARGO_BUILD_JOBS !== "8" ||
-    diagnostic.environment?.CARGO_INCREMENTAL !== "0" ||
-    diagnostic.args?.join(" ") !==
-      "check --manifest-path server/Cargo.toml -p myoxus-api"
-  ) {
-    throw new Error("bounded Cargo diagnostic dry-run contract drifted");
-  }
-
   const approvedJobs = String(Math.min(24, availableParallelism()));
-  const configured = await runNodeJson(diagnosticArguments, {
-    ...defaultEnvironment,
-    CARGO_BUILD_JOBS: approvedJobs,
-  });
-  if (
-    configured.environment?.CARGO_BUILD_JOBS !== approvedJobs ||
-    configured.environment?.CARGO_INCREMENTAL !== "0" ||
-    configured.timeoutSeconds !== diagnostic.timeoutSeconds
-  ) {
-    throw new Error(
-      "host Cargo job setting must survive without weakening timeouts",
-    );
-  }
   const fixture = mkdtempSync(path.join(tmpdir(), "myoxus-cargo-jobs-"));
   try {
     writeFileSync(
@@ -993,55 +1105,88 @@ async function verifyCargoDiagnosticContract() {
       '#!/bin/sh\nprintf "%s\\n" "$CARGO_BUILD_JOBS"\n',
       { mode: 0o755 },
     );
-    const execution = await runNodeCaptured(
-      ["build/scripts/test/run-cargo-diagnostic.mjs", "--", "check"],
-      {
-        ...defaultEnvironment,
-        PATH: `${fixture}${path.delimiter}${process.env.PATH}`,
-        CARGO_BUILD_JOBS: approvedJobs,
-      },
-    );
+    const invalidJobValues = [
+      "0",
+      "-1",
+      "1.5",
+      "invalid",
+      String(availableParallelism() + 1),
+    ];
+    const [diagnostic, configured, execution, override, ...invalidResults] =
+      await Promise.all([
+        runNodeJson(diagnosticArguments, defaultEnvironment),
+        runNodeJson(diagnosticArguments, {
+          ...defaultEnvironment,
+          CARGO_BUILD_JOBS: approvedJobs,
+        }),
+        runNodeCaptured(
+          ["build/scripts/test/run-cargo-diagnostic.mjs", "--", "check"],
+          {
+            ...defaultEnvironment,
+            PATH: `${fixture}${path.delimiter}${process.env.PATH}`,
+            CARGO_BUILD_JOBS: approvedJobs,
+          },
+        ),
+        runNodeStatus([
+          "build/scripts/test/run-cargo-diagnostic.mjs",
+          "--dry-run",
+          "--",
+          "check",
+          "--jobs=24",
+          "--manifest-path",
+          "server/Cargo.toml",
+        ]),
+        ...invalidJobValues.map((jobs) =>
+          runNodeStatus(diagnosticArguments, {
+            ...defaultEnvironment,
+            CARGO_BUILD_JOBS: jobs,
+          }),
+        ),
+      ]);
+    if (
+      diagnostic.command !== "cargo" ||
+      diagnostic.cwd !== repoRoot ||
+      diagnostic.timeoutSeconds !== 17 ||
+      diagnostic.environment?.CARGO_BUILD_JOBS !== "8" ||
+      diagnostic.environment?.CARGO_INCREMENTAL !== "0" ||
+      diagnostic.args?.join(" ") !==
+        "check --manifest-path server/Cargo.toml -p myoxus-api"
+    ) {
+      throw new Error("bounded Cargo diagnostic dry-run contract drifted");
+    }
+    if (
+      configured.environment?.CARGO_BUILD_JOBS !== approvedJobs ||
+      configured.environment?.CARGO_INCREMENTAL !== "0" ||
+      configured.timeoutSeconds !== diagnostic.timeoutSeconds
+    ) {
+      throw new Error(
+        "host Cargo job setting must survive without weakening timeouts",
+      );
+    }
     if (execution.status !== 0 || execution.stdout.trim() !== approvedJobs) {
       throw new Error(
         "executed Cargo must receive the approved host job count",
       );
     }
+    invalidJobValues.forEach((jobs, index) => {
+      const invalid = invalidResults[index];
+      if (invalid.status !== 2 || invalid.signal !== null) {
+        throw new Error(
+          `invalid host Cargo job count ${jobs} must be rejected`,
+        );
+      }
+    });
+    if (override.status !== 2 || override.signal !== null) {
+      throw new Error(
+        `bounded Cargo diagnostics must reject job overrides with exit 2; status=${override.status} signal=${override.signal}`,
+      );
+    }
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
-  for (const jobs of [
-    "0",
-    "-1",
-    "1.5",
-    "invalid",
-    String(availableParallelism() + 1),
-  ]) {
-    const invalid = await runNodeStatus(diagnosticArguments, {
-      ...defaultEnvironment,
-      CARGO_BUILD_JOBS: jobs,
-    });
-    if (invalid.status !== 2 || invalid.signal !== null) {
-      throw new Error(`invalid host Cargo job count ${jobs} must be rejected`);
-    }
-  }
-
-  const override = await runNodeStatus([
-    "build/scripts/test/run-cargo-diagnostic.mjs",
-    "--dry-run",
-    "--",
-    "check",
-    "--jobs=24",
-    "--manifest-path",
-    "server/Cargo.toml",
-  ]);
-  if (override.status !== 2 || override.signal !== null) {
-    throw new Error(
-      `bounded Cargo diagnostics must reject job overrides with exit 2; status=${override.status} signal=${override.signal}`,
-    );
-  }
 }
 
-async function verifyApiStandardRouting() {
+function verifyApiStandardRouting() {
   const cases = [
     ["server/crates/api/src/handlers/health.rs", ["api"]],
     ["server/crates/api/src/git_sync_engine/runner.rs", ["api", "git-sync"]],
@@ -1064,19 +1209,8 @@ async function verifyApiStandardRouting() {
       ["api", "git-sync", "calendar"],
     ],
   ];
-  const selections = await Promise.all(
-    cases.map(([files]) =>
-      runNodeJson([
-        "build/scripts/test/run.mjs",
-        "--files",
-        files,
-        "--dry-run",
-        "--json",
-      ]),
-    ),
-  );
-  for (const [index, [files, expectedGroups]] of cases.entries()) {
-    const result = selections[index];
+  for (const [files, expectedGroups] of cases) {
+    const result = selectDryRun({ files: files.split(",") });
     const actual = result.selected
       .filter((suite) =>
         suite.command.startsWith(
@@ -1133,49 +1267,40 @@ async function verifyVitestDiagnosticContract() {
 }
 
 async function verifyViteToolchainAndVirgultumIntegrationSelection() {
-  const [
-    rootConfigPlan,
-    integrationSpecPlan,
-    integrationConfigPlan,
-    bpmnIntegrationPlan,
-    combinedBpmnPlan,
-  ] = await Promise.all([
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
-      "vitest.config.mts",
-      "--dry-run",
-      "--json",
-    ]),
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
-      "virgultum/integration-test/src/__tests__/canvas/dom-renderer.spec.ts",
-      "--dry-run",
-      "--json",
-    ]),
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
-      "virgultum/integration-test/vitest.config.ts",
-      "--dry-run",
-      "--json",
-    ]),
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
-      "virgultum/integration-test/src/__tests__/main/bpmn-block.spec.ts",
-      "--dry-run",
-      "--json",
-    ]),
-    runNodeJson([
-      "build/scripts/test/run.mjs",
-      "--files",
-      "virgultum/integration-test/src/__tests__/main/bpmn-block.spec.ts,virgultum/integration-test/src/__tests__/canvas/dom-renderer.spec.ts",
-      "--dry-run",
-      "--json",
-    ]),
+  // Keep one real CLI dry-run subprocess round-trip to cover CLI flags, JSON
+  // pipe draining, and executionPlan emission end-to-end.
+  const rootConfigPlan = await runNodeJson([
+    "build/scripts/test/run.mjs",
+    "--files",
+    "vitest.config.mts",
+    "--dry-run",
+    "--json",
   ]);
+  const integrationSpecPlan = selectDryRun({
+    files: [
+      "virgultum/integration-test/src/__tests__/canvas/dom-renderer.spec.ts",
+    ],
+  });
+  const integrationConfigPlan = selectDryRun({
+    files: ["virgultum/integration-test/vitest.config.ts"],
+  });
+  const bpmnIntegrationPlan = selectDryRun({
+    files: ["virgultum/integration-test/src/__tests__/main/bpmn-block.spec.ts"],
+  });
+  const combinedBpmnPlan = selectDryRun({
+    files: [
+      "virgultum/integration-test/src/__tests__/main/bpmn-block.spec.ts",
+      "virgultum/integration-test/src/__tests__/canvas/dom-renderer.spec.ts",
+    ],
+  });
+
+  if (
+    !rootConfigPlan.executionPlan ||
+    !Array.isArray(rootConfigPlan.executionPlan.parallelWave) ||
+    !Array.isArray(rootConfigPlan.executionPlan.serialQueue)
+  ) {
+    throw new Error("run.mjs --dry-run --json must emit executionPlan");
+  }
 
   const rootConfigIds = new Set(rootConfigPlan.selected.map((s) => s.id));
   if (
@@ -1235,13 +1360,489 @@ async function verifyViteToolchainAndVirgultumIntegrationSelection() {
   }
 }
 
+function verifyDomainLayoutAndExecutionClasses() {
+  const { owners, suites, domainManifests } = loadedMatrix;
+  if (domainManifests.length !== Object.keys(owners).length) {
+    throw new Error("every owner domain must have one matrix domain file");
+  }
+  for (const suite of suites) {
+    if (!ALLOWED_TIERS.has(suite.tier)) {
+      throw new Error(`${suite.id} has unknown tier ${suite.tier}`);
+    }
+    if (!ALLOWED_EXECUTION_CLASSES.has(suite.execution_class)) {
+      throw new Error(
+        `${suite.id} has unknown execution_class ${suite.execution_class}`,
+      );
+    }
+  }
+  const browserSmokeSelection = selectDryRun({
+    tiers: ["browser-smoke"],
+    includeManual: true,
+  });
+  const smokeIds = new Set(
+    browserSmokeSelection.selected.map((suite) => suite.id),
+  );
+  if (smokeIds.has("mobile.browser.manual")) {
+    throw new Error(
+      "mobile.browser.manual must stay in browser-manual, not browser-smoke",
+    );
+  }
+}
+
+async function verifyParallelSchedulerContract() {
+  const fixtureSuites = [
+    {
+      id: "guard.a",
+      execution_class: "light-parallel",
+      blocking_mode: "blocking",
+    },
+    {
+      id: "heavy.1",
+      execution_class: "cpu-bounded",
+      blocking_mode: "blocking",
+    },
+    {
+      id: "guard.b",
+      execution_class: "light-parallel",
+      blocking_mode: "blocking",
+    },
+    {
+      id: "guard.c",
+      execution_class: "light-parallel",
+      blocking_mode: "blocking",
+    },
+    {
+      id: "guard.d",
+      execution_class: "light-parallel",
+      blocking_mode: "blocking",
+    },
+  ];
+
+  const serialPlan = planExecutionPhases(fixtureSuites, { maxParallel: 1 });
+  if (
+    serialPlan.parallelWave.length !== 0 ||
+    serialPlan.serialQueue.map((s) => s.id).join(",") !==
+      "guard.a,heavy.1,guard.b,guard.c,guard.d"
+  ) {
+    throw new Error("--serial must preserve exact selection order serially");
+  }
+
+  let active = 0;
+  let peak = 0;
+  const completedOrder = [];
+  const run = await executePlannedSuites(fixtureSuites, {
+    maxParallel: 2,
+    executeSuite: async (suite, { buffered }) => {
+      if (suite.execution_class === "light-parallel" && !buffered) {
+        throw new Error("light-parallel wave must run buffered");
+      }
+      if (suite.execution_class !== "light-parallel" && buffered) {
+        throw new Error("serial tail must run unbuffered");
+      }
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      active -= 1;
+      completedOrder.push(suite.id);
+      return { id: suite.id, status: "passed", exitCode: 0, elapsedMs: 15 };
+    },
+    classifyResult: (result, suite) =>
+      classifyBlockingResult(result, suite.blocking_mode),
+  });
+  if (peak !== 2 || run.exitCode !== 0 || run.results.length !== 5) {
+    throw new Error(
+      `bounded parallel scheduler violated cap or result count: peak=${peak}, exit=${run.exitCode}, count=${run.results.length}`,
+    );
+  }
+  if (completedOrder[completedOrder.length - 1] !== "heavy.1") {
+    throw new Error(
+      "serial cpu-bounded suites must run after the light-parallel wave",
+    );
+  }
+
+  // Fail-fast: a blocking failure in the light-parallel wave skips the serial tail.
+  let heavyRan = false;
+  const abortedRun = await executePlannedSuites(fixtureSuites, {
+    maxParallel: 2,
+    executeSuite: async (suite) => {
+      if (suite.id === "heavy.1") heavyRan = true;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return {
+        id: suite.id,
+        status: suite.id === "guard.a" ? "failed" : "passed",
+        exitCode: suite.id === "guard.a" ? 1 : 0,
+        elapsedMs: 10,
+      };
+    },
+    classifyResult: (result, suite) =>
+      classifyBlockingResult(result, suite.blocking_mode),
+  });
+  if (heavyRan || abortedRun.exitCode !== 1) {
+    throw new Error(
+      "a blocking failure in the light-parallel wave must prevent the serial tail from running",
+    );
+  }
+
+  // Budget exit 125 continues, and a subsequent product failure (1) overrides 125.
+  const precedenceRun = await executePlannedSuites(
+    [
+      {
+        id: "guard.slow",
+        execution_class: "light-parallel",
+        blocking_mode: "blocking",
+      },
+      {
+        id: "guard.ok",
+        execution_class: "light-parallel",
+        blocking_mode: "blocking",
+      },
+      {
+        id: "heavy.fail",
+        execution_class: "cpu-bounded",
+        blocking_mode: "blocking",
+      },
+    ],
+    {
+      maxParallel: 2,
+      executeSuite: async (suite) => ({
+        id: suite.id,
+        status: suite.id === "guard.ok" ? "passed" : "failed",
+        exitCode:
+          suite.id === "guard.slow" ? 125 : suite.id === "heavy.fail" ? 1 : 0,
+        elapsedMs: 5,
+      }),
+      classifyResult: (result, suite) =>
+        classifyBlockingResult(result, suite.blocking_mode),
+    },
+  );
+  if (precedenceRun.exitCode !== 1 || precedenceRun.results.length !== 3) {
+    throw new Error(
+      "strict runtime-budget exit 125 must continue and yield to subsequent product failures",
+    );
+  }
+}
+
+function samplePathForGlob(glob) {
+  return glob
+    .replaceAll("/**", "/sample/file.ts")
+    .replaceAll("**/", "sample/")
+    .replaceAll("**", "sample/file.ts")
+    .replaceAll("*", "sample")
+    .replaceAll("?", "x");
+}
+
+function verifyRoutingPrecisionContracts() {
+  const selectIds = (files) =>
+    new Set(selectDryRun({ files }).selected.map((suite) => suite.id));
+
+  // D1: docs.consistency must not run on unrelated product source edits,
+  // while docs, stray source READMEs, and audited config/database files must still trigger it.
+  for (const file of [
+    "client/libs/core/src/modules/database/view.tsx",
+    "client/admin/workspaces/admin/src/modules/templates/catalog-tab.tsx",
+    "client/web/workspaces/web/src/app.tsx",
+    "client/libs/ui-facade/src/button.tsx",
+    "server/crates/api/src/handlers/health.rs",
+    "virgultum/core/src/store/doc.ts",
+  ]) {
+    if (selectIds([file]).has("docs.consistency")) {
+      throw new Error(
+        `ordinary source edit ${file} must not trigger docs.consistency`,
+      );
+    }
+  }
+  for (const file of [
+    "docs/dev/README.md",
+    "README.md",
+    ".gitattributes",
+    "client/README.md",
+    "client/lib/readme.txt",
+    "server/README.md",
+    "virgultum/lib/README.myoxus.md",
+    "server/crates/contracts/src/effective_config.rs",
+    "server/crates/domain/src/database/definition/models.rs",
+    "server/crates/infrastructure/migrations/1001_database_views.sql",
+    "client/libs/graphql/src/graphql/database.gql",
+    "client/admin/workspaces/admin/src/config.json",
+  ]) {
+    if (!selectIds([file]).has("docs.consistency")) {
+      throw new Error(
+        `documentation/README/schema contract file ${file} must trigger docs.consistency`,
+      );
+    }
+  }
+
+  // D2: Virgultum focused package owners must not double-run broad virgultum.vitest.
+  const virgultumCoreIds = selectIds(["virgultum/core/src/store/doc.ts"]);
+  for (const expected of [
+    "virgultum.core.build",
+    "virgultum.store.vitest",
+    "virgultum.std.vitest",
+    "virgultum.shared.vitest",
+  ]) {
+    if (!virgultumCoreIds.has(expected)) {
+      throw new Error(`virgultum/core source must select ${expected}`);
+    }
+  }
+  if (
+    virgultumCoreIds.has("virgultum.vitest") ||
+    virgultumCoreIds.has("virgultum.package-builds")
+  ) {
+    throw new Error(
+      "virgultum/core source must not double-run virgultum.vitest or virgultum.package-builds",
+    );
+  }
+
+  const bpmnSourceIds = selectIds([
+    "virgultum/editor/blocks/bpmn/src/index.ts",
+  ]);
+  if (
+    !bpmnSourceIds.has("bpmn.block") ||
+    bpmnSourceIds.has("virgultum.vitest") ||
+    bpmnSourceIds.has("virgultum.package-builds")
+  ) {
+    throw new Error(
+      "virgultum BPMN block source must select bpmn.block without broad virgultum.vitest",
+    );
+  }
+  if (
+    !selectIds(["virgultum/core/src/services/host/types.ts"]).has("bpmn.block")
+  ) {
+    throw new Error(
+      "virgultum/core/src/services/host/types.ts must select bpmn.block",
+    );
+  }
+  const virgultumManifestIds = selectIds(["virgultum/core/package.json"]);
+  if (
+    !virgultumManifestIds.has("virgultum.package-builds") ||
+    virgultumManifestIds.has("virgultum.vitest")
+  ) {
+    throw new Error(
+      "virgultum/core/package.json must select virgultum.package-builds without virgultum.vitest",
+    );
+  }
+
+  // D3: Core and Web product source edits must trigger their focused Vitest owners,
+  // and locale resource edits must trigger core.i18n-quality.vitest.
+  for (const [file, expectedSuite] of [
+    ["client/libs/core/src/modules/database/view.tsx", "core.database.vitest"],
+    [
+      "client/libs/core/src/desktop/pages/workspace/inbox/model.ts",
+      "core.desktop-pages.vitest",
+    ],
+    [
+      "client/libs/core/src/desktop/dialogs/setting/index.tsx",
+      "core.desktop-dialogs.vitest",
+    ],
+    [
+      "client/libs/core/src/editor/attachment-viewer/viewer.tsx",
+      "core.editor.vitest",
+    ],
+    [
+      "client/libs/core/src/modules/template-doc/services/template-doc.ts",
+      "core.template-doc.vitest",
+    ],
+    [
+      "client/libs/core/src/components/explorer/docs-view/doc-list-item.tsx",
+      "core.components.vitest",
+    ],
+    [
+      "client/libs/core/src/modules/pdf-export/services/pdf-export.ts",
+      "core.modules-docs.vitest",
+    ],
+    [
+      "client/libs/core/src/modules/server/services/server.ts",
+      "core.modules-workspace.vitest",
+    ],
+  ]) {
+    const ids = selectIds([file]);
+    if (
+      !ids.has(expectedSuite) ||
+      !ids.has("core.typecheck") ||
+      ids.has("core.vitest")
+    ) {
+      throw new Error(
+        `Core product source ${file} must select ${expectedSuite} and core.typecheck without broad core.vitest`,
+      );
+    }
+  }
+  const coreMobileComponentIds = selectIds([
+    "client/libs/core/src/components/mobile/shell.tsx",
+  ]);
+  if (
+    coreMobileComponentIds.has("core.components.vitest") ||
+    coreMobileComponentIds.has("core.vitest")
+  ) {
+    throw new Error(
+      "desktop-only Core Vitest gates must exclude client/libs/core/src/components/mobile/**",
+    );
+  }
+
+  const webSourceIds = selectIds(["client/web/workspaces/web/src/app.tsx"]);
+  if (!webSourceIds.has("web.vitest") || !webSourceIds.has("core.typecheck")) {
+    throw new Error(
+      "Web product source must select web.vitest and core.typecheck",
+    );
+  }
+  const localeResourceIds = selectIds([
+    "client/libs/i18n/src/resources/en.json",
+  ]);
+  if (
+    !localeResourceIds.has("i18n.locales.vitest") ||
+    !localeResourceIds.has("core.i18n-quality.vitest")
+  ) {
+    throw new Error(
+      "locale resource edits must select both i18n.locales.vitest and core.i18n-quality.vitest",
+    );
+  }
+  if (
+    !selectIds(["client/libs/i18n/src/fr-terminology.spec.ts"]).has(
+      "i18n.locales.vitest",
+    )
+  ) {
+    throw new Error(
+      "language terminology specs under client/libs/i18n/src must select i18n.locales.vitest",
+    );
+  }
+  const timeOnlyIds = selectIds(["client/libs/i18n/src/utils/time.ts"]);
+  if (
+    !timeOnlyIds.has("i18n.time.vitest") ||
+    timeOnlyIds.has("i18n.locales.vitest")
+  ) {
+    throw new Error(
+      "time.ts edits must stay scoped to i18n.time.vitest without broad i18n.locales.vitest",
+    );
+  }
+  const combinedI18nIds = selectIds([
+    "client/libs/i18n/src/utils/time.ts",
+    "client/libs/i18n/src/resources/fr.json",
+  ]);
+  if (
+    !combinedI18nIds.has("i18n.locales.vitest") ||
+    combinedI18nIds.has("i18n.time.vitest")
+  ) {
+    throw new Error(
+      "i18n.locales.vitest must subsume i18n.time.vitest when both are selected",
+    );
+  }
+
+  // D4: Shared frontend library edits must trigger their real consumer typechecks.
+  const facadeIds = selectIds(["client/libs/ui-facade/src/button.tsx"]);
+  for (const expected of [
+    "ui-facade.vitest",
+    "admin.typecheck",
+    "core.typecheck",
+  ]) {
+    if (!facadeIds.has(expected)) {
+      throw new Error(`UI Facade edits must select ${expected}`);
+    }
+  }
+  const infraIds = selectIds(["client/libs/infra/src/livedata/livedata.ts"]);
+  for (const expected of [
+    "client.infra.vitest",
+    "admin.typecheck",
+    "core.typecheck",
+  ]) {
+    if (!infraIds.has(expected)) {
+      throw new Error(`client/libs/infra source edits must select ${expected}`);
+    }
+  }
+  const infraFixtureIds = selectIds([
+    "build/fixtures/contracts/organizer-fractional-indexing.json",
+  ]);
+  if (
+    !infraFixtureIds.has("client.infra.vitest") ||
+    infraFixtureIds.has("admin.typecheck") ||
+    infraFixtureIds.has("core.typecheck")
+  ) {
+    throw new Error(
+      "organizer fixture edits must select client.infra.vitest without consumer typechecks",
+    );
+  }
+  const routesIds = selectIds(["client/libs/routes/src/routes.ts"]);
+  if (
+    !routesIds.has("client.routes.vitest") ||
+    !routesIds.has("admin.typecheck") ||
+    routesIds.has("core.typecheck")
+  ) {
+    throw new Error(
+      "client/libs/routes edits must select client.routes.vitest and admin.typecheck without core.typecheck",
+    );
+  }
+  const themeIds = selectIds(["client/libs/theme/src/index.ts"]);
+  for (const expected of [
+    "branding.vitest",
+    "admin.typecheck",
+    "core.typecheck",
+  ]) {
+    if (!themeIds.has(expected)) {
+      throw new Error(`client/libs/theme edits must select ${expected}`);
+    }
+  }
+  const brandingAssetIds = selectIds(["client/branding/assets/logo.svg"]);
+  if (
+    !brandingAssetIds.has("branding.vitest") ||
+    brandingAssetIds.has("admin.typecheck") ||
+    brandingAssetIds.has("core.typecheck")
+  ) {
+    throw new Error(
+      "client/branding asset edits must select branding.vitest without consumer typechecks",
+    );
+  }
+
+  // D5: Prevent changed_path_selectors metadata from drifting ahead of real path_rules.
+  const selectorSyncedSuites = [
+    "admin.typecheck",
+    "core.typecheck",
+    "web.vitest",
+    "core.i18n-quality.vitest",
+    "core.database.vitest",
+    "core.desktop-pages.vitest",
+    "core.desktop-dialogs.vitest",
+    "core.editor.vitest",
+    "core.template-doc.vitest",
+    "core.components.vitest",
+    "core.modules-docs.vitest",
+    "core.modules-workspace.vitest",
+    "branding.vitest",
+    "client.infra.vitest",
+    "client.routes.vitest",
+    "i18n.locales.vitest",
+    "ui-facade.vitest",
+    "docs.consistency",
+  ];
+  const suiteById = new Map(
+    loadedMatrix.suites.map((suite) => [suite.id, suite]),
+  );
+  for (const suiteId of selectorSyncedSuites) {
+    const suite = suiteById.get(suiteId);
+    if (!suite) throw new Error(`missing monitored suite ${suiteId}`);
+    for (const selector of suite.changed_path_selectors) {
+      const sample = samplePathForGlob(selector);
+      // Note: client/libs/graphql/** includes transport.ts which intentionally skips consumer typechecks.
+      const probe =
+        selector === "client/libs/graphql/**"
+          ? "client/libs/graphql/src/operations.ts"
+          : sample;
+      if (!selectIds([probe]).has(suiteId)) {
+        throw new Error(
+          `selector drift: ${suiteId} declares changed_path_selectors "${selector}" (probed "${probe}") but no path_rule selects it`,
+        );
+      }
+    }
+  }
+}
+
 await Promise.all([
   runNode(["build/scripts/test/run.mjs", "--list", "--json"]),
   verifyCargoDiagnosticContract(),
   verifyAdminChangedPathSelection(),
+  verifyDomainLayoutAndExecutionClasses(),
   verifyFastTierSelection(),
   verifyGraphqlChangedPathSelection(),
+  verifyParallelSchedulerContract(),
   verifyQualityScannerSemantics(),
+  verifyRoutingPrecisionContracts(),
   verifyRustChangedPathSelection(),
   verifyTimeoutProcessTree(),
   verifySuiteSubsumption(),

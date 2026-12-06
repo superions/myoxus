@@ -47,7 +47,7 @@ pub(super) async fn git_token_rotation_status(
     .status(profile_id)
     .await
     .map(|status| status.map(crate::graphql::git_sync::map_token_rotation_status))
-    .map_err(|error| async_graphql::Error::new(error.to_string()))
+    .map_err(crate::graphql::git_sync::map_token_rotation_error)
 }
 
 pub(super) async fn configure_git_token_rotation(
@@ -78,7 +78,7 @@ pub(super) async fn configure_git_token_rotation(
     )
     .await
     .map(crate::graphql::git_sync::map_token_rotation_status)
-    .map_err(|error| async_graphql::Error::new(error.to_string()))
+    .map_err(crate::graphql::git_sync::map_token_rotation_error)
 }
 
 pub(super) async fn run_git_token_rotation_now(
@@ -96,9 +96,13 @@ pub(super) async fn run_git_token_rotation_now(
   service
     .rotate(profile_id, chrono::Utc::now(), true)
     .await
-    .map_err(|error| async_graphql::Error::new(error.to_string()))?
+    .map_err(crate::graphql::git_sync::map_token_rotation_error)?
     .map(crate::graphql::git_sync::map_token_rotation_status)
-    .ok_or_else(|| async_graphql::Error::new("Git token rotation is disabled or requires manual intervention"))
+    .ok_or_else(|| {
+      async_graphql::Error::new(
+        "Git token rotation is not eligible (not configured, disabled, already attempted today, or requires manual intervention)",
+      )
+    })
 }
 
 #[instrument(skip(ctx), level = "debug")]

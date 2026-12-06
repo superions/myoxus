@@ -2,16 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { execFile, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { promisify } from "node:util";
+
+import { selectSuites } from "./matrix-engine.mjs";
+import { loadTestMatrix } from "./matrix-loader.mjs";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const read = (file) => readFileSync(path.join(root, file), "utf8");
 const domains = JSON.parse(
   read("build/test-matrix/api-integration-domains.json"),
 );
-const suites = JSON.parse(read("build/test-matrix/suites.json"));
+const matrix = loadTestMatrix(root);
+const { suites } = matrix;
 const declared = [
   ...read("server/crates/api/tests/integration.rs").matchAll(
     /#\[path = "([^"]+)"\]\s+mod (\w+);/g,
@@ -76,14 +79,10 @@ assert.ok(
 );
 assert.ok(stackWrapper.includes('api-integration-domain.sh" api.integration'));
 
-const execute = promisify(execFile);
-async function selection(files) {
-  const result = await execute(
-    process.execPath,
-    ["build/scripts/test/run.mjs", "--files", files, "--dry-run", "--json"],
-    { cwd: root, encoding: "utf8" },
-  );
-  return JSON.parse(result.stdout).selected.map((item) => item.id);
+function selection(files) {
+  return selectSuites(matrix, {
+    files: files.split(",").filter(Boolean),
+  }).selected.map((item) => item.id);
 }
 const ownerCases = [
   [
@@ -116,8 +115,8 @@ const metadataCases = [
   "build/test-matrix/api-integration-domains.json",
   "build/test-matrix/api-standard-filters.json",
 ];
-const selections = await Promise.all(
-  [...ownerCases.map(([file]) => file), ...metadataCases].map(selection),
+const selections = [...ownerCases.map(([file]) => file), ...metadataCases].map(
+  selection,
 );
 for (const [index, [file, expected]] of ownerCases.entries()) {
   const ids = selections[index];

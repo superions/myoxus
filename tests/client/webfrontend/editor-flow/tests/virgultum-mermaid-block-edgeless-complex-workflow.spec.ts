@@ -720,7 +720,9 @@ test.describe("Virgultum Mermaid block", () => {
         .first()
         .click();
       await expect(page).toHaveURL(
-        new RegExp(`/workspace/${workspaceId}/(?!diagrams)[^/?]+`),
+        new RegExp(
+          `/workspace/${workspaceId}/(?!diagrams)[^/?]+\\?mode=edgeless(?:$|&)`,
+        ),
         {
           timeout: 30_000,
         },
@@ -777,6 +779,27 @@ test.describe("Virgultum Mermaid block", () => {
 
       await page.getByTestId("switch-edgeless-mode-button").click();
       await expect(page).toHaveURL(/\?mode=edgeless/, { timeout: 20_000 });
+      await expect(surfaceEditor).toBeVisible({ timeout: 20_000 });
+
+      // Switch to Page, return to the Diagrams overview, and reopen the recent
+      // diagram: coming via /diagrams must uniformly open in Edgeless mode.
+      await page.getByTestId("switch-page-mode-button").click();
+      await expect(page).toHaveURL(/\?mode=page(?:$|&)/, { timeout: 20_000 });
+      await page.getByTestId("slider-bar-mermaid-diagrams-button").click();
+      await expect(page).toHaveURL(
+        new RegExp(`/workspace/${workspaceId}/diagrams(?:$|\\?)`),
+        { timeout: 20_000 },
+      );
+      const recentItem = page
+        .getByTestId("recent-diagrams-list")
+        .getByTestId("recent-diagram-item")
+        .first();
+      await expect(recentItem).toBeVisible({ timeout: 20_000 });
+      await recentItem.click();
+      await expect(page).toHaveURL(
+        new RegExp(`/workspace/${workspaceId}/${docId}\\?mode=edgeless(?:$|&)`),
+        { timeout: 20_000 },
+      );
       await expect(surfaceEditor).toBeVisible({ timeout: 20_000 });
       expect(runtimeErrors).toEqual([]);
     } finally {

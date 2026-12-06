@@ -16,7 +16,11 @@ import { coerceMermaidBlockText, coerceMermaidSource } from "../utils.js";
 
 function oldChildIds(snapshot: BlockSnapshot) {
   const value = snapshot.props.childElementIds;
-  return value && typeof value === "object" ? Object.keys(value) : [];
+  return value && typeof value === "object"
+    ? Object.entries(value as Record<string, unknown>)
+        .filter(([, entry]) => entry !== false && entry != null)
+        .map(([key]) => key)
+    : [];
 }
 
 function ownerComments(
@@ -101,7 +105,11 @@ export class MermaidEdgelessClipboardConfig extends EdgelessClipboardConfig {
     const ownerId = this.crud.addBlock(
       "myoxus:mermaid",
       {
-        ...createMermaidBlockInsertProps({ source, title }),
+        ...createMermaidBlockInsertProps({
+          preserveSourceBytes: true,
+          source,
+          title,
+        }),
         familyData: copy.familyData,
         comments: copy.comments,
         index: snapshot.props.index,
@@ -116,6 +124,9 @@ export class MermaidEdgelessClipboardConfig extends EdgelessClipboardConfig {
       if (ownerId) this.crud.removeElement(ownerId);
       cleanupChildren();
       return null;
+    }
+    for (const child of children) {
+      assignGfxProps(child, { mermaidOwnerId: owner.id });
     }
     owner.addChildren(children);
     if (children.some((child) => !owner.hasChild(child))) {

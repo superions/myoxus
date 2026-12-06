@@ -1,0 +1,726 @@
+{
+  "schema_version": 1,
+  "domain": "admin-frontend",
+  "suites": [
+    {
+      "id": "admin.typecheck",
+      "tier": "contract",
+      "owner_domain": "admin-frontend",
+      "command": "bash build/scripts/ci/verify-admin-typecheck.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Admin compile/type contract for Admin source changes.",
+      "estimated_cost_center": "TypeScript incremental build",
+      "cheaper_layer_candidate": "focused tsc project is already lower than root typecheck",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/admin/**",
+        "client/libs/graphql/**",
+        "client/libs/ui-facade/**",
+        "client/libs/infra/src/**",
+        "client/libs/routes/**",
+        "client/libs/theme/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 600,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe but CPU-heavy",
+      "cleanup_isolation_rule": "writes TS build info only",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Retained development matrix gate; no automatic branch-push or merge execution."
+    },
+    {
+      "id": "admin.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "bash build/scripts/ci/verify-admin-vitest.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Admin source changes need Admin-owned Vitest without running root frontend-unit.",
+      "estimated_cost_center": "Admin Vitest jsdom runtime",
+      "cheaper_layer_candidate": "focused spec filters for local debugging",
+      "removal_or_quarantine_candidate": "narrow by module in P-TCI-A-08",
+      "changed_path_selectors": ["client/admin/**"],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 900,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe within Vitest",
+      "cleanup_isolation_rule": "jsdom-only; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Changed-path and explicit Admin gate; not selected by --tier fast after P-TCI-C-01 because focused Admin owner-domain suites must not run beside the broad package gate.",
+      "subsumes_suites": [
+        "admin.queue.vitest",
+        "admin.organization.vitest",
+        "admin.workspaces.vitest",
+        "admin.git-sync.vitest",
+        "admin.pdf-export.vitest",
+        "admin.templates.vitest",
+        "admin.appearance.vitest",
+        "admin.documents.vitest",
+        "admin.config-wizard.vitest",
+        "admin.settings.vitest"
+      ]
+    },
+    {
+      "id": "admin.queue.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/queue",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Queue Admin module changes have a complete owner-domain Vitest scope and no longer need the full Admin Vitest package gate.",
+      "estimated_cost_center": "Focused Admin Queue module Vitest run",
+      "cheaper_layer_candidate": "admin.typecheck covers cross-module compile contracts; full admin.vitest remains explicit for broad Admin changes.",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/queue/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 120,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe within Vitest",
+      "cleanup_isolation_rule": "happy-dom only; queue API calls are mocked",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Added by P-TCI-C-02 to keep Queue module changes out of broad admin.vitest after a complete per-test value review. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.organization.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/organization --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Organization Admin changes need the complete focused component and i18n contract without paying for unrelated Admin modules.",
+      "estimated_cost_center": "Focused Organization Admin module Vitest run",
+      "cheaper_layer_candidate": "admin.typecheck covers consuming compile contracts; this suite owns Organization interactions.",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/organization/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 180,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "parallel-safe within Vitest",
+      "cleanup_isolation_rule": "happy-dom only; Organization API calls are mocked",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "P-MCP-ORGANIZATION-01 focused owner-domain gate. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.workspaces.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/workspaces",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Workspace Admin paths need complete owner specs without unrelated Admin or Core tests.",
+      "estimated_cost_center": "focused Workspace Admin Vitest run",
+      "cheaper_layer_candidate": "individual spec during diagnosis",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/workspaces/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "Vitest-managed parallelism",
+      "cleanup_isolation_rule": "jsdom-only; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Removes Workspace Admin paths from broad admin.vitest changed-path selection. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.git-sync.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/git-sync",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Git Sync Admin paths need complete owner specs without unrelated Admin or Core tests.",
+      "estimated_cost_center": "focused Git Sync Admin Vitest run",
+      "cheaper_layer_candidate": "individual spec during diagnosis",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/git-sync/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "Vitest-managed parallelism",
+      "cleanup_isolation_rule": "jsdom-only; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Removes Git Sync Admin paths from broad admin.vitest changed-path selection. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.pdf-export.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/pdf-export",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "PDF Export Admin paths need complete owner specs without unrelated Admin or Core tests.",
+      "estimated_cost_center": "focused PDF Export Admin Vitest run",
+      "cheaper_layer_candidate": "individual spec during diagnosis",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/pdf-export/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "Vitest-managed parallelism",
+      "cleanup_isolation_rule": "jsdom-only; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Removes PDF Export Admin paths from broad admin.vitest changed-path selection. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.smoke",
+      "tier": "browser-smoke",
+      "owner_domain": "admin-frontend",
+      "command": "bash build/scripts/server/playwright-admin-ui-smoke.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "default_gate": false,
+      "default_inclusion_reason": "Admin browser proof is visual/runtime closeout, not hidden default unit coverage.",
+      "estimated_cost_center": "browser bootstrap and live stack",
+      "cheaper_layer_candidate": "Admin Vitest/typecheck for non-visual changes",
+      "removal_or_quarantine_candidate": "split visual sweeps from smoke in P-TCI-A-07",
+      "changed_path_selectors": [
+        "client/admin/**",
+        "tests/client/adminfrontend/e2e/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 1800,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial browser suite",
+      "cleanup_isolation_rule": "uses seeded admin identity and live stack",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Explicit browser-smoke suite.",
+      "subsumes_suites": [
+        "admin.smoke.design",
+        "admin.smoke.config",
+        "admin.smoke.organization",
+        "admin.smoke.operations"
+      ]
+    },
+    {
+      "id": "admin.templates.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/templates --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Templates Admin paths have a complete focused Vitest owner-domain scope and do not need broad admin.vitest on module-only changes.",
+      "estimated_cost_center": "focused Templates Admin Vitest run",
+      "cheaper_layer_candidate": "individual spec during diagnosis",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/templates/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom only; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Focused Admin owner-domain split; broad admin.vitest subsumes this suite when shared Admin paths also change. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.appearance.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/typography client/admin/workspaces/admin/src/modules/design client/admin/workspaces/admin/src/modules/branding client/admin/workspaces/admin/src/modules/theme --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Appearance, Branding, Theme and Typography Admin paths have a complete focused Vitest owner-domain scope and do not need broad admin.vitest on module-only changes.",
+      "estimated_cost_center": "focused Appearance, Branding, Theme and Typography Admin Vitest run",
+      "cheaper_layer_candidate": "individual spec during diagnosis",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/typography/**",
+        "client/admin/workspaces/admin/src/modules/design/**",
+        "client/admin/workspaces/admin/src/modules/branding/**",
+        "client/admin/workspaces/admin/src/modules/theme/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom only; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Focused Admin owner-domain split; broad admin.vitest subsumes this suite when shared Admin paths also change. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.documents.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/documents --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Documents Admin paths have a complete focused Vitest owner-domain scope and do not need broad admin.vitest on module-only changes.",
+      "estimated_cost_center": "focused Documents Admin Vitest run",
+      "cheaper_layer_candidate": "individual spec during diagnosis",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/documents/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom only; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Focused Admin owner-domain split; broad admin.vitest subsumes this suite when shared Admin paths also change. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.config-wizard.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/config-wizard --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Config Wizard Admin paths have a complete focused Vitest owner-domain scope and do not need broad admin.vitest on module-only changes.",
+      "estimated_cost_center": "focused Config Wizard Admin Vitest run",
+      "cheaper_layer_candidate": "individual spec during diagnosis",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/config-wizard/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom only; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Focused Admin owner-domain split; broad admin.vitest subsumes this suite when shared Admin paths also change. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.settings.vitest",
+      "tier": "fast",
+      "owner_domain": "admin-frontend",
+      "command": "yarn vitest run --config client/admin/vitest.config.mts client/admin/workspaces/admin/src/modules/settings client/admin/workspaces/admin/src/modules/audit-log client/admin/workspaces/admin/src/modules/security client/admin/workspaces/admin/src/modules/auth client/admin/workspaces/admin/src/modules/setup --maxWorkers=8",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Settings, Audit, Security, Auth and Setup Admin paths have a complete focused Vitest owner-domain scope and do not need broad admin.vitest on module-only changes.",
+      "estimated_cost_center": "focused Settings, Audit, Security, Auth and Setup Admin Vitest run",
+      "cheaper_layer_candidate": "individual spec during diagnosis",
+      "removal_or_quarantine_candidate": "keep focused owner-domain gate",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/modules/settings/**",
+        "client/admin/workspaces/admin/src/modules/audit-log/**",
+        "client/admin/workspaces/admin/src/modules/security/**",
+        "client/admin/workspaces/admin/src/modules/auth/**",
+        "client/admin/workspaces/admin/src/modules/setup/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serial matrix suite; Vitest is capped at eight workers",
+      "cleanup_isolation_rule": "happy-dom only; no durable services",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Focused Admin owner-domain split; broad admin.vitest subsumes this suite when shared Admin paths also change. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "admin.smoke.design",
+      "tier": "browser-smoke",
+      "owner_domain": "admin-frontend",
+      "command": "bash build/scripts/server/playwright-admin-ui-smoke.sh tests/design",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "Admin Design and Visual Smoke changes can run their domain-owned Admin Playwright slice instead of all 29 specs in admin.smoke.",
+      "estimated_cost_center": "focused Admin Design and Visual Smoke Playwright run on live stack",
+      "cheaper_layer_candidate": "Admin Vitest/typecheck for non-browser changes",
+      "removal_or_quarantine_candidate": "keep focused Admin browser owner split",
+      "changed_path_selectors": [
+        "tests/client/adminfrontend/e2e/tests/design/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 1200,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial browser suite",
+      "cleanup_isolation_rule": "uses seeded admin identity and live stack",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Owns the 10 Admin design/visual specs (the only Admin E2E domain requiring the fresh-setup stack). Subsumed by admin.smoke; excluded from generic --tier browser-smoke."
+    },
+    {
+      "id": "admin.smoke.config",
+      "tier": "browser-smoke",
+      "owner_domain": "admin-frontend",
+      "command": "bash build/scripts/server/playwright-admin-ui-smoke.sh tests/config",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "Admin Config E2E Smoke changes can run their domain-owned Admin Playwright slice instead of all 29 specs in admin.smoke.",
+      "estimated_cost_center": "focused Admin Config E2E Smoke Playwright run on live stack",
+      "cheaper_layer_candidate": "Admin Vitest/typecheck for non-browser changes",
+      "removal_or_quarantine_candidate": "keep focused Admin browser owner split",
+      "changed_path_selectors": [
+        "tests/client/adminfrontend/e2e/tests/config/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 600,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial browser suite",
+      "cleanup_isolation_rule": "uses seeded admin identity and live stack",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Owns the 5 Admin config E2E specs without starting the extra fresh-setup Docker stack. Subsumed by admin.smoke; excluded from generic --tier browser-smoke."
+    },
+    {
+      "id": "admin.smoke.organization",
+      "tier": "browser-smoke",
+      "owner_domain": "admin-frontend",
+      "command": "bash build/scripts/server/playwright-admin-ui-smoke.sh tests/organization",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "Admin Organization E2E Smoke changes can run their domain-owned Admin Playwright slice instead of all 29 specs in admin.smoke.",
+      "estimated_cost_center": "focused Admin Organization E2E Smoke Playwright run on live stack",
+      "cheaper_layer_candidate": "Admin Vitest/typecheck for non-browser changes",
+      "removal_or_quarantine_candidate": "keep focused Admin browser owner split",
+      "changed_path_selectors": [
+        "tests/client/adminfrontend/e2e/tests/organization/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 600,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial browser suite",
+      "cleanup_isolation_rule": "uses seeded admin identity and live stack",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Owns the 5 Admin organization E2E specs without starting the extra fresh-setup Docker stack. Subsumed by admin.smoke; excluded from generic --tier browser-smoke."
+    },
+    {
+      "id": "admin.smoke.operations",
+      "tier": "browser-smoke",
+      "owner_domain": "admin-frontend",
+      "command": "bash build/scripts/server/playwright-admin-ui-smoke.sh tests/auth tests/deployment tests/documents tests/pdf-export tests/system tests/templates tests/workspaces",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["frontend-quality.yml strict/manual"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-or-strict",
+      "tier_default": false,
+      "default_gate": false,
+      "default_inclusion_reason": "Admin Operations E2E Smoke changes can run their domain-owned Admin Playwright slice instead of all 29 specs in admin.smoke.",
+      "estimated_cost_center": "focused Admin Operations E2E Smoke Playwright run on live stack",
+      "cheaper_layer_candidate": "Admin Vitest/typecheck for non-browser changes",
+      "removal_or_quarantine_candidate": "keep focused Admin browser owner split",
+      "changed_path_selectors": [
+        "tests/client/adminfrontend/e2e/tests/auth/**",
+        "tests/client/adminfrontend/e2e/tests/deployment/**",
+        "tests/client/adminfrontend/e2e/tests/documents/**",
+        "tests/client/adminfrontend/e2e/tests/pdf-export/**",
+        "tests/client/adminfrontend/e2e/tests/system/**",
+        "tests/client/adminfrontend/e2e/tests/templates/**",
+        "tests/client/adminfrontend/e2e/tests/workspaces/**"
+      ],
+      "required_services": ["local-live-stack"],
+      "expected_artifacts": ["test-results/", "output/playwright/"],
+      "timeout_seconds": 900,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial browser suite",
+      "cleanup_isolation_rule": "uses seeded admin identity and live stack",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/adminfrontend/testing.md",
+      "replacement_notes": "Owns the 9 operational Admin E2E specs (auth, deployment, documents, pdf-export, system, templates, workspaces) without starting the extra fresh-setup Docker stack. Subsumed by admin.smoke; excluded from generic --tier browser-smoke."
+    }
+  ],
+  "path_rules": [
+    {
+      "id": "admin-client",
+      "paths": ["client/admin/**"],
+      "exclude_paths": [
+        "client/admin/workspaces/admin/src/modules/queue/**",
+        "client/admin/workspaces/admin/src/modules/organization/**",
+        "client/admin/workspaces/admin/src/modules/workspaces/**",
+        "client/admin/workspaces/admin/src/modules/git-sync/**",
+        "client/admin/workspaces/admin/src/modules/pdf-export/**",
+        "client/admin/workspaces/admin/src/modules/templates/**",
+        "client/admin/workspaces/admin/src/modules/typography/**",
+        "client/admin/workspaces/admin/src/modules/design/**",
+        "client/admin/workspaces/admin/src/modules/branding/**",
+        "client/admin/workspaces/admin/src/modules/theme/**",
+        "client/admin/workspaces/admin/src/modules/documents/**",
+        "client/admin/workspaces/admin/src/modules/config-wizard/**",
+        "client/admin/workspaces/admin/src/modules/settings/**",
+        "client/admin/workspaces/admin/src/modules/audit-log/**",
+        "client/admin/workspaces/admin/src/modules/security/**",
+        "client/admin/workspaces/admin/src/modules/auth/**",
+        "client/admin/workspaces/admin/src/modules/setup/**"
+      ],
+      "select_suites": ["admin.typecheck", "admin.vitest"],
+      "reason": "Admin frontend changes need Admin TS and Vitest gates without running unrelated Web/Core unit suites."
+    },
+    {
+      "id": "admin-queue-module",
+      "paths": ["client/admin/workspaces/admin/src/modules/queue/**"],
+      "select_suites": ["admin.typecheck", "admin.queue.vitest"],
+      "reason": "Queue Admin module changes have a complete focused Vitest owner-domain and no longer need broad admin.vitest by default."
+    },
+    {
+      "id": "admin-organization-module",
+      "paths": ["client/admin/workspaces/admin/src/modules/organization/**"],
+      "select_suites": ["admin.typecheck", "admin.organization.vitest"],
+      "reason": "Organization Admin changes have a complete focused owner-domain Vitest scope."
+    },
+    {
+      "id": "admin-workspaces-module",
+      "paths": ["client/admin/workspaces/admin/src/modules/workspaces/**"],
+      "select_suites": ["admin.typecheck", "admin.workspaces.vitest"],
+      "reason": "Workspace Admin changes have a complete focused owner-domain Vitest scope."
+    },
+    {
+      "id": "admin-git-sync-module",
+      "paths": ["client/admin/workspaces/admin/src/modules/git-sync/**"],
+      "select_suites": ["admin.typecheck", "admin.git-sync.vitest"],
+      "reason": "Git Sync Admin changes have a complete focused owner-domain Vitest scope."
+    },
+    {
+      "id": "admin-pdf-export-module",
+      "paths": ["client/admin/workspaces/admin/src/modules/pdf-export/**"],
+      "select_suites": ["admin.typecheck", "admin.pdf-export.vitest"],
+      "reason": "PDF Export Admin changes have a complete focused owner-domain Vitest scope."
+    },
+    {
+      "id": "admin-e2e-harness",
+      "paths": ["tests/client/adminfrontend/e2e/**"],
+      "select_suites": ["admin.smoke"],
+      "reason": "Admin Playwright harness changes need the explicit live-stack Admin smoke/visual suite.",
+      "exclude_paths": [
+        "tests/client/adminfrontend/e2e/tests/design/**",
+        "tests/client/adminfrontend/e2e/tests/config/**",
+        "tests/client/adminfrontend/e2e/tests/organization/**",
+        "tests/client/adminfrontend/e2e/tests/auth/**",
+        "tests/client/adminfrontend/e2e/tests/deployment/**",
+        "tests/client/adminfrontend/e2e/tests/documents/**",
+        "tests/client/adminfrontend/e2e/tests/pdf-export/**",
+        "tests/client/adminfrontend/e2e/tests/system/**",
+        "tests/client/adminfrontend/e2e/tests/templates/**",
+        "tests/client/adminfrontend/e2e/tests/workspaces/**"
+      ]
+    },
+    {
+      "id": "admin-templates-module",
+      "paths": ["client/admin/workspaces/admin/src/modules/templates/**"],
+      "select_suites": ["admin.typecheck", "admin.templates.vitest"],
+      "reason": "Templates Admin changes have a complete focused owner-domain Vitest scope without triggering broad admin.vitest."
+    },
+    {
+      "id": "admin-appearance-modules",
+      "paths": [
+        "client/admin/workspaces/admin/src/modules/typography/**",
+        "client/admin/workspaces/admin/src/modules/design/**",
+        "client/admin/workspaces/admin/src/modules/branding/**",
+        "client/admin/workspaces/admin/src/modules/theme/**"
+      ],
+      "select_suites": ["admin.typecheck", "admin.appearance.vitest"],
+      "reason": "Appearance, Branding, Theme and Typography Admin changes have a complete focused owner-domain Vitest scope without triggering broad admin.vitest."
+    },
+    {
+      "id": "admin-documents-module",
+      "paths": ["client/admin/workspaces/admin/src/modules/documents/**"],
+      "select_suites": ["admin.typecheck", "admin.documents.vitest"],
+      "reason": "Documents Admin changes have a complete focused owner-domain Vitest scope without triggering broad admin.vitest."
+    },
+    {
+      "id": "admin-config-wizard-module",
+      "paths": ["client/admin/workspaces/admin/src/modules/config-wizard/**"],
+      "select_suites": ["admin.typecheck", "admin.config-wizard.vitest"],
+      "reason": "Config Wizard Admin changes have a complete focused owner-domain Vitest scope without triggering broad admin.vitest."
+    },
+    {
+      "id": "admin-settings-security-modules",
+      "paths": [
+        "client/admin/workspaces/admin/src/modules/settings/**",
+        "client/admin/workspaces/admin/src/modules/audit-log/**",
+        "client/admin/workspaces/admin/src/modules/security/**",
+        "client/admin/workspaces/admin/src/modules/auth/**",
+        "client/admin/workspaces/admin/src/modules/setup/**"
+      ],
+      "select_suites": ["admin.typecheck", "admin.settings.vitest"],
+      "reason": "Settings, Audit, Security, Auth and Setup Admin changes have a complete focused owner-domain Vitest scope without triggering broad admin.vitest."
+    },
+    {
+      "id": "admin-e2e-design",
+      "paths": ["tests/client/adminfrontend/e2e/tests/design/**"],
+      "select_suites": ["admin.smoke.design"],
+      "reason": "Admin Design and Visual Smoke specs run their focused domain slice instead of all 29 Admin E2E specs."
+    },
+    {
+      "id": "admin-e2e-config",
+      "paths": ["tests/client/adminfrontend/e2e/tests/config/**"],
+      "select_suites": ["admin.smoke.config"],
+      "reason": "Admin Config E2E Smoke specs run their focused domain slice instead of all 29 Admin E2E specs."
+    },
+    {
+      "id": "admin-e2e-organization",
+      "paths": ["tests/client/adminfrontend/e2e/tests/organization/**"],
+      "select_suites": ["admin.smoke.organization"],
+      "reason": "Admin Organization E2E Smoke specs run their focused domain slice instead of all 29 Admin E2E specs."
+    },
+    {
+      "id": "admin-e2e-operations",
+      "paths": [
+        "tests/client/adminfrontend/e2e/tests/auth/**",
+        "tests/client/adminfrontend/e2e/tests/deployment/**",
+        "tests/client/adminfrontend/e2e/tests/documents/**",
+        "tests/client/adminfrontend/e2e/tests/pdf-export/**",
+        "tests/client/adminfrontend/e2e/tests/system/**",
+        "tests/client/adminfrontend/e2e/tests/templates/**",
+        "tests/client/adminfrontend/e2e/tests/workspaces/**"
+      ],
+      "select_suites": ["admin.smoke.operations"],
+      "reason": "Admin Operations E2E Smoke specs run their focused domain slice instead of all 29 Admin E2E specs."
+    }
+  ]
+}

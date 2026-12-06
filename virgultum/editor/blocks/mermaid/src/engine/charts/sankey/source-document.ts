@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 export type SankeyRange = {
   readonly start: number;
   readonly end: number;
@@ -147,7 +148,7 @@ export function scanSankeySource(source: string): SankeySourceDocument {
       contentEnd = cursor;
     }
     records.push({
-      id: crypto.randomUUID(),
+      id: createUuidV4(),
       kind,
       range: { start, end: contentEnd, line: startLine },
       raw: source.slice(start, contentEnd),

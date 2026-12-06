@@ -60,6 +60,7 @@ import { withFlowchartAccessibility } from "./accessibility.js";
 import type {
   MermaidVisualEdgeLinkType,
   MermaidVisualEdgeStyle,
+  MermaidVisualModel,
   MermaidVisualSemanticStyle,
 } from "../runtime/gfx-model.js";
 import {
@@ -336,10 +337,15 @@ function metadataProjection(
       comment.anchorKind === anchor.anchorKind &&
       comment.anchorId === anchor.anchorId,
   );
-  const apply = (next: typeof state.visualModel | null) => {
-    if (!next || context.readonly)
+  const apply = (
+    mutate: (visualModel: MermaidVisualModel) => MermaidVisualModel | null,
+  ) => {
+    const current = flowchartState(context, registration);
+    if (!current || context.readonly)
       return mermaidMessages.visualMutationSourceRejected("Flowchart");
-    return applyFlowchartModel(context, state, next)
+    const next = mutate(current.visualModel);
+    if (!next) return mermaidMessages.visualMutationSourceRejected("Flowchart");
+    return applyFlowchartModel(context, current, next)
       ? null
       : mermaidMessages.visualMutationSourceRejected("Flowchart");
   };
@@ -362,13 +368,15 @@ function metadataProjection(
       deleteComment: mermaidMessages.visualDeleteComment(),
     },
     onAddComment: (value) =>
-      apply(addFlowchartComment(state.visualModel, anchor, value)),
+      apply((visualModel) => addFlowchartComment(visualModel, anchor, value)),
     onAccessibilityApply: (values) =>
-      apply(withFlowchartAccessibility(state.visualModel, values)),
+      apply((visualModel) => withFlowchartAccessibility(visualModel, values)),
     onCommentChange: (commentId, value) =>
-      apply(updateFlowchartComment(state.visualModel, commentId, value)),
+      apply((visualModel) =>
+        updateFlowchartComment(visualModel, commentId, value),
+      ),
     onCommentDelete: (commentId) =>
-      apply(deleteFlowchartComment(state.visualModel, commentId)),
+      apply((visualModel) => deleteFlowchartComment(visualModel, commentId)),
     readonly: context.readonly,
     selectionKey,
   });
@@ -511,7 +519,9 @@ export function createFlowchartEdgelessToolbarConfig(
                 value: node.id,
               })),
             onPick: (targetId) => {
-              connectFlowchartNode(context, state, targetId);
+              if (context.readonly) return;
+              const current = selectedFlowchartNode(context, registration);
+              if (current) connectFlowchartNode(context, current, targetId);
             },
           });
         },
@@ -556,18 +566,23 @@ export function createFlowchartEdgelessToolbarConfig(
             })),
             label,
             onPick: (shape) => {
-              if (selectedNode) {
+              if (context.readonly) return;
+              const currentNode = selectedFlowchartNode(context, registration);
+              if (currentNode) {
                 applyNodeModel(
                   context,
-                  selectedNode,
+                  currentNode,
                   setMermaidVisualNodeShape(
-                    selectedNode.visualModel,
-                    selectedNode.nodeId,
+                    currentNode.visualModel,
+                    currentNode.nodeId,
                     shape,
                   ),
                 );
-              } else if (flowchart) {
-                addFlowchartNodeWithShape(context, flowchart, shape);
+                return;
+              }
+              const currentFlowchart = flowchartState(context, registration);
+              if (currentFlowchart) {
+                addFlowchartNodeWithShape(context, currentFlowchart, shape);
               }
             },
           });
@@ -609,23 +624,28 @@ export function createFlowchartEdgelessToolbarConfig(
             })),
             label,
             onPick: (style) => {
-              if (nodeState) {
+              if (context.readonly) return;
+              const currentNode = selectedFlowchartNode(context, registration);
+              if (currentNode) {
                 applyNodeModel(
                   context,
-                  nodeState,
+                  currentNode,
                   setMermaidVisualNodeStyleClass(
-                    nodeState.visualModel,
-                    nodeState.nodeId,
+                    currentNode.visualModel,
+                    currentNode.nodeId,
                     style,
                   ),
                 );
-              } else if (edgeState) {
+                return;
+              }
+              const currentEdge = selectedFlowchartEdge(context, registration);
+              if (currentEdge) {
                 applyEdgeModel(
                   context,
-                  edgeState,
+                  currentEdge,
                   setMermaidVisualEdgeStyleStatement(
-                    edgeState.visualModel,
-                    edgeState.edgeId,
+                    currentEdge.visualModel,
+                    currentEdge.edgeId,
                     style,
                   ),
                 );
@@ -739,9 +759,12 @@ export function createFlowchartEdgelessToolbarConfig(
               draft = value;
             },
             submit: () => {
+              if (context.readonly) return null;
+              const current = selectedFlowchartNode(context, registration);
+              if (!current) return null;
               const next = setFlowchartNodeLink(
-                state.visualModel,
-                state.nodeId,
+                current.visualModel,
+                current.nodeId,
                 draft,
               );
               if (!next)
@@ -749,7 +772,7 @@ export function createFlowchartEdgelessToolbarConfig(
                   "com.myoxus.editor.embed.valid-url-hint",
                   "Please enter a valid URL",
                 );
-              applyNodeModel(context, state, next);
+              applyNodeModel(context, current, next);
               return null;
             },
           };
@@ -793,16 +816,20 @@ export function createFlowchartEdgelessToolbarConfig(
                 value: subgraph.id,
               })),
             ],
-            onPick: (subgraphId) =>
+            onPick: (subgraphId) => {
+              if (context.readonly) return;
+              const current = selectedFlowchartNode(context, registration);
+              if (!current) return;
               applyNodeModel(
                 context,
-                state,
+                current,
                 reparentFlowchartGfxNodes(
-                  state.visualModel,
-                  [state.nodeId],
+                  current.visualModel,
+                  [current.nodeId],
                   subgraphId,
                 ),
-              ),
+              );
+            },
           });
         },
       },
@@ -824,12 +851,15 @@ export function createFlowchartEdgelessToolbarConfig(
               draft = value;
             },
             submit: () => {
+              if (context.readonly) return null;
+              const current = selectedFlowchartSubgraph(context, registration);
+              if (!current) return null;
               applySubgraphModel(
                 context,
-                state,
+                current,
                 renameFlowchartGfxSubgraph(
-                  state.visualModel,
-                  state.subgraphId,
+                  current.visualModel,
+                  current.subgraphId,
                   draft,
                 ),
               );
@@ -866,16 +896,20 @@ export function createFlowchartEdgelessToolbarConfig(
               label: value,
               value: value as "TD" | "TB" | "BT" | "LR" | "RL",
             })),
-            onPick: (direction) =>
-              applySubgraphModel(context, state, {
-                ...state.visualModel,
-                subgraphs: (state.visualModel.subgraphs ?? []).map(
+            onPick: (direction) => {
+              if (context.readonly) return;
+              const current = selectedFlowchartSubgraph(context, registration);
+              if (!current) return;
+              applySubgraphModel(context, current, {
+                ...current.visualModel,
+                subgraphs: (current.visualModel.subgraphs ?? []).map(
                   (subgraph) =>
-                    subgraph.id === state.subgraphId
+                    subgraph.id === current.subgraphId
                       ? { ...subgraph, direction }
                       : subgraph,
                 ),
-              }),
+              });
+            },
           });
         },
       },
@@ -916,16 +950,20 @@ export function createFlowchartEdgelessToolbarConfig(
                   value: subgraph.id,
                 })),
             ],
-            onPick: (parentId) =>
+            onPick: (parentId) => {
+              if (context.readonly) return;
+              const current = selectedFlowchartSubgraph(context, registration);
+              if (!current) return;
               applySubgraphModel(
                 context,
-                state,
+                current,
                 reparentFlowchartGfxSubgraph(
-                  state.visualModel,
-                  state.subgraphId,
+                  current.visualModel,
+                  current.subgraphId,
                   parentId,
                 ),
-              ),
+              );
+            },
           });
         },
       },
@@ -996,10 +1034,17 @@ export function createFlowchartEdgelessToolbarConfig(
               draft = value;
             },
             submit: () => {
+              if (context.readonly) return null;
+              const current = selectedFlowchartEdge(context, registration);
+              if (!current) return null;
               applyEdgeModel(
                 context,
-                state,
-                renameFlowchartGfxEdge(state.visualModel, state.edgeId, draft),
+                current,
+                renameFlowchartGfxEdge(
+                  current.visualModel,
+                  current.edgeId,
+                  draft,
+                ),
               );
               return null;
             },
@@ -1023,16 +1068,20 @@ export function createFlowchartEdgelessToolbarConfig(
               label: option.label(),
               value: option.value,
             })),
-            onPick: (style) =>
+            onPick: (style) => {
+              if (context.readonly) return;
+              const current = selectedFlowchartEdge(context, registration);
+              if (!current) return;
               applyEdgeModel(
                 context,
-                state,
+                current,
                 setMermaidVisualEdgeStyle(
-                  state.visualModel,
-                  state.edgeId,
+                  current.visualModel,
+                  current.edgeId,
                   style,
                 ),
-              ),
+              );
+            },
           });
         },
       },
@@ -1053,16 +1102,20 @@ export function createFlowchartEdgelessToolbarConfig(
               label: option.label(),
               value: option.value,
             })),
-            onPick: (linkType) =>
+            onPick: (linkType) => {
+              if (context.readonly) return;
+              const current = selectedFlowchartEdge(context, registration);
+              if (!current) return;
               applyEdgeModel(
                 context,
-                state,
+                current,
                 setMermaidVisualEdgeLinkType(
-                  state.visualModel,
-                  state.edgeId,
+                  current.visualModel,
+                  current.edgeId,
                   linkType,
                 ),
-              ),
+              );
+            },
           });
         },
       },

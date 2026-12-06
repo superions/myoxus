@@ -839,10 +839,9 @@ grep -q 'github_sha="${GITHUB_REF_NAME#reconcile-registry-}"' \
 node - <<'NODE'
 const { readFileSync } = require("node:fs");
 const { parse } = require("yaml");
+const { loadTestMatrix } = require("./build/scripts/test/matrix-loader.mjs");
 
-const suites = JSON.parse(
-  readFileSync("build/test-matrix/suites.json", "utf8"),
-);
+const { suites, pathRules } = loadTestMatrix(process.cwd());
 const electronBaseline = suites.find(
   suite => suite.id === "electron.build.baseline",
 );
@@ -914,9 +913,6 @@ if (
     "Scheduled dependency-health runs must be gated by MYOXUS_AUTOMATION_ENABLED",
   );
 }
-const pathRules = JSON.parse(
-  readFileSync("build/test-matrix/path-rules.json", "utf8"),
-);
 const dependencyRule = pathRules.find(
   rule => rule.id === "electron-desktop-sbom",
 );

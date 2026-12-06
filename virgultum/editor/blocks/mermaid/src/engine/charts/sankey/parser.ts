@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { detectMermaidDiagramType } from "../../diagram-types.js";
 import DOMPurify from "dompurify";
 import { readSankeyConfig } from "./config.js";
@@ -126,7 +127,7 @@ export function parseSankeySource(
               })),
         );
       const node: SankeyNode = {
-        id: existing?.id ?? oldNode?.id ?? crypto.randomUUID(),
+        id: existing?.id ?? oldNode?.id ?? createUuidV4(),
         label: value,
         occurrences: [
           ...(existing?.occurrences ?? []),

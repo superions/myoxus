@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { ConnectorPathGenerator } from "@virgultum/canvas/gfx";
 import { Bound } from "@virgultum/core/primitives/gfx";
 import {
@@ -66,7 +67,7 @@ export function previewMermaidGfxModel(
   const shape = (props: Record<string, unknown>, key: string) => {
     const model = new LocalShapeElementModel(target.surface);
     Object.assign(model, props, {
-      id: `mermaid-preview-${crypto.randomUUID()}`,
+      id: `mermaid-preview-${createUuidV4()}`,
       text: String(props.text ?? ""),
       renderViewport: target.viewport,
       creator: target.creator,
@@ -156,7 +157,7 @@ export function previewMermaidGfxModel(
         props = toMermaidConnectorElementProps(edge, idMap, label, projection),
         model = new LocalConnectorElementModel(target.surface);
       Object.assign(model, props, {
-        id: `mermaid-preview-${crypto.randomUUID()}`,
+        id: `mermaid-preview-${createUuidV4()}`,
         renderViewport: target.viewport,
         creator: target.creator,
         index: indexes.connectors.get(edge.id),

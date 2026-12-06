@@ -10,8 +10,6 @@ import {
   FormRow,
   Group,
   Input,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   Modal,
   MultiSelect,
   NumberInput,
@@ -19,6 +17,10 @@ import {
   Select,
   Stack,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
 import { useEffect, useMemo, useState } from "react";
 
 import { getSelectOptions } from "../model";

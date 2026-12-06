@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import { detectMermaidDiagramType } from "../../diagram-types.js";
 import { readTreemapConfig } from "./config.js";
 import type { TreemapDiagnostic } from "./diagnostics.js";
@@ -153,7 +154,7 @@ export function parseTreemapSource(
         id:
           previous?.classDefs.find(
             (candidate) => candidate.recordId === record.id,
-          )?.id ?? crypto.randomUUID(),
+          )?.id ?? createUuidV4(),
         recordId: record.id,
         name: match[2],
         nameRange: fieldRange(
@@ -212,7 +213,7 @@ export function parseTreemapSource(
       (candidate) => candidate.recordId === record.id,
     );
     nodes.push({
-      id: previousNode?.id ?? crypto.randomUUID(),
+      id: previousNode?.id ?? createUuidV4(),
       recordId: record.id,
       label,
       labelQuote,
@@ -396,7 +397,7 @@ export function parseTreemapSource(
     comments.push({
       id:
         previous?.comments.find((candidate) => candidate.recordId === record.id)
-          ?.id ?? crypto.randomUUID(),
+          ?.id ?? createUuidV4(),
       recordId: record.id,
       text: record.raw.trim().slice(2).trim(),
       anchor,

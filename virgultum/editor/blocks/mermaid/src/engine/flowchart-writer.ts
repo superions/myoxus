@@ -99,11 +99,13 @@ export function generateMermaidSourceFromVisualModel(
   const emitSubgraph = (
     subgraph: NonNullable<MermaidVisualModel["subgraphs"]>[number],
     depth: number,
+    parentDirection: MermaidVisualModel["direction"],
   ) => {
     const indent = "  ".repeat(depth);
     emitComments("subgraph", subgraph.id, indent);
     lines.push(`${indent}subgraph ${flowchartSubgraphSource(subgraph)}`);
-    if (subgraph.direction && subgraph.direction !== model.direction) {
+    const effectiveDirection = subgraph.direction ?? parentDirection;
+    if (subgraph.direction && subgraph.direction !== parentDirection) {
       lines.push(`${indent}  direction ${subgraph.direction}`);
     }
     const memberIds = new Set(subgraph.nodeIds);
@@ -114,6 +116,8 @@ export function generateMermaidSourceFromVisualModel(
       const source = findFlowchartNode(model, edge.source);
       const target = findFlowchartNode(model, edge.target);
       if (!source || !target) continue;
+      const sourceToken = endpointSource(model, source.id, emittedNodeIds);
+      const targetToken = endpointSource(model, target.id, emittedNodeIds);
       connectedNodeIds.add(source.id);
       connectedNodeIds.add(target.id);
       emittedNodeIds.add(source.id);
@@ -126,7 +130,7 @@ export function generateMermaidSourceFromVisualModel(
         ? `|${flowchartEdgeLabelSource(edge.label)}| `
         : "";
       lines.push(
-        `${indent}  ${flowchartNodeSource(source)} ${flowchartEdgeTokenSource(edge)} ${label}${flowchartNodeSource(target)}`,
+        `${indent}  ${sourceToken} ${flowchartEdgeTokenSource(edge)} ${label}${targetToken}`,
       );
     }
     for (const node of model.nodes) {
@@ -141,12 +145,12 @@ export function generateMermaidSourceFromVisualModel(
       }
     }
     for (const child of subgraphsByParentId.get(subgraph.id) ?? []) {
-      emitSubgraph(child, depth + 1);
+      emitSubgraph(child, depth + 1, effectiveDirection);
     }
     lines.push(`${indent}end`);
   };
   for (const subgraph of subgraphsByParentId.get(undefined) ?? []) {
-    emitSubgraph(subgraph, 1);
+    emitSubgraph(subgraph, 1, model.direction);
   }
 
   for (const edge of model.edges) {

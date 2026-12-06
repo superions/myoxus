@@ -240,6 +240,7 @@ export abstract class MermaidHostState extends NativeBlockComponent<MermaidBlock
   protected abstract _ensureProjectionOwner(
     capture?: boolean,
     preferSource?: boolean,
+    syncOwnerDrift?: boolean,
   ): unknown;
   protected abstract _findVisualEdgeByModelPoint(x: number, y: number): string;
   protected abstract _findVisualNodeByClientPoint(
@@ -348,6 +349,7 @@ export abstract class MermaidHostState extends NativeBlockComponent<MermaidBlock
     offset?: Readonly<{ x: number; y: number }>,
   ): boolean;
   protected abstract _pauseProjectionOwnerSourceSync(): void;
+  protected abstract _flushPendingProjectionOwnerSourceSync(): boolean;
   protected abstract _syncOwnerSourceNow(): boolean;
   protected abstract _previewVisualSubgraphReparent(
     subgraphId: string,

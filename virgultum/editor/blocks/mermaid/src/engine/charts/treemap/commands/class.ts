@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import type {
   TreemapClassDef,
   TreemapClassDeclaration,
@@ -164,7 +165,7 @@ export function applyTreemapClassCommand(
     const offset = model.sourceDocument.source.length;
     const prefix =
       offset && !/[\r\n]$/.test(model.sourceDocument.source) ? newline : "";
-    const recordId = crypto.randomUUID();
+    const recordId = createUuidV4();
     const result = treemapPatchedResult(
       model,
       [

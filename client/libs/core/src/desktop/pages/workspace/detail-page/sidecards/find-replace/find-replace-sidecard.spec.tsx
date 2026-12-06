@@ -49,6 +49,7 @@ vi.mock("@myoxus/i18n", () => ({
 function createHarness(opts?: {
   mode?: "page" | "edgeless";
   transient?: boolean;
+  transientOverride?: boolean;
 }) {
   const workspace = new TestWorkspace({ id: "fr-panel-ws" });
   workspace.meta.initialize();
@@ -92,6 +93,9 @@ function createHarness(opts?: {
   const dismissTransientTool = vi.fn();
   const view = {
     isTransientTool: vi.fn(() => Boolean(opts?.transient)),
+    hasTransientToolOverride: vi.fn(() =>
+      Boolean(opts?.transient || opts?.transientOverride),
+    ),
     dismissTransientTool,
   };
 
@@ -169,7 +173,7 @@ describe("FindReplacePanel", () => {
     expect(screen.queryByTestId("find-replace-regex-error")).toBeNull();
     expect(screen.getByTestId("find-replace-count").textContent).toBe("1 / 2");
 
-    // Simulate capped matches → warning alert + Replace buttons disabled
+    // Simulate capped matches → warning alert disables Replace all while keeping single Replace available
     act(() => {
       service.capped$.next(true);
     });
@@ -177,7 +181,7 @@ describe("FindReplacePanel", () => {
     expect(
       (screen.getByTestId("find-replace-replace-btn") as HTMLButtonElement)
         .disabled,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       (screen.getByTestId("find-replace-replace-all-btn") as HTMLButtonElement)
         .disabled,
@@ -256,6 +260,29 @@ describe("FindReplacePanel", () => {
     expect(findInput.value).toBe("hello");
     expect(findInput.selectionStart).toBe(0);
     expect(findInput.selectionEnd).toBe(5);
+
+    scope.dispose();
+  });
+
+  test("Escape dismisses a transiently expanded pinned-collapsed dashlet via hasTransientToolOverride", () => {
+    const { scope, dismissTransientTool } = createHarness({
+      transient: false,
+      transientOverride: true,
+    });
+
+    render(
+      <MyoxusUIProvider>
+        <FrameworkScope scope={scope}>
+          <FindReplacePanel readonly={false} isJournal={false} />
+        </FrameworkScope>
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.keyDown(screen.getByTestId("find-replace-find-input"), {
+      key: "Escape",
+    });
+    expect(dismissTransientTool).toHaveBeenCalledTimes(1);
+    expect(dismissTransientTool).toHaveBeenCalledWith("find-replace");
 
     scope.dispose();
   });

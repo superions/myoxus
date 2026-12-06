@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createUuidV4 } from "@virgultum/core/primitives/utils";
 import {
   hasCapability,
   MyoxusHostCapability,
@@ -16,8 +17,7 @@ export async function requestBpmnEditor(std: BlockStdScope, blockId: string) {
     !host.openBpmnEditor
   )
     throw new Error("BPMN_SESSION_UNAVAILABLE");
-  const editorHostId = (std.host.dataset.myoxusBpmnHostId ??=
-    crypto.randomUUID());
+  const editorHostId = (std.host.dataset.myoxusBpmnHostId ??= createUuidV4());
   const editorHost = std.host;
   const origin = std.view.getBlock(blockId);
   const originatingNoteId = origin?.closest("myoxus-edgeless-note")

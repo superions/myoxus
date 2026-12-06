@@ -33,8 +33,6 @@ import {
   InlineEdit,
   type InlineEditHandle,
   Input,
-  LocalizedDateInput,
-  LocalizedDateTimeInput,
   type MenuRef,
   MultiSelect,
   MyoxusText,
@@ -45,6 +43,10 @@ import {
   Stack,
   type TagColorRole,
 } from "@myoxus/ui-facade";
+import {
+  LocalizedDateInput,
+  LocalizedDateTimeInput,
+} from "@myoxus/ui-facade/dates";
 import {
   type Ref,
   useCallback,

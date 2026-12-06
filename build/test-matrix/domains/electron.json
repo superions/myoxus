@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "domain": "electron",
+  "suites": [
+    {
+      "id": "electron.build.baseline",
+      "tier": "precommit",
+      "owner_domain": "electron",
+      "command": "node build/scripts/ci/verify-electron-manifest-ownership.mjs && node build/scripts/ci/verify-electron-spdx.mjs && node build/scripts/ci/verify-electron-resources.mjs --self-test && node build/scripts/ci/verify-electron-resources.mjs && node client/libs/icons/scripts/build-assets.mjs --check && node build/scripts/ci/verify-electron-build-baseline.mjs && node build/scripts/ci/verify-electron-build-baseline.mjs --check-stable",
+      "cwd": ".",
+      "current_workflows": [
+        "electron-packaging.yml",
+        "release-desktop.yml contract preflight"
+      ],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Electron source, packaging, native binding, and contract changes must preserve deterministic build ownership and hard renderer/runtime boundaries.",
+      "estimated_cost_center": "deterministic source, lockfile, and generated-output inventory",
+      "cheaper_layer_candidate": "none; this is the source-level Electron build boundary contract",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/apps/electron/**",
+        "client/apps/electron-renderer/**",
+        "client/libs/desktop-api-contract/**",
+        "client/libs/icons/scripts/build-assets.mjs",
+        "client/libs/icons/src/assets/native/**",
+        "client/libs/icons/src/assets/platform/**",
+        "client/libs/icons/src/assets/generated/manifest.json",
+        "client/libs/crypto/**",
+        "client/libs/media-capture/**",
+        "client/libs/local-store/**",
+        ".yarnrc.yml",
+        "package.json",
+        "yarn.lock",
+        "build/scripts/electron/**",
+        "build/scripts/ci/*electron*",
+        ".forgejo/workflows/*electron*",
+        "tests/client/desktop/electron/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": ["output/electron-build/P-ELECTRON-BUILD-00/"],
+      "timeout_seconds": 120,
+      "execution_class": "light-parallel",
+      "parallelism_rule": "parallel-safe read-only inventory; temporary sentinels are process-local and always removed",
+      "cleanup_isolation_rule": "writes ignored evidence only and removes generated sentinels in finally",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "todo/electron-done.md",
+      "replacement_notes": "Canonical deterministic Electron build-boundary gate, including the executable manifest-owner and retired-packager dependency contract."
+    },
+    {
+      "id": "electron.desktop-sbom",
+      "tier": "contract",
+      "owner_domain": "electron",
+      "command": "bash build/scripts/ci/test-desktop-sbom.sh",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": false,
+      "default_inclusion_reason": "Desktop dependency or SBOM producer changes must preserve a schema-valid, reproducible, non-mutating Electron graph.",
+      "estimated_cost_center": "two Yarn CycloneDX generations and one pinned schema validation",
+      "cheaper_layer_candidate": "none; release metadata consumes this exact SBOM",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        ".yarnrc.yml",
+        "package.json",
+        "yarn.lock",
+        "client/apps/electron/package.json",
+        "client/apps/electron-renderer/package.json",
+        "build/scripts/release/generate-sbom.sh",
+        "build/scripts/ci/test-desktop-sbom.sh"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 300,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "four isolated TypeScript SBOM generations may run concurrently; each generator remains serial internally",
+      "cleanup_isolation_rule": "temporary output only; source manifests, lockfile and repository SBOMs must remain byte-identical",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/ops/release/sbom.md",
+      "replacement_notes": "Canonical desktop CycloneDX producer and content contract."
+    },
+    {
+      "id": "electron.vitest",
+      "tier": "fast",
+      "owner_domain": "electron",
+      "command": "node -e \"require('electron')\" && yarn workspace @myoxus/electron native:ensure && yarn vitest run --config client/apps/electron/vitest.config.mts && yarn vitest run client/apps/electron-renderer",
+      "cwd": ".",
+      "current_workflows": ["electron-packaging.yml"],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "tier_default": false,
+      "default_gate": true,
+      "default_inclusion_reason": "Electron source changes need Electron-owned Vitest, not Web/Admin suites.",
+      "estimated_cost_center": "host crypto, media-capture and local-store N-API prerequisite builds, then Vitest node runtime",
+      "cheaper_layer_candidate": "focused Electron spec",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/apps/electron/**",
+        "client/apps/electron-renderer/**"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 900,
+      "execution_class": "cpu-bounded",
+      "parallelism_rule": "serialize the host N-API prerequisites before parallel-safe Vitest collection",
+      "cleanup_isolation_rule": "fresh checkout owns the generated host .node bindings; tests remain node/jsdom-only",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/dev/clients/desktop/README.md",
+      "replacement_notes": "Electron-specific unit gate. Resolve the pinned Electron binary before collection so a cold runtime download cannot consume a unit-test deadline. The established native:ensure owner materializes and validates every host binding loaded by Electron instead of trusting runner cache state. Changed-path and explicit --suite only; excluded from generic --tier fast."
+    },
+    {
+      "id": "desktop.electron.runtime",
+      "tier": "browser-manual",
+      "owner_domain": "electron",
+      "command": "case \"${MYOXUS_ELECTRON_RUNTIME_FLOW:-core}\" in core) runtime_grep='D-ER-C-03/04/05 packaged server product flow|packaged Electron normal quit lifecycle|P-ELECTRON-BUILD-12 packaged release runtime|packaged Electron 44 window lifecycle'; runtime_filter=(--grep-invert 'DESK-MTG-04:');; recording) runtime_grep='DESK-MTG-04: real Settings capture, both destinations, playback, German transcript and service retry'; runtime_filter=();; *) printf 'Unknown MYOXUS_ELECTRON_RUNTIME_FLOW: %s\\n' \"$MYOXUS_ELECTRON_RUNTIME_FLOW\" >&2; exit 2;; esac; yarn playwright test tests/client/desktop/electron/e2e/product-flow.spec.ts tests/client/desktop/electron/e2e/quit-lifecycle.spec.ts tests/client/desktop/electron/e2e/release-smoke.spec.ts tests/client/desktop/electron/e2e/window-lifecycle.spec.ts --config tests/client/desktop/electron/playwright.config.ts --grep \"$runtime_grep\" \"${runtime_filter[@]}\" --reporter=list",
+      "cwd": ".",
+      "current_workflows": ["release-desktop.yml target package matrix"],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-only",
+      "default_gate": false,
+      "default_inclusion_reason": "A packaged executable and commit-version-compatible seeded API/Web deployment are required; source-only or browser-only CI cannot substitute for Electron password login, live sync and offline restart proof. Recording is an explicit selection, never a core/STT prerequisite.",
+      "estimated_cost_center": "packaged Electron startup, Chromium Web live-sync peer and offline restart; explicit recording uses its native audio fixture and external speech service",
+      "cheaper_layer_candidate": "electron.build.baseline and electron.vitest for non-visual source changes",
+      "removal_or_quarantine_candidate": "promote to blocking in the platform release matrix after runtime measurement",
+      "changed_path_selectors": ["tests/client/desktop/electron/**"],
+      "required_services": [
+        "packaged Electron executable",
+        "target-platform native runtime with headless automation; no graphical login or visual acceptance",
+        "version-attested dedicated Myoxus API/Web deployment with seeded writable workspace, trusted TLS and WebSocket reachability",
+        "recording selection only: bounded known-German WAV, supported native audio backend and explicitly Admin-configured external speech service"
+      ],
+      "expected_artifacts": [
+        "output/electron-build/P-ELECTRON-BUILD-04/runtime/",
+        "per-platform/per-format P-ELECTRON-BUILD-12 product-flow.json; recording identity and delivery JSON for the selected recording journey"
+      ],
+      "timeout_seconds": 1800,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "serial per packaged executable and isolated profile",
+      "cleanup_isolation_rule": "per-test user-data directories are removed; spawned Electron processes are closed or killed",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "todo/electron-done.md",
+      "replacement_notes": "Canonical packaged Electron Playwright runtime owner."
+    },
+    {
+      "id": "desktop.electron.update-e2e",
+      "tier": "release-manual",
+      "owner_domain": "electron",
+      "command": "node build/scripts/ci/run-electron-update-e2e.mjs",
+      "cwd": ".",
+      "current_workflows": ["release-desktop.yml update matrix"],
+      "planned_workflows": [],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-only",
+      "default_gate": false,
+      "default_inclusion_reason": "Real two-version updates require target-platform package construction, installation, activation and restart; source checks and mock feeds cannot establish this contract.",
+      "estimated_cost_center": "two isolated Electron package builds plus native install/update/restart on one target-platform matrix cell",
+      "cheaper_layer_candidate": "run-electron-update-e2e.mjs --dry-run validates matrix ownership only and never replaces this release gate",
+      "removal_or_quarantine_candidate": "keep as the sole two-version desktop update lifecycle owner",
+      "changed_path_selectors": [
+        "build/scripts/ci/run-electron-update-e2e.mjs",
+        "tests/client/desktop/electron/e2e/update-lifecycle.spec.ts",
+        "tests/client/desktop/electron/fixtures/update-feed-server.ts",
+        "client/apps/electron/src/main/updater/**",
+        "client/apps/electron/scripts/packaging/**",
+        "client/apps/electron/scripts/stage-package.ts"
+      ],
+      "required_services": [
+        "target-platform graphical runner",
+        "system package backend",
+        "passwordless package installation where required"
+      ],
+      "expected_artifacts": [
+        "output/electron-build/P-ELECTRON-BUILD-12/update-e2e/"
+      ],
+      "timeout_seconds": 14400,
+      "execution_class": "exclusive",
+      "parallelism_rule": "parallel cells use disjoint ports, profiles and XDG roots; atomic host locks serialize DEB/RPM package managers and duplicate installer cells while N then N+1 remain serial per cell",
+      "cleanup_isolation_rule": "synthetic commits exist only in a temporary local clone; finally cleanup explicitly uninstalls DEB/RPM/NSIS/Flatpak state, removes Flatpak remotes and deletes isolated profiles, TLS material, OSTree and source trees",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "todo/electron-done.md",
+      "replacement_notes": "Canonical real Stable/Beta/Internal Mac, NSIS, DEB, RPM and Flatpak update owner plus Windows ZIP no-backend proof."
+    },
+    {
+      "id": "desktop.local.browser.manual",
+      "tier": "browser-manual",
+      "owner_domain": "electron",
+      "command": "npx playwright test --config tests/client/desktop/local/playwright.config.ts --reporter=list",
+      "cwd": ".",
+      "current_workflows": [],
+      "planned_workflows": ["manual desktop local smoke"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-only",
+      "default_gate": false,
+      "default_inclusion_reason": "Electron/local workspace browser coverage is product-relevant but needs a native/local harness and is not a Web default gate.",
+      "estimated_cost_center": "browser/native-shell bootstrap and local workspace setup",
+      "cheaper_layer_candidate": "electron.vitest for main/preload logic; focused Desktop Playwright only for user-visible local flows",
+      "removal_or_quarantine_candidate": "keep manual until runtime and cleanup are measured",
+      "changed_path_selectors": ["tests/client/desktop/local/**"],
+      "required_services": ["desktop local harness"],
+      "expected_artifacts": ["test-results/"],
+      "timeout_seconds": 1800,
+      "execution_class": "browser-serial",
+      "parallelism_rule": "manual serial",
+      "cleanup_isolation_rule": "local workspace state must be isolated by the Desktop harness",
+      "quality_budget": {
+        "new_skip": 0,
+        "new_catch_null": 0
+      },
+      "documentation_output_target": "docs/test/client/README.md",
+      "replacement_notes": "Matrix-visible owner for Desktop local/offline Playwright coverage."
+    },
+    {
+      "id": "release.linux.packages",
+      "tier": "release-strict",
+      "owner_domain": "electron",
+      "command": "bash build/scripts/ci/run-release-linux-packages.sh",
+      "cwd": ".",
+      "current_workflows": ["release-desktop.yml Debian Linux package job"],
+      "replaces_scripts": [],
+      "blocking_mode": "manual-only",
+      "default_gate": false,
+      "default_inclusion_reason": "Linux desktop packages are manual/release-strict and too broad for changed-path defaults.",
+      "estimated_cost_center": "web build, Electron build, Linux package generation, SBOM and artifact verification",
+      "cheaper_layer_candidate": "Electron Vitest plus frontend/container contracts during implementation",
+      "removal_or_quarantine_candidate": "keep manual release proof",
+      "changed_path_selectors": [
+        "client/apps/electron/**",
+        "client/apps/electron-renderer/**",
+        ".forgejo/workflows/release-desktop.yml",
+        "build/scripts/ci/collect-linux-packages.sh",
+        "build/scripts/ci/verify-linux-package-tooling.sh",
+        "build/scripts/ci/run-release-linux-packages.sh",
+        "build/scripts/release/**"
+      ],
+      "required_services": [
+        "generic Debian ci-build runner with DEB, RPM, Flatpak, pkg-config, and libpulse development tooling"
+      ],
+      "expected_artifacts": ["dist/release-linux/"],
+      "timeout_seconds": 10800,
+      "execution_class": "exclusive",
+      "parallelism_rule": "one serial Debian job builds DEB, RPM, and Flatpak from the same immutable Electron stage",
+      "cleanup_isolation_rule": "recreates dist/release-linux and the Electron package output tree, then terminates the complete process tree",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/dev/CI_STRATEGY.md",
+      "replacement_notes": "release-desktop.yml invokes the wrapper once on the generic Debian ci-build runner and publishes the digest-bound three-package result."
+    }
+  ],
+  "path_rules": [
+    {
+      "id": "electron-desktop-sbom",
+      "paths": [
+        ".yarnrc.yml",
+        "package.json",
+        "yarn.lock",
+        "client/apps/electron/package.json",
+        "client/apps/electron-renderer/package.json",
+        "build/scripts/release/generate-sbom.sh",
+        "build/scripts/ci/test-desktop-sbom.sh"
+      ],
+      "select_suites": ["electron.build.baseline", "electron.desktop-sbom"],
+      "reason": "Desktop dependency and SBOM producer changes require both the manifest-owner/build boundary and the consuming reproducibility and CycloneDX content contract."
+    },
+    {
+      "id": "electron",
+      "paths": [
+        "client/apps/electron/**",
+        "client/apps/electron-renderer/**",
+        "client/libs/desktop-api-contract/**",
+        "client/libs/icons/scripts/build-assets.mjs",
+        "client/libs/icons/src/assets/native/**",
+        "client/libs/icons/src/assets/platform/**",
+        "client/libs/icons/src/assets/generated/manifest.json",
+        "build/scripts/electron/**",
+        "build/scripts/ci/*electron*",
+        "build/scripts/release/forgejo-client-release.mjs",
+        "build/scripts/release/release-clients.sh",
+        ".forgejo/workflows/*electron*",
+        ".forgejo/workflows/release-desktop.yml",
+        "tests/client/desktop/electron/**"
+      ],
+      "select_suites": [
+        "electron.build.baseline",
+        "electron.vitest",
+        "desktop.electron.runtime",
+        "desktop.electron.update-e2e",
+        "release.linux.packages"
+      ],
+      "reason": "Electron, renderer, desktop contract, packaging, and packaged-runtime changes share a deterministic build boundary; Electron Vitest and the explicit packaged runtime remain their consuming owners."
+    },
+    {
+      "id": "electron-native-bindings",
+      "paths": [
+        "client/libs/crypto/**",
+        "client/libs/media-capture/**",
+        "client/libs/local-store/**"
+      ],
+      "select_suites": ["electron.build.baseline"],
+      "reason": "Every native binding assembled into Electron must remain visible to the deterministic build and package inventory in addition to its package-owned gate."
+    },
+    {
+      "id": "desktop-local-browser",
+      "paths": ["tests/client/desktop/local/**"],
+      "select_suites": ["desktop.local.browser.manual"],
+      "reason": "Desktop local/offline browser scenarios retain their dedicated manual owner and are not packaged Electron runtime baselines."
+    }
+  ]
+}

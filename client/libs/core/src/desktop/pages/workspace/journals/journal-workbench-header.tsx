@@ -14,9 +14,9 @@ import { useI18n } from "@myoxus/i18n";
 import {
   Button,
   HeaderActionPrioritySlot,
-  MiniCalendar,
   WorkbenchHeaderFrame,
 } from "@myoxus/ui-facade";
+import { MiniCalendar } from "@myoxus/ui-facade/dates";
 import dayjs from "dayjs";
 import { useCallback } from "react";
 

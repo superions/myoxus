@@ -1,4 +1,7 @@
-import type { FrameBlockComponent } from "@virgultum/editor/blocks/frame";
+import {
+  EdgelessFrameManagerIdentifier,
+  type FrameBlockComponent,
+} from "@virgultum/editor/blocks/frame";
 import type { EdgelessRootBlockComponent } from "@virgultum/editor/blocks/root";
 import {
   DefaultTool,
@@ -431,5 +434,165 @@ describe("frame geometry and DefaultTool pointer actions", () => {
     await flushFrame();
     expect(service.viewport.centerX).toBeCloseTo(afterMiddle[0] + 90, 0);
     expect(service.viewport.centerY).toBeCloseTo(afterMiddle[1], 0);
+  });
+
+  test("applies unified frame containment, exclusive ownership, z-order hit testing, mixed-group framing, and read-safe resolution", async () => {
+    const frameManager = edgeless.std.get(EdgelessFrameManagerIdentifier);
+
+    // 1. Unified containment: >=50% / interior-center overhanging element is included,
+    //    while border-touching 25% overlap ([500,500,100,100] on [50,50,500,500]) is excluded.
+    const frameAId = service.doc.addBlock(
+      "myoxus:frame",
+      {
+        xywh: "[50,50,500,500]",
+        title: new Text("Slide A"),
+        presentationIndex: "a0",
+      },
+      service.surface.id,
+    );
+    const overhangId = service.crud.addElement("shape", {
+      shapeType: "rect",
+      xywh: "[480,100,100,100]", // center [530,150] strictly inside & 70% overlap
+      fillColor: "blue",
+    })!;
+    const borderTouchId = service.crud.addElement("shape", {
+      shapeType: "rect",
+      xywh: "[500,500,100,100]", // center [550,550] on corner, 25% overlap -> excluded
+      fillColor: "red",
+    })!;
+    await flushFrame();
+
+    const frameA = service.crud.getElementById(frameAId) as FrameBlockModel;
+    const overhang = service.crud.getElementById(overhangId)!;
+    const borderTouch = service.crud.getElementById(borderTouchId)!;
+
+    expect(frameManager.isElementContainedInFrame(frameA, overhang)).toBe(true);
+    expect(frameManager.isElementContainedInFrame(frameA, borderTouch)).toBe(
+      false,
+    );
+
+    // 2. Exclusive single-frame ownership on move from Frame A to Frame B.
+    const frameBId = service.doc.addBlock(
+      "myoxus:frame",
+      {
+        xywh: "[700,50,500,500]",
+        title: new Text("Slide B"),
+        presentationIndex: "a1",
+      },
+      service.surface.id,
+    );
+    await flushFrame();
+    const frameB = service.crud.getElementById(frameBId) as FrameBlockModel;
+
+    frameManager.addElementsToFrame(frameA, [overhang]);
+    expect(frameManager.getParentFrame(overhang)).toBe(frameA);
+    expect(frameA.childIds).toContain(overhang.id);
+
+    frameManager.addElementsToFrame(frameB, [overhang]);
+    expect(frameManager.getParentFrame(overhang)).toBe(frameB);
+    expect(frameB.childIds).toContain(overhang.id);
+    expect(frameA.childIds).not.toContain(overhang.id);
+
+    // 3. Nested-frame & visual z-order priority (independent of presentationIndex).
+    const outerId = service.doc.addBlock(
+      "myoxus:frame",
+      {
+        xywh: "[1400,50,500,400]",
+        title: new Text("Outer"),
+        presentationIndex: "a5",
+      },
+      service.surface.id,
+    );
+    const innerId = service.doc.addBlock(
+      "myoxus:frame",
+      {
+        xywh: "[1460,110,200,180]",
+        title: new Text("Inner"),
+        presentationIndex: "a00",
+      },
+      service.surface.id,
+    );
+    await flushFrame();
+    const outerFrame = service.crud.getElementById(outerId) as FrameBlockModel;
+    const innerFrame = service.crud.getElementById(innerId) as FrameBlockModel;
+    expect(frameManager.getFrameFromPoint([1520, 180])).toBe(innerFrame);
+    expect(frameManager.getFrameFromPoint([1850, 400])).toBe(outerFrame);
+
+    // 4. Mixed-group createFrameOnElements succeeds instead of returning undefined.
+    const gChildId = service.crud.addElement("shape", {
+      shapeType: "rect",
+      xywh: "[2100,100,80,80]",
+      fillColor: "green",
+    })!;
+    const groupId = service.crud.addElement("group", {
+      children: { [gChildId]: true },
+    })!;
+    const standaloneId = service.crud.addElement("shape", {
+      shapeType: "rect",
+      xywh: "[2220,100,80,80]",
+      fillColor: "yellow",
+    })!;
+    await flushFrame();
+    const gChild = service.crud.getElementById(gChildId)!;
+    const group = service.crud.getElementById(groupId)!;
+    const standalone = service.crud.getElementById(standaloneId)!;
+    const wrapped = frameManager.createFrameOnElements([gChild, standalone]);
+    expect(wrapped).toBeDefined();
+    expect(wrapped!.childIds).toContain(group.id);
+    expect(wrapped!.childIds).toContain(standalone.id);
+
+    // 5. Read-safe spatial resolution when childElementIds is empty/unpopulated (e.g. server import).
+    const importedFrameId = service.doc.addBlock(
+      "myoxus:frame",
+      {
+        xywh: "[2600,50,400,300]",
+        title: new Text("Imported Slide"),
+        childElementIds: {},
+      },
+      service.surface.id,
+    );
+    const row2ShapeId = service.crud.addElement("shape", {
+      shapeType: "rect",
+      xywh: "[2640,200,80,40]",
+      fillColor: "blue",
+    })!;
+    const row1RightId = service.crud.addElement("shape", {
+      shapeType: "rect",
+      xywh: "[2800,85,80,40]",
+      fillColor: "blue",
+    })!;
+    const row1LeftId = service.crud.addElement("shape", {
+      shapeType: "rect",
+      xywh: "[2640,80,80,40]",
+      fillColor: "blue",
+    })!;
+    await flushFrame();
+
+    const importedFrame = service.crud.getElementById(
+      importedFrameId,
+    ) as FrameBlockModel;
+    // Reset explicit membership to simulate an imported frame with empty childElementIds.
+    frameManager.removeAllChildrenFromFrame(importedFrame);
+    expect(Object.keys(importedFrame.props.childElementIds ?? {})).toHaveLength(
+      0,
+    );
+
+    const resolved = frameManager.resolveFrameContents(importedFrame, {
+      recursive: true,
+      ordered: true,
+    });
+    expect(resolved.map((el) => el.id)).toEqual([
+      row1LeftId,
+      row1RightId,
+      row2ShapeId,
+    ]);
+    // Must remain read-safe without mutating Yjs childElementIds.
+    expect(Object.keys(importedFrame.props.childElementIds ?? {})).toHaveLength(
+      0,
+    );
+    // getChildElementsInFrame routes through resolveFrameContents cleanly.
+    expect(
+      frameManager.getChildElementsInFrame(importedFrame).map((el) => el.id),
+    ).toHaveLength(3);
   });
 });

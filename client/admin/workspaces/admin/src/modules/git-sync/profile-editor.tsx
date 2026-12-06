@@ -20,7 +20,7 @@ import {
   gitSyncSchedulePreviewQuery,
   gitSyncTimezonesQuery,
   GitSyncTriggerMode,
-  GitTokenRotationProvider,
+  type GitTokenRotationProvider,
   GitTokenRotationState,
   runGitTokenRotationNowMutation,
   testGitConnectionMutation,
@@ -190,9 +190,13 @@ interface EditorLifecycle {
 
 function TokenRotationEditor({
   profileId,
+  onChanged,
   onDirtyChange,
   onBusyChange,
-}: { profileId: string } & EditorLifecycle) {
+}: {
+  profileId: string;
+  onChanged?: () => Promise<void>;
+} & EditorLifecycle) {
   const i18n = useI18n();
   const query = useQuery({
     query: adminGitTokenRotationQuery,
@@ -206,17 +210,33 @@ function TokenRotationEditor({
   });
   const status = (query.data?.admin?.gitTokenRotationStatus ??
     null) as TokenRotationStatus | null;
-  const providers = query.data?.admin?.gitTokenRotationProviders ?? [];
-  const [provider, setProvider] = useState<GitTokenRotationProvider>(
-    GitTokenRotationProvider.GitLab,
+  const providers = useMemo(
+    () => query.data?.admin?.gitTokenRotationProviders ?? [],
+    [query.data?.admin?.gitTokenRotationProviders],
   );
-  const [enabled, setEnabled] = useState(false);
-  const [renewBeforeDays, setRenewBeforeDays] = useState("30");
-  const [requestedLifetimeDays, setRequestedLifetimeDays] = useState("90");
+  const defaultProvider = providers[0] ?? "";
+  const [provider, setProvider] = useState<GitTokenRotationProvider | "">(
+    () => status?.provider ?? defaultProvider,
+  );
+  const [enabled, setEnabled] = useState(() => status?.enabled ?? false);
+  const [renewBeforeDays, setRenewBeforeDays] = useState(() =>
+    String(status?.renewBeforeDays ?? 30),
+  );
+  const [requestedLifetimeDays, setRequestedLifetimeDays] = useState(() =>
+    String(status?.requestedLifetimeDays ?? 90),
+  );
+  const [rotationErrorMessage, setRotationErrorMessage] = useState<
+    string | null
+  >(null);
   const [actionBusy, setActionBusy] = useState(false);
   const busy = actionBusy || isConfiguring || isRunning;
-  const [baseline, setBaseline] = useState(
-    JSON.stringify([GitTokenRotationProvider.GitLab, false, "30", "90"]),
+  const [baseline, setBaseline] = useState(() =>
+    JSON.stringify([
+      status?.provider ?? defaultProvider,
+      status?.enabled ?? false,
+      String(status?.renewBeforeDays ?? 30),
+      String(status?.requestedLifetimeDays ?? 90),
+    ]),
   );
   const lastAdoptedServerValue = useRef<string | null>(null);
   const snapshot = JSON.stringify([
@@ -230,21 +250,42 @@ function TokenRotationEditor({
   // Native Tabs replay effects on reactivation. Only pristine fields may adopt
   // new server values; status refreshes must never overwrite an operator draft.
   useEffect(() => {
-    if (!status || dirty) return;
-    const next = JSON.stringify([
-      status.provider,
-      status.enabled,
-      String(status.renewBeforeDays),
-      String(status.requestedLifetimeDays),
-    ]);
-    if (next === lastAdoptedServerValue.current) return;
-    lastAdoptedServerValue.current = next;
-    setProvider(status.provider);
-    setEnabled(status.enabled);
-    setRenewBeforeDays(String(status.renewBeforeDays));
-    setRequestedLifetimeDays(String(status.requestedLifetimeDays));
-    setBaseline(next);
-  }, [status, dirty, baseline]);
+    if (dirty) return;
+    if (status) {
+      const next = JSON.stringify([
+        status.provider,
+        status.enabled,
+        String(status.renewBeforeDays),
+        String(status.requestedLifetimeDays),
+      ]);
+      if (next === lastAdoptedServerValue.current) return;
+      lastAdoptedServerValue.current = next;
+      setProvider(status.provider);
+      setEnabled(status.enabled);
+      setRenewBeforeDays(String(status.renewBeforeDays));
+      setRequestedLifetimeDays(String(status.requestedLifetimeDays));
+      setBaseline(next);
+      return;
+    }
+    if (!provider && defaultProvider) {
+      const next = JSON.stringify([
+        defaultProvider,
+        enabled,
+        renewBeforeDays,
+        requestedLifetimeDays,
+      ]);
+      setProvider(defaultProvider);
+      setBaseline(next);
+    }
+  }, [
+    status,
+    dirty,
+    provider,
+    defaultProvider,
+    enabled,
+    renewBeforeDays,
+    requestedLifetimeDays,
+  ]);
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -254,6 +295,11 @@ function TokenRotationEditor({
 
   const renewDays = Number(renewBeforeDays);
   const lifetimeDays = Number(requestedLifetimeDays);
+  const selectedProvider = providers.includes(
+    provider as GitTokenRotationProvider,
+  )
+    ? (provider as GitTokenRotationProvider)
+    : null;
   const configurationIsValid =
     Number.isInteger(renewDays) &&
     renewDays >= 1 &&
@@ -262,29 +308,34 @@ function TokenRotationEditor({
     lifetimeDays >= 1 &&
     lifetimeDays <= 365 &&
     renewDays < lifetimeDays &&
-    providers.includes(provider);
+    selectedProvider !== null;
   const notAvailable = i18n.t("admin.git-sync.rotation.not-available");
   const stateLabel = status ? TOKEN_ROTATION_STATE_LABELS[status.state] : null;
 
   async function saveRotation() {
-    if (!configurationIsValid || busy) return;
+    if (!configurationIsValid || !selectedProvider || busy) return;
     setActionBusy(true);
+    setRotationErrorMessage(null);
     try {
       await configure({
         input: {
           profileId,
-          provider,
+          provider: selectedProvider,
           enabled,
           renewBeforeDays: renewDays,
           requestedLifetimeDays: lifetimeDays,
         },
       });
       await query.mutate();
+      await onChanged?.();
       setBaseline(snapshot);
       notify.success({
         title: i18n.t("admin.git-sync.rotation.settings-updated"),
       });
-    } catch {
+    } catch (error) {
+      setRotationErrorMessage(
+        serverErrorMessage(error, i18n.t("admin.git-sync.recovery.title")),
+      );
       notify.error({ title: i18n.t("admin.git-sync.recovery.title") });
     } finally {
       setActionBusy(false);
@@ -294,24 +345,33 @@ function TokenRotationEditor({
   async function rotateNow() {
     if (busy || dirty) return;
     setActionBusy(true);
+    setRotationErrorMessage(null);
+    let failure: unknown = null;
     let failed = false;
     try {
       try {
         await runNow({ profileId });
-      } catch {
+      } catch (error) {
+        failure = error;
         failed = true;
       }
       // Failed rotation can still change server diagnosis/manual-intervention
       // state. Read it back without turning either failure into success.
       try {
         await query.mutate();
-      } catch {
+        await onChanged?.();
+      } catch (error) {
+        failure ??= error;
         failed = true;
       }
-      if (failed)
+      if (failed) {
+        setRotationErrorMessage(
+          serverErrorMessage(failure, i18n.t("admin.git-sync.recovery.title")),
+        );
         notify.error({ title: i18n.t("admin.git-sync.recovery.title") });
-      else
+      } else {
         notify.success({ title: i18n.t("admin.git-sync.rotation.completed") });
+      }
     } finally {
       setActionBusy(false);
     }
@@ -343,11 +403,14 @@ function TokenRotationEditor({
           {i18n.t("admin.git-sync.recovery.title")}
         </SettingsNotice>
       ) : null}
+      {rotationErrorMessage ? (
+        <SettingsNotice tone="error">{rotationErrorMessage}</SettingsNotice>
+      ) : null}
       <FormFieldset disabled={busy} variant="unstyled">
         <SettingsControlList>
           <FormSelect
             label={i18n.t("admin.git-sync.rotation.provider")}
-            value={provider}
+            value={provider || null}
             data={providers.map((value) => ({ value, label: value }))}
             onChange={(value) => setProvider(value as GitTokenRotationProvider)}
             disabled={providers.length === 0}
@@ -433,7 +496,10 @@ function TokenRotationEditor({
             </SettingsDefinitionItem>
           </SettingsDefinitionList>
           {status?.state === GitTokenRotationState.ManualIntervention ? (
-            <SettingsNotice tone="warning">
+            <SettingsNotice
+              tone="warning"
+              title={status.diagnosis ?? undefined}
+            >
               {i18n.t("admin.git-sync.rotation.manual-intervention")}
             </SettingsNotice>
           ) : status?.diagnosis ? (
@@ -479,12 +545,14 @@ function ProfileReadOnly({
   profile,
   workspaceId,
   onEdit,
+  onChanged,
   onDirtyChange,
   onBusyChange,
 }: {
   profile: Profile;
   workspaceId: string;
   onEdit: () => void;
+  onChanged: () => Promise<void>;
 } & EditorLifecycle) {
   const i18n = useI18n();
   const statusQuery = useQuery({
@@ -653,6 +721,7 @@ function ProfileReadOnly({
       {profile.authMethod === GitSyncAuthMethod.HttpsToken ? (
         <TokenRotationEditor
           profileId={profile.id}
+          onChanged={onChanged}
           onDirtyChange={onDirtyChange}
           onBusyChange={setRotationBusy}
         />
@@ -1397,6 +1466,7 @@ export function GitSyncProfileEditor({
               if (dirty) setPendingEdit(true);
               else setEditing(true);
             }}
+            onChanged={onChanged}
             onDirtyChange={reportDirty}
             onBusyChange={onBusyChange}
           />

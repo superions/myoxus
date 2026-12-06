@@ -1684,7 +1684,9 @@ async fn token_rotation(args: TokenRotationArgs, services: &Services, json: bool
         .rotate(profile_id, chrono::Utc::now(), true)
         .await?
         .with_context(|| {
-          format!("token rotation is disabled or requires manual intervention for profile {profile_id}")
+          format!(
+            "token rotation is not eligible (not configured, disabled, already attempted today, or requires manual intervention) for profile {profile_id}"
+          )
         })?
     }
   };

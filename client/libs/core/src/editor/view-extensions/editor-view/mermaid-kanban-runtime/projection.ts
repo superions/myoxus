@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { normalizeUrl, isValidUrl } from "@virgultum/core/utils";
-import type { KanbanColumnModel, KanbanCardModel } from "@myoxus/ui-facade";
+import type {
+  KanbanColumnModel,
+  KanbanCardModel,
+} from "@myoxus/ui-facade/data-views";
 import type { MermaidKanbanModel } from "@virgultum/block-mermaid";
 import type { KanbanDraft } from "./drafts";
 

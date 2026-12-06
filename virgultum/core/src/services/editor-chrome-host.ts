@@ -260,9 +260,11 @@ export type EditorCodePreviewControls = {
 /** Existing presentation ordering; document hierarchy and frame geometry never change. */
 export type EditorFrameOrderControls = Readonly<{
   items: readonly Readonly<{ id: string; title: string }>[];
+  activeId?: string;
   embedded: boolean;
   readonly: boolean;
   move: (id: string, before: string | null) => void;
+  select?: (id: string) => void;
 }>;
 
 export type EditorCanvasPopoverToolId =

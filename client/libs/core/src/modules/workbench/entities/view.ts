@@ -414,6 +414,14 @@ export class View extends Entity<{
     );
   }
 
+  /** True whenever `id` has a transient open or transient-expand override (including a collapsed pinned tool). */
+  hasTransientToolOverride(id: WorkbenchToolId) {
+    return (
+      this.transientVisibleToolIds$.value.includes(id) ||
+      this.transientCollapsedToolIds$.value.includes(id)
+    );
+  }
+
   private removeTransientTool(id: WorkbenchToolId) {
     if (this.transientVisibleToolIds$.value.includes(id)) {
       this.transientVisibleToolIds$.next(

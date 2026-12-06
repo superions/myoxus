@@ -1,5 +1,6 @@
 import {
   createToolbarColorControl,
+  EditPropsStore,
   editorMessage,
   resolveEditorMessage,
   EditorI18nProvider,
@@ -38,6 +39,7 @@ import type { ExtensionType } from "@virgultum/core/store";
 import { mountFrameTitleEditor } from "../../widgets/frame-title/index";
 
 import { EdgelessFrameManagerIdentifier } from "./frame-manager";
+import { PresentTool } from "./present-tool";
 
 function getRootBlock(ctx: ToolbarContext): BlockComponent | null {
   const rootModel = ctx.store.root;
@@ -48,6 +50,29 @@ function getRootBlock(ctx: ToolbarContext): BlockComponent | null {
 
 const builtinSurfaceToolbarConfig = {
   actions: [
+    {
+      id: "a.present",
+      label: editorMessage("com.myoxus.editor.presentation.present", "Present"),
+      tooltip: editorMessage(
+        "com.myoxus.editor.presentation.present",
+        "Present",
+      ),
+      icon: "PresentationIcon",
+      when: (ctx) => ctx.getSurfaceModelsByType(FrameBlockModel).length === 1,
+      run(ctx) {
+        const model = ctx.getCurrentModelByType(FrameBlockModel);
+        if (!model) return;
+        const gfx = ctx.std.get(GfxControllerIdentifier);
+        const editProps = ctx.std.getOptional(EditPropsStore);
+        const mode =
+          editProps?.getStorage("presentFillScreen") === true ? "fill" : "fit";
+        gfx.selection.set({
+          elements: [model.id],
+          editing: false,
+        });
+        gfx.tool.setTool(PresentTool, { mode, startFrameId: model.id });
+      },
+    },
     {
       id: "a.insert-into-page",
       label: editorMessage(

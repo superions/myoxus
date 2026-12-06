@@ -198,7 +198,7 @@ pub async fn build_admin_workspace_compat(
     service
       .status(profile_id)
       .await
-      .map_err(|error| async_graphql::Error::new(error.to_string()))?
+      .map_err(crate::graphql::git_sync::map_token_rotation_error)?
   } else {
     None
   };

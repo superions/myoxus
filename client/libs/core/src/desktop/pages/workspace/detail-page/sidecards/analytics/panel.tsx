@@ -7,9 +7,8 @@ import {
 import { i18nTime, useI18n } from "@myoxus/i18n";
 import { ArrowDownSmallIcon, CalendarPanelIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
+import { AreaChart, type AreaChartProps } from "@myoxus/ui-facade/charts";
 import {
-  AreaChart,
-  type AreaChartProps,
   Avatar,
   Button,
   Center,

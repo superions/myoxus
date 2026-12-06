@@ -2,7 +2,10 @@
 
 import { useMermaidSelectionAction } from "../mermaid-editor-workbench";
 import { useEffect, useRef, useState } from "react";
-import type { TimelineObject, TimelineMoveIntent } from "@myoxus/ui-facade";
+import type {
+  TimelineObject,
+  TimelineMoveIntent,
+} from "@myoxus/ui-facade/data-views";
 import {
   mermaidMessages as messages,
   type MermaidTimelineReactHostProps,

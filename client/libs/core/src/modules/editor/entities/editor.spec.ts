@@ -168,3 +168,177 @@ test("a deferred source render cannot clear or select over a newer check locatio
     origin.remove();
   }
 });
+
+test("cold `?mode=edgeless` route overrides primaryMode=page once root hydrates and falls back honestly for readonly Page-only docs", async () => {
+  const rootAddedListeners: Array<() => void> = [];
+  const blockUpdatedListeners: Array<
+    (event: { type: string; flavour: string }) => void
+  > = [];
+  let hasSurface = false;
+  const route = new LiveData<ReferenceParams>({ mode: "edgeless" });
+  const primaryMode = new LiveData<DocMode>("page");
+  const mode = new LiveData<DocMode>("page");
+  const updateQueryString = vi.fn();
+  const harness = {
+    workbenchView: null as unknown,
+    pendingWorkbenchMode: null as DocMode | null,
+    scrollPosition: { page: null, edgeless: null },
+    doc: {
+      primaryMode$: primaryMode,
+      virgultumDoc: {
+        getBlocksByFlavour: (flavour: string) =>
+          flavour === "myoxus:surface" && hasSurface
+            ? [{ id: "surface-1" }]
+            : [],
+        slots: {
+          rootAdded: {
+            subscribe: (cb: () => void) => {
+              rootAddedListeners.push(cb);
+              return { unsubscribe: vi.fn() };
+            },
+          },
+          blockUpdated: {
+            subscribe: (
+              cb: (event: { type: string; flavour: string }) => void,
+            ) => {
+              blockUpdatedListeners.push(cb);
+              return { unsubscribe: vi.fn() };
+            },
+          },
+        },
+      },
+    },
+    mode$: mode,
+    selector$: new LiveData(undefined),
+    setMode: (value: DocMode) => {
+      if (value === "edgeless" && !hasSurface) return false;
+      mode.next(value);
+      return true;
+    },
+    setSelector: vi.fn(),
+  };
+
+  const unbind = Editor.prototype.bindWorkbenchView.call(
+    harness as never,
+    {
+      getScrollPosition: () => null,
+      queryString$: () => route,
+      updateQueryString,
+    } as never,
+  );
+  try {
+    expect(mode.value).toBe("page");
+    expect(harness.pendingWorkbenchMode).toBe("edgeless");
+    expect(updateQueryString).not.toHaveBeenCalled();
+
+    // Without a persisted surface, rootAdded waits for permission-gated mount.
+    for (const listener of rootAddedListeners) listener();
+    await Promise.resolve();
+    expect(mode.value).toBe("page");
+    expect(harness.pendingWorkbenchMode).toBe("edgeless");
+
+    // Late surface arrival via blockUpdated resolves Edgeless eagerly as well.
+    hasSurface = true;
+    for (const listener of blockUpdatedListeners) {
+      listener({ type: "add", flavour: "myoxus:surface" });
+    }
+    await vi.waitFor(() => expect(mode.value).toBe("edgeless"));
+    expect(harness.pendingWorkbenchMode).toBeNull();
+  } finally {
+    unbind();
+  }
+
+  // Readonly Page-only fallback via bindPageOrigin must sync `virgultumDoc.readonly`
+  // before resolving a pending Edgeless route, blocking surface creation in both
+  // `false -> true` and stale `true -> false` transitions.
+  const readonlyUpdateQuery = vi.fn();
+  const readonlyAddBlock = vi.fn();
+  const readonlyDoc = {
+    readonly: false,
+    root: { id: "root-1" },
+    getBlocksByFlavour: () => [],
+    addBlock: readonlyAddBlock,
+  };
+  const readonlyHarness = {
+    workbenchView: {
+      updateQueryString: readonlyUpdateQuery,
+      setScrollPosition: vi.fn(),
+    },
+    pendingWorkbenchMode: "edgeless" as DocMode | null,
+    nativeOrigin$: new LiveData<HTMLElement | null>(null),
+    pageBlockSelection: undefined,
+    scrollPosition: { page: null, edgeless: null },
+    mode$: new LiveData<DocMode>("page"),
+    doc: {
+      virgultumDoc: readonlyDoc,
+    },
+    framework: { getOptional: () => undefined },
+    setMode: Editor.prototype.setMode,
+  };
+  const origin = document.createElement("div");
+  const unbindPage = Editor.prototype.bindPageOrigin.call(
+    readonlyHarness as never,
+    origin,
+    null,
+    () => [],
+    { readonly: true },
+  );
+  try {
+    expect(readonlyDoc.readonly).toBe(true);
+    expect(readonlyAddBlock).not.toHaveBeenCalled();
+    expect(readonlyHarness.mode$.value).toBe("page");
+    expect(readonlyHarness.pendingWorkbenchMode).toBeNull();
+    expect(readonlyUpdateQuery).toHaveBeenCalledWith(
+      { mode: "page" },
+      { replace: true },
+    );
+    expect(readonlyHarness.nativeOrigin$.value).toBe(origin);
+  } finally {
+    unbindPage();
+  }
+  expect(readonlyHarness.nativeOrigin$.value).toBeNull();
+
+  // Writable Page-only handoff must succeed even when `virgultumDoc.readonly`
+  // is still `true` from an earlier readonly/trash session before parent layout
+  // effects run, and must not retain a detached Page origin or callback.
+  let handoffHasSurface = false;
+  const handoffAddBlock = vi.fn(() => {
+    handoffHasSurface = true;
+  });
+  const handoffDoc = {
+    readonly: true,
+    root: { id: "root-2" },
+    getBlocksByFlavour: () => (handoffHasSurface ? [{ id: "surface-2" }] : []),
+    addBlock: handoffAddBlock,
+  };
+  const handoffHarness = {
+    workbenchView: {
+      updateQueryString: vi.fn(),
+      setScrollPosition: vi.fn(),
+    },
+    pendingWorkbenchMode: "edgeless" as DocMode | null,
+    nativeOrigin$: new LiveData<HTMLElement | null>(null),
+    pageBlockSelection: undefined as (() => string[]) | undefined,
+    scrollPosition: { page: null, edgeless: null },
+    mode$: new LiveData<DocMode>("page"),
+    doc: {
+      virgultumDoc: handoffDoc,
+    },
+    framework: { getOptional: () => undefined },
+    setMode: Editor.prototype.setMode,
+  };
+  const unbindHandoff = Editor.prototype.bindPageOrigin.call(
+    handoffHarness as never,
+    origin,
+    null,
+    () => ["block-1"],
+    { readonly: false },
+  );
+  expect(handoffDoc.readonly).toBe(false);
+  expect(handoffAddBlock).toHaveBeenCalledWith("myoxus:surface", {}, "root-2");
+  expect(handoffHarness.mode$.value).toBe("edgeless");
+  expect(handoffHarness.pendingWorkbenchMode).toBeNull();
+  expect(handoffHarness.nativeOrigin$.value).toBeNull();
+  expect(handoffHarness.pageBlockSelection).toBeUndefined();
+  unbindHandoff();
+});

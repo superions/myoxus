@@ -2,16 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // @vitest-environment happy-dom
 
+import { replaceIdMiddleware } from "@virgultum/core/adapters";
 import {
   BookmarkBlockSchemaExtension,
   EmbedYoutubeBlockSchemaExtension,
+  MermaidBlockSchemaExtension,
   NoteBlockSchemaExtension,
   ParagraphBlockSchemaExtension,
   RootBlockSchemaExtension,
   type BookmarkBlockModel,
+  type MermaidBlockModel,
   type ParagraphBlockModel,
 } from "@virgultum/core/models";
-import { Text } from "@virgultum/core/store";
+import { Slice, Text } from "@virgultum/core/store";
 import { TestWorkspace } from "@virgultum/core/store/test";
 import { describe, expect, test } from "vitest";
 
@@ -36,6 +39,7 @@ function createStore() {
       ParagraphBlockSchemaExtension,
       BookmarkBlockSchemaExtension,
       EmbedYoutubeBlockSchemaExtension,
+      MermaidBlockSchemaExtension,
     ],
   });
   const rootId = store.addBlock("myoxus:page", {});
@@ -127,5 +131,66 @@ describe("page-block-actions (SPE-02)", () => {
     expect(note.children).toHaveLength(3);
     expect(note.children[1]?.text?.toString()).toBe("First line");
     expect(note.children[2]?.text?.toString()).toBe("Second line");
+  });
+
+  test("duplicates a Mermaid block without aliasing its Surface childElementIds", () => {
+    const { store, note } = createStore();
+    const originalId = store.addBlock(
+      "myoxus:mermaid",
+      {
+        childElementIds: { "shape-1": true, "edge-1": true },
+        source: new Text("flowchart TD\n  A --> B"),
+      },
+      note,
+    );
+    const original = store.getModelById(originalId) as MermaidBlockModel;
+
+    const dupId = duplicatePageBlock(original);
+    expect(dupId).toEqual(expect.any(String));
+    expect(dupId).not.toBe(originalId);
+
+    const duplicate = store.getModelById(dupId!) as MermaidBlockModel;
+    expect(duplicate.props.source.toString()).toBe("flowchart TD\n  A --> B");
+    expect(original.childIds).toEqual(["shape-1", "edge-1"]);
+    expect(duplicate.childIds).toEqual([]);
+  });
+
+  test("slice paste via replaceIdMiddleware clears Mermaid childElementIds and legacy reference", async () => {
+    const { store, note } = createStore();
+    const originalId = store.addBlock(
+      "myoxus:mermaid",
+      {
+        childElementIds: { "shape-1": true, "edge-1": true },
+        source: new Text("flowchart TD\n  A --> B"),
+      },
+      note,
+    );
+    const original = store.getModelById(originalId) as MermaidBlockModel;
+    const transformer = store.getTransformer([
+      replaceIdMiddleware(store.workspace.idGenerator),
+    ]);
+    const snapshot = transformer.sliceToSnapshot(
+      Slice.fromModels(store, [original]),
+    );
+    expect(snapshot).toBeDefined();
+    snapshot!.content[0]!.props.reference = "legacy-frame-1";
+
+    const pasted = await transformer.snapshotToSlice(
+      snapshot!,
+      store,
+      note.id,
+      note.children.length,
+    );
+    expect(pasted?.content).toHaveLength(1);
+    const pastedModel = store.getModelById(
+      pasted!.content[0]!.id,
+    ) as MermaidBlockModel;
+    expect(pastedModel.id).not.toBe(originalId);
+    expect(pastedModel.props.source.toString()).toBe("flowchart TD\n  A --> B");
+    expect(pastedModel.childIds).toEqual([]);
+    expect(
+      (pastedModel.props as Record<string, unknown>).reference,
+    ).toBeUndefined();
+    expect(original.childIds).toEqual(["shape-1", "edge-1"]);
   });
 });
