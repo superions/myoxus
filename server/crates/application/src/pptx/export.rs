@@ -13,8 +13,8 @@ use deckcraft_geom::{Size, Xfrm};
 use deckcraft_model::style::{ColorRef, Dash, Fill, Line, LineEnd, PictureFill};
 use deckcraft_model::text::{Action, Align, Anchor, Bullet, Hyperlink, Paragraph, Run, RunProps, Strike, TextBody};
 use deckcraft_model::{
-  Background, CustomPath, Geom, LayoutId, LayoutType, Master, MediaId, Presentation, Shape, ShapeId, ShapeKind, Slide,
-  SlideId, Table, Transition,
+  Background, CustomPath, EmbeddedFont, Geom, LayoutId, LayoutType, Master, MediaId, Presentation, Shape, ShapeId,
+  ShapeKind, Slide, SlideId, Table, Transition,
 };
 use image::ImageFormat;
 use myoxus_domain::entities::Doc;
@@ -32,7 +32,7 @@ use yjs::edgeless::{
 
 use crate::auth::AuthError;
 use crate::doc::DocService;
-use crate::docx::ConversionWarning;
+use crate::docx::{ConversionWarning, FontToEmbed};
 use crate::ports::blob::{BlobKey, BlobStatus};
 use crate::ports::blob_service::BlobService;
 use crate::pptx::import::{canonical_layout_slug, master_layout_slugs};
@@ -86,6 +86,8 @@ pub struct PptxExportFonts {
   pub heading: String,
   pub body: String,
   pub mono: String,
+  /// All approved server font display/CSS family names available to the workspace.
+  pub available: Vec<String>,
 }
 
 impl Default for PptxExportFonts {
@@ -94,8 +96,81 @@ impl Default for PptxExportFonts {
       heading: "Inter".to_string(),
       body: "Inter".to_string(),
       mono: "JetBrains Mono".to_string(),
+      available: Vec::new(),
     }
   }
+}
+
+/// Collects all explicit font family names referenced across an Edgeless deck so
+/// handlers can load and embed every approved server typeface used on the slides.
+pub fn collect_referenced_font_families(deck: &EdgelessDeckSnapshot) -> BTreeSet<String> {
+  fn record(out: &mut BTreeSet<String>, raw: &str) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with("myoxus:font:") {
+      return;
+    }
+    let normalized = trimmed.strip_prefix("virgultum:surface:").unwrap_or(trimmed).trim();
+    if !normalized.is_empty() {
+      out.insert(normalized.to_string());
+    }
+  }
+  fn walk_blocks(out: &mut BTreeSet<String>, blocks: &[EdgelessRichBlock]) {
+    for block in blocks {
+      match block {
+        EdgelessRichBlock::Paragraph { segments, .. } => {
+          for seg in segments {
+            if let Some(ff) = seg.font_family.as_deref() {
+              record(out, ff);
+            }
+          }
+        }
+        EdgelessRichBlock::List { segments, children, .. } => {
+          for seg in segments {
+            if let Some(ff) = seg.font_family.as_deref() {
+              record(out, ff);
+            }
+          }
+          walk_blocks(out, children);
+        }
+        EdgelessRichBlock::Table(spec) => {
+          for row in &spec.rows {
+            for cell in row {
+              for seg in &cell.segments {
+                if let Some(ff) = seg.font_family.as_deref() {
+                  record(out, ff);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  let mut families = BTreeSet::new();
+  if let Some(theme) = deck.presentation_deck_meta.as_ref().and_then(|m| m.theme.as_ref()) {
+    if let Some(h) = theme.heading_font.as_deref() {
+      record(&mut families, h);
+    }
+    if let Some(b) = theme.body_font.as_deref() {
+      record(&mut families, b);
+    }
+  }
+  for frame in &deck.frames {
+    for el in &frame.elements {
+      match el {
+        EdgelessSlideElement::EdgelessText(t) => {
+          record(&mut families, &t.font_family);
+          walk_blocks(&mut families, &t.blocks);
+        }
+        EdgelessSlideElement::Shape(s) => record(&mut families, &s.font_family),
+        EdgelessSlideElement::SurfaceText(t) => record(&mut families, &t.font_family),
+        EdgelessSlideElement::Note(n) => walk_blocks(&mut families, &n.blocks),
+        EdgelessSlideElement::Connector(_) | EdgelessSlideElement::Image(_) | EdgelessSlideElement::Group(_) => {}
+      }
+    }
+  }
+  families
 }
 
 /// Encoded `.pptx` archive bytes with best-effort conversion warnings.
@@ -230,6 +305,18 @@ pub fn encode_export_with_limits(
   master_potx: Option<&[u8]>,
   zip_limits: Option<crate::template_registry::bundle::TemplateBundleZipLimits>,
 ) -> Result<ExportedPptx, PptxExportError> {
+  encode_export_with_fonts_and_limits(captured, blobs, fonts, &[], master_potx, zip_limits)
+}
+
+#[instrument(skip(captured, blobs, fonts, embedded_fonts, master_potx, zip_limits), fields(frames = captured.deck.frames.len(), has_master = master_potx.is_some(), embedded_font_faces = embedded_fonts.len()))]
+pub fn encode_export_with_fonts_and_limits(
+  captured: &CapturedPptx,
+  blobs: &BTreeMap<String, PptxExportBlob>,
+  fonts: &PptxExportFonts,
+  embedded_fonts: &[FontToEmbed],
+  master_potx: Option<&[u8]>,
+  zip_limits: Option<crate::template_registry::bundle::TemplateBundleZipLimits>,
+) -> Result<ExportedPptx, PptxExportError> {
   if captured.deck.frames.is_empty() {
     return Err(PptxExportError::EmptyDeck);
   }
@@ -346,6 +433,7 @@ pub fn encode_export_with_limits(
     .map(|(code, count)| ConversionWarning { code, count })
     .collect();
 
+  embed_used_fonts(&mut pres, embedded_fonts);
   pres.fix_next_id();
   let bytes = deckcraft_pptx::export(&pres).map_err(|_| PptxExportError::Conversion)?;
   if bytes.len() as u64 > PPTX_EXPORT_MAX_OUTPUT_BYTES {
@@ -699,6 +787,7 @@ impl<'a> PptxEncoder<'a> {
       collect_rich_paragraphs(
         block,
         0,
+        self.fonts,
         &default_font,
         default_color,
         default_align,
@@ -750,7 +839,8 @@ impl<'a> PptxEncoder<'a> {
       } else {
         xfrm.h.max(34.0)
       };
-      if let Some((table, rendered_h)) = build_deckcraft_table(tbl_spec, xfrm.w, budget_h, &default_font, default_color)
+      if let Some((table, rendered_h)) =
+        build_deckcraft_table(tbl_spec, xfrm.w, budget_h, self.fonts, &default_font, default_color)
       {
         let id = self.alloc_shape_id()?;
         let name = el.morph_key.clone().unwrap_or_else(|| format!("Table {}", id.0));
@@ -782,14 +872,14 @@ impl<'a> PptxEncoder<'a> {
     let id = self.alloc_shape_id()?;
     let xfrm = local_xfrm(el.bound, frame_bound, scale_x, scale_y, el.rotate);
     let opacity = el.opacity.clamp(0.0, 1.0);
-    let alpha_mod = (opacity * 100_000.0).round() as i32;
 
     let fill = if !el.filled || el.fill_color.eq_ignore_ascii_case("transparent") {
       Some(Fill::None)
     } else if let Some(rgb) = parse_hex_color(&el.fill_color) {
-      let mut cref = ColorRef::rgb(rgb);
-      if opacity < 0.999 {
-        cref = cref.with(ColorTransform::Alpha(alpha_mod));
+      let mut cref = ColorRef::rgb(Rgba::rgb(rgb.r, rgb.g, rgb.b));
+      let combined_alpha = (opacity * (f64::from(rgb.a) / 255.0)).clamp(0.0, 1.0);
+      if combined_alpha < 0.999 {
+        cref = cref.with(ColorTransform::Alpha((combined_alpha * 100_000.0).round() as i32));
       }
       Some(Fill::solid(cref))
     } else {
@@ -800,9 +890,10 @@ impl<'a> PptxEncoder<'a> {
       if el.stroke_style == "none" || el.stroke_width <= 0.0 || el.stroke_color.eq_ignore_ascii_case("transparent") {
         Some(Line::none())
       } else if let Some(rgb) = parse_hex_color(&el.stroke_color) {
-        let mut cref = ColorRef::rgb(rgb);
-        if opacity < 0.999 {
-          cref = cref.with(ColorTransform::Alpha(alpha_mod));
+        let mut cref = ColorRef::rgb(Rgba::rgb(rgb.r, rgb.g, rgb.b));
+        let combined_alpha = (opacity * (f64::from(rgb.a) / 255.0)).clamp(0.0, 1.0);
+        if combined_alpha < 0.999 {
+          cref = cref.with(ColorTransform::Alpha((combined_alpha * 100_000.0).round() as i32));
         }
         Some(Line {
           fill: Some(Fill::solid(cref)),
@@ -853,7 +944,7 @@ impl<'a> PptxEncoder<'a> {
               line_str,
               RunProps {
                 font: Some(font.to_string()),
-                size: Some(el.font_size.clamp(8.0, 96.0)),
+                size: Some(el.font_size.clamp(6.0, 200.0)),
                 bold: Some(bold),
                 italic: Some(italic),
                 fill: Some(Fill::solid(ColorRef::rgb(color))),
@@ -918,7 +1009,7 @@ impl<'a> PptxEncoder<'a> {
             line_str,
             RunProps {
               font: Some(font.to_string()),
-              size: Some(el.font_size.clamp(8.0, 96.0)),
+              size: Some(el.font_size.clamp(6.0, 200.0)),
               bold: Some(bold),
               italic: Some(italic),
               fill: Some(Fill::solid(ColorRef::rgb(color))),
@@ -1113,6 +1204,7 @@ impl<'a> PptxEncoder<'a> {
       collect_rich_paragraphs(
         block,
         0,
+        self.fonts,
         body_font,
         default_color,
         Align::Left,
@@ -1185,11 +1277,109 @@ impl<'a> PptxEncoder<'a> {
     }])
   }
 
-  fn resolve_export_font(&self, family: &str) -> &str {
-    match family {
-      "myoxus:font:mono" => &self.fonts.mono,
-      "myoxus:font:serif" => &self.fonts.heading,
-      _ => &self.fonts.body,
+  fn resolve_export_font<'f>(&'f self, family: &'f str) -> &'f str {
+    resolve_export_font_name(self.fonts, family)
+  }
+}
+
+fn resolve_export_font_name<'a>(fonts: &'a PptxExportFonts, family: &'a str) -> &'a str {
+  let trimmed = family.trim();
+  match trimmed {
+    "" | "myoxus:font:sans" => &fonts.body,
+    "myoxus:font:mono" => &fonts.mono,
+    "myoxus:font:serif" => &fonts.heading,
+    other => other.strip_prefix("virgultum:surface:").unwrap_or(other),
+  }
+}
+
+/// Embeds approved server TTF/OTF faces referenced by exported slides or master theme fonts.
+fn embed_used_fonts(pres: &mut Presentation, embedded_fonts: &[FontToEmbed]) {
+  if embedded_fonts.is_empty() {
+    return;
+  }
+
+  let mut used_lower: HashSet<String> = HashSet::new();
+  for master in &pres.masters {
+    let maj = master.theme.fonts.major.latin.trim();
+    if !maj.is_empty() {
+      used_lower.insert(maj.to_ascii_lowercase());
+    }
+    let min = master.theme.fonts.minor.latin.trim();
+    if !min.is_empty() {
+      used_lower.insert(min.to_ascii_lowercase());
+    }
+  }
+  fn collect_shape_fonts(shape: &Shape, out: &mut HashSet<String>) {
+    if let Some(body) = &shape.text {
+      for p in &body.paragraphs {
+        for r in &p.runs {
+          if let Some(f) = r.props.font.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            out.insert(f.to_ascii_lowercase());
+          }
+        }
+      }
+    }
+    match &shape.kind {
+      ShapeKind::Group { children, .. } => {
+        for child in children {
+          collect_shape_fonts(child, out);
+        }
+      }
+      ShapeKind::Table(tbl) => {
+        for row in &tbl.rows {
+          for cell in &row.cells {
+            for p in &cell.text.paragraphs {
+              for r in &p.runs {
+                if let Some(f) = r.props.font.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                  out.insert(f.to_ascii_lowercase());
+                }
+              }
+            }
+          }
+        }
+      }
+      _ => {}
+    }
+  }
+  for slide in &pres.slides {
+    for shape in &slide.shapes {
+      collect_shape_fonts(shape, &mut used_lower);
+    }
+  }
+
+  let mut grouped: BTreeMap<String, EmbeddedFont> = BTreeMap::new();
+  let mut seq = 1usize;
+  for face in embedded_fonts {
+    if !used_lower.contains(&face.name.trim().to_ascii_lowercase()) {
+      continue;
+    }
+    if face.data.is_empty() {
+      continue;
+    }
+    let filename = format!("font{seq}.fntdata");
+    seq += 1;
+    let Some(media_id) = pres.add_media(&filename, "application/x-fontdata", (*face.data).clone()) else {
+      continue;
+    };
+    let entry = grouped.entry(face.name.clone()).or_insert_with(|| EmbeddedFont {
+      typeface: face.name.clone(),
+      ..Default::default()
+    });
+    match (face.bold, face.italic) {
+      (false, false) => entry.regular = Some(media_id),
+      (true, false) => entry.bold = Some(media_id),
+      (false, true) => entry.italic = Some(media_id),
+      (true, true) => entry.bold_italic = Some(media_id),
+    }
+  }
+
+  for ef in grouped.into_values() {
+    if !pres
+      .embedded_fonts
+      .iter()
+      .any(|existing| existing.typeface.eq_ignore_ascii_case(&ef.typeface))
+    {
+      pres.embedded_fonts.push(ef);
     }
   }
 }
@@ -1345,6 +1535,7 @@ fn build_custom_polygon_geom(contour: &[[f64; 2]]) -> Geom {
 fn collect_rich_paragraphs<'e>(
   block: &'e EdgelessRichBlock,
   level: u8,
+  fonts: &PptxExportFonts,
   default_font: &str,
   default_color: Rgba,
   default_align: Align,
@@ -1366,7 +1557,7 @@ fn collect_rich_paragraphs<'e>(
       };
       let mut para = Paragraph {
         level: level.min(8),
-        runs: segments_to_runs(segments, default_font, default_color, size, force_bold),
+        runs: segments_to_runs(segments, fonts, default_font, default_color, size, force_bold),
         ..Default::default()
       };
       para.props.align = Some(text_align.as_deref().map(parse_align).unwrap_or(default_align));
@@ -1376,28 +1567,49 @@ fn collect_rich_paragraphs<'e>(
       kind,
       segments,
       order,
+      bullet_style,
       children,
       ..
     } => {
       let mut para = Paragraph {
         level: level.min(8),
-        runs: segments_to_runs(segments, default_font, default_color, 16.0, false),
+        runs: segments_to_runs(segments, fonts, default_font, default_color, 16.0, false),
         ..Default::default()
       };
       para.props.align = Some(default_align);
       para.props.bullet = Some(if kind == "numbered" {
+        let scheme = match bullet_style.as_deref() {
+          Some("decimal-paren") => "arabicParenR",
+          Some("upper-alpha") => "alphaUcPeriod",
+          Some("lower-alpha") => "alphaLcPeriod",
+          Some("lower-alpha-paren") => "alphaLcParenR",
+          Some("upper-roman") => "romanUcPeriod",
+          Some("lower-roman") => "romanLcPeriod",
+          _ => "arabicPeriod",
+        };
         Bullet::AutoNum {
-          scheme: "arabicPeriod".into(),
+          scheme: scheme.into(),
           start_at: order.unwrap_or(1).max(1),
         }
       } else {
-        Bullet::Char { char: "•".into() }
+        let ch = match bullet_style.as_deref() {
+          Some("circle") => "○",
+          Some("square") => "▪",
+          Some("hollow-square") => "▫",
+          Some("diamond") => "❖",
+          Some("arrow") => "▸",
+          Some("check") => "✓",
+          Some("dash") => "–",
+          _ => "•",
+        };
+        Bullet::Char { char: ch.into() }
       });
       out.push(para);
       for child in children {
         collect_rich_paragraphs(
           child,
           level.saturating_add(1).min(8),
+          fonts,
           default_font,
           default_color,
           default_align,
@@ -1416,6 +1628,7 @@ fn collect_rich_paragraphs<'e>(
 
 fn segments_to_runs(
   segments: &[YjsTextSegment],
+  fonts: &PptxExportFonts,
   default_font: &str,
   default_color: Rgba,
   size: f64,
@@ -1435,11 +1648,17 @@ fn segments_to_runs(
         stop_sound: false,
         zoom_return: None,
       });
+      let run_font = seg
+        .font_family
+        .as_deref()
+        .map(|raw| resolve_export_font_name(fonts, raw))
+        .unwrap_or(default_font);
+      let run_size = seg.font_size.map(|s| f64::from(s).clamp(6.0, 200.0)).unwrap_or(size);
       Run::with(
         seg.text.clone(),
         RunProps {
-          font: Some(default_font.to_string()),
-          size: Some(size),
+          font: Some(run_font.to_string()),
+          size: Some(run_size),
           bold: Some(seg.bold || force_bold),
           italic: Some(seg.italic),
           underline: seg.underline.then(|| "sng".to_string()),
@@ -1458,6 +1677,7 @@ fn build_deckcraft_table(
   spec: &EdgelessTableSpec,
   target_width: f64,
   target_height: f64,
+  fonts: &PptxExportFonts,
   default_font: &str,
   default_color: Rgba,
 ) -> Option<(Table, f64)> {
@@ -1547,6 +1767,7 @@ fn build_deckcraft_table(
       let mut para = Paragraph {
         runs: segments_to_runs(
           &cell_spec.segments,
+          fonts,
           default_font,
           default_color,
           14.0,

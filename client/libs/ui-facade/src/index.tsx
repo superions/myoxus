@@ -902,6 +902,7 @@ export {
   SidebarNavRoot,
   SidebarNavList,
   SidebarNavSection,
+  SidebarNavSectionBody,
   SidebarNavSectionDivider,
   SidebarNavSectionLabel,
   SidebarNavSectionHeading,

@@ -697,6 +697,7 @@ pub(crate) async fn search_docs_with_operators(
   .await
   .map_err(map_gql_error)?;
 
+  let mut cached_metadata_index: Option<Vec<myoxus_domain::entities::DocumentMetadataIndexRow>> = None;
   let mut candidate_docs: Vec<(DomainDoc, String)> = Vec::new();
   if parsed.has_free_text() {
     let fts_hits = QueryRoot
@@ -722,6 +723,21 @@ pub(crate) async fn search_docs_with_operators(
       }
     }
   } else {
+    let template_doc_ids: HashSet<Uuid> = if let Some(policy_service) = state.document_metadata_policy_service() {
+      let rows = policy_service
+        .list_metadata_index(workspace_id)
+        .await
+        .map_err(|err| async_graphql::Error::new(err.to_string()))?;
+      let ids = rows
+        .iter()
+        .filter(|row| row.is_template)
+        .map(|row| row.doc_id)
+        .collect();
+      cached_metadata_index = Some(rows);
+      ids
+    } else {
+      HashSet::new()
+    };
     let all_docs = state
       .doc()
       .list_workspace_docs(workspace_id, 250, 0)
@@ -736,6 +752,7 @@ pub(crate) async fn search_docs_with_operators(
           && !doc.is_workspace_root
           && !doc.external_id.starts_with("db$")
           && !doc.external_id.starts_with("userdata$")
+          && !template_doc_ids.contains(&doc.id)
       })
       .collect();
     let ids: Vec<Uuid> = live_docs.iter().map(|d| d.id).collect();
@@ -817,21 +834,29 @@ pub(crate) async fn search_docs_with_operators(
   let metadata_labels: HashMap<Uuid, (Option<String>, Option<String>)> = if (!parsed.statuses.is_empty()
     || !parsed.doc_types.is_empty())
     && let Some(policy_service) = state.document_metadata_policy_service()
-    && let Ok(rows) = policy_service.list_metadata_index(workspace_id).await
-    && let Ok(labels) = policy_service.metadata_index_labels(&rows).await
   {
-    labels
-      .into_iter()
-      .map(|(doc_id, lbl)| {
-        (
-          doc_id,
+    let rows = match cached_metadata_index {
+      Some(rows) => Ok(rows),
+      None => policy_service.list_metadata_index(workspace_id).await,
+    };
+    if let Ok(rows) = rows
+      && let Ok(labels) = policy_service.metadata_index_labels(&rows).await
+    {
+      labels
+        .into_iter()
+        .map(|(doc_id, lbl)| {
           (
-            lbl.status_label.map(|s| s.to_lowercase()),
-            lbl.document_type_label.map(|s| s.to_lowercase()),
-          ),
-        )
-      })
-      .collect()
+            doc_id,
+            (
+              lbl.status_label.map(|s| s.to_lowercase()),
+              lbl.document_type_label.map(|s| s.to_lowercase()),
+            ),
+          )
+        })
+        .collect()
+    } else {
+      HashMap::new()
+    }
   } else {
     HashMap::new()
   };

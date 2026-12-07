@@ -133,7 +133,7 @@ pub fn sanitize_svg(input: &[u8]) -> Result<SanitizedSvg, SvgSanitizeError> {
   myoxus_public_render::preview::verify_bounded_usvg_tree(&tree, MAX_RENDERED_NODES, MAX_RENDERED_PATH_VERBS)
     .map_err(|msg| SvgSanitizeError::Parse(msg.into()))?;
 
-  let serialized = tree.to_string(&WriteOptions::default());
+  let serialized = myoxus_public_render::preview::serialize_usvg_tree_with_viewbox(&tree, &WriteOptions::default());
   if serialized.len() > MAX_SVG_OUTPUT_BYTES {
     return Err(SvgSanitizeError::Parse("sanitized svg exceeds output limit".into()));
   }
@@ -187,6 +187,10 @@ mod tests {
     let output = sanitize_svg(svg.as_bytes()).unwrap();
     let output = std::str::from_utf8(&output.bytes).unwrap();
     assert!(output.contains("<image"));
+    assert!(
+      output.contains(r#"viewBox="0 0 10 10""#),
+      "sanitized SVG must retain explicit viewBox for proportional scaling: {output}"
+    );
     assert!(output.contains(PNG), "embedded bytes must survive the round-trip");
   }
 

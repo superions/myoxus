@@ -10,9 +10,7 @@ export function verifyWorkflowLanes(workflows) {
   if (workflows["live-ci.yml"])
     findings.push("live-ci.yml: generic merge verification was removed");
   for (const [name, source] of Object.entries(workflows)) {
-    const releaseTags = ["release-linux.yml", "server-build.yml"].includes(
-      name,
-    );
+    const releaseTags = name === "release-linux.yml";
     // Fail closed for mapping keys and scalar/list event declarations.
     // Full YAML semantics are covered by the integration contract fixtures.
     if (

@@ -313,6 +313,7 @@ export const iconNames = [
   "Folder2PanelIcon",
   "Folder3PanelIcon",
   "FolderIcon",
+  "FolderOffIcon",
   "FolderOpenIcon",
   "FolderPanelIcon",
   "FontIcon",

@@ -404,6 +404,14 @@ describe("workspace page header facade contract", () => {
     ]) {
       expect(source, `${sourcePath} must use ${required}`).toContain(required);
     }
+    // All content shares the catalog rail rhythm of Tags/Collections: same
+    // `wide` page width plus the scroll/spacious inset below the view header.
+    expect(source).toMatch(
+      /data-myoxus-ui-role="all-docs-content-rail"\s+fill\s+scroll\s+spacious\s+width="wide"/,
+    );
+    expect(
+      readRepoFile("client/libs/core/src/modules/tag/view/catalog-page.tsx"),
+    ).toContain('<PageContentRail fill scroll spacious width="wide">');
     expect(
       source,
       `${sourcePath} must not add route-local container queries`,

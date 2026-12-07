@@ -41,11 +41,21 @@ import { BlockSelection } from "@virgultum/core/runtime";
 import { formatBlockCommand } from "@virgultum/content/inlines";
 
 const FONT_SIZE_LIST = [
+  { value: 10 },
+  { value: 12 },
+  { value: 14 },
   { value: 16 },
+  { value: 18 },
+  { value: 20 },
   { value: 24 },
+  { value: 28 },
   { value: 32 },
-  { value: 40 },
+  { value: 36 },
+  { value: 44 },
+  { value: 54 },
   { value: 64 },
+  { value: 72 },
+  { value: 96 },
   { value: 128 },
 ] as const;
 
@@ -501,7 +511,6 @@ export function createTextActions<
     },
     {
       id: "d.font-size",
-      when: type !== "edgeless-text",
       label: editorMessage("com.myoxus.editor.toolbar.font-size", "Font size"),
       control(ctx) {
         const models = ctx.getSurfaceModelsByType(klass);
@@ -511,10 +520,56 @@ export function createTextActions<
         );
         if (!allowed) return null;
 
+        if (
+          type === "edgeless-text" &&
+          models.every((model) => model instanceof EdgelessTextBlockModel)
+        ) {
+          const blocks = models
+            .flatMap((model) => model.children)
+            .filter(
+              (block): block is ParagraphBlockModel | ListBlockModel =>
+                block instanceof ParagraphBlockModel ||
+                block instanceof ListBlockModel,
+            );
+          if (!blocks.length) return null;
+
+          const sizes: number[] = [];
+          for (const block of blocks) {
+            for (const op of block.props.text.toDelta()) {
+              const sz = (op.attributes as { fontSize?: unknown } | undefined)
+                ?.fontSize;
+              if (typeof sz === "number" && Number.isFinite(sz)) {
+                sizes.push(Math.round(sz));
+              }
+            }
+          }
+          const currentSize = sizes.length > 0 ? sizes[0] : 16;
+
+          return {
+            type: "number",
+            value: currentSize,
+            min: 6,
+            max: 200,
+            presets: FONT_SIZE_LIST.map(({ value }) => value),
+            change: (value) => {
+              if (typeof value !== "number" || !Number.isFinite(value)) return;
+              const clamped = Math.round(Math.min(200, Math.max(6, value)));
+              ctx.store.captureSync();
+              ctx.command.exec(formatBlockCommand, {
+                blockSelections: blocks.map((block) =>
+                  ctx.selection.create(BlockSelection, { blockId: block.id }),
+                ),
+                styles: { fontSize: clamped },
+              });
+              ctx.store.captureSync();
+            },
+          };
+        }
+
         const fontSize$ = signal(
           Math.trunc(
             getMostCommonValue(models.map(mapInto), "fontSize") ??
-              FONT_SIZE_LIST[0].value,
+              FONT_SIZE_LIST[3].value,
           ),
         );
 
@@ -527,8 +582,8 @@ export function createTextActions<
         return {
           type: "number",
           value: fontSize$.value,
-          min: 0,
-          max: 400,
+          min: 6,
+          max: 200,
           presets: FONT_SIZE_LIST.map(({ value }) => value),
           change: (value) => {
             if (typeof value === "number") onPick(value);

@@ -61,6 +61,28 @@ export function myoxusLabelToneStyles(value: unknown): StyleInfo {
   };
 }
 
+function normalizeInlineFontFamily(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw
+    .trim()
+    .replace(/^(['"])(.*)\1$/, "$2")
+    .trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("virgultum:surface:")) {
+    const resolved = trimmed
+      .slice("virgultum:surface:".length)
+      .replace(/([a-z])([A-Z])/g, "$1 $2");
+    return resolved ? JSON.stringify(resolved) : undefined;
+  }
+  if (trimmed.startsWith("myoxus:font:")) {
+    const slot = trimmed.slice("myoxus:font:".length).toLowerCase();
+    if (slot === "mono") return JSON.stringify("JetBrains Mono");
+    if (slot === "serif") return JSON.stringify("Lora");
+    return JSON.stringify("Inter");
+  }
+  return JSON.stringify(trimmed);
+}
+
 export function myoxusTextStyles(
   props: MyoxusTextAttributes,
   override?: Readonly<StyleInfo>,
@@ -96,9 +118,21 @@ export function myoxusTextStyles(
     };
   }
 
+  const inlineFontSize =
+    typeof props.fontSize === "number" &&
+    Number.isFinite(props.fontSize) &&
+    props.fontSize >= 6 &&
+    props.fontSize <= 200
+      ? Math.round(props.fontSize)
+      : undefined;
+  const inlineFontFamily = normalizeInlineFontFamily(props.fontFamily);
+
   return {
     "font-weight": props.bold ? "bolder" : "inherit",
     "font-style": props.italic ? "italic" : "inherit",
+    "font-size": inlineFontSize ? `${inlineFontSize}px` : undefined,
+    "line-height": inlineFontSize ? "1.28" : undefined,
+    "font-family": inlineFontFamily,
     "background-color": props.background ? props.background : undefined,
     // Neon fills stay bright in both modes; only their default ink is fixed.
     // Authored text colors still win, and historical pastel fills keep inheriting.

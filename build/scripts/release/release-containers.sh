@@ -11,46 +11,62 @@ REGISTRY="${MYOXUS_REGISTRY:-git.blume29.de}"
 REGISTRY_NAMESPACE="myoxus"
 POLL_INTERVAL="${MYOXUS_RELEASE_POLL_SECONDS:-20}"
 WAIT_TIMEOUT="${MYOXUS_RELEASE_TIMEOUT_SECONDS:-7200}"
+NO_WAIT=false
 
 usage() {
   cat <<'EOF'
 Usage:
-  build/scripts/release/release-containers.sh [version]
-  build/scripts/release/release-containers.sh release [version]
+  build/scripts/release/release-containers.sh [version] [--target all|containers|packages|deb|rpm] [--no-wait]
+  build/scripts/release/release-containers.sh release [version] [--target all|containers|packages|deb|rpm] [--no-wait]
   build/scripts/release/release-containers.sh prepare [version]
-  build/scripts/release/release-containers.sh publish <version>
+  build/scripts/release/release-containers.sh publish <version> [--target all|containers|packages|deb|rpm] [--no-wait]
   build/scripts/release/release-containers.sh check <version>
-  build/scripts/release/release-containers.sh verify <version>
+  build/scripts/release/release-containers.sh verify <version> [--target containers|all|packages|deb|rpm]
   build/scripts/release/release-containers.sh status <version>
+  build/scripts/release/release-containers.sh retry <version>
   build/scripts/release/release-containers.sh retry-server <version>
   build/scripts/release/release-containers.sh retry-frontends <version>
   build/scripts/release/release-containers.sh publish-server <version>
   build/scripts/release/release-containers.sh publish-frontends <version>
 
-Commands:
-  release  Rebase wip, set versions, validate declarations, commit, atomically
-           push the branch and both component tags, then verify registry tags.
-           Without a version, select the next unused container patch version.
-  prepare  Validate the current version without changing files or allocating a
-           version. A different version is selected only by release/publication.
-  publish  Publish an already prepared clean commit and verify the registry.
-  check    Verify the declared release contract without building or testing.
-  verify   Wait for version/commit registry tags and their public overview.
-  status   Show matching Forgejo runs and individual job states without waiting.
-  retry-server
-           Resume failed server release jobs through Forgejo's native API.
-  retry-frontends
-           Resume failed frontend release jobs, preserving successful siblings.
-  publish-server / publish-frontends
-           Publish completed images and run acceptance, never build. Uses the
-           current workflow from wip and source from the unchanged release tag.
+Targets:
+  all         Build and verify OCI containers (Server/Web/Admin + agent plugins)
+              AND native server DEB + RPM packages from one single Rust compile.
+              (Default for release and publish.)
+  containers  Build and verify only OCI containers + agent plugins (no DEB/RPM).
+  packages    Build and verify only native server DEB + RPM packages (no containers).
+  deb         Build and verify only the native Debian server package.
+  rpm         Build and verify only the native RPM server package.
 
-Optional environment:
+Commands:
+  release  Rebase wip, set versions, run fast pre-tag readiness guards, commit,
+           atomically push wip and immutable source tags, dispatch the single
+           unified Forgejo release pipeline for the selected target, wait for
+           completion, and verify outputs.
+           Without a version, select the next unused release patch version.
+  prepare  Validate the current version and pre-tag readiness without changing
+           files or allocating a version.
+  publish  Push/verify immutable tags for an already prepared clean commit,
+           dispatch the selected target in Forgejo, and verify completion.
+  check    Verify the declared release contract and pre-tag readiness guards.
+  verify   Verify published registry tags (containers/all) and/or accepted
+           native server packages (packages/deb/rpm/all). Defaults to containers
+           for compatibility with downstream release verifiers.
+  status   Show matching Forgejo release/recovery runs and job states.
+  retry    Resume failed jobs of the unified release run via Forgejo's API.
+  retry-server / retry-frontends
+           Resume failed server or frontend jobs without restarting green work.
+  publish-server / publish-frontends
+           Publish completed images and run acceptance, never build.
+
+Optional flags & environment:
+  --target <target>              Select all|containers|packages|deb|rpm
+  --no-wait                      Dispatch Forgejo run and exit immediately
   MYOXUS_RELEASE_REMOTE          Git remote (default: origin)
   MYOXUS_RELEASE_BRANCH          release branch (default: wip)
   MYOXUS_REGISTRY                registry host (default: git.blume29.de)
-  MYOXUS_RELEASE_POLL_SECONDS    registry poll interval (default: 20)
-  MYOXUS_RELEASE_TIMEOUT_SECONDS registry wait timeout (default: 7200)
+  MYOXUS_RELEASE_POLL_SECONDS    poll interval in seconds (default: 20)
+  MYOXUS_RELEASE_TIMEOUT_SECONDS wait timeout in seconds (default: 7200)
 EOF
 }
 
@@ -72,6 +88,35 @@ validate_version() {
   local version="$1"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] ||
     fail "version must be a complete semantic version, got '$version'"
+}
+
+validate_target() {
+  local target="$1"
+  case "$target" in
+    all|containers|packages|deb|rpm) ;;
+    *) fail "unsupported release target '$target'; expected all, containers, packages, deb, or rpm" ;;
+  esac
+}
+
+is_target_keyword() {
+  case "$1" in
+    all|containers|packages|deb|rpm) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+target_includes_containers() {
+  case "$1" in
+    all|containers) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+target_includes_packages() {
+  case "$1" in
+    all|packages|deb|rpm) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 validate_registry_host() {
@@ -268,9 +313,43 @@ verify_expected_version_changes() {
   test -z "$unexpected" || fail "version preparation changed unexpected files:\n$unexpected"
 }
 
+verify_pre_tag_readiness() {
+  local version="$1"
+  # Fast build-free checks that catch public-source, URL, plugin-manifest and
+  # Cargo-source drift locally before creating or pushing immutable release tags.
+  node - "$version" <<'NODE'
+const { existsSync, readFileSync } = require("node:fs");
+const expected = process.argv[2];
+for (const manifestPath of [
+  "plugins/myoxus/plugin.json",
+  "plugins/codex/plugin.json",
+]) {
+  if (!existsSync(manifestPath)) continue;
+  const declared = JSON.parse(readFileSync(manifestPath, "utf8")).version;
+  if (declared !== expected) {
+    throw new Error(`${manifestPath} declares version ${declared}, expected ${expected}`);
+  }
+}
+NODE
+  if test -f build/scripts/ci/verify-public-url-ownership.mjs; then
+    node build/scripts/ci/verify-public-url-ownership.mjs
+  fi
+  if test -f build/scripts/ci/verify-client-source-provenance.mjs; then
+    node build/scripts/ci/verify-client-source-provenance.mjs
+  fi
+  if test -f build/scripts/ci/verify-virgultum-source-provenance.mjs; then
+    node build/scripts/ci/verify-virgultum-source-provenance.mjs
+  fi
+  if test -f build/scripts/ci/verify-cargo-dependency-source.py &&
+    command -v python3 >/dev/null 2>&1 &&
+    command -v cargo >/dev/null 2>&1; then
+    python3 build/scripts/ci/verify-cargo-dependency-source.py
+  fi
+}
+
 verify_release_contract() {
   local version="$1"
-  section "Verifying release declarations"
+  section "Verifying release declarations and pre-tag readiness"
   node build/scripts/ci/generate-security-policy.mjs --check
   node build/scripts/ci/verify-internal-package-release-surface.mjs
   node build/scripts/ci/verify-component-release-version.mjs \
@@ -279,6 +358,7 @@ verify_release_contract() {
   node build/scripts/ci/verify-component-release-version.mjs \
     --component frontends \
     --release-ref "$version"
+  verify_pre_tag_readiness "$version"
   git diff --check
 }
 
@@ -323,17 +403,57 @@ publish_release_refs() {
     node "$REPO_ROOT/build/scripts/release/assert-distribution-version-free.mjs" containers "$version"
   fi
 
-  section "Creating component tags on $commit"
+  section "Creating immutable source tags on $commit"
   ensure_release_tag "$server_tag" "Myoxus server $version" "$commit"
   ensure_release_tag "$frontend_tag" "Myoxus frontends $version" "$commit"
   verify_remote_tag_compatibility "$server_tag" "$commit"
   verify_remote_tag_compatibility "$frontend_tag" "$commit"
 
-  section "Atomically publishing branch and component tags"
+  section "Atomically publishing branch and source tags (no blind push builds)"
   git push --atomic "$REMOTE" \
     "HEAD:refs/heads/$BRANCH" \
     "refs/tags/$server_tag" \
     "refs/tags/$frontend_tag"
+}
+
+run_forgejo_client() {
+  local scopes="$1"
+  local timeout_seconds="$2"
+  shift 2
+  local client="$REPO_ROOT/build/scripts/release/forgejo-container-release.mjs"
+  if test -n "${MYOXUS_FORGEJO_TOKEN:-}"; then
+    node "$client" "$@"
+  else
+    "$REPO_ROOT/.agents/skills/myoxus-forgejo-temporary-token/scripts/with-temporary-token.sh" \
+      --timeout-seconds "$timeout_seconds" --scopes "$scopes" -- \
+      node "$client" "$@"
+  fi
+}
+
+dispatch_release_pipeline() {
+  local target="$1"
+  local version="$2"
+  local commit remote_target tag="server-v$version"
+
+  commit="$(resolve_component_commit server "$version")"
+  remote_target="$(git ls-remote --tags "$REMOTE" "refs/tags/$tag^{}" | awk '{print $1}')"
+  if test -z "$remote_target"; then
+    remote_target="$(git ls-remote --tags "$REMOTE" "refs/tags/$tag" | awk '{print $1}')"
+  fi
+  test "$remote_target" = "$commit" ||
+    fail "remote tag $tag does not resolve to the expected release commit $commit"
+
+  section "Dispatching unified Forgejo release pipeline for $version (target=$target, commit=$commit)"
+  run_forgejo_client write:repository 120 dispatch "$target" "$version" "$commit" "$BRANCH"
+
+  if [ "$NO_WAIT" = true ]; then
+    echo "Dispatched without waiting (--no-wait). Inspect progress with:"
+    echo "  build/scripts/release/release-containers.sh status $version"
+    return 0
+  fi
+
+  section "Waiting for Forgejo release pipeline (target=$target, timeout=${WAIT_TIMEOUT}s)"
+  run_forgejo_client read:repository "$WAIT_TIMEOUT" wait "$target" "$version" "$commit" "$BRANCH"
 }
 
 component_operation() {
@@ -342,27 +462,25 @@ component_operation() {
   local operation="$3"
   local tag commit remote_target
   case "$component" in
-    server) tag="server-v$version" ;;
+    all|server) tag="server-v$version" ;;
     frontends) tag="frontends-v$version" ;;
     *) fail "unsupported release component: $component" ;;
   esac
-  commit="$(resolve_component_commit "$component" "$version")"
+  local resolve_component="$component"
+  test "$resolve_component" != all || resolve_component=server
+  commit="$(resolve_component_commit "$resolve_component" "$version")"
 
   remote_target="$(git ls-remote --tags "$REMOTE" "refs/tags/$tag^{}" | awk '{print $1}')"
+  if test -z "$remote_target"; then
+    remote_target="$(git ls-remote --tags "$REMOTE" "refs/tags/$tag" | awk '{print $1}')"
+  fi
   test "$remote_target" = "$commit" ||
     fail "remote tag $tag does not resolve to the expected release commit $commit"
 
   section "$operation $component for $version ($commit); release tags remain unchanged"
-  local client="$REPO_ROOT/build/scripts/release/forgejo-container-release.mjs"
-  if test -n "${MYOXUS_FORGEJO_TOKEN:-}"; then
-    node "$client" "$operation" "$component" "$version" "$commit" "$BRANCH"
-  else
-    local scopes=write:repository
-    test "$operation" != status || scopes=read:repository
-    "$REPO_ROOT/.agents/skills/myoxus-forgejo-temporary-token/scripts/with-temporary-token.sh" \
-      --timeout-seconds 120 --scopes "$scopes" -- \
-      node "$client" "$operation" "$component" "$version" "$commit" "$BRANCH"
-  fi
+  local scopes=write:repository
+  test "$operation" != status || scopes=read:repository
+  run_forgejo_client "$scopes" 120 "$operation" "$component" "$version" "$commit" "$BRANCH"
 }
 
 registry_token() {
@@ -526,6 +644,26 @@ verify_registry_release() {
     --poll-seconds "$POLL_INTERVAL"
 }
 
+verify_native_release() {
+  local target="$1"
+  local version="$2"
+  local commit
+  commit="$(resolve_component_commit server "$version")"
+  section "Verifying accepted native server packages ($target) for $version ($commit)"
+  run_forgejo_client read:repository 120 verify-native "$target" "$version" "$commit" "$BRANCH"
+}
+
+verify_release_outputs() {
+  local target="$1"
+  local version="$2"
+  if target_includes_containers "$target"; then
+    verify_registry_release "$version"
+  fi
+  if target_includes_packages "$target"; then
+    verify_native_release "$target" "$version"
+  fi
+}
+
 prepare_release() {
   local version="$1"
   require_clean_worktree
@@ -536,17 +674,86 @@ prepare_release() {
 }
 
 main() {
-  local command="${1:-release}"
-  local version="${2:-}"
-  if [[ "$command" = -h || "$command" = --help ]]; then
-    usage
-    return
-  fi
-  if [[ "$command" = [0-9]* ]] && test "$#" -eq 1; then
+  local command=""
+  local version=""
+  local target=""
+  local -a positional=()
+
+  while (($#)); do
+    case "$1" in
+      -h|--help)
+        usage
+        return
+        ;;
+      --target)
+        (($# >= 2)) || { usage; exit 2; }
+        target="$2"
+        shift 2
+        ;;
+      --target=*)
+        target="${1#--target=}"
+        shift
+        ;;
+      --no-wait)
+        NO_WAIT=true
+        shift
+        ;;
+      --)
+        shift
+        positional+=("$@")
+        break
+        ;;
+      -*)
+        usage
+        exit 2
+        ;;
+      *)
+        positional+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  command="${positional[0]:-release}"
+  version="${positional[1]:-}"
+  local extra="${positional[2]:-}"
+
+  if [[ "$command" = [0-9]* ]] && test "${#positional[@]}" -eq 1; then
     version="$command"
     command=release
+  elif is_target_keyword "$command" && test "${#positional[@]}" -eq 1 && test -z "$target"; then
+    target="$command"
+    command=release
+    version=""
   fi
-  test "$#" -le 2 && { test "$command" = release || test "$command" = prepare || test -n "$version"; } || {
+
+  if test "${#positional[@]}" -gt 3; then
+    usage
+    exit 2
+  fi
+  if test -n "$extra"; then
+    if test -z "$target" && is_target_keyword "$extra"; then
+      target="$extra"
+    else
+      usage
+      exit 2
+    fi
+  elif test -n "$version" && test -z "$target" && is_target_keyword "$version" &&
+    { test "$command" = release || test "$command" = verify; }; then
+    target="$version"
+    version=""
+  fi
+
+  if test -z "$target"; then
+    if test "$command" = verify; then
+      target=containers
+    else
+      target=all
+    fi
+  fi
+  validate_target "$target"
+
+  test "$command" = release || test "$command" = prepare || test -n "$version" || {
     usage
     exit 2
   }
@@ -571,7 +778,7 @@ main() {
       require_clean_worktree
       sync_release_branch
       version="$(resolve_release_version "$version")"
-      section "Selected container release $version"
+      section "Selected release $version (target=$target)"
       prepare_release "$version"
       git add -- package.json server/Cargo.toml server/Cargo.lock SECURITY.md \
         server/provenance/components.json \
@@ -587,7 +794,10 @@ main() {
       fi
       require_clean_worktree
       publish_release_refs "$version"
-      verify_registry_release "$version"
+      dispatch_release_pipeline "$target" "$version"
+      if [ "$NO_WAIT" != true ]; then
+        verify_release_outputs "$target" "$version"
+      fi
       ;;
     prepare)
       require_release_branch
@@ -603,22 +813,24 @@ main() {
       sync_release_branch
       verify_release_contract "$version"
       publish_release_refs "$version"
-      verify_registry_release "$version"
+      dispatch_release_pipeline "$target" "$version"
+      if [ "$NO_WAIT" != true ]; then
+        verify_release_outputs "$target" "$version"
+      fi
       ;;
     check)
       verify_release_contract "$version"
       ;;
     verify)
-      verify_registry_release "$version"
+      verify_release_outputs "$target" "$version"
       ;;
     status)
-      if test -z "${MYOXUS_FORGEJO_TOKEN:-}"; then
-        "$REPO_ROOT/.agents/skills/myoxus-forgejo-temporary-token/scripts/with-temporary-token.sh" \
-          --timeout-seconds 120 --scopes read:repository -- \
-          bash "$REPO_ROOT/build/scripts/release/release-containers.sh" status "$version"
-      else
-        component_operation server "$version" status
-        component_operation frontends "$version" status
+      component_operation all "$version" status
+      ;;
+    retry)
+      component_operation all "$version" retry
+      if [ "$NO_WAIT" != true ] && target_includes_containers "$target"; then
+        verify_registry_release "$version"
       fi
       ;;
     retry-server|retry-frontends|publish-server|publish-frontends)
@@ -626,7 +838,9 @@ main() {
       local component="${command#*-}"
       # Recovery belongs to the tagged commit, not today's version declarations.
       component_operation "$component" "$version" "$operation"
-      verify_registry_release "$version"
+      if [ "$NO_WAIT" != true ]; then
+        verify_registry_release "$version"
+      fi
       ;;
     *)
       usage

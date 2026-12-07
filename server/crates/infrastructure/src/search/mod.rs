@@ -267,6 +267,12 @@ impl SearchRepository for SqlxSearchRepository {
                   AND NOT d.is_workspace_root
                   AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
                   AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM document_template_state dts
+                    WHERE dts.doc_id = d.id
+                      AND dts.state <> 'none'
+                  )
             ),
             ranked AS (
                 SELECT
@@ -402,6 +408,12 @@ impl SearchRepository for SqlxSearchRepository {
               AND NOT d.is_workspace_root
               AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
               AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+              AND NOT EXISTS (
+                SELECT 1
+                FROM document_template_state dts
+                WHERE dts.doc_id = d.id
+                  AND dts.state <> 'none'
+              )
               AND (
                 to_tsvector($2::regconfig, COALESCE(sc.{column}, ''))
                   @@ websearch_to_tsquery($2::regconfig, $3)
@@ -453,6 +465,12 @@ impl SearchRepository for SqlxSearchRepository {
               AND NOT d.is_workspace_root
               AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
               AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+              AND NOT EXISTS (
+                SELECT 1
+                FROM document_template_state dts
+                WHERE dts.doc_id = d.id
+                  AND dts.state <> 'none'
+              )
             ORDER BY sc.doc_id
             LIMIT $2
             "#,
@@ -491,6 +509,12 @@ impl SearchRepository for SqlxSearchRepository {
               AND NOT d.is_workspace_root
               AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
               AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+              AND NOT EXISTS (
+                SELECT 1
+                FROM document_template_state dts
+                WHERE dts.doc_id = d.id
+                  AND dts.state <> 'none'
+              )
               AND sc.{column} IS NOT NULL
               AND sc.{column} <> ''
             ORDER BY sc.doc_id
@@ -598,6 +622,12 @@ impl SearchRepository for SqlxSearchRepository {
         AND NOT d.is_workspace_root
         AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
         AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+        AND NOT EXISTS (
+          SELECT 1
+          FROM document_template_state dts
+          WHERE dts.doc_id = d.id
+            AND dts.state <> 'none'
+        )
         AND EXISTS (
           SELECT 1
           FROM unnest($3::text[]) AS pat
@@ -1174,6 +1204,7 @@ pub async fn hybrid_search(
         WHERE e.workspace_id = $2 AND e.source_type = 'doc' AND e.model=$5 AND vector_dims(e.embedding)={dimensions}
           AND d.deleted_at IS NULL AND NOT d.blocked AND NOT d.is_workspace_root
           AND COALESCE(d.external_id, '') NOT LIKE 'db$%' AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+          AND NOT EXISTS (SELECT 1 FROM document_template_state dts WHERE dts.doc_id = d.id AND dts.state <> 'none')
           AND NOT (COALESCE((SELECT ignored_doc_ids FROM copilot_workspaces WHERE workspace_id=$2),'[]'::jsonb) ? d.id::text)
           AND NOT EXISTS (SELECT 1 FROM (SELECT state FROM copilot_jobs j WHERE j.workspace_id=e.workspace_id AND j.job_type='copilot.embedding.add' AND j.payload->>'model'=e.model AND COALESCE(j.payload->>'dimensions','1536')=vector_dims(e.embedding)::text AND j.payload->>'sourceId'=e.source_id AND j.payload->>'sourceType'='doc' ORDER BY created_at DESC,id DESC LIMIT 1) latest WHERE latest.state<>'finished')
         ORDER BY e.source_id, {distance}, e.chunk_index
@@ -1211,6 +1242,12 @@ pub async fn hybrid_search(
           AND NOT d.is_workspace_root
           AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
           AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM document_template_state dts
+            WHERE dts.doc_id = d.id
+              AND dts.state <> 'none'
+          )
     ),
     fts_results AS (
         SELECT doc_id, title, plain_text,

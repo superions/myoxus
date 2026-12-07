@@ -90,10 +90,54 @@ function FramePreviewSlot({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    return controller.mountPreview(container, frameId);
+    // Keep miniature slide previews out of the accessibility tree and keyboard focus order.
+    container.inert = true;
+
+    // Reserve a stable 16:9 thumbnail box before lazy-mounting the live preview host so
+    // scrolling a multi-slide deck never jumps layout or blocks the main thread.
+    if (
+      typeof IntersectionObserver === "undefined" ||
+      container.getBoundingClientRect().width === 0
+    ) {
+      return controller.mountPreview(container, frameId);
+    }
+
+    let cleanupPreview: (() => void) | null = null;
+    const ensurePlaceholder = () => {
+      if (container.childElementCount > 0) return;
+      const placeholder = container.ownerDocument.createElement("div");
+      const width = container.clientWidth || 240;
+      placeholder.style.width = "100%";
+      placeholder.style.height = `${Math.max(1, Math.round((width * 9) / 16))}px`;
+      container.replaceChildren(placeholder);
+    };
+    ensurePlaceholder();
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some((entry) => entry.isIntersecting);
+        if (visible) {
+          if (!cleanupPreview) {
+            cleanupPreview = controller.mountPreview(container, frameId);
+          }
+        } else if (cleanupPreview) {
+          cleanupPreview();
+          cleanupPreview = null;
+          ensurePlaceholder();
+        }
+      },
+      { rootMargin: "200px 0px" },
+    );
+    observer.observe(container);
+
+    return () => {
+      observer.disconnect();
+      cleanupPreview?.();
+      cleanupPreview = null;
+    };
   }, [controller, frameId]);
 
-  return <Box ref={containerRef} />;
+  return <Box ref={containerRef} aria-hidden="true" />;
 }
 
 function FrameNavigatorCard({
@@ -106,9 +150,9 @@ function FrameNavigatorCard({
   presentLabel,
   hideSlideLabel,
   showSlideLabel,
-  hiddenBadgeLabel,
   shouldSuppressClick,
   onStartDrag,
+  onEnterPresentation,
 }: {
   controller: FrameNavigatorController;
   item: FrameNavigatorItem;
@@ -119,12 +163,12 @@ function FrameNavigatorCard({
   presentLabel: string;
   hideSlideLabel: string;
   showSlideLabel: string;
-  hiddenBadgeLabel: string;
   shouldSuppressClick: () => boolean;
   onStartDrag: (
     event: ReactMouseEvent<HTMLDivElement>,
     frameId: string,
   ) => void;
+  onEnterPresentation?: () => void;
 }) {
   const t = useI18n();
   const [editing, setEditing] = useState(false);
@@ -148,6 +192,11 @@ function FrameNavigatorCard({
   const currentDurationMs = item.transition?.durationMs ?? 500;
   const currentDuration = String(currentDurationMs);
   const needsDirection = currentType === "push" || currentType === "wipe";
+  const hasActiveTransition = currentType !== "none";
+  const transitionBaseLabel = t["com.myoxus.sidebar.frame.transition"]();
+  const transitionTooltip = hasActiveTransition
+    ? `${transitionBaseLabel}: ${transitionTypeLabel(t, currentType)} (${currentDurationMs} ms)`
+    : transitionBaseLabel;
 
   useEffect(() => {
     if (!needsDirection) {
@@ -239,15 +288,14 @@ function FrameNavigatorCard({
                 <PopoverTarget>
                   <IconButton
                     size="small"
-                    variant="plain"
-                    aria-label={t["com.myoxus.sidebar.frame.transition"]()}
-                    tooltip={
-                      transitionOpen
-                        ? undefined
-                        : t["com.myoxus.sidebar.frame.transition"]()
-                    }
+                    variant={hasActiveTransition ? "soft" : "plain"}
+                    aria-label={transitionTooltip}
+                    tooltip={transitionOpen ? undefined : transitionTooltip}
                     tooltipOptions={{ side: "bottom" }}
                     data-testid="frame-navigator-transition-trigger"
+                    data-active-transition={
+                      hasActiveTransition ? currentType : undefined
+                    }
                     onClick={(event) => {
                       event.stopPropagation();
                       handleTransitionOpenChange(!transitionOpen);
@@ -391,11 +439,25 @@ function FrameNavigatorCard({
                   </Stack>
                 </PopoverContent>
               </Popover>
+            ) : hasActiveTransition ? (
+              <IconButton
+                size="small"
+                variant="soft"
+                withoutHover
+                aria-label={transitionTooltip}
+                tooltip={transitionTooltip}
+                tooltipOptions={{ side: "bottom" }}
+                data-testid="frame-navigator-transition-indicator"
+                data-active-transition={currentType}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <SparklesIcon />
+              </IconButton>
             ) : null}
             {!readonly ? (
               <IconButton
                 size="small"
-                variant="plain"
+                variant={item.hidden ? "soft" : "plain"}
                 aria-label={item.hidden ? showSlideLabel : hideSlideLabel}
                 tooltip={item.hidden ? showSlideLabel : hideSlideLabel}
                 tooltipOptions={{ side: "bottom" }}
@@ -417,6 +479,7 @@ function FrameNavigatorCard({
               data-testid="frame-navigator-present-slide"
               onClick={(event) => {
                 event.stopPropagation();
+                onEnterPresentation?.();
                 controller.enterPresentationMode(item.id);
               }}
             >
@@ -488,16 +551,6 @@ function FrameNavigatorCard({
                 </MyoxusText>
               </Box>
             )}
-            {item.transition && item.transition.type !== "none" ? (
-              <Badge tone="info" data-testid="frame-navigator-transition-badge">
-                {transitionTypeLabel(t, item.transition.type)}
-              </Badge>
-            ) : null}
-            {item.hidden ? (
-              <Badge tone="neutral" data-testid="frame-navigator-hidden-badge">
-                {hiddenBadgeLabel}
-              </Badge>
-            ) : null}
           </Group>
         }
       >
@@ -530,9 +583,11 @@ function FrameNavigatorCard({
 export function EditorFrameNavigator({
   controller,
   emptyLabel,
+  onEnterPresentation,
 }: {
   controller: FrameNavigatorController;
   emptyLabel: string;
+  onEnterPresentation?: () => void;
 }) {
   const t = useI18n();
   const state = useSyncExternalStore(
@@ -756,12 +811,15 @@ export function EditorFrameNavigator({
     >
       {state.frames.map((item) => {
         const count = item.elementCount ?? 0;
-        const metadataLabel =
+        const baseMetadata =
           count === 0
             ? emptySlideLabel
             : count === 1
               ? t["com.myoxus.sidebar.frame.element-count_one"]({ count: 1 })
               : t["com.myoxus.sidebar.frame.element-count_other"]({ count });
+        const metadataLabel = item.hidden
+          ? `${baseMetadata} · ${hiddenBadgeLabel}`
+          : baseMetadata;
         return (
           <FrameNavigatorCard
             key={item.id}
@@ -774,9 +832,9 @@ export function EditorFrameNavigator({
             presentLabel={presentFromSlideLabel}
             hideSlideLabel={hideSlideLabel}
             showSlideLabel={showSlideLabel}
-            hiddenBadgeLabel={hiddenBadgeLabel}
             shouldSuppressClick={shouldSuppressClick}
             onStartDrag={handleStartDrag}
+            onEnterPresentation={onEnterPresentation}
           />
         );
       })}

@@ -647,6 +647,8 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
         <UI.PageContentRail
           data-myoxus-ui-role="all-docs-content-rail"
           fill
+          scroll
+          spacious
           width="wide"
         >
           <UI.Stack

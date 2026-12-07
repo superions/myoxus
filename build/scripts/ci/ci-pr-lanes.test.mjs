@@ -76,6 +76,7 @@ test("one PR source lane and no automatic branch-push verification", () => {
   ]);
   for (const name of [
     "merge-check",
+    "server-build",
     "server-fast",
     "server-integration",
     "graphql-codegen",
@@ -96,12 +97,13 @@ test("one PR source lane and no automatic branch-push verification", () => {
     Object.entries(workflows)
       .filter(([, workflow]) => workflow.on?.push)
       .map(([name]) => name),
-    ["release-linux.yml", "server-build.yml"],
+    ["release-linux.yml"],
   );
-  for (const name of ["release-linux.yml", "server-build.yml"]) {
-    assert.equal(workflows[name].on.push.branches, undefined);
-    assert.ok(workflows[name].on.push.tags.length > 0);
-  }
+  assert.equal(workflows["release-linux.yml"].on.push.branches, undefined);
+  assert.deepEqual(workflows["release-linux.yml"].on.push.tags, [
+    "publish-wip",
+    "reconcile-registry-*",
+  ]);
   assert.equal(workflows["live-ci.yml"], undefined);
   for (const source of [
     "on:\n  pull_request:\n",

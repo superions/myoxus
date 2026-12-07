@@ -286,10 +286,9 @@ function collectFailures(root) {
   ]);
 
   assertPresent(failures, root, ".forgejo/workflows/release-linux.yml", [
-    '      - "server-v*"',
-    '      - "frontends-v*"',
-    "artifact: web-frontend",
-    "artifact: admin-frontend",
+    "release_target:",
+    "ARTIFACT: web-frontend",
+    "ARTIFACT: admin-frontend",
     "frontend.container-isolation",
     "Accept and promote container images",
     "accept-and-promote-container-images.sh",

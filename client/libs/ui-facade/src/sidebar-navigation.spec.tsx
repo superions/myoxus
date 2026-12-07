@@ -32,7 +32,9 @@ import {
   SidebarNavPinned,
   SidebarNavRoot,
   SidebarNavSection,
+  SidebarNavSectionBody,
   SidebarNavSectionDivider,
+  SidebarNavSectionHeading,
   SidebarPromoAction,
   SidebarPromoCard,
   SidebarPromoProductMark,
@@ -610,5 +612,63 @@ describe("sidebar navigation facade primitives", () => {
     } finally {
       errorStatus.remove();
     }
+  });
+
+  test("keeps outer SidebarNavList fixed when scrollBehavior='section' and scrolls only the expanded section body", () => {
+    renderWithProvider(
+      <SidebarNavRoot>
+        <SidebarNavList scrollBehavior="section">
+          <SidebarNavSection data-testid="fixed-section">
+            <div>Pinned Nav</div>
+          </SidebarNavSection>
+          <SidebarNavSection data-testid="expanded-section" scrollable>
+            <SidebarNavSectionHeading expanded onToggle={() => {}}>
+              Folders
+            </SidebarNavSectionHeading>
+            <SidebarNavSectionBody
+              data-testid="expanded-body"
+              expanded
+              scrollable
+            >
+              <div>Tree Item</div>
+            </SidebarNavSectionBody>
+          </SidebarNavSection>
+          <SidebarNavSection data-testid="collapsed-section" scrollable={false}>
+            <SidebarNavSectionHeading expanded={false} onToggle={() => {}}>
+              Library
+            </SidebarNavSectionHeading>
+            <SidebarNavSectionBody
+              data-testid="collapsed-body"
+              expanded={false}
+              scrollable
+            >
+              <div>Library Item</div>
+            </SidebarNavSectionBody>
+          </SidebarNavSection>
+        </SidebarNavList>
+      </SidebarNavRoot>,
+    );
+
+    const navList = screen.getByRole("navigation");
+    expect(navList.dataset.scrollBehavior).toBe("section");
+    expect(navList.style.overflowY).toBe("hidden");
+
+    const fixedSection = screen.getByTestId("fixed-section");
+    expect(fixedSection.dataset.scrollable).toBeUndefined();
+
+    const expandedSection = screen.getByTestId("expanded-section");
+    expect(expandedSection.dataset.scrollable).toBe("true");
+    expect(expandedSection.style.overflow).toBe("hidden");
+
+    const expandedBody = screen.getByTestId("expanded-body");
+    expect(expandedBody.dataset.expanded).toBe("true");
+    expect(expandedBody.dataset.scrollable).toBe("true");
+    expect(expandedBody.style.overflowY).toBe("auto");
+    expect(expandedBody.hasAttribute("hidden")).toBe(false);
+
+    const collapsedBody = screen.getByTestId("collapsed-body");
+    expect(collapsedBody.dataset.expanded).toBe("false");
+    expect(collapsedBody.hasAttribute("hidden")).toBe(true);
+    expect(collapsedBody.style.display).toBe("none");
   });
 });

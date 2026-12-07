@@ -17,8 +17,8 @@ import { useI18n } from "@myoxus/i18n";
 import { CollectionsIcon, TagsIcon, TemplateIcon } from "@myoxus/icons/react";
 import { LiveData, useFramework, useLiveData, useService } from "@myoxus/infra";
 import {
-  Collapse,
   SidebarNavSection,
+  SidebarNavSectionBody,
   SidebarNavSectionHeading,
 } from "@myoxus/ui-facade";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -114,30 +114,40 @@ function useOptionalGlobalState(): GlobalState | null {
   return useMemo(() => framework.getOptional(GlobalState) ?? null, [framework]);
 }
 
-export function LibrarySection() {
+export function LibrarySection({
+  expanded: controlledExpanded,
+  onToggle: controlledToggle,
+}: {
+  expanded?: boolean;
+  onToggle?: () => void;
+} = {}) {
   const workbench = useService(WorkbenchService).workbench;
   const globalState = useOptionalGlobalState();
   const location = useLiveData(workbench.location$);
   const savedFiltersService = useOptionalSavedFilters();
-  const [expanded, setExpanded] = useState(
+  const isControlled = controlledExpanded !== undefined;
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(
     () => globalState?.get<boolean>(LIBRARY_SECTION_EXPANDED_KEY) ?? true,
   );
   useEffect(() => {
-    if (!globalState) return;
+    if (isControlled || !globalState) return;
     const subscription = globalState
       .watch<boolean>(LIBRARY_SECTION_EXPANDED_KEY)
       .subscribe((value) => {
-        setExpanded(value ?? true);
+        setUncontrolledExpanded(value ?? true);
       });
     return () => subscription.unsubscribe();
-  }, [globalState]);
+  }, [globalState, isControlled]);
+  const expanded = isControlled ? controlledExpanded : uncontrolledExpanded;
   const toggleExpanded = useCallback(() => {
-    setExpanded((previous) => {
-      const next = !previous;
-      globalState?.set(LIBRARY_SECTION_EXPANDED_KEY, next);
-      return next;
-    });
-  }, [globalState]);
+    if (controlledToggle) {
+      controlledToggle();
+      return;
+    }
+    const next = !uncontrolledExpanded;
+    setUncontrolledExpanded(next);
+    globalState?.set(LIBRARY_SECTION_EXPANDED_KEY, next);
+  }, [controlledToggle, globalState, uncontrolledExpanded]);
   const activeTarget = useMemo(
     () =>
       location.pathname === "/all"
@@ -151,11 +161,15 @@ export function LibrarySection() {
   const t = useI18n();
 
   return (
-    <SidebarNavSection data-myoxus-ui-role="sidebar-library-section">
+    <SidebarNavSection
+      data-myoxus-ui-role="sidebar-library-section"
+      data-testid="sidebar-library-section"
+      scrollable={expanded}
+    >
       <SidebarNavSectionHeading expanded={expanded} onToggle={toggleExpanded}>
         {t["com.myoxus.rootAppSidebar.library"]()}
       </SidebarNavSectionHeading>
-      <Collapse expanded={expanded} keepMounted>
+      <SidebarNavSectionBody expanded={expanded} scrollable>
         <CollectionsLink
           active={
             location.pathname === "/collection" ||
@@ -178,7 +192,7 @@ export function LibrarySection() {
             name={savedFilter.name}
           />
         ))}
-      </Collapse>
+      </SidebarNavSectionBody>
     </SidebarNavSection>
   );
 }

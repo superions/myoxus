@@ -89,9 +89,10 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
     const canvasHost = this.closest(
       "myoxus-note, myoxus-edgeless-note, myoxus-edgeless-text",
     );
+    const isEdgelessTextHost = canvasHost?.localName === "myoxus-edgeless-text";
     if (
       canvasHost?.localName === "myoxus-edgeless-note" ||
-      canvasHost?.localName === "myoxus-edgeless-text"
+      isEdgelessTextHost
     ) {
       this.observeCanvasTable();
     }
@@ -116,8 +117,19 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
         container.dataset.tableAppearance = appearance;
         container.dataset.tableDensity = density;
         container.dataset.tableStriped = striped ? "true" : "false";
-        container.style.marginLeft = `-${virtualPadding + 10}px`;
-        container.style.marginRight = `-${virtualPadding}px`;
+        if (isEdgelessTextHost) {
+          // Inside a slide/canvas `myoxus:edgeless-text` box, the table sits at exact slide coordinates;
+          // page-gutter padding/margins would shift the table and clip its rightmost outer border.
+          container.style.padding = "0px";
+          container.style.marginLeft = "0px";
+          container.style.marginRight = "0px";
+          container.style.width = "100%";
+          container.style.overflowX = "visible";
+          container.style.overflowY = "visible";
+        } else {
+          container.style.marginLeft = `-${virtualPadding + 10}px`;
+          container.style.marginRight = `-${virtualPadding}px`;
+        }
         container.style.setProperty(
           "--myoxus-table-cell-padding-block",
           cellPadding.block,

@@ -1570,6 +1570,12 @@ impl DocMetadataStore for SqlxDocStore {
         AND NOT is_workspace_root
         AND COALESCE(external_id, '') NOT LIKE 'db$%'
         AND COALESCE(external_id, '') NOT LIKE 'userdata$%'
+        AND NOT EXISTS (
+          SELECT 1
+          FROM document_template_state dts
+          WHERE dts.doc_id = docs.id
+            AND dts.state <> 'none'
+        )
         AND (meta ? 'aliases' OR (meta->'obsidian') ? 'aliases')
       ORDER BY updated_at DESC
       LIMIT 500

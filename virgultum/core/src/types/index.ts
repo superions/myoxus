@@ -45,6 +45,8 @@ export type MyoxusTextStyleAttributes = {
   code?: true | null;
   color?: string | null;
   background?: string | null;
+  fontSize?: number | null;
+  fontFamily?: string | null;
   labelTone?: MyoxusLabelTone | null;
 };
 

@@ -118,12 +118,22 @@ cp build/scripts/release/release.sh "$version_fixture/build/scripts/release/"
 printf '#!/usr/bin/env bash\nprintf "<%%s>\\n" "$@"\n' \
   >"$version_fixture/build/scripts/release/release-containers.sh"
 chmod +x "$version_fixture/build/scripts/release/release-containers.sh"
-test "$(bash "$version_fixture/build/scripts/release/release.sh" containers)" = $'<release>\n<>'
-test "$(bash "$version_fixture/build/scripts/release/release.sh" containers 1.2.12)" = $'<release>\n<1.2.12>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" containers)" = $'<release>\n<--target>\n<containers>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" containers 1.2.12)" = $'<release>\n<1.2.12>\n<--target>\n<containers>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" server)" = $'<release>\n<--target>\n<all>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" server rpm)" = $'<release>\n<--target>\n<rpm>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" server 1.2.12 deb)" = $'<release>\n<1.2.12>\n<--target>\n<deb>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" packages)" = $'<release>\n<--target>\n<packages>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" packages rpm)" = $'<release>\n<--target>\n<rpm>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" packages 1.2.12 rpm)" = $'<release>\n<1.2.12>\n<--target>\n<rpm>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" verify-containers 1.2.12)" = $'<verify>\n<1.2.12>\n<--target>\n<containers>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" verify-server 1.2.12 rpm)" = $'<verify>\n<1.2.12>\n<--target>\n<rpm>'
 cp "$version_fixture/build/scripts/release/release-containers.sh" "$version_fixture/build/scripts/release/release-clients.sh"
 test "$(bash "$version_fixture/build/scripts/release/release.sh" clients)" = $'<release>\n<>\n<clients>'
 expect_failure extra-container-version \
   bash "$version_fixture/build/scripts/release/release.sh" containers 1.2.12 1.2.13
+expect_failure invalid-package-target \
+  bash "$version_fixture/build/scripts/release/release.sh" packages containers
 expect_failure missing-verification-version \
   bash "$version_fixture/build/scripts/release/release.sh" verify-containers
 
@@ -224,7 +234,8 @@ bash -c '
   sync_release_branch() { :; }
   verify_release_contract() { node build/scripts/ci/generate-security-policy.mjs --check; }
   publish_release_refs() { git show HEAD:SECURITY.md | cmp - SECURITY.md; }
-  verify_registry_release() { :; }
+  dispatch_release_pipeline() { test "$1" = all && test "$2" = 1.2.11; }
+  verify_release_outputs() { test "$1" = all && test "$2" = 1.2.11; }
   main release
 ' bash "$REPO_ROOT/build/scripts/release/release-containers.sh" \
   "$policy_fixture" "$version_remote"
@@ -643,28 +654,148 @@ grep -q 'publish-only will not build' "$tmpdir/container-publish-only-missing.lo
 test "$(grep -c '^buildx build ' "$tmpdir/upload-recovery-docker.log")" -eq 1
 rm -rf -- "$recovery_fixture_evidence"
 
-section "native OCI job retry preserves successful sibling jobs and tags"
+section "native release dispatch, retry and cargo mtime cache"
 node --input-type=module <<'NODE'
 import assert from "node:assert/strict";
-import { runContainerOperation } from "./build/scripts/release/forgejo-container-release.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  buildDispatchInputs,
+  runContainerOperation,
+  selectRetryJobs,
+} from "./build/scripts/release/forgejo-container-release.mjs";
+import { prepareCargoSourceMtimes } from "./build/scripts/ci/sync-cargo-source-mtimes.mjs";
+
 const revision = "a".repeat(40);
 const calls = [];
-await runContainerOperation(["retry", "frontends", "1.2.3", revision], async (path, body) => {
-  calls.push([path, body]);
-  if (path.includes("/actions/runs?")) return { workflow_runs: [{
+await runContainerOperation(["retry", "frontends", "1.2.3", revision], async (apiPath, body) => {
+  calls.push([apiPath, body]);
+  if (apiPath.includes("/actions/runs?")) return { workflow_runs: [{
     id: 123, workflow_id: "release-linux.yml", commit_sha: revision,
     prettyref: "frontends-v1.2.3", status: "failure", html_url: "fixture",
   }] };
-  if (path.endsWith("/jobs")) return [
-    { id: 1, name: "Frontend images-1", status: "failure", attempt: 1 },
-    { id: 2, name: "Frontend images", status: "success", attempt: 1 },
+  if (apiPath.endsWith("/jobs")) return [
+    { id: 1, name: "Frontend image (web-frontend)", status: "failure", attempt: 1 },
+    { id: 2, name: "Frontend image (admin-frontend)", status: "success", attempt: 1 },
     { id: 3, name: "Accept and promote container images", status: "skipped", attempt: 1 },
   ];
-  assert.equal(path, "/api/v1/repos/myoxus/myoxus/actions/jobs/1/rerun");
+  assert.equal(apiPath, "/api/v1/repos/myoxus/myoxus/actions/jobs/1/rerun");
   return null;
 });
-assert.deepEqual(calls.filter(([, body]) => body !== undefined).map(([path]) => path),
+assert.deepEqual(calls.filter(([, body]) => body !== undefined).map(([apiPath]) => apiPath),
   ["/api/v1/repos/myoxus/myoxus/actions/jobs/1/rerun"]);
+
+assert.deepEqual(buildDispatchInputs("all", "1.2.3"), {
+  release_target: "all",
+  server_version: "1.2.3",
+  frontend_version: "1.2.3",
+  build_server: "true",
+  build_frontends: "true",
+  publish_containers: "true",
+});
+assert.deepEqual(buildDispatchInputs("containers", "1.2.3"), {
+  release_target: "containers",
+  server_version: "1.2.3",
+  frontend_version: "1.2.3",
+  build_server: "true",
+  build_frontends: "true",
+  publish_containers: "true",
+});
+for (const pkgTarget of ["packages", "deb", "rpm"]) {
+  assert.deepEqual(buildDispatchInputs(pkgTarget, "1.2.3"), {
+    release_target: pkgTarget,
+    server_version: "1.2.3",
+    frontend_version: "",
+    build_server: "true",
+    build_frontends: "false",
+    publish_containers: "false",
+  });
+}
+
+assert.deepEqual(
+  selectRetryJobs([
+    { id: 1, name: "Container preflight", status: "success" },
+    { id: 2, name: "Server image", status: "success" },
+    { id: 3, name: "Native server packages", status: "success" },
+    { id: 4, name: "Install native server deb", status: "success" },
+    { id: 5, name: "Install native server rpm", status: "failure" },
+    { id: 6, name: "Retain accepted server packages for publication", status: "skipped" },
+  ], "all").map((j) => j.id),
+  [5],
+);
+
+const dispatchCalls = [];
+await runContainerOperation(["dispatch", "rpm", "1.2.3", revision], async (apiPath, body) => {
+  dispatchCalls.push([apiPath, body]);
+  if (apiPath.includes("/actions/runs?")) return { workflow_runs: [] };
+  if (apiPath.includes("/dispatches")) {
+    assert.equal(body.ref, "server-v1.2.3");
+    assert.equal(body.inputs.release_target, "rpm");
+    assert.equal(body.inputs.publish_containers, "false");
+    return { id: 999, html_url: "https://git.blume29.de/myoxus/myoxus/actions/runs/999" };
+  }
+  throw new Error(`unexpected ${apiPath}`);
+});
+assert.equal(dispatchCalls.filter(([, body]) => body !== undefined).length, 1);
+
+const mtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "myoxus-mtime-cache-"));
+try {
+  const vendorFile = path.join(mtimeRoot, "vendor.rs");
+  const crateFile = path.join(mtimeRoot, "crate.rs");
+  const statePath = path.join(mtimeRoot, "state.json");
+  const pendingPath = path.join(mtimeRoot, "pending.json");
+  fs.writeFileSync(vendorFile, "pub fn stable() {}\n");
+  fs.writeFileSync(crateFile, "pub fn v1() {}\n");
+
+  const cold = prepareCargoSourceMtimes({
+    statePath,
+    pendingPath,
+    inputs: [vendorFile, crateFile],
+    rustc: "rustc 1.90.0",
+    nowMs: 1_700_000_000_000,
+  });
+  assert.equal(cold.cacheHit, false);
+  assert.equal(cold.refreshed, 2);
+  fs.renameSync(pendingPath, statePath);
+  const vendorMtime1 = Math.floor(fs.statSync(vendorFile).mtimeMs / 1000);
+
+  // Fresh checkout touches every file to a newer mtime, while only crateFile content changed.
+  fs.writeFileSync(vendorFile, "pub fn stable() {}\n");
+  fs.writeFileSync(crateFile, "pub fn v2() {}\n");
+  fs.utimesSync(vendorFile, 1_700_000_500, 1_700_000_500);
+  fs.utimesSync(crateFile, 1_700_000_500, 1_700_000_500);
+
+  const warm = prepareCargoSourceMtimes({
+    statePath,
+    pendingPath,
+    inputs: [vendorFile, crateFile],
+    rustc: "rustc 1.90.0",
+    nowMs: 1_700_000_500_000,
+  });
+  assert.equal(warm.cacheHit, true);
+  assert.equal(warm.preserved, 1);
+  assert.equal(warm.refreshed, 1);
+  assert.equal(Math.floor(fs.statSync(vendorFile).mtimeMs / 1000), vendorMtime1);
+  assert.ok(Math.floor(fs.statSync(crateFile).mtimeMs / 1000) > vendorMtime1);
+  fs.renameSync(pendingPath, statePath);
+
+  // Reverted file with an older filesystem mtime still gets strictly newer mtime.
+  fs.writeFileSync(crateFile, "pub fn v1() {}\n");
+  fs.utimesSync(crateFile, 1_600_000_000, 1_600_000_000);
+  const reverted = prepareCargoSourceMtimes({
+    statePath,
+    pendingPath,
+    inputs: [vendorFile, crateFile],
+    rustc: "rustc 1.90.0",
+    nowMs: 1_699_999_000_000,
+  });
+  assert.equal(reverted.preserved, 1);
+  assert.equal(reverted.refreshed, 1);
+  assert.ok(Math.floor(fs.statSync(crateFile).mtimeMs / 1000) > warm.maxMtimeSec);
+} finally {
+  fs.rmSync(mtimeRoot, { recursive: true, force: true });
+}
 NODE
 
 section "container registry contract"
@@ -931,14 +1062,19 @@ const releaseLinuxSource = readFileSync(
   "utf8",
 );
 const workflow = parse(releaseLinuxSource);
-const expectedOciJobs = [
+const expectedReleaseJobs = [
   "container-preflight",
   "server-image",
-  "frontend-images",
+  "web-frontend-image",
+  "admin-frontend-image",
   "container-acceptance",
+  "native-packages",
+  "native-install-deb",
+  "native-install-rpm",
+  "native-release",
 ];
-const actualOciJobs = Object.keys(workflow.jobs).sort();
-for (const job of ["server-image", "frontend-images"]) {
+const actualReleaseJobs = Object.keys(workflow.jobs).sort();
+for (const job of ["server-image", "web-frontend-image", "admin-frontend-image"]) {
   if (workflow.jobs[job].needs !== "container-preflight") {
     throw new Error(`${job} must wait for the early dependency security gate`);
   }
@@ -946,8 +1082,8 @@ for (const job of ["server-image", "frontend-images"]) {
 const earlySecurity = workflow.jobs["container-preflight"].steps.find(
   step => String(step.run).includes("scan-server-dependencies.sh server/Cargo.lock"),
 );
-if (!earlySecurity || earlySecurity["continue-on-error"] || earlySecurity.if) {
-  throw new Error("Every container preflight must block on vulnerable locked dependencies");
+if (!earlySecurity || earlySecurity["continue-on-error"] || !String(earlySecurity.if ?? "").includes("inputs.build_server")) {
+  throw new Error("Server preflight must block on vulnerable locked dependencies");
 }
 const preflightSteps = workflow.jobs["container-preflight"].steps;
 const releasePolicy = preflightSteps.find(
@@ -960,21 +1096,35 @@ if (!releasePolicy || releasePolicy["continue-on-error"] || releasePolicy.if ||
   throw new Error("Release policy drift must block before the security scan and container builds");
 }
 if (
-  actualOciJobs.length !== expectedOciJobs.length ||
-  actualOciJobs.some((job, index) => job !== expectedOciJobs.toSorted()[index])
+  actualReleaseJobs.length !== expectedReleaseJobs.length ||
+  actualReleaseJobs.some((job, index) => job !== expectedReleaseJobs.toSorted()[index])
 ) {
   throw new Error(
-    `release-linux.yml must contain only OCI jobs; got ${actualOciJobs.join(", ")}`,
+    `release-linux.yml has unexpected job topology; got ${actualReleaseJobs.join(", ")}`,
   );
 }
-// Frontend SBOM tooling needs the locked dependencies, but OCI jobs must never
-// execute the root postinstall or desktop builds on the host.
+if (
+  !Array.isArray(workflow.jobs["native-packages"].needs) ||
+  !workflow.jobs["native-packages"].needs.includes("server-image") ||
+  !String(workflow.jobs["native-packages"].steps.map(s => s.run ?? "").join("\n")).includes("SERVER_PREBUILT_BIN_DIR")
+) {
+  throw new Error("native-packages must reuse compiled binaries from server-image without recompiling");
+}
+const serverBuildWorkflow = parse(
+  readFileSync(".forgejo/workflows/server-build.yml", "utf8"),
+);
+if (serverBuildWorkflow.on?.push) {
+  throw new Error("server-build.yml must not trigger automatically on push/tags");
+}
+// Frontend SBOM tooling needs the locked dependencies, but release-linux.yml must
+// never orchestrate desktop/Electron builds or run root postinstall.
 const installs = releaseLinuxSource.match(/^[ \t]*yarn install[^\n]*/gm) ?? [];
-if (/electron|desktop/i.test(releaseLinuxSource) ||
+const withoutInstallRunners = releaseLinuxSource.replaceAll(/electron-(?:ubuntu|fedora)-[^\s,\]]+/g, "");
+if (/electron|desktop/i.test(withoutInstallRunners) ||
     installs.some((line) => line.trim() !== "yarn install --immutable --mode=skip-build")) {
   throw new Error("release-linux.yml must not orchestrate desktop builds");
 }
-for (const job of ["container-preflight", "server-image", "frontend-images"]) {
+for (const job of ["container-preflight", "server-image", "web-frontend-image", "admin-frontend-image"]) {
   if (String(workflow.jobs[job].if).includes("reconcile-registry")) {
     throw new Error(`${job} must not run for registry-only reconciliation`);
   }
@@ -999,7 +1149,7 @@ try {
     const envFile = `${sourceSelectionFixture}/environment`;
     fs.writeFileSync(envFile, "");
     const result = require("node:child_process").spawnSync("bash", ["-c", String(recoveryStep.run).replaceAll("${{ github.event_name }}", "workflow_dispatch")], {
-      env: { ...process.env, PATH: `${sourceSelectionFixture}:${process.env.PATH}`, GITHUB_SHA: "b".repeat(40), GITHUB_ENV: envFile, RUNNER_TEMP: sourceSelectionFixture, SERVER_VERSION_INPUT: "0.41.38", PUBLISH_CONTAINERS_REQUESTED: "true", BUILD_FRONTENDS_REQUESTED: "false", REPAIR_RELEASE_VERSION_INPUT: repair },
+      env: { ...process.env, PATH: `${sourceSelectionFixture}:${process.env.PATH}`, GITHUB_SHA: "b".repeat(40), GITHUB_ENV: envFile, RUNNER_TEMP: sourceSelectionFixture, SERVER_VERSION_INPUT: "0.41.38", PUBLISH_CONTAINERS_REQUESTED: "true", BUILD_FRONTENDS_REQUESTED: "false", REPAIR_RELEASE_VERSION_INPUT: repair, RELEASE_TARGET_INPUT: "containers" },
       encoding: "utf8", timeout: 10000,
     });
     if (result.status !== 0 || !fs.readFileSync(envFile, "utf8").includes(`RELEASE_SOURCE_SHA=${(repair ? "b" : "a").repeat(40)}`)) {
@@ -1026,35 +1176,39 @@ if (
     "Server OCI evidence is not verified and staged from its role directory",
   );
 }
-const frontendSteps = workflow.jobs["frontend-images"].steps;
-const frontendEvidenceSteps = frontendSteps.filter(
-  step => step.name === "Verify frontend provenance evidence",
-);
-const frontendStageSteps = frontendSteps.filter(
-  step => step.name === "Stage frontend provenance evidence",
-);
-if (frontendEvidenceSteps.length !== 1 || frontendStageSteps.length !== 1) {
-  throw new Error("Frontend OCI matrix must verify and stage evidence exactly once");
-}
-const frontendEvidenceRun = String(frontendEvidenceSteps[0].run);
-const frontendStageRun = String(frontendStageSteps[0].run);
-for (const requiredAnchor of [
-  "dist/container-build/$ARTIFACT",
-  "verify-container-build-evidence.mjs",
-  "verify-artifact-manifest.sh",
-  "verify-sha256sums.sh",
+for (const [jobName, artifactKind] of [
+  ["web-frontend-image", "web-frontend-container-provenance"],
+  ["admin-frontend-image", "admin-frontend-container-provenance"],
 ]) {
-  if (!frontendEvidenceRun.includes(requiredAnchor)) {
-    throw new Error(`Frontend OCI evidence step is missing ${requiredAnchor}`);
+  const frontendSteps = workflow.jobs[jobName].steps;
+  const frontendEvidenceSteps = frontendSteps.filter(
+    step => step.name === "Verify frontend provenance evidence",
+  );
+  const frontendStageSteps = frontendSteps.filter(
+    step => step.name === "Stage frontend provenance evidence",
+  );
+  if (frontendEvidenceSteps.length !== 1 || frontendStageSteps.length !== 1) {
+    throw new Error(`${jobName} must verify and stage evidence exactly once`);
   }
-}
-for (const requiredAnchor of [
-  "dist/container-build/$ARTIFACT",
-  "web-frontend-container-provenance",
-  "admin-frontend-container-provenance",
-]) {
-  if (!frontendStageRun.includes(requiredAnchor)) {
-    throw new Error(`Frontend OCI staging step is missing ${requiredAnchor}`);
+  const frontendEvidenceRun = String(frontendEvidenceSteps[0].run);
+  const frontendStageRun = String(frontendStageSteps[0].run);
+  for (const requiredAnchor of [
+    "dist/container-build/$ARTIFACT",
+    "verify-container-build-evidence.mjs",
+    "verify-artifact-manifest.sh",
+    "verify-sha256sums.sh",
+  ]) {
+    if (!frontendEvidenceRun.includes(requiredAnchor)) {
+      throw new Error(`${jobName} evidence step is missing ${requiredAnchor}`);
+    }
+  }
+  for (const requiredAnchor of [
+    "dist/container-build/$ARTIFACT",
+    artifactKind,
+  ]) {
+    if (!frontendStageRun.includes(requiredAnchor)) {
+      throw new Error(`${jobName} staging step is missing ${requiredAnchor}`);
+    }
   }
 }
 for (const artifactKind of [

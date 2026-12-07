@@ -80,6 +80,8 @@ export {
   CodeInlineSpecExtension,
   BackgroundInlineSpecExtension,
   ColorInlineSpecExtension,
+  FontSizeInlineSpecExtension,
+  FontFamilyInlineSpecExtension,
   LabelToneInlineSpecExtension,
   InlineSpecExtensions,
   textKeymap,

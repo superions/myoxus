@@ -156,6 +156,7 @@ vi.mock("@myoxus/i18n", () => ({
     ),
 }));
 
+import { DocsService } from "@myoxus/core/modules/doc";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { StructureTreeOrganizeTree } from "../../organize-tree";
@@ -643,6 +644,134 @@ describe("workspace root navigation", () => {
     expect(wrapper?.getAttribute("style")).toContain(
       "--myoxus-ui-structure-tree-indent: var(--mantine-spacing-md)",
     );
+  });
+
+  test("unfiled documents branch excludes templates and building blocks and waits for template metadata", () => {
+    const ordinaryDoc = {
+      id: "doc-ordinary",
+      trash$: new LiveData(false),
+      isTemplate$: new LiveData(false),
+      title$: new LiveData("Normales Dokument"),
+      meta$: new LiveData({ createDate: 1000, updatedDate: 2000 }),
+    };
+    const templateDoc = {
+      id: "doc-template",
+      trash$: new LiveData(false),
+      isTemplate$: new LiveData(true),
+      title$: new LiveData("Projektvorlage"),
+      meta$: new LiveData({ createDate: 1000, updatedDate: 2000 }),
+    };
+    const buildingBlockDoc = {
+      id: "doc-block",
+      trash$: new LiveData(false),
+      isTemplate$: new LiveData(true),
+      title$: new LiveData("Hinweis-Baustein"),
+      meta$: new LiveData({ createDate: 1000, updatedDate: 2000 }),
+    };
+    const docsById = new Map([
+      [ordinaryDoc.id, ordinaryDoc],
+      [templateDoc.id, templateDoc],
+      [buildingBlockDoc.id, buildingBlockDoc],
+    ]);
+    const templateStates$ = new LiveData<
+      ReadonlyMap<string, string | undefined> | undefined
+    >(undefined);
+    const journalDates$ = new LiveData<ReadonlyMap<string, string | undefined>>(
+      new Map(),
+    );
+    const docsServiceMock = {
+      list: {
+        docs$: new LiveData([ordinaryDoc, templateDoc, buildingBlockDoc]),
+        doc$: (id: string) => new LiveData(docsById.get(id)),
+      },
+      propertyValues$: (key: string) =>
+        key === "isTemplate"
+          ? templateStates$.asObservable()
+          : journalDates$.asObservable(),
+    };
+    mocks.optionalServices.set(DocsService, docsServiceMock);
+    mocks.services.docsService = docsServiceMock;
+    mocks.services.docDisplayMetaService = {
+      title$: (id: string) =>
+        new LiveData(docsById.get(id)?.title$.value ?? ""),
+      icon$: () => new LiveData(() => null),
+    };
+    mocks.services.favoriteService = {
+      favoriteList: {
+        isFavorite$: () => new LiveData(false),
+        toggle: vi.fn(),
+      },
+    };
+    mocks.services.globalContextService = {
+      globalContext: {
+        docId: { $: new LiveData<string | null>(null) },
+      },
+    };
+    (mocks.services.organizeService as any).folderTree.linkedDocIds$ =
+      new LiveData(new Set<string>());
+
+    render(tree());
+    expect(screen.queryByTestId("structure-tree-unfiled-group")).toBeNull();
+
+    act(() => {
+      templateStates$.next(
+        new Map<string, string | undefined>([
+          [ordinaryDoc.id, undefined],
+          [templateDoc.id, "true"],
+          [buildingBlockDoc.id, "true"],
+        ]),
+      );
+    });
+
+    const unfiledGroup = screen.getByTestId("structure-tree-unfiled-group");
+    expect(unfiledGroup).not.toBeNull();
+    // Unfiled group uses the slashed FolderOffIcon (`M3 3l18 18` diagonal slash).
+    const unfiledIconPaths = Array.from(
+      unfiledGroup.querySelectorAll("svg path"),
+    ).map((path) => path.getAttribute("d"));
+    expect(unfiledIconPaths).toContain("M3 3l18 18");
+    expect(
+      screen.getByTestId("structure-tree-doc-doc-ordinary"),
+    ).not.toBeNull();
+    expect(screen.queryByTestId("structure-tree-doc-doc-template")).toBeNull();
+    expect(screen.queryByTestId("structure-tree-doc-doc-block")).toBeNull();
+  });
+
+  test("controlled folders section reports expand/collapse toggles and hides toolbar while collapsed", () => {
+    const onExpandedChange = vi.fn();
+    const { rerender } = render(
+      <MyoxusUIProvider>
+        <StructureTreeOrganizeTree
+          chrome="folders"
+          expanded={false}
+          onExpandedChange={onExpandedChange}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const headingButton = screen.getByRole("button", {
+      name: "com.myoxus.sidebar.hierarchy.folders",
+    });
+    expect(headingButton.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("sidebar-folders-toolbar")).toBeNull();
+
+    fireEvent.click(headingButton);
+    expect(onExpandedChange).toHaveBeenCalledExactlyOnceWith(true);
+
+    rerender(
+      <MyoxusUIProvider>
+        <StructureTreeOrganizeTree
+          chrome="folders"
+          expanded
+          onExpandedChange={onExpandedChange}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(headingButton.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("sidebar-folders-toolbar")).not.toBeNull();
+    fireEvent.click(headingButton);
+    expect(onExpandedChange).toHaveBeenLastCalledWith(false);
   });
 });
 

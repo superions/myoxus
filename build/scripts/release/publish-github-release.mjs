@@ -317,40 +317,97 @@ function verifyPreparedFiles(plan, directory) {
   }
 }
 
-function nativeServerAssets(root, revision, version) {
-  // Only the final Server Build job writes server-release, after DEB and RPM
-  // installation pass. Bind to the release source, never to a 'latest' build.
-  const runs = fs
-    .readdirSync(root)
-    .filter((name) => new RegExp(`^\\d+-${revision}$`).test(name))
-    .sort((a, b) => Number(b.split("-")[0]) - Number(a.split("-")[0]));
+function nativeServerAssets(root, revision, version, formats = "all") {
+  if (!["all", "deb", "rpm"].includes(formats))
+    throw new Error(
+      `NATIVE_SERVER_PACKAGE_FORMATS must be all, deb, rpm, or none (got '${formats}')`,
+    );
+  const wantDeb = formats === "all" || formats === "deb";
+  const wantRpm = formats === "all" || formats === "rpm";
+  // Only the final native-release job writes server-release, after every
+  // requested DEB/RPM installation passes. Bind to the release source, never to
+  // a 'latest' build.
+  const runs = fs.existsSync(root)
+    ? fs
+        .readdirSync(root)
+        .filter((name) => new RegExp(`^\\d+-${revision}$`).test(name))
+        .sort((a, b) => Number(b.split("-")[0]) - Number(a.split("-")[0]))
+    : [];
   if (!runs.length)
     throw new Error(
-      `No accepted native server packages for ${revision}; wait for Server Build`,
+      `No accepted native server packages for ${revision}; wait for native server packaging`,
     );
-  const directory = path.join(root, runs[0]);
-  const sums = fs.readFileSync(localFile(directory, "SHA256SUMS"), "utf8");
-  const packageFile = (format, prefix, suffix) => {
+  const findPackageFile = (directory, format, prefix, suffix) => {
     const relative = `packages/${format}`;
+    const full = path.join(directory, relative);
+    if (!fs.existsSync(full)) return null;
     const names = fs
-      .readdirSync(path.join(directory, relative))
+      .readdirSync(full)
       .filter((n) => n.startsWith(prefix) && n.endsWith(suffix));
+    if (names.length === 0) return null;
     if (names.length !== 1)
       throw new Error(
         `Expected one accepted native ${format} package for ${version}`,
       );
     return `${relative}/${names[0]}`;
   };
+  const directory = runs
+    .map((name) => path.join(root, name))
+    .find((candidate) => {
+      const hasDeb =
+        !wantDeb ||
+        Boolean(
+          findPackageFile(
+            candidate,
+            "deb",
+            `myoxus-server_${version}+git.`,
+            "_amd64.deb",
+          ),
+        );
+      const hasRpm =
+        !wantRpm ||
+        Boolean(
+          findPackageFile(
+            candidate,
+            "rpm",
+            `myoxus-server-${version}+git.`,
+            "-1.x86_64.rpm",
+          ),
+        );
+      return hasDeb && hasRpm;
+    });
+  if (!directory)
+    throw new Error(
+      `No accepted native server run for ${revision} contains requested format(s) '${formats}'`,
+    );
+  const sums = fs.readFileSync(localFile(directory, "SHA256SUMS"), "utf8");
+  const files = [];
+  if (wantDeb) {
+    files.push([
+      findPackageFile(
+        directory,
+        "deb",
+        `myoxus-server_${version}+git.`,
+        "_amd64.deb",
+      ),
+    ]);
+  }
+  if (wantRpm) {
+    files.push([
+      findPackageFile(
+        directory,
+        "rpm",
+        `myoxus-server-${version}+git.`,
+        "-1.x86_64.rpm",
+      ),
+    ]);
+  }
   // The producer can accept an unchanged earlier build/repack. Keep its original
   // filenames and SBOM revision; the qualified cache binds acceptance to source.
-  const files = [
-    [packageFile("deb", `myoxus-server_${version}+git.`, "_amd64.deb")],
-    [packageFile("rpm", `myoxus-server-${version}+git.`, "-1.x86_64.rpm")],
-    [
-      "bundle/myoxus-server-linux-x64/legal/sbom/server.cdx.json",
-      `myoxus-${version}-native-server.cdx.json`,
-    ],
-  ];
+  files.push([
+    "bundle/myoxus-server-linux-x64/legal/sbom/server.cdx.json",
+    `myoxus-${version}-native-server.cdx.json`,
+  ]);
   return files.map(([relative, name = path.basename(relative)]) => {
     const bytes = fs.readFileSync(localFile(directory, relative));
     const sha256 = hash(bytes);
@@ -378,6 +435,7 @@ export async function prepareRelease({
   fetchImpl = fetch,
   forgejoToken,
   nativeServerRoot,
+  nativePackageFormats = "all",
   sourceProvenanceFile,
 }) {
   const input = json(inputFile);
@@ -552,8 +610,13 @@ export async function prepareRelease({
     commit: source.commit,
     ...(source.tree ? { tree: source.tree } : {}),
   };
+  if (!["all", "deb", "rpm", "none"].includes(nativePackageFormats))
+    throw new Error(
+      `NATIVE_SERVER_PACKAGE_FORMATS must be all, deb, rpm, or none (got '${nativePackageFormats}')`,
+    );
   const includeNative =
     nativeServerRoot &&
+    nativePackageFormats !== "none" &&
     (input.scope === "selfhost" ||
       input.containers?.some((c) => c.role === "server"));
   if (includeNative) {
@@ -561,6 +624,7 @@ export async function prepareRelease({
       nativeServerRoot,
       revision,
       input.version,
+      nativePackageFormats,
     )) {
       if (assets.some((a) => a.name === asset.name))
         throw new Error(`Native server asset is supplied twice: ${asset.name}`);
@@ -1233,6 +1297,7 @@ if (
       outputDir: values.output,
       forgejoToken: process.env.FORGEJO_RELEASE_READ_TOKEN,
       nativeServerRoot: process.env.NATIVE_SERVER_RELEASE_ROOT,
+      nativePackageFormats: process.env.NATIVE_SERVER_PACKAGE_FORMATS || "all",
       sourceProvenanceFile: values["source-provenance"],
     });
     console.log(

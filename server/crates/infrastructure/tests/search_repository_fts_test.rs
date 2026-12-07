@@ -71,6 +71,20 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
   let doc_a2 = seed_doc(&pool, workspace_a, user_a, "Rust Notes").await;
   let doc_trashed = seed_doc(&pool, workspace_a, user_a, "Rust Trashed").await;
   let doc_unindexed = seed_doc(&pool, workspace_a, user_a, "Urlaubsantrag 2026").await;
+  let doc_template = seed_doc(&pool, workspace_a, user_a, "Rust Vorlage").await;
+  let doc_building_block = seed_doc(&pool, workspace_a, user_a, "Rust Baustein").await;
+  sqlx::query("INSERT INTO document_template_state (doc_id, state, source) VALUES ($1, 'managed', 'workspace')")
+    .bind(doc_template)
+    .execute(&pool)
+    .await
+    .expect("mark template doc");
+  sqlx::query(
+    "INSERT INTO document_template_state (doc_id, state, source, metadata) VALUES ($1, 'managed', 'workspace', '{\"category\":\"building-blocks\"}'::jsonb)",
+  )
+  .bind(doc_building_block)
+  .execute(&pool)
+  .await
+  .expect("mark building block doc");
   let doc_internal = seed_doc(&pool, workspace_a, user_a, "Rust Internal").await;
   sqlx::query("UPDATE docs SET external_id = 'db$internal$folders' WHERE id = $1")
     .bind(doc_internal)
@@ -157,6 +171,32 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
 
   repo
     .upsert_search_doc(&SearchDocument {
+      workspace_id: workspace_a,
+      doc_id: doc_template,
+      title: "Rust Vorlage".to_string(),
+      plain_text: "rust template boilerplate signals".to_string(),
+      workspace_tags: Vec::new(),
+      search_vector: None,
+      updated_at: Utc::now(),
+    })
+    .await
+    .expect("upsert template doc");
+
+  repo
+    .upsert_search_doc(&SearchDocument {
+      workspace_id: workspace_a,
+      doc_id: doc_building_block,
+      title: "Rust Baustein".to_string(),
+      plain_text: "rust building block reusable snippet".to_string(),
+      workspace_tags: Vec::new(),
+      search_vector: None,
+      updated_at: Utc::now(),
+    })
+    .await
+    .expect("upsert building block doc");
+
+  repo
+    .upsert_search_doc(&SearchDocument {
       workspace_id: workspace_b,
       doc_id: doc_b1,
       title: "Foreign".to_string(),
@@ -180,10 +220,49 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
     .await
     .expect("search docs");
 
-  assert_eq!(results.len(), 2, "only docs in workspace A should be visible");
+  assert_eq!(results.len(), 2, "only ordinary docs in workspace A should be visible");
   assert_eq!(results[0].doc_id, doc_a1, "higher relevance doc must rank first");
   assert_eq!(results[1].doc_id, doc_a2);
   assert!(results.iter().all(|d| d.workspace_id == workspace_a));
+
+  let field_results = repo
+    .search_docs_in_field(
+      workspace_a,
+      "plainText",
+      "rust",
+      Some("en-US"),
+      PageRequest { limit: 10, offset: 0 },
+    )
+    .await
+    .expect("field search must exclude templates and building blocks");
+  let field_ids: Vec<Uuid> = field_results.iter().map(|d| d.doc_id).collect();
+  assert!(!field_ids.contains(&doc_template), "template leaked into field search");
+  assert!(
+    !field_ids.contains(&doc_building_block),
+    "building block leaked into field search"
+  );
+
+  let listed_ids = repo
+    .list_doc_ids_in_workspace(workspace_a, 100)
+    .await
+    .expect("list_doc_ids_in_workspace");
+  assert!(!listed_ids.contains(&doc_template));
+  assert!(!listed_ids.contains(&doc_building_block));
+
+  let exists_ids = repo
+    .list_doc_ids_with_field_exists(workspace_a, "plainText")
+    .await
+    .expect("list_doc_ids_with_field_exists");
+  assert!(!exists_ids.contains(&doc_template));
+  assert!(!exists_ids.contains(&doc_building_block));
+
+  let mention_results = repo
+    .search_plain_text_any_terms(workspace_a, doc_a1, &["rust".to_string()], 20)
+    .await
+    .expect("search_plain_text_any_terms");
+  let mention_ids: Vec<Uuid> = mention_results.iter().map(|d| d.doc_id).collect();
+  assert!(!mention_ids.contains(&doc_template));
+  assert!(!mention_ids.contains(&doc_building_block));
 
   let tag_results = repo
     .search_docs(SearchPageRequest {
@@ -256,7 +335,16 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
   assert!(!remaining.contains(&doc_internal));
 
   // Scoped cleanup — only remove data this test created
-  for &doc_id in &[doc_a1, doc_a2, doc_trashed, doc_unindexed, doc_internal, doc_b1] {
+  for &doc_id in &[
+    doc_a1,
+    doc_a2,
+    doc_trashed,
+    doc_unindexed,
+    doc_template,
+    doc_building_block,
+    doc_internal,
+    doc_b1,
+  ] {
     sqlx::query("DELETE FROM search_content WHERE doc_id = $1")
       .bind(doc_id)
       .execute(&pool)
@@ -292,6 +380,14 @@ async fn hybrid_search_fuses_fts_only_embedding_only_and_combined_results() {
   let combined = seed_doc(&pool, workspace_id, user_id, "Orchid vector handbook").await;
   let legacy = seed_doc(&pool, workspace_id, user_id, "Legacy vector source").await;
   let system = seed_doc(&pool, workspace_id, user_id, "Reserved source").await;
+  let template_block = seed_doc(&pool, workspace_id, user_id, "Orchid Baustein").await;
+  sqlx::query(
+    "INSERT INTO document_template_state (doc_id, state, source, metadata) VALUES ($1, 'managed', 'workspace', '{\"category\":\"building-blocks\"}'::jsonb)",
+  )
+  .bind(template_block)
+  .execute(&pool)
+  .await
+  .expect("mark hybrid building block");
   sqlx::query("UPDATE docs SET external_id='userdata$hybrid-fixture' WHERE id=$1")
     .bind(system)
     .execute(&pool)
@@ -302,6 +398,7 @@ async fn hybrid_search_fuses_fts_only_embedding_only_and_combined_results() {
     (fts_only, "Orchid handbook", "orchid lexical signal"),
     (embedding_only, "Vector handbook", "semantic-only body"),
     (combined, "Orchid vector handbook", "orchid combined signal"),
+    (template_block, "Orchid Baustein", "orchid reusable building block"),
   ] {
     repo
       .upsert_search_doc(&SearchDocument {
@@ -331,6 +428,7 @@ async fn hybrid_search_fuses_fts_only_embedding_only_and_combined_results() {
     (embedding_only, 1, "second chunk of the same document"),
     (combined, 0, "combined chunk"),
     (system, 0, "reserved CRDT state"),
+    (template_block, 0, "orchid building block chunk"),
   ] {
     sqlx::query(
       "INSERT INTO copilot_embeddings
@@ -367,6 +465,10 @@ async fn hybrid_search_fuses_fts_only_embedding_only_and_combined_results() {
   assert!(
     !ids.contains(&legacy),
     "hybrid vectors must match the query model and dimension"
+  );
+  assert!(
+    !ids.contains(&template_block),
+    "templates and building blocks must never appear in hybrid search"
   );
   assert_eq!(
     ids.len(),

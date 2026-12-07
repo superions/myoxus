@@ -20,6 +20,9 @@ import {
   createConversionAction,
   createHighlightActionGroup,
   createInlineFormatGroup,
+  edgelessFontFamilyAction,
+  edgelessFontSizeAction,
+  edgelessListStyleAction,
   eyebrowAction,
   highlightActionGroup,
   labelToneAction,
@@ -27,6 +30,9 @@ import {
 
 export {
   createHighlightActionGroup,
+  edgelessFontFamilyAction,
+  edgelessFontSizeAction,
+  edgelessListStyleAction,
   eyebrowAction,
   highlightActionGroup,
   labelToneAction,
@@ -36,6 +42,9 @@ export {
 export const builtinToolbarConfig: ToolbarModuleConfig = {
   actions: [
     createConversionAction(),
+    edgelessFontFamilyAction,
+    edgelessFontSizeAction,
+    edgelessListStyleAction,
     createAlignmentAction(),
     createInlineFormatGroup(),
     highlightActionGroup,

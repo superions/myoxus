@@ -125,7 +125,7 @@ export function buttonToneStyles(
 export function disabledButtonToneStyles(): ButtonToneStyles {
   return {
     background: disabledButtonBackgroundColor(),
-    borderColor: disabledButtonBackgroundColor(),
+    borderColor: secondaryButtonBorderColor(),
     color: disabledButtonTextColor(),
   };
 }

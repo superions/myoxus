@@ -307,7 +307,7 @@
         },
         {
           "path": "virgultum/canvas-runtime/src/utils/font.ts",
-          "sha256": "f45ee395eb827123b24df8cdeee6554b95ec13e0e8953c963fc89ae47cfbe749",
+          "sha256": "225004fa89dcf7277212f14d85552484f815c8eae541d9a98cc91719f99274f7",
           "originalPath": "blocksuite/affine/blocks/surface/src/utils/font.ts",
           "originalGitBlob": "dd961670caa4b9899bdc2aecc36231ac5798507d"
         },
@@ -403,7 +403,7 @@
         },
         {
           "path": "virgultum/canvas/src/blocks/edgeless-text/edgeless-text-block.ts",
-          "sha256": "a85c44c61c797df834f5081ed5b60bb26e960e31a5a0e10cbf7470d3c4d62405",
+          "sha256": "db81f0931bf2f199375b75b8306b0f6865f30aee91c8aa083d2799866b7d7547",
           "originalPath": "blocksuite/affine/blocks/edgeless-text/src/edgeless-text-block.ts",
           "originalGitBlob": "4665e01e765178dbde0f2f6efbf97a7e3c67f88c"
         },
@@ -463,7 +463,7 @@
         },
         {
           "path": "virgultum/canvas/src/blocks/frame/frame-manager.ts",
-          "sha256": "3eb9c24a1af6b55a337959dfdf3a3187e65ab69f60e065eb406108cdd9be25d4",
+          "sha256": "a46c1813b4e6c04191658c5642b88d5f89bfc310b95415e92f1528cb316a2831",
           "originalPath": "blocksuite/affine/blocks/frame/src/frame-manager.ts",
           "originalGitBlob": "bf15c14bc2054264278e52ecc2f25ad96fe312c6"
         },
@@ -1219,7 +1219,7 @@
         },
         {
           "path": "virgultum/canvas/src/gfx/text/toolbar/actions.ts",
-          "sha256": "4cf8e0d577fc7de37f327debd7fb98ea8e7a713487153e563a7284c5cff33eb2",
+          "sha256": "996fa81a30a87b9303cea9cc8cb180c7c6c8c4dea38bc72bbb80acbdf0b46079",
           "originalPath": "blocksuite/affine/gfx/text/src/toolbar/actions.ts",
           "originalGitBlob": "d4854f60cef26615c24a0fb659817979b1af5363"
         },
@@ -1711,7 +1711,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/list/commands/split-list.ts",
-          "sha256": "f528db8b4fb3b7d28d3c4cd53f8dad6b40ad0f75822e32ab9272bac6a7cfcd73",
+          "sha256": "ed940e13884fdea7b62ab38dea3671ededcfdaae8bd1c5ae491fbead3218a912",
           "originalPath": "blocksuite/affine/blocks/list/src/commands/split-list.ts",
           "originalGitBlob": "9c6c47c0bef487ebd1f562d825725c1a3e6fb72f"
         },
@@ -1723,7 +1723,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/list/list-block.ts",
-          "sha256": "15a3b2d993fd99e47b7bdece9a9cbba817beb803030fa28c7eca68030791168c",
+          "sha256": "ff8121194f0fa86b51b436af00ee472d180107e5e07aa751926bd0be0454b22e",
           "originalPath": "blocksuite/affine/blocks/list/src/list-block.ts",
           "originalGitBlob": "d96a2327639d30fa86d261e8e4a5f33b3cc5cdf8"
         },
@@ -1747,7 +1747,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/list/styles.ts",
-          "sha256": "821634bfa64672e266d183fc60835d1ce960bd24088cdae2f1546221143a67f0",
+          "sha256": "57f3751b0d9a65cdad1fd416395359dd76319225146246357d0171192dcce014",
           "originalPath": "blocksuite/affine/blocks/list/src/styles.ts",
           "originalGitBlob": "fcb9a689ed59a843f35ff21c3156bee24f8c8550"
         },
@@ -1771,7 +1771,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/list/utils/get-list-prefix.ts",
-          "sha256": "c0eecc99fd3b1eff9c0fe2d810659d38c38686b3991292fb78388ca3b8e3855e",
+          "sha256": "7482b39d9678779aec43a9f052cd73defb8d18dff5557dd53323e684d6874cb2",
           "originalPath": "blocksuite/affine/blocks/list/src/utils/get-list-icon.ts",
           "originalGitBlob": "c30f427e176cb587b1226018bc589617eb1a3223"
         },
@@ -1987,7 +1987,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/table/table-block.ts",
-          "sha256": "05f796c7dbd361a519f4b784f6823d57e8862c32deef709f9089d2228da528f9",
+          "sha256": "0f362f56a404eef94ca0d20684899b38950fd5bcb29857d302ff1055918e2d4e",
           "originalPath": "blocksuite/affine/blocks/table/src/table-block.ts",
           "originalGitBlob": "de9063e05142b45d3bf06675dd639fd174cc19db"
         },
@@ -2443,7 +2443,7 @@
         },
         {
           "path": "virgultum/content/src/inlines/preset/default-inline-manager.ts",
-          "sha256": "9d4ae01ba615f5199c3328d2255eab30cd608c09a7eaf391a56d070066440c2f",
+          "sha256": "b541f7084d6b681b11c0818425e005a5ad0af842defb628e1b38414ec2ebc661",
           "originalPath": "blocksuite/affine/inlines/preset/src/default-inline-manager.ts",
           "originalGitBlob": "0d54b3429696a5b5c6914772ca0ac293ffaff31e"
         },
@@ -2461,7 +2461,7 @@
         },
         {
           "path": "virgultum/content/src/inlines/preset/inline-spec.ts",
-          "sha256": "43d2fd270df181840557ac081ef8e5cae14733790b7a5925698f48e6305ce6c5",
+          "sha256": "7589f0844760713e87f10db5ae9c5fdae5876078b774c82f57f2d1e20d49d792",
           "originalPath": "blocksuite/affine/inlines/preset/src/inline-spec.ts",
           "originalGitBlob": "efeadf5e8129a78f1bd951a0094124c89b9933f6"
         },
@@ -3253,7 +3253,7 @@
         },
         {
           "path": "virgultum/core/src/models/blocks/list/list-model.ts",
-          "sha256": "956699a5809ad2df9fa6c781ac67a5ad6f87d294d7f9e564af5faf26c3dfc0ef",
+          "sha256": "90051701ebdb2190758a6fceb3104078fe7e0c51048b8354c4685713c12ad637",
           "originalPath": "blocksuite/affine/model/src/blocks/list/list-model.ts",
           "originalGitBlob": "c057ee6943e5b223ca2aa0e325c91fb1111312fe"
         },
@@ -4909,7 +4909,7 @@
         },
         {
           "path": "virgultum/core/src/styles/text.ts",
-          "sha256": "1927a0279af117289e6215b49398fbbf190fca28396c8242129f53070ab7f033",
+          "sha256": "906857ef96cd2c6bb0e87a39cd22318a1bcceb85623ae711fb36c4657fffc445",
           "originalPath": "blocksuite/affine/shared/src/styles/text.ts",
           "originalGitBlob": "cfcc28033777007c83e1457ea3dcf378a6422437"
         },
@@ -5017,7 +5017,7 @@
         },
         {
           "path": "virgultum/core/src/types/index.ts",
-          "sha256": "52bfaa11ef678e169298b5ca716b35d743ed03880ab9e128b9de1fbc83580940",
+          "sha256": "b1f578def227d98edf8a16da8cee064d4c64c43cad638f3875c0f726f9d30376",
           "originalPath": "blocksuite/affine/shared/src/types/index.ts",
           "originalGitBlob": "c1f41f86c139c2a40bc0ac2dd00f46889bcb662c"
         },
@@ -6289,7 +6289,7 @@
         },
         {
           "path": "virgultum/editor/all/src/inlines/preset/index.ts",
-          "sha256": "c91cd2806bc78979f404c713c08f905eb5fd46d8a945413286edae4ab03e87aa",
+          "sha256": "e3dc56f1ef7e9dcbf14d7ee5440a5d60d420429f22d84438403dbcb99e3087d1",
           "originalPath": "blocksuite/affine/all/src/inlines/preset/index.ts",
           "originalGitBlob": "eed4409277841a89f474134075a352713787563d"
         },
@@ -8220,7 +8220,7 @@
         },
         {
           "path": "virgultum/content/src/entries/inlines.ts",
-          "sha256": "ce01f618d6db16a573c9fc3ed889742a4b7ccdd25d0f874a4267eadd0d10ad6b"
+          "sha256": "8873099942dba73d8c075da9e4ad4950491b20731bcbc948226388ef9159c179"
         },
         {
           "path": "virgultum/content/src/entries/manifests.ts",
@@ -8904,7 +8904,7 @@
         },
         {
           "path": "virgultum/editor/all/src/blocks/root/configs/root-toolbar.ts",
-          "sha256": "3487805da3483546ac320fbeabe88b7a007d8a49be91bea296d6f63ab808c1b4"
+          "sha256": "d5a02645d44c6aa535c64d13a6d794f5b84127a8c31fb91c56bb9ca50660c76d"
         },
         {
           "path": "virgultum/editor/all/src/blocks/root/configs/slash-menu.ts",
@@ -8912,7 +8912,7 @@
         },
         {
           "path": "virgultum/editor/all/src/blocks/root/configs/text-format-actions.ts",
-          "sha256": "a011edfdff746a471ce756956f17c85287ecf972272e5f7350c44fe47979d4d4"
+          "sha256": "72755d3e23dc9b468fd3036ffbfc3f67433f789b19f8eddb1b96e36e191f9432"
         },
         {
           "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/align-actions.ts",
@@ -12916,11 +12916,11 @@
         },
         {
           "path": "virgultum/icons/scripts/build-icons.mjs",
-          "sha256": "890d288c047bf8a6a5b601e3397f7c473b69ff2ca20dc9cc7ed54b503613eb64"
+          "sha256": "6820edcae71af4b01ecca8e1f1607134987d71c7b86fe80f801e5c7b36b1068b"
         },
         {
           "path": "virgultum/icons/scripts/build-tabler-obvious-mappings.mjs",
-          "sha256": "874a9c7fda53b5548900c4524addbf637e700b789d2e4672f4d6ae508418770c"
+          "sha256": "33e4fba97e37bc7c27d85925c69f9bf914ca7616e1813406992fabdb1d024837"
         },
         {
           "path": "virgultum/icons/scripts/check-no-legacy-icons.mjs",
@@ -12940,11 +12940,11 @@
         },
         {
           "path": "virgultum/icons/src/icon-names.json",
-          "sha256": "df868d8937d7b4d4e2fedf3551fb0ca72cc5ed28242a409c364b393af8e9baa6"
+          "sha256": "1e6f956971431648e56f473b799b11d668f0e56bdc3132aecc8632478b798cb2"
         },
         {
           "path": "virgultum/icons/src/mappings/tabler-obvious.json",
-          "sha256": "ce7ea9f62fc1927b3821c1df25d3735ef6bdacb6939ffbf2ad2c90057aebd5c7"
+          "sha256": "6698814437ec80189356b6f4a731d67bed25897f3c630f9a5324db16a1e90ee9"
         },
         {
           "path": "virgultum/icons/src/mappings/tabler-open-review.json",
@@ -15029,7 +15029,7 @@
         },
         {
           "path": "virgultum/core/src/utils/number-prefix.ts",
-          "sha256": "c0406c2b7ae4bbc460bd64463780a640323f3dcb4484b42d6a1afb4bf738ff50",
+          "sha256": "6c065cd2307931a7624825c5a0572487ed86b63b7301b6aaa66f4a8fbe58a00f",
           "originalPath": "blocksuite/affine/shared/src/utils/number-prefix.ts",
           "originalGitBlob": "bc716de09179d0d8730ecf6484221ec6cbb17b37"
         },
@@ -15857,11 +15857,11 @@
       "files": [
         {
           "path": "virgultum/icons/dist/catalog.d.ts",
-          "sha256": "72ba1844c4b172624bc216338706880ad57a1c5be7bdb4761df17719a8309c2c"
+          "sha256": "a741a585327e5af50f954cecdbb9985e5992f0ea15313d019688eb953ee9cb82"
         },
         {
           "path": "virgultum/icons/dist/catalog.mjs",
-          "sha256": "4d6cf5d863bf89063c7bb456fe0e0ce881cc432f8600b6c52b04cbaf26673f39"
+          "sha256": "1c2fe61750ef138f1ab9b9aaf0aaa4d51505d46bfd26164f6f78a8ea54d4c911"
         },
         {
           "path": "virgultum/icons/dist/keywords.d.ts",
@@ -15869,7 +15869,7 @@
         },
         {
           "path": "virgultum/icons/dist/keywords/en.json",
-          "sha256": "950956e3f779ca3281545481ceda2c422595ae0c6e4698d5c92489bc45479b96"
+          "sha256": "6a1a1572bb0a5b377a1b0b55622414aedb2d7d566871b3fc1fd28b57f0a0f4de"
         },
         {
           "path": "virgultum/icons/dist/outline.d.ts",
@@ -15881,15 +15881,15 @@
         },
         {
           "path": "virgultum/icons/dist/rc.d.ts",
-          "sha256": "72ba1844c4b172624bc216338706880ad57a1c5be7bdb4761df17719a8309c2c"
+          "sha256": "a741a585327e5af50f954cecdbb9985e5992f0ea15313d019688eb953ee9cb82"
         },
         {
           "path": "virgultum/icons/dist/rc.js",
-          "sha256": "1f7be4f5f8312b0604386908254a3dd446ce32d220f98940b855c1dd14381f4e"
+          "sha256": "916d32a2c42524a1527e32e1557c937156b39c2de8ff10e8311ce951c6613585"
         },
         {
           "path": "virgultum/icons/dist/rc.mjs",
-          "sha256": "4d6cf5d863bf89063c7bb456fe0e0ce881cc432f8600b6c52b04cbaf26673f39"
+          "sha256": "1c2fe61750ef138f1ab9b9aaf0aaa4d51505d46bfd26164f6f78a8ea54d4c911"
         },
         {
           "path": "virgultum/icons/dist/native.d.ts",

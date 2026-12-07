@@ -34,6 +34,7 @@ use crate::document_metadata::DocumentMetadataService;
 use crate::docx::ConversionWarning;
 use crate::ports::blob::BlobStatus;
 use crate::ports::blob_service::BlobService;
+use crate::pptx::export::PptxExportFonts;
 use crate::pptx::media::{
   MediaReject, PptxAsset, is_vector_or_metafile_media, prepare_picture_media, safe_hyperlink_url,
 };
@@ -126,6 +127,19 @@ pub(crate) fn single_deck_import_limits() -> WorkspaceImportLimits {
 /// gradients, 3D effects, and non-solid slide backdrops).
 #[instrument(skip(bytes, approved_fonts), fields(filename, byte_len = bytes.len()))]
 pub fn prepare_pptx(bytes: &[u8], filename: &str, approved_fonts: &[Vec<u8>]) -> Result<PreparedPptx, PptxImportError> {
+  prepare_pptx_with_fonts(bytes, filename, &PptxExportFonts::default(), approved_fonts)
+}
+
+/// Parses and converts a `.pptx`/`.potx` package into an Edgeless Yjs snapshot using the
+/// workspace's approved server font profile so imported text resolves directly to projected
+/// server font families without invalid font-token fallbacks.
+#[instrument(skip(bytes, font_profile, approved_fonts), fields(filename, byte_len = bytes.len()))]
+pub fn prepare_pptx_with_fonts(
+  bytes: &[u8],
+  filename: &str,
+  font_profile: &PptxExportFonts,
+  approved_fonts: &[Vec<u8>],
+) -> Result<PreparedPptx, PptxImportError> {
   let limits = single_deck_import_limits();
   if bytes.is_empty() {
     return Err(PptxImportError::Invalid);
@@ -159,7 +173,7 @@ pub fn prepare_pptx(bytes: &[u8], filename: &str, approved_fonts: &[Vec<u8>]) ->
   }
 
   let title = derive_presentation_title(&pres, filename);
-  prepare_presentation_slides(&pres, &title, None, None, None, &limits, false)
+  prepare_presentation_slides_with_fonts(&pres, &title, None, None, None, &limits, false, font_profile)
 }
 
 /// Converts an already-parsed DeckCraft `Presentation` into a `PreparedPptx` Edgeless snapshot.
@@ -175,6 +189,29 @@ pub(crate) fn prepare_presentation_slides(
   limits: &WorkspaceImportLimits,
   deterministic_ids: bool,
 ) -> Result<PreparedPptx, PptxImportError> {
+  prepare_presentation_slides_with_fonts(
+    pres,
+    title,
+    slide_layout_overrides,
+    template_binding,
+    default_transition_override,
+    limits,
+    deterministic_ids,
+    &PptxExportFonts::default(),
+  )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prepare_presentation_slides_with_fonts(
+  pres: &Presentation,
+  title: &str,
+  slide_layout_overrides: Option<&[String]>,
+  template_binding: Option<(String, String)>,
+  default_transition_override: Option<SlideTransition>,
+  limits: &WorkspaceImportLimits,
+  deterministic_ids: bool,
+  fonts: &PptxExportFonts,
+) -> Result<PreparedPptx, PptxImportError> {
   if pres.slides.is_empty() {
     return Err(PptxImportError::Empty);
   }
@@ -182,7 +219,7 @@ pub(crate) fn prepare_presentation_slides(
     return Err(PptxImportError::TooLarge);
   }
 
-  let mut importer = PptxImporter::new(pres, title, limits, deterministic_ids);
+  let mut importer = PptxImporter::new(pres, title, limits, deterministic_ids, fonts);
   importer.convert_presentation(slide_layout_overrides, template_binding, default_transition_override)?;
 
   if importer.created_nodes > limits.max_blocks {
@@ -326,8 +363,12 @@ pub(crate) fn rgba_to_hex(color: Rgba) -> String {
   format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
 }
 
-fn rgba_opacity(color: Rgba) -> f64 {
-  (f64::from(color.a) / 255.0).clamp(0.0, 1.0)
+pub(crate) fn rgba_to_hex_with_alpha(color: Rgba) -> String {
+  if color.a == 255 {
+    rgba_to_hex(color)
+  } else {
+    format!("#{:02x}{:02x}{:02x}{:02x}", color.r, color.g, color.b, color.a)
+  }
 }
 
 pub(crate) fn aspect_ratio_label(width: f64, height: f64) -> String {
@@ -431,6 +472,13 @@ fn map_transition(transition: &Transition) -> Option<SlideTransition> {
       duration_ms,
       direction: None,
     }),
+    // `deckcraft-pptx` decodes PresentationML `<p:zoom dir="in|out"/>` as kind `"shape"` with
+    // option `"in"`/`"out"` (distinct from `"circle"`, `"diamond"`, `"plus"`).
+    "shape" if matches!(transition.option.as_str(), "" | "in" | "out") => Some(SlideTransition {
+      transition_type: SlideTransitionType::Zoom,
+      duration_ms,
+      direction: None,
+    }),
     "pan" => Some(SlideTransition {
       transition_type: SlideTransitionType::Pan,
       duration_ms,
@@ -459,26 +507,84 @@ fn map_morph_key(shape: &Shape) -> Option<String> {
   }
 }
 
-fn map_font_family(font_name: &str) -> String {
-  let lower = font_name.to_ascii_lowercase();
+fn map_font_family(font_name: &str, fonts: &PptxExportFonts) -> String {
+  let trimmed = font_name.trim();
+  if !trimmed.is_empty() {
+    if let Some(exact) = fonts.available.iter().find(|f| f.eq_ignore_ascii_case(trimmed)) {
+      return exact.clone();
+    }
+    for candidate in [&fonts.body, &fonts.heading, &fonts.mono] {
+      if candidate.eq_ignore_ascii_case(trimmed) {
+        return candidate.clone();
+      }
+    }
+  }
+
+  let lower = trimmed.to_ascii_lowercase();
   if lower.contains("mono")
     || lower.contains("consolas")
     || lower.contains("courier")
     || lower.contains("menlo")
     || lower.contains("jetbrains")
     || lower.contains("fira code")
+    || lower.contains("source code")
+    || lower.contains("cascadia")
+    || lower.contains("inconsolata")
   {
-    "myoxus:font:mono".to_string()
+    fonts.mono.clone()
   } else if lower.contains("serif")
     || lower.contains("georgia")
     || lower.contains("times")
     || lower.contains("garamond")
     || lower.contains("palatino")
     || lower.contains("cambria")
+    || lower.contains("lora")
+    || lower.contains("merriweather")
+    || lower.contains("baskerville")
   {
-    "myoxus:font:serif".to_string()
+    fonts
+      .available
+      .iter()
+      .find(|f| {
+        matches!(f.as_str(), "Lora" | "Merriweather" | "Source Serif 4" | "PT Serif")
+          || f.to_ascii_lowercase().contains("serif")
+      })
+      .cloned()
+      .unwrap_or_else(|| "Lora".to_string())
+  } else if lower.contains("kalam") || lower.contains("hand") || lower.contains("comic") || lower.contains("caveat") {
+    fonts
+      .available
+      .iter()
+      .find(|f| f.eq_ignore_ascii_case("Kalam"))
+      .cloned()
+      .unwrap_or_else(|| fonts.body.clone())
   } else {
-    "myoxus:font:sans".to_string()
+    fonts.body.clone()
+  }
+}
+
+fn map_bullet_char_style(ch: &str) -> &'static str {
+  match ch.trim() {
+    "○" | "◦" | "o" | "O" => "circle",
+    "▪" | "■" | "◾" | "◼" => "square",
+    "▫" | "□" | "◽" | "◻" => "hollow-square",
+    "❖" | "◆" | "◇" | "◈" | "✦" => "diamond",
+    "▸" | "►" | "▶" | "➤" | "➢" | "➣" | "→" | "»" | ">" => "arrow",
+    "✓" | "✔" | "☑" => "check",
+    "–" | "—" | "-" | "−" => "dash",
+    _ => "disc",
+  }
+}
+
+fn map_autonum_scheme_style(scheme: &str) -> &'static str {
+  match scheme.trim() {
+    "arabicParenR" | "arabicParenBoth" => "decimal-paren",
+    "alphaUcPeriod" | "alphaUcParenR" => "upper-alpha",
+    "alphaLcPeriod" => "lower-alpha",
+    "alphaLcParenR" | "alphaLcParenBoth" => "lower-alpha-paren",
+    "romanUcPeriod" | "romanUcParenR" => "upper-roman",
+    "romanLcPeriod" | "romanLcParenR" => "lower-roman",
+    _ => "decimal",
   }
 }
 
@@ -762,6 +868,7 @@ impl<'s> PartConversionState<'s> {
 
 struct PptxImporter<'a> {
   pres: &'a Presentation,
+  fonts: &'a PptxExportFonts,
   builder: EdgelessDocumentBuilder,
   assets: BTreeMap<String, PptxAsset>,
   media_cache: HashMap<(u32, [i32; 4]), (String, u32, u32)>,
@@ -777,7 +884,13 @@ struct PptxImporter<'a> {
 }
 
 impl<'a> PptxImporter<'a> {
-  fn new(pres: &'a Presentation, title: &str, limits: &WorkspaceImportLimits, deterministic_ids: bool) -> Self {
+  fn new(
+    pres: &'a Presentation,
+    title: &str,
+    limits: &WorkspaceImportLimits,
+    deterministic_ids: bool,
+    fonts: &'a PptxExportFonts,
+  ) -> Self {
     let builder = if deterministic_ids {
       EdgelessDocumentBuilder::new_deterministic(title)
     } else {
@@ -785,6 +898,7 @@ impl<'a> PptxImporter<'a> {
     };
     Self {
       pres,
+      fonts,
       builder,
       assets: BTreeMap::new(),
       media_cache: HashMap::new(),
@@ -882,11 +996,26 @@ impl<'a> PptxImporter<'a> {
       default_transition,
     });
 
+    let mut next_visible_slide_num = self.pres.slide_number(0).max(1);
     for (slide_idx, slide) in self.pres.slides.iter().enumerate() {
       let layout_override = slide_layout_overrides
         .and_then(|slice| slice.get(slide_idx))
         .map(String::as_str);
-      self.convert_slide(slide_idx, slide, slide_w, slide_h, layout_override)?;
+      let visible_slide_number = if slide.hidden {
+        None
+      } else {
+        let num = next_visible_slide_num;
+        next_visible_slide_num = next_visible_slide_num.saturating_add(1);
+        Some(num)
+      };
+      self.convert_slide(
+        slide_idx,
+        slide,
+        slide_w,
+        slide_h,
+        visible_slide_number,
+        layout_override,
+      )?;
     }
 
     Ok(())
@@ -898,6 +1027,7 @@ impl<'a> PptxImporter<'a> {
     slide: &Slide,
     slide_w: f64,
     slide_h: f64,
+    visible_slide_number: Option<u32>,
     layout_override: Option<&str>,
   ) -> Result<(), PptxImportError> {
     let frame_x = slide_idx as f64 * (slide_w + SLIDE_FRAME_GAP_X);
@@ -982,7 +1112,7 @@ impl<'a> PptxImporter<'a> {
       self.bump_nodes(1)?;
     }
 
-    let slide_number_value = self.pres.slide_number(slide_idx);
+    let slide_number_value = visible_slide_number;
     let mut emitted_slide_number = false;
 
     // Emit resolved non-placeholder master and layout chrome beneath slide shapes, using an
@@ -1092,8 +1222,9 @@ impl<'a> PptxImporter<'a> {
           Some(&frame_id),
           EdgelessSurfaceTextSpec {
             bound,
-            text: slide_number_value.to_string(),
+            text: slide_number_value.map(|n| n.to_string()).unwrap_or_default(),
             color: text_color,
+            font_family: self.fonts.body.clone(),
             font_size: 12.0,
             text_align: "right".to_string(),
             locked_by_self: true,
@@ -1158,7 +1289,7 @@ impl<'a> PptxImporter<'a> {
     parent_flips: (bool, bool),
     frame_x: f64,
     frame_y: f64,
-    slide_number: u32,
+    slide_number: Option<u32>,
     deck_role: Option<DeckRole>,
     locked_by_self: bool,
     depth: usize,
@@ -1251,6 +1382,7 @@ impl<'a> PptxImporter<'a> {
     }
     let target_frame = if parent_group.is_some() { None } else { Some(frame_id) };
 
+    let mut extra_group_child_id: Option<String> = None;
     let created: Option<(String, EdgelessBound)> = match &shape.kind {
       ShapeKind::Chart(_) => {
         self.warn("chart_rendered_as_image");
@@ -1451,26 +1583,37 @@ impl<'a> PptxImporter<'a> {
         }
         return Ok(());
       }
-      ShapeKind::Shape => self.convert_autoshape_or_text(
-        target_frame,
-        slide,
-        ctx,
-        shape,
-        xfrm,
-        world_bound,
-        frame_x,
-        frame_y,
-        slide_number,
-        deck_role,
-        locked_by_self,
-        morph_key,
-      )?,
+      ShapeKind::Shape => {
+        match self.convert_autoshape_or_text(
+          target_frame,
+          slide,
+          ctx,
+          shape,
+          xfrm,
+          world_bound,
+          frame_x,
+          frame_y,
+          slide_number,
+          deck_role,
+          locked_by_self,
+          morph_key,
+        )? {
+          Some((primary_id, actual_bound, companion_id)) => {
+            extra_group_child_id = companion_id;
+            Some((primary_id, actual_bound))
+          }
+          None => None,
+        }
+      }
     };
 
     if let Some((el_id, actual_bound)) = created {
       state.shape_id_map.insert(shape.id, (el_id.clone(), actual_bound));
       if let Some(group_idx) = parent_group {
         state.pending_groups[group_idx].child_ids.push(el_id);
+        if let Some(companion_id) = extra_group_child_id {
+          state.pending_groups[group_idx].child_ids.push(companion_id);
+        }
       }
     }
     Ok(())
@@ -1700,7 +1843,7 @@ impl<'a> PptxImporter<'a> {
   ) -> Result<(String, EdgelessBound), PptxImportError> {
     let (line, line_ph) = resolve::line(ctx, shape);
     let stroke_color = match &line.fill {
-      Some(Fill::Solid { color }) => rgba_to_hex(ctx.color(color, line_ph)),
+      Some(Fill::Solid { color }) => rgba_to_hex_with_alpha(ctx.color(color, line_ph)),
       _ => rgba_to_hex(ctx.scheme.get(SchemeSlot::Dk1)),
     };
     let stroke_width = line.width.unwrap_or(1.5).clamp(0.5, 24.0);
@@ -1825,7 +1968,14 @@ impl<'a> PptxImporter<'a> {
             {
               *col_align = Some(map_align(Some(align)).to_string());
             }
-            segments.extend(extract_paragraph_segments(ctx, &standin, para, None));
+            segments.extend(extract_paragraph_segments(
+              ctx,
+              &standin,
+              para,
+              None,
+              self.fonts,
+              &self.fonts.body,
+            ));
           }
 
           let background_color = match &cell.fill {
@@ -1872,6 +2022,7 @@ impl<'a> PptxImporter<'a> {
         bound: world_bound,
         blocks: vec![EdgelessRichBlock::Table(table_spec)],
         color: rgba_to_hex(ctx.scheme.get(SchemeSlot::Dk1)),
+        font_family: self.fonts.body.clone(),
         rotate,
         locked_by_self,
         deck_role,
@@ -1894,11 +2045,11 @@ impl<'a> PptxImporter<'a> {
     world_bound: EdgelessBound,
     frame_x: f64,
     frame_y: f64,
-    slide_number: u32,
+    slide_number: Option<u32>,
     deck_role: Option<DeckRole>,
     locked_by_self: bool,
     morph_key: Option<String>,
-  ) -> Result<Option<(String, EdgelessBound)>, PptxImportError> {
+  ) -> Result<Option<(String, EdgelessBound, Option<String>)>, PptxImportError> {
     let (fill, fill_ph) = resolve::fill(ctx, shape);
     let (line, line_ph) = resolve::line(ctx, shape);
     let (effects, _) = resolve::effects(ctx, shape);
@@ -1907,17 +2058,21 @@ impl<'a> PptxImporter<'a> {
     // render through vello_cpu into transparent WebP with an explicit ConversionWarning.
     if needs_complex_shape_fallback(shape, &fill, &effects) {
       self.warn("complex_shape_rendered_as_image");
-      return self.rasterize_shape_as_image(
-        frame_id,
-        slide,
-        ctx.owner,
-        shape,
-        xfrm,
-        frame_x,
-        frame_y,
-        deck_role,
-        locked_by_self,
-        morph_key,
+      return Ok(
+        self
+          .rasterize_shape_as_image(
+            frame_id,
+            slide,
+            ctx.owner,
+            shape,
+            xfrm,
+            frame_x,
+            frame_y,
+            deck_role,
+            locked_by_self,
+            morph_key,
+          )?
+          .map(|(id, bound)| (id, bound, None)),
       );
     }
 
@@ -1934,7 +2089,7 @@ impl<'a> PptxImporter<'a> {
       }
 
       let (blocks, default_color, default_font, default_align) =
-        convert_text_body_to_rich_blocks(ctx, shape, text_body, slide_number);
+        convert_text_body_to_rich_blocks(ctx, shape, text_body, slide_number, self.fonts);
       if blocks.is_empty() {
         return Ok(None);
       }
@@ -1956,10 +2111,10 @@ impl<'a> PptxImporter<'a> {
         },
       );
       self.bump_nodes(1 + block_count)?;
-      return Ok(Some((id, world_bound)));
+      return Ok(Some((id, world_bound, None)));
     }
 
-    // Styled AutoShape maps to native `shape` element with opacity, radius, rotate, contour, and optional text.
+    // Styled AutoShape maps to native `shape` element with RGBA hex fill/stroke alpha, radius, rotate, and contour.
     let (shape_type, radius, contour) = match &shape.geom {
       Geom::Preset { name, adj } => match name.as_str() {
         "roundRect" => {
@@ -1982,20 +2137,16 @@ impl<'a> PptxImporter<'a> {
       Geom::Custom { .. } => ("rect".to_string(), 0.0, Vec::new()),
     };
 
-    let (fill_color, fill_opacity) = match &fill {
-      Some(Fill::Solid { color }) => {
-        let rgba = ctx.color(color, fill_ph);
-        (rgba_to_hex(rgba), rgba_opacity(rgba))
-      }
-      _ => ("transparent".to_string(), 1.0),
+    // Encode fill and stroke alpha directly in `#RRGGBBAA` so translucent fills never dim
+    // opaque shape strokes or crisp text rendered on top of the shape.
+    let fill_color = match &fill {
+      Some(Fill::Solid { color }) => rgba_to_hex_with_alpha(ctx.color(color, fill_ph)),
+      _ => "transparent".to_string(),
     };
 
-    let (stroke_color, stroke_opacity) = match &line.fill {
-      Some(Fill::Solid { color }) => {
-        let rgba = ctx.color(color, line_ph);
-        (rgba_to_hex(rgba), rgba_opacity(rgba))
-      }
-      _ => ("transparent".to_string(), 1.0),
+    let stroke_color = match &line.fill {
+      Some(Fill::Solid { color }) => rgba_to_hex_with_alpha(ctx.color(color, line_ph)),
+      _ => "transparent".to_string(),
     };
     let stroke_width = if has_stroke {
       line.width.unwrap_or(1.5).clamp(0.5, 24.0)
@@ -2003,19 +2154,31 @@ impl<'a> PptxImporter<'a> {
       0.0
     };
     let stroke_style = if has_stroke { map_stroke_style(&line) } else { "none" };
-    let opacity = if has_fill {
-      fill_opacity
-    } else if has_stroke {
-      stroke_opacity
+    let body_props = resolve::body(ctx, shape);
+
+    // Rich-text AutoShapes (bullets, numbering, links, mixed font sizes/weights/colors/fonts/alignments)
+    // cannot be faithfully represented by `ShapeElementModel`'s single uniform text string. Emit the
+    // styled container shape with `text: None` and place a cleanly inset `myoxus:edgeless-text` overlay on top.
+    let use_rich_overlay = shape
+      .text
+      .as_ref()
+      .is_some_and(|body| !body.is_empty() && shape_text_requires_rich_overlay(ctx, shape, body, self.fonts));
+
+    let (embedded_text, text_color, font_family, font_size, font_weight, font_style, text_align) = if use_rich_overlay {
+      (
+        None,
+        rgba_to_hex(ctx.scheme.get(SchemeSlot::Dk1)),
+        self.fonts.body.clone(),
+        16.0,
+        "400".to_string(),
+        "normal".to_string(),
+        "left".to_string(),
+      )
     } else {
-      1.0
+      extract_shape_embedded_text(ctx, shape, slide_number, self.fonts)
     };
 
-    let body_props = resolve::body(ctx, shape);
-    let (embedded_text, text_color, font_family, font_size, font_weight, font_style, text_align) =
-      extract_shape_embedded_text(ctx, shape, slide_number);
-
-    let id = self.builder.add_shape(
+    let shape_id = self.builder.add_shape(
       frame_id,
       EdgelessShapeSpec {
         bound: world_bound,
@@ -2029,7 +2192,7 @@ impl<'a> PptxImporter<'a> {
         radius,
         rotate: xfrm.rot,
         roughness: 1.4,
-        opacity,
+        opacity: 1.0,
         contour,
         text: embedded_text,
         color: text_color,
@@ -2041,13 +2204,156 @@ impl<'a> PptxImporter<'a> {
         text_vertical_align: map_vertical_align(body_props.anchor).to_string(),
         locked_by_self,
         deck_role,
-        morph_key,
+        morph_key: morph_key.clone(),
         ..Default::default()
       },
     );
     self.bump_nodes(1)?;
-    Ok(Some((id, world_bound)))
+
+    let mut overlay_id = None;
+    if use_rich_overlay && let Some(text_body) = shape.text.as_ref() {
+      let (blocks, default_color, default_font, default_align) =
+        convert_text_body_to_rich_blocks(ctx, shape, text_body, slide_number, self.fonts);
+      if !blocks.is_empty() {
+        let inset_l = body_props.inset_l.unwrap_or(10.0).clamp(4.0, world_bound.w * 0.25);
+        let inset_r = body_props.inset_r.unwrap_or(10.0).clamp(4.0, world_bound.w * 0.25);
+        let inset_t = body_props.inset_t.unwrap_or(8.0).clamp(4.0, world_bound.h * 0.25);
+        let inset_b = body_props.inset_b.unwrap_or(8.0).clamp(4.0, world_bound.h * 0.25);
+        let overlay_w = (world_bound.w - inset_l - inset_r).max(16.0);
+        let inner_h = (world_bound.h - inset_t - inset_b).max(16.0);
+        let est_h = estimate_rich_text_height(ctx, shape, text_body, overlay_w);
+        let vertical_offset = match body_props.anchor {
+          Some(Anchor::Middle) if est_h < inner_h => ((inner_h - est_h) * 0.5).max(0.0),
+          Some(Anchor::Bottom) if est_h < inner_h => (inner_h - est_h).max(0.0),
+          _ => 0.0,
+        };
+        let overlay_h = (inner_h - vertical_offset).max(16.0);
+        let overlay_bound = EdgelessBound::new(
+          world_bound.x + inset_l,
+          world_bound.y + inset_t + vertical_offset,
+          overlay_w,
+          overlay_h,
+        );
+        let block_count = count_rich_blocks(&blocks);
+        let text_id = self.builder.add_edgeless_text(
+          frame_id,
+          EdgelessTextSpec {
+            bound: overlay_bound,
+            blocks,
+            color: default_color,
+            font_family: default_font,
+            text_align: default_align.to_string(),
+            has_max_width: true,
+            rotate: xfrm.rot,
+            locked_by_self,
+            deck_role,
+            morph_key: morph_key.map(|k| format!("{k}::text")),
+            ..Default::default()
+          },
+        );
+        self.bump_nodes(1 + block_count)?;
+        overlay_id = Some(text_id);
+      }
+    }
+
+    Ok(Some((shape_id, world_bound, overlay_id)))
   }
+}
+
+fn shape_text_requires_rich_overlay(
+  ctx: &resolve::Ctx<'_>,
+  shape: &Shape,
+  body: &deckcraft_model::TextBody,
+  fonts: &PptxExportFonts,
+) -> bool {
+  let mut first_style: Option<(String, u16, bool, bool, String)> = None;
+  let mut first_align: Option<&'static str> = None;
+
+  for para in &body.paragraphs {
+    let resolved_para = resolve::para(ctx, shape, para);
+    if matches!(
+      resolved_para.bullet,
+      Some(Bullet::Char { .. } | Bullet::AutoNum { .. } | Bullet::Picture { .. })
+    ) {
+      return true;
+    }
+
+    let para_has_text = para.runs.iter().any(|r| !r.text.is_empty());
+    if para_has_text {
+      let align = map_align(resolved_para.align);
+      if let Some(prev_align) = first_align {
+        if prev_align != align {
+          return true;
+        }
+      } else {
+        first_align = Some(align);
+      }
+    }
+
+    for run in &para.runs {
+      if run.text.is_empty() && !matches!(run.kind, RunKind::Field { .. }) {
+        continue;
+      }
+      let resolved = resolve::run(ctx, shape, para, &run.props);
+      if resolved
+        .underline
+        .as_deref()
+        .is_some_and(|u| !u.is_empty() && u != "none")
+      {
+        return true;
+      }
+      if matches!(resolved.strike, Some(Strike::Single | Strike::Double)) {
+        return true;
+      }
+      if resolved.highlight.as_ref().is_some_and(|hl| ctx.color(hl, None).a > 0) {
+        return true;
+      }
+      if let Some(link) = &resolved.link
+        && let Action::Url { url } = &link.action
+        && safe_hyperlink_url(url).is_some()
+      {
+        return true;
+      }
+
+      let color = rgba_to_hex(resolve::text_color(ctx, &resolved));
+      let size = resolved.size.unwrap_or(16.0).round().clamp(6.0, 200.0) as u16;
+      let bold = resolved.bold.unwrap_or(false);
+      let italic = resolved.italic.unwrap_or(false);
+      let font = map_font_family(&resolve::font_family(ctx, &resolved), fonts);
+      let sig = (color, size, bold, italic, font);
+      if let Some(prev) = &first_style {
+        if *prev != sig {
+          return true;
+        }
+      } else {
+        first_style = Some(sig);
+      }
+    }
+  }
+  false
+}
+
+fn estimate_rich_text_height(
+  ctx: &resolve::Ctx<'_>,
+  shape: &Shape,
+  body: &deckcraft_model::TextBody,
+  max_width: f64,
+) -> f64 {
+  let width = max_width.max(40.0);
+  let mut total = 0.0;
+  for para in &body.paragraphs {
+    let mut max_size = 14.0_f64;
+    let mut char_count = 0_usize;
+    for run in &para.runs {
+      let resolved = resolve::run(ctx, shape, para, &run.props);
+      max_size = max_size.max(resolved.size.unwrap_or(14.0).clamp(6.0, 200.0));
+      char_count = char_count.saturating_add(run.text.chars().count());
+    }
+    let chars_per_line = (width / (max_size * 0.56)).max(8.0);
+    let lines = ((char_count.max(1) as f64) / chars_per_line).ceil().max(1.0);
+    total += lines * max_size * 1.32 + 4.0;
+  }
+  total
 }
 
 fn shape_contains_slidenum_field(shape: &Shape) -> bool {
@@ -2064,15 +2370,19 @@ fn extract_paragraph_segments(
   ctx: &resolve::Ctx<'_>,
   shape: &Shape,
   para: &deckcraft_model::Paragraph,
-  slide_number: Option<u32>,
+  slide_number: Option<Option<u32>>,
+  fonts: &PptxExportFonts,
+  default_font: &str,
 ) -> Vec<YjsTextSegment> {
   let mut segments = Vec::new();
   for run in &para.runs {
     let text = match &run.kind {
       RunKind::Break => "\n".to_string(),
-      RunKind::Field { field } if field.eq_ignore_ascii_case("slidenum") => {
-        slide_number.map(|n| n.to_string()).unwrap_or_else(|| run.text.clone())
-      }
+      RunKind::Field { field } if field.eq_ignore_ascii_case("slidenum") => match slide_number {
+        Some(Some(n)) => n.to_string(),
+        Some(None) => String::new(),
+        None => run.text.clone(),
+      },
       _ => run.text.clone(),
     };
     if text.is_empty() {
@@ -2087,6 +2397,16 @@ fn extract_paragraph_segments(
       .as_deref()
       .is_some_and(|u| !u.is_empty() && u != "none");
     seg.strike = matches!(resolved.strike, Some(Strike::Single | Strike::Double));
+    if let Some(size) = resolved.size
+      && size.is_finite()
+      && size > 0.0
+    {
+      seg.font_size = Some(size.round().clamp(6.0, 200.0) as u16);
+    }
+    let mapped_font = map_font_family(&resolve::font_family(ctx, &resolved), fonts);
+    if !mapped_font.eq_ignore_ascii_case(default_font) {
+      seg.font_family = Some(mapped_font);
+    }
 
     let color = resolve::text_color(ctx, &resolved);
     if color.a > 0 {
@@ -2112,11 +2432,12 @@ fn convert_text_body_to_rich_blocks(
   ctx: &resolve::Ctx<'_>,
   shape: &Shape,
   body: &deckcraft_model::TextBody,
-  slide_number: u32,
+  slide_number: Option<u32>,
+  fonts: &PptxExportFonts,
 ) -> (Vec<EdgelessRichBlock>, String, String, &'static str) {
   let mut blocks: Vec<EdgelessRichBlock> = Vec::new();
   let mut default_color = rgba_to_hex(ctx.scheme.get(SchemeSlot::Dk1));
-  let mut default_font = "myoxus:font:sans".to_string();
+  let mut default_font = fonts.body.clone();
   let mut default_align = "left";
   let mut captured_defaults = false;
 
@@ -2139,14 +2460,15 @@ fn convert_text_body_to_rich_blocks(
       if c.a > 0 {
         default_color = rgba_to_hex(c);
       }
-      default_font = map_font_family(&resolve::font_family(ctx, &first_run_props));
+      default_font = map_font_family(&resolve::font_family(ctx, &first_run_props), fonts);
       default_align = align_str;
       captured_defaults = true;
     }
 
-    let mut segments = extract_paragraph_segments(ctx, shape, para, Some(slide_number));
+    let mut segments = extract_paragraph_segments(ctx, shape, para, Some(slide_number), fonts, &default_font);
     if segments.is_empty() && shape.ph_type() == Some(PhType::SlideNum) {
-      segments.push(YjsTextSegment::plain(slide_number.to_string()));
+      let text = slide_number.map(|n| n.to_string()).unwrap_or_default();
+      segments.push(YjsTextSegment::plain(text));
     }
     if segments.is_empty() && body.paragraphs.len() > 1 {
       continue;
@@ -2154,18 +2476,31 @@ fn convert_text_body_to_rich_blocks(
 
     let lvl_idx = (para.level as usize).min(8);
     match &resolved_para.bullet {
-      Some(Bullet::Char { .. } | Bullet::Picture { .. }) => {
+      Some(Bullet::Char { char }) => {
         auto_num_counters[lvl_idx] = 0;
         let item = EdgelessRichBlock::List {
           kind: "bulleted".to_string(),
           segments,
           checked: false,
           order: None,
+          bullet_style: Some(map_bullet_char_style(char).to_string()),
           children: Vec::new(),
         };
         push_list_item(&mut blocks, item, para.level);
       }
-      Some(Bullet::AutoNum { start_at, .. }) => {
+      Some(Bullet::Picture { .. }) => {
+        auto_num_counters[lvl_idx] = 0;
+        let item = EdgelessRichBlock::List {
+          kind: "bulleted".to_string(),
+          segments,
+          checked: false,
+          order: None,
+          bullet_style: Some("disc".to_string()),
+          children: Vec::new(),
+        };
+        push_list_item(&mut blocks, item, para.level);
+      }
+      Some(Bullet::AutoNum { scheme, start_at }) => {
         let next_num = if auto_num_counters[lvl_idx] == 0 {
           (*start_at).max(1)
         } else {
@@ -2177,19 +2512,17 @@ fn convert_text_body_to_rich_blocks(
           segments,
           checked: false,
           order: Some(next_num),
+          bullet_style: Some(map_autonum_scheme_style(scheme).to_string()),
           children: Vec::new(),
         };
         push_list_item(&mut blocks, item, para.level);
       }
       None | Some(Bullet::None) => {
         auto_num_counters[lvl_idx] = 0;
-        let font_size = first_run_props.size.unwrap_or(18.0);
-        let kind = if is_title || font_size >= 30.0 {
+        let kind = if is_title {
           "h1"
-        } else if is_subtitle || font_size >= 24.0 {
+        } else if is_subtitle {
           "h2"
-        } else if font_size >= 20.0 && first_run_props.bold.unwrap_or(false) {
-          "h3"
         } else {
           "text"
         };
@@ -2242,14 +2575,15 @@ fn count_rich_blocks(blocks: &[EdgelessRichBlock]) -> usize {
 fn extract_shape_embedded_text(
   ctx: &resolve::Ctx<'_>,
   shape: &Shape,
-  slide_number: u32,
+  slide_number: Option<u32>,
+  fonts: &PptxExportFonts,
 ) -> (Option<String>, String, String, f64, String, String, String) {
   let default_color = rgba_to_hex(ctx.scheme.get(SchemeSlot::Dk1));
   let Some(body) = shape.text.as_ref() else {
     return (
       None,
       default_color,
-      "myoxus:font:sans".to_string(),
+      fonts.body.clone(),
       16.0,
       "400".to_string(),
       "normal".to_string(),
@@ -2259,7 +2593,7 @@ fn extract_shape_embedded_text(
 
   let mut lines = Vec::new();
   let mut color = default_color;
-  let mut font_family = "myoxus:font:sans".to_string();
+  let mut font_family = fonts.body.clone();
   let mut font_size = 16.0;
   let mut font_weight = "400".to_string();
   let mut font_style = "normal".to_string();
@@ -2276,8 +2610,8 @@ fn extract_shape_embedded_text(
         if c.a > 0 {
           color = rgba_to_hex(c);
         }
-        font_family = map_font_family(&resolve::font_family(ctx, &r));
-        font_size = r.size.unwrap_or(16.0).clamp(8.0, 96.0);
+        font_family = map_font_family(&resolve::font_family(ctx, &r), fonts);
+        font_size = r.size.unwrap_or(16.0).clamp(6.0, 200.0);
         font_weight = if r.bold.unwrap_or(false) { "700" } else { "400" }.to_string();
         font_style = if r.italic.unwrap_or(false) { "italic" } else { "normal" }.to_string();
         text_align = map_align(resolved_para.align).to_string();
@@ -2286,7 +2620,9 @@ fn extract_shape_embedded_text(
       match &run.kind {
         RunKind::Break => line.push('\n'),
         RunKind::Field { field } if field.eq_ignore_ascii_case("slidenum") => {
-          line.push_str(&slide_number.to_string());
+          if let Some(n) = slide_number {
+            line.push_str(&n.to_string());
+          }
         }
         _ => line.push_str(&run.text),
       }

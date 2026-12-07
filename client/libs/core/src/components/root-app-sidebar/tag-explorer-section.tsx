@@ -13,10 +13,10 @@ import { useFramework, useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
   Badge,
   Box,
-  Collapse,
   MenuItem,
   SearchInput,
   SidebarNavSection,
+  SidebarNavSectionBody,
   SidebarNavSectionHeading,
   StructureTreeColorIcon,
 } from "@myoxus/ui-facade";
@@ -127,7 +127,13 @@ function TagTreeBranch({
  * Automatically nests `/`-delimited tags (e.g. `project/alpha`) with live
  * document counts and one-click Split View opening.
  */
-export function TagExplorerSidebarSection() {
+export function TagExplorerSidebarSection({
+  expanded: controlledExpanded,
+  onToggle: controlledToggle,
+}: {
+  expanded?: boolean;
+  onToggle?: () => void;
+} = {}) {
   const t = useI18n();
   const framework = useFramework();
   const tagService = useServiceOptional(TagService);
@@ -136,29 +142,33 @@ export function TagExplorerSidebarSection() {
     () => framework.getOptional(GlobalState) ?? null,
     [framework],
   );
+  const isControlled = controlledExpanded !== undefined;
 
-  const [expanded, setExpanded] = useState(
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(
     () => globalState?.get<boolean>(TAG_EXPLORER_EXPANDED_KEY) ?? true,
   );
   const [filterQuery, setFilterQuery] = useState("");
 
   useEffect(() => {
-    if (!globalState) return;
+    if (isControlled || !globalState) return;
     const subscription = globalState
       .watch<boolean>(TAG_EXPLORER_EXPANDED_KEY)
       .subscribe((value) => {
-        setExpanded(value ?? true);
+        setUncontrolledExpanded(value ?? true);
       });
     return () => subscription.unsubscribe();
-  }, [globalState]);
+  }, [globalState, isControlled]);
 
+  const expanded = isControlled ? controlledExpanded : uncontrolledExpanded;
   const toggleExpanded = useCallback(() => {
-    setExpanded((previous) => {
-      const next = !previous;
-      globalState?.set(TAG_EXPLORER_EXPANDED_KEY, next);
-      return next;
-    });
-  }, [globalState]);
+    if (controlledToggle) {
+      controlledToggle();
+      return;
+    }
+    const next = !uncontrolledExpanded;
+    setUncontrolledExpanded(next);
+    globalState?.set(TAG_EXPLORER_EXPANDED_KEY, next);
+  }, [controlledToggle, globalState, uncontrolledExpanded]);
 
   const catalogWithCounts = useLiveData(
     tagService?.tagList.catalogWithCountsState$,
@@ -213,28 +223,29 @@ export function TagExplorerSidebarSection() {
     <SidebarNavSection
       data-myoxus-ui-role="sidebar-tag-explorer-section"
       data-testid="sidebar-tag-explorer-section"
+      scrollable={expanded}
     >
       <SidebarNavSectionHeading expanded={expanded} onToggle={toggleExpanded}>
         {t["com.myoxus.sidebar.tag-explorer.title"]()}
       </SidebarNavSectionHeading>
-      <Collapse expanded={expanded} keepMounted>
-        {flatTags.length >= FILTER_THRESHOLD ? (
-          <Box px="xs" pb="xs">
-            <SearchInput
-              block
-              clearable
-              value={filterQuery}
-              onChange={setFilterQuery}
-              placeholder={t[
-                "com.myoxus.sidebar.tag-explorer.filter-placeholder"
-              ]()}
-              aria-label={t[
-                "com.myoxus.sidebar.tag-explorer.filter-placeholder"
-              ]()}
-              data-testid="sidebar-tag-explorer-filter"
-            />
-          </Box>
-        ) : null}
+      {expanded && flatTags.length >= FILTER_THRESHOLD ? (
+        <Box flex="0 0 auto" px="xs" pb="xs">
+          <SearchInput
+            block
+            clearable
+            value={filterQuery}
+            onChange={setFilterQuery}
+            placeholder={t[
+              "com.myoxus.sidebar.tag-explorer.filter-placeholder"
+            ]()}
+            aria-label={t[
+              "com.myoxus.sidebar.tag-explorer.filter-placeholder"
+            ]()}
+            data-testid="sidebar-tag-explorer-filter"
+          />
+        </Box>
+      ) : null}
+      <SidebarNavSectionBody expanded={expanded} scrollable>
         <StructureTreeRoot density="compact">
           {visibleTree.map((node) => (
             <TagTreeBranch
@@ -245,7 +256,7 @@ export function TagExplorerSidebarSection() {
             />
           ))}
         </StructureTreeRoot>
-      </Collapse>
+      </SidebarNavSectionBody>
     </SidebarNavSection>
   );
 }

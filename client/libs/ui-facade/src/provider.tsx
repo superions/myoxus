@@ -32,6 +32,7 @@ import {
   Divider,
   Drawer,
   Highlight,
+  List,
   MantineProvider,
   Mark,
   Menu,
@@ -719,6 +720,12 @@ export const myoxusMantineTheme = createTheme({
         title: modalTitleStyle,
         message: controlDescriptionStyle,
       },
+    }),
+    List: List.extend({
+      styles: (_theme, props) =>
+        props.listStyleType && props.listStyleType !== "none" && !props.icon
+          ? { item: { listStyleType: "inherit" } }
+          : {},
     }),
     // Mantine's factory extend is identity; defaults must not load chart code.
     Sparkline: {

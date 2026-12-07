@@ -33,6 +33,7 @@ import {
   Group,
   IconButton,
   Image,
+  List,
   Loading,
   MediaPreviewIcon,
   MyoxusText,
@@ -50,6 +51,7 @@ import {
   TableHeader,
   TableRow,
   TableScrollContainer,
+  Text,
   Title,
   Typography,
 } from "@myoxus/ui-facade";
@@ -213,13 +215,25 @@ function renderInlines(runs: readonly OfficePreviewInline[]): ReactNode {
       content = <Code>{content}</Code>;
     }
     if (run.bold) {
-      content = <strong>{content}</strong>;
+      content = (
+        <Text component="strong" span fw={600} inherit>
+          {content}
+        </Text>
+      );
     }
     if (run.italic) {
-      content = <em>{content}</em>;
+      content = (
+        <Text component="em" span fs="italic" inherit>
+          {content}
+        </Text>
+      );
     }
     if (run.strike) {
-      content = <del>{content}</del>;
+      content = (
+        <Text component="del" span td="line-through" inherit>
+          {content}
+        </Text>
+      );
     }
     if (run.link) {
       const href = safePreviewHref(run.link);
@@ -293,9 +307,9 @@ function renderBlocks(
         }
         if (block.listKind === "numbered") {
           return (
-            <ol key={key}>
+            <List key={key} type="ordered" withPadding listStyleType="decimal">
               {block.items.map((item, itemIdx) => (
-                <li key={`${key}-item-${itemIdx}`}>
+                <List.Item key={`${key}-item-${itemIdx}`}>
                   {renderInlines(item.text)}
                   {item.children && item.children.length > 0
                     ? renderBlocks(
@@ -304,15 +318,20 @@ function renderBlocks(
                         depth + 1,
                       )
                     : null}
-                </li>
+                </List.Item>
               ))}
-            </ol>
+            </List>
           );
         }
         return (
-          <ul key={key}>
+          <List
+            key={key}
+            type="unordered"
+            withPadding
+            listStyleType={depth === 0 ? "disc" : "circle"}
+          >
             {block.items.map((item, itemIdx) => (
-              <li key={`${key}-item-${itemIdx}`}>
+              <List.Item key={`${key}-item-${itemIdx}`}>
                 {renderInlines(item.text)}
                 {item.children && item.children.length > 0
                   ? renderBlocks(
@@ -321,9 +340,9 @@ function renderBlocks(
                       depth + 1,
                     )
                   : null}
-              </li>
+              </List.Item>
             ))}
-          </ul>
+          </List>
         );
       case "quote":
         return <Blockquote key={key}>{renderInlines(block.text)}</Blockquote>;
@@ -395,7 +414,15 @@ function renderBlocks(
           ) : null;
         }
         return (
-          <Image key={key} src={safeUri} alt={block.alt || ""} fit="contain" />
+          <Box key={key}>
+            <Image
+              src={safeUri}
+              alt={block.alt || ""}
+              fit="contain"
+              w="auto"
+              maw="100%"
+            />
+          </Box>
         );
       }
       case "divider":

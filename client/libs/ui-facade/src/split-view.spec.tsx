@@ -3,6 +3,8 @@
  * @vitest-environment happy-dom
  */
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -16,6 +18,11 @@ import {
   SplitViewPanelFrame,
   SplitViewResizeHandle,
   SplitViewRoot,
+  WorkbenchHeaderContextPath,
+  WorkbenchHeaderFrame,
+  WorkbenchRouteEdgeActionSlot,
+  WorkbenchRouteHeader,
+  WorkbenchRouteHeaderSlot,
 } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
@@ -115,6 +122,74 @@ describe("split-view facade primitives", () => {
 
     expect(screen.getByTestId("warning").dataset.myoxusUiRole).toBe(
       "split-view-folder-warning",
+    );
+  });
+
+  test("keeps split-view route headers single-row, clear of the drag indicator, and truncatable", () => {
+    render(
+      <MyoxusUIProvider>
+        <WorkbenchRouteHeader data-testid="route-header" splitView>
+          <WorkbenchRouteEdgeActionSlot data-testid="left-edge">
+            <span>Back</span>
+          </WorkbenchRouteEdgeActionSlot>
+          <WorkbenchRouteHeaderSlot data-testid="header-slot">
+            <WorkbenchHeaderFrame
+              data-testid="header-frame"
+              left={<span>Mode</span>}
+              title={
+                <WorkbenchHeaderContextPath
+                  current="Long Document Title"
+                  parents={["All content", "Engineering"]}
+                />
+              }
+              right={<span>Actions</span>}
+            />
+          </WorkbenchRouteHeaderSlot>
+          <WorkbenchRouteEdgeActionSlot data-testid="right-edge">
+            <span>Close</span>
+          </WorkbenchRouteEdgeActionSlot>
+        </WorkbenchRouteHeader>
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.getByTestId("route-header").dataset.splitView).toBe("true");
+    const frameGrid = screen
+      .getByTestId("header-frame")
+      .querySelector('[data-myoxus-ui-role="workbench-header-frame:grid"]');
+    expect(frameGrid?.getAttribute("data-layout")).toBe("balanced");
+
+    expect(
+      document.querySelectorAll(
+        '[data-myoxus-ui-role="workbench-header-context-path-parent"]',
+      ),
+    ).toHaveLength(2);
+    expect(
+      document.querySelectorAll(
+        '[data-myoxus-ui-role="workbench-header-context-path-separator"]',
+      ),
+    ).toHaveLength(2);
+    const current = document.querySelector(
+      '[data-myoxus-ui-role="workbench-header-context-path-current"]',
+    );
+    expect(current?.getAttribute("title")).toBe("Long Document Title");
+
+    const splitCss = readFileSync(
+      resolve(__dirname, "./split-view.css"),
+      "utf8",
+    );
+    expect(splitCss).toMatch(
+      /\.myoxus-ui-split-view-indicator\s*\{[^}]*pointer-events:\s*none;/s,
+    );
+    expect(splitCss).toMatch(
+      /\.myoxus-ui-split-view-drag-handle\s*\{[^}]*pointer-events:\s*auto;/s,
+    );
+
+    const pageShellCss = readFileSync(
+      resolve(__dirname, "./page-shell.css"),
+      "utf8",
+    );
+    expect(pageShellCss).toContain(
+      "@container myoxus-workbench-header (width <= 48em)",
     );
   });
 });

@@ -2367,7 +2367,9 @@ mod figure_tests {
     let fn_def_id = builder.reserve_footnote_definition("1");
     let mut fn_marker = yjs::YjsTextSegment::plain(" ");
     fn_marker.footnote = Some(serde_json::json!({ "label": "1", "definitionId": fn_def_id }));
-    builder.push_paragraph(&[yjs::YjsTextSegment::plain("Anchored sentence"), fn_marker]);
+    let mut highlighted = yjs::YjsTextSegment::plain("Highlighted marker");
+    highlighted.background = Some("var(--myoxus-sem-text-marker-yellow)".into());
+    builder.push_paragraph(&[yjs::YjsTextSegment::plain("Anchored sentence "), highlighted, fn_marker]);
     builder
       .begin_footnote_body(&fn_def_id, yjs::footnote::FootnotePlacement::Footnote)
       .unwrap();
@@ -2526,6 +2528,13 @@ mod figure_tests {
       .filter(|asset| asset.mime == "image/svg+xml")
       .collect();
     assert_eq!(svg_assets.len(), 2, "re-imported ODT must retain both vector SVGs");
+    for asset in &svg_assets {
+      let svg_text = std::str::from_utf8(&asset.bytes).expect("utf-8 svg");
+      assert!(
+        svg_text.contains(r#"viewBox="0 0 "#),
+        "re-imported vector SVG must carry viewBox for proportional scaling: {svg_text}"
+      );
+    }
     assert!(
       !reimported
         .warnings
@@ -2543,6 +2552,14 @@ mod figure_tests {
     assert!(
       !reimported_json.contains("[Formula:"),
       "re-imported ODT must not degrade formulas to plain-text placeholders: {reimported_json}"
+    );
+    assert!(
+      reimported_json.contains("var(--myoxus-sem-text-marker-yellow)"),
+      "re-imported ODT must preserve yellow text marker highlight: {reimported_json}"
+    );
+    assert!(
+      reimported_json.contains(r#""insert":"ODT footnote body""#),
+      "re-imported ODT footnote body must not gain a leading separator space: {reimported_json}"
     );
   }
 

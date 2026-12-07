@@ -59,6 +59,7 @@ import { useSearchResults } from "./use-search-results";
 
 const SEARCH_EXPLORER_FILTERS: FilterParams[] = [
   { key: "trash", method: "is", type: "system", value: "false" },
+  { key: "template", method: "is", type: "system", value: "false" },
 ];
 
 type ResultKind = "documents" | "databases" | "rows";

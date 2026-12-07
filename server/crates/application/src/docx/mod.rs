@@ -1020,7 +1020,7 @@ impl<'a> Mapper<'a> {
     segment.italic = props.italic;
     segment.underline = props.underline != Default::default();
     segment.strike = props.strike;
-    segment.background = props.highlight.map(|color| match color {
+    segment.background = props.highlight.or(props.shading).map(|color| match color {
       wordcraft_doc::Rgb(255, 255, 0) => "var(--myoxus-sem-text-marker-yellow)".into(),
       wordcraft_doc::Rgb(0, 255, 0) => "var(--myoxus-sem-text-marker-green)".into(),
       wordcraft_doc::Rgb(255, 0, 255) => "var(--myoxus-sem-text-marker-pink)".into(),
@@ -2041,8 +2041,26 @@ impl<'a> Mapper<'a> {
     let mut result = Vec::new();
     let mut pictures = Vec::new();
     let mut checkbox_depth = 0usize;
+    let mut strip_note_ref_separator = false;
     let mut field_hidden_stack: Vec<bool> = Vec::new();
     let mut objects = para.objects_with_offsets().peekable();
+    fn push_text_slice(
+      slice: &str,
+      resolved: &wordcraft_doc::resolve::ResolvedChar,
+      strip_note_ref_separator: &mut bool,
+      out: &mut Vec<YjsTextSegment>,
+    ) {
+      let mut text = slice;
+      if *strip_note_ref_separator {
+        *strip_note_ref_separator = false;
+        if let Some(rest) = text.strip_prefix(' ').or_else(|| text.strip_prefix('\t')) {
+          text = rest;
+        }
+      }
+      if !text.is_empty() {
+        out.push(Mapper::segment(text, resolved));
+      }
+    }
     for (range, props) in para.run_ranges() {
       let resolved = self.source.styles.resolve_char(para.props.style.as_deref(), props);
       if resolved.del.is_some() || resolved.hidden {
@@ -2082,7 +2100,12 @@ impl<'a> Mapper<'a> {
         }
         let in_hidden_field = field_hidden_stack.iter().any(|hidden| *hidden);
         if offset > start && checkbox_depth == 0 && !in_hidden_field {
-          result.push(Self::segment(&text[start..offset], &resolved));
+          push_text_slice(
+            &text[start..offset],
+            &resolved,
+            &mut strip_note_ref_separator,
+            &mut result,
+          );
         }
         let absolute = range.start + offset;
         while objects.peek().is_some_and(|(pos, _)| *pos < absolute) {
@@ -2172,6 +2195,9 @@ impl<'a> Mapper<'a> {
             // Word writes the note's own number as a self-reference in its body.
             // It is decoration, not a second native anchor or a nested note.
             if self.current_note == Some(*id) {
+              if result.is_empty() {
+                strip_note_ref_separator = true;
+              }
             } else if self.current_note.is_none() {
               if let Some((definition, label, _)) = self.notes.get(id).filter(|(_, _, placement)| {
                 (*placement == yjs::footnote::FootnotePlacement::Footnote)
@@ -2323,7 +2349,7 @@ impl<'a> Mapper<'a> {
         start = offset + character.len_utf8();
       }
       if start < text.len() && checkbox_depth == 0 && !field_hidden_stack.iter().any(|hidden| *hidden) {
-        result.push(Self::segment(&text[start..], &resolved));
+        push_text_slice(&text[start..], &resolved, &mut strip_note_ref_separator, &mut result);
       }
     }
     if checkbox_depth > 0 {

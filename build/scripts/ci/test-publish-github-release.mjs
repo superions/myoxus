@@ -848,3 +848,87 @@ test("selfhost copy admits paired agent plugin ZIPs and .sha256 sidecars with ex
     /must not contain desktop/,
   );
 });
+
+test("selfhost preparation honors explicit nativePackageFormats (none, rpm, deb) and fails closed when missing", async (t) => {
+  const f = fixture(t);
+  const nativeServerRoot = path.join(f.root, "server-release");
+  const rpmRun = path.join(nativeServerRoot, `51-${revision}`);
+  const rpm = `packages/rpm/myoxus-server-${version}+git.${"4".repeat(12)}-1.x86_64.rpm`;
+  const sbomPath = "bundle/myoxus-server-linux-x64/legal/sbom/server.cdx.json";
+  const sbomBytes = JSON.stringify({
+    metadata: {
+      component: {
+        version,
+        properties: [{ name: "myoxus:git-revision", value: "5".repeat(40) }],
+      },
+    },
+  });
+  for (const [relative, bytes] of [
+    [rpm, "qualified RPM-only bytes"],
+    [sbomPath, sbomBytes],
+  ]) {
+    fs.mkdirSync(path.dirname(path.join(rpmRun, relative)), {
+      recursive: true,
+    });
+    fs.writeFileSync(path.join(rpmRun, relative), bytes);
+  }
+  fs.writeFileSync(
+    path.join(rpmRun, "SHA256SUMS"),
+    [
+      `${digest(Buffer.from("qualified RPM-only bytes"))}  ${rpm}\n`,
+      `${digest(Buffer.from(sbomBytes))}  ${sbomPath}\n`,
+    ].join(""),
+  );
+
+  // Container-only publication skips native packages explicitly.
+  const nonePrepared = await prepareRelease({
+    inputFile: f.inputFile,
+    outputDir: path.join(f.root, "native-none"),
+    fetchImpl: f.fetchImpl,
+    nativeServerRoot: path.join(f.root, "missing-server-release"),
+    nativePackageFormats: "none",
+  });
+  assert.deepEqual(nonePrepared.plan.assets.map((a) => a.name).sort(), [
+    "GITHUB-SHA256SUMS",
+    `myoxus-${version}-legal-provenance.tar.gz`,
+  ]);
+
+  // RPM-only publication succeeds against an RPM-only server-release run.
+  const rpmPrepared = await prepareRelease({
+    inputFile: f.inputFile,
+    outputDir: path.join(f.root, "native-rpm"),
+    fetchImpl: f.fetchImpl,
+    nativeServerRoot,
+    nativePackageFormats: "rpm",
+  });
+  assert.ok(
+    rpmPrepared.plan.assets.some((a) => a.name.endsWith(".rpm")),
+    "RPM-only plan must contain the RPM asset",
+  );
+  assert.ok(
+    !rpmPrepared.plan.assets.some((a) => a.name.endsWith(".deb")),
+    "RPM-only plan must not invent a DEB asset",
+  );
+
+  // Default 'all' and 'deb' fail closed when the accepted run lacks a DEB.
+  await assert.rejects(
+    prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "native-all-missing-deb"),
+      fetchImpl: f.fetchImpl,
+      nativeServerRoot,
+      nativePackageFormats: "all",
+    }),
+    /contains requested format/,
+  );
+  await assert.rejects(
+    prepareRelease({
+      inputFile: f.inputFile,
+      outputDir: path.join(f.root, "native-deb-missing"),
+      fetchImpl: f.fetchImpl,
+      nativeServerRoot,
+      nativePackageFormats: "deb",
+    }),
+    /contains requested format/,
+  );
+});

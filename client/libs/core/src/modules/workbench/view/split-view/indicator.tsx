@@ -100,7 +100,11 @@ export const SplitViewIndicator = memo(
             <SplitViewIndicatorMenuAnchor />
           </Menu>
           <Tooltip
-            content={t["com.myoxus.split-view-drag-handle.tooltip"]()}
+            content={
+              menuOpen || isDragging
+                ? undefined
+                : t["com.myoxus.split-view-drag-handle.tooltip"]()
+            }
             side="bottom"
           >
             <SplitViewDragHandle

@@ -90,6 +90,7 @@ export function WorkbenchHeaderContextPath({
   parents?: ReactNode[];
   "data-myoxus-ui-role"?: string;
 }) {
+  const currentTitle = typeof current === "string" ? current : undefined;
   return (
     <Group
       data-myoxus-ui-role={uiRole}
@@ -103,6 +104,7 @@ export function WorkbenchHeaderContextPath({
         <Fragment key={index}>
           <MyoxusText
             component="span"
+            data-myoxus-ui-role="workbench-header-context-path-parent"
             flexShrink={1}
             minWidth={0}
             tone="secondary"
@@ -112,7 +114,9 @@ export function WorkbenchHeaderContextPath({
             {parent}
           </MyoxusText>
           <MyoxusText
+            aria-hidden="true"
             component="span"
+            data-myoxus-ui-role="workbench-header-context-path-separator"
             tone="secondary"
             typographySlot="body-small"
           >
@@ -122,8 +126,10 @@ export function WorkbenchHeaderContextPath({
       ))}
       <MyoxusText
         component="h3"
+        data-myoxus-ui-role="workbench-header-context-path-current"
         flexShrink={1}
         minWidth={0}
+        title={currentTitle}
         tone="secondary"
         truncate
         typographySlot="body"
@@ -289,6 +295,7 @@ export const WorkbenchDocumentHeaderRoot = forwardRef<
       data-dragging={dragging ? "true" : undefined}
       data-myoxus-ui-role={uiRole}
       h="100%"
+      miw={0}
       pos="relative"
       w="100%"
     >

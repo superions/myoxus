@@ -138,4 +138,97 @@ describe("DocsSearchService remote workspace search", () => {
     await expect(replacementResult).resolves.toEqual([]);
     expect(requests[1].signal.aborted).toBe(true);
   });
+
+  test("local indexer search and title search exclude template and building-block documents", async () => {
+    const aggregate$ = vi.fn(() =>
+      of({
+        buckets: [
+          {
+            key: "doc-ordinary",
+            score: 1,
+            hits: {
+              nodes: [
+                {
+                  fields: { flavour: "myoxus:page", blockId: "b1" },
+                  highlights: { content: ["<b>Meeting</b> Notes"] },
+                },
+              ],
+            },
+          },
+          {
+            key: "doc-template",
+            score: 2,
+            hits: {
+              nodes: [
+                {
+                  fields: { flavour: "myoxus:page", blockId: "b2" },
+                  highlights: { content: ["<b>Meeting</b> Vorlage"] },
+                },
+              ],
+            },
+          },
+          {
+            key: "doc-block",
+            score: 3,
+            hits: {
+              nodes: [
+                {
+                  fields: { flavour: "myoxus:page", blockId: "b3" },
+                  highlights: { content: ["<b>Meeting</b> Baustein"] },
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const search$ = vi.fn(() =>
+      of({
+        nodes: [
+          { id: "doc-ordinary" },
+          { id: "doc-template" },
+          { id: "doc-block" },
+        ],
+      }),
+    );
+    const framework = new Framework();
+    framework
+      .service(WorkspaceService, {
+        workspace: {
+          id: "workspace-1",
+          engine: {
+            indexer: {
+              state$: of({ completed: true }),
+              aggregate$,
+              search$,
+            },
+          },
+        },
+      } as any)
+      .service(WorkspaceServerService, { server: null } as any)
+      .service(DocsService, {
+        propertyValues$: (key: string) =>
+          of(
+            key === "isTemplate"
+              ? new Map<string, string | undefined>([
+                  ["doc-ordinary", undefined],
+                  ["doc-template", "true"],
+                  ["doc-block", "true"],
+                ])
+              : new Map<string, string | undefined>(),
+          ),
+      } as any)
+      .service(DocsSearchService, [
+        WorkspaceService,
+        WorkspaceServerService,
+        DocsService,
+      ]);
+    const service = framework.provider().get(DocsSearchService);
+
+    const localHits = await firstValueFrom(service.search$("Meeting", "local"));
+    expect(localHits.map((hit) => hit.docId)).toEqual(["doc-ordinary"]);
+
+    const titleHits = await firstValueFrom(service.searchTitle$("Meeting"));
+    expect(titleHits).toEqual(["doc-ordinary"]);
+  });
 });

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { WorkbenchService } from "@myoxus/core/modules/workbench";
+import { useServiceOptional } from "@myoxus/infra";
 import {
   Badge,
   Button,
@@ -144,6 +146,12 @@ export function EditorPresentationToolbar({
   const frameManager = std.get(EdgelessFrameManagerIdentifier);
   const editProps = std.get(EditPropsStore);
   const slots = std.get(EdgelessLegacySlotIdentifier);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+
+  // Close any open right Tools drawer automatically when Presentation mode mounts so slides render full-bleed.
+  useEffect(() => {
+    workbench?.closeContextPanel();
+  }, [workbench]);
 
   const resolveText = useCallback(
     (message: EditorI18nMessage) =>

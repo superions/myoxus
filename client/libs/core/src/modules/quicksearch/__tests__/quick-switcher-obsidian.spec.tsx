@@ -245,4 +245,101 @@ describe("Fuzzy Quick Switcher, prefix modes and modifier open targets", () => {
     expect(label.subTitle).toContain("PKM");
     session.dispose();
   });
+
+  test("DocsQuickSearchSession excludes templates and building blocks and waits for template metadata", () => {
+    const framework = new Framework();
+    const ordinaryDoc = {
+      id: "doc-note",
+      trash$: new LiveData(false),
+      isTemplate$: new LiveData(false),
+    };
+    const templateDoc = {
+      id: "doc-template",
+      trash$: new LiveData(false),
+      isTemplate$: new LiveData(true),
+    };
+    const buildingBlockDoc = {
+      id: "doc-block",
+      trash$: new LiveData(false),
+      isTemplate$: new LiveData(false),
+    };
+    const docsById = new Map([
+      [ordinaryDoc.id, ordinaryDoc],
+      [templateDoc.id, templateDoc],
+      [buildingBlockDoc.id, buildingBlockDoc],
+    ]);
+    const templateStates$ = new LiveData<
+      ReadonlyMap<string, string | undefined> | undefined
+    >(undefined);
+    framework.service(
+      WorkspaceService,
+      () => ({ workspace: { id: "ws-1", flavour: "myoxus-cloud" } }) as any,
+    );
+    framework.service(
+      DocsSearchService,
+      () =>
+        ({
+          search$: vi.fn(() =>
+            new LiveData([
+              { docId: "doc-note", title: "Projekt Plan", score: 2 },
+              { docId: "doc-template", title: "Projekt Vorlage", score: 5 },
+              { docId: "doc-block", title: "Projekt Baustein", score: 4 },
+            ]).asObservable(),
+          ),
+        }) as any,
+    );
+    framework.service(
+      DocsService,
+      () =>
+        ({
+          list: {
+            docs$: new LiveData([ordinaryDoc, templateDoc, buildingBlockDoc]),
+            doc$: (id: string) => new LiveData(docsById.get(id)),
+          },
+          propertyValues$: (key: string) =>
+            key === "isTemplate"
+              ? templateStates$.asObservable().pipe()
+              : new LiveData(new Map()).asObservable(),
+        }) as any,
+    );
+    framework.service(
+      DocDisplayMetaService,
+      () =>
+        ({
+          getDocDisplayMeta: (doc: { id: string }) => ({
+            title:
+              doc.id === "doc-note"
+                ? "Projekt Plan"
+                : doc.id === "doc-template"
+                  ? "Projekt Vorlage"
+                  : "Projekt Baustein",
+            updatedDate: 1_700_000_000_000,
+          }),
+        }) as any,
+    );
+    framework.entity(DocsQuickSearchSession, [
+      WorkspaceService,
+      DocsSearchService,
+      DocsService,
+      DocDisplayMetaService,
+    ]);
+
+    const session = framework.provider().get(DocsQuickSearchSession);
+    session.query("Projekt");
+    // Before cloud template metadata confirms, instant local matching must not
+    // flash template or building-block documents.
+    expect(session.items$.value).toEqual([]);
+
+    templateStates$.next(
+      new Map<string, string | undefined>([
+        ["doc-note", undefined],
+        ["doc-template", "true"],
+        ["doc-block", "true"],
+      ]),
+    );
+    expect(session.items$.value.map((item) => item.payload.docId)).toEqual([
+      "doc-note",
+    ]);
+    session.dispose();
+  });
 });

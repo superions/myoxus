@@ -6,10 +6,12 @@ import {
   Box,
   DisclosureCardIndicator,
   DisclosureCardTrigger,
+  Divider,
   Masonry,
   type MasonryGroup,
   type MasonryItem,
   Scrollable,
+  Stack,
   SurfaceListItem,
   useResponsiveElementSize,
 } from "@myoxus/ui-facade";
@@ -115,6 +117,8 @@ type ExplorerVirtualRow =
       itemCount: number;
       key: string;
       kind: "group";
+      /** Every group after the first is visually separated from its predecessor. */
+      separated: boolean;
     }
   | {
       groupId: string;
@@ -144,6 +148,7 @@ const ExplorerVirtualGroupRow = memo(function ExplorerVirtualGroupRow({
   itemCount,
   ListGroupFrameComponent,
   onToggleGroup,
+  separated,
 }: {
   collapsed: boolean;
   GroupActionsComponent?: ComponentType<{ groupId: string }>;
@@ -153,50 +158,60 @@ const ExplorerVirtualGroupRow = memo(function ExplorerVirtualGroupRow({
   itemCount: number;
   ListGroupFrameComponent: ComponentType<ExplorerListGroupFrameProps>;
   onToggleGroup: (groupId: string) => void;
+  separated: boolean;
 }) {
+  // The flat Virtuoso row model has no Mantine `AccordionItem` boundary, so
+  // the native item divider that separates explorer groups (for example the
+  // day groups of All content) is restored with the Facade `Divider` instead.
+  // The flex Stack keeps the divider margins inside the measured row; a block
+  // wrapper would let them collapse through Virtuoso's item element and make
+  // every separated group row measure shorter than its rendered height.
   return (
-    <ListGroupFrameComponent groupId={groupId}>
-      {GroupSelectionComponent ? (
-        <GroupSelectionComponent groupId={groupId} />
-      ) : null}
-      {itemCount > 0 ? (
-        <Box flex="1 1 auto" miw={0}>
-          <DisclosureCardTrigger
-            aria-expanded={!collapsed}
-            data-myoxus-ui-role="explorer-list-accordion-control"
-            expanded={!collapsed}
-            fullWidth
-            onClick={() => onToggleGroup(groupId)}
-          >
-            <Box flex="1 1 auto" miw={0}>
-              {GroupHeaderComponent ? (
-                <GroupHeaderComponent
-                  collapsed={collapsed}
-                  groupId={groupId}
-                  itemCount={itemCount}
-                  interactive={false}
-                />
-              ) : null}
-            </Box>
-            <DisclosureCardIndicator expanded={!collapsed} />
-          </DisclosureCardTrigger>
-        </Box>
-      ) : (
-        <Box flex="1 1 auto" data-myoxus-ui-role="explorer-list-static-group">
-          {GroupHeaderComponent ? (
-            <GroupHeaderComponent
-              collapsed={collapsed}
-              groupId={groupId}
-              itemCount={0}
-              interactive={false}
-            />
-          ) : null}
-        </Box>
-      )}
-      {GroupActionsComponent ? (
-        <GroupActionsComponent groupId={groupId} />
-      ) : null}
-    </ListGroupFrameComponent>
+    <Stack gap={0}>
+      {separated ? <Divider space="md" /> : null}
+      <ListGroupFrameComponent groupId={groupId}>
+        {GroupSelectionComponent ? (
+          <GroupSelectionComponent groupId={groupId} />
+        ) : null}
+        {itemCount > 0 ? (
+          <Box flex="1 1 auto" miw={0}>
+            <DisclosureCardTrigger
+              aria-expanded={!collapsed}
+              data-myoxus-ui-role="explorer-list-accordion-control"
+              expanded={!collapsed}
+              fullWidth
+              onClick={() => onToggleGroup(groupId)}
+            >
+              <Box flex="1 1 auto" miw={0}>
+                {GroupHeaderComponent ? (
+                  <GroupHeaderComponent
+                    collapsed={collapsed}
+                    groupId={groupId}
+                    itemCount={itemCount}
+                    interactive={false}
+                  />
+                ) : null}
+              </Box>
+              <DisclosureCardIndicator expanded={!collapsed} />
+            </DisclosureCardTrigger>
+          </Box>
+        ) : (
+          <Box flex="1 1 auto" data-myoxus-ui-role="explorer-list-static-group">
+            {GroupHeaderComponent ? (
+              <GroupHeaderComponent
+                collapsed={collapsed}
+                groupId={groupId}
+                itemCount={0}
+                interactive={false}
+              />
+            ) : null}
+          </Box>
+        )}
+        {GroupActionsComponent ? (
+          <GroupActionsComponent groupId={groupId} />
+        ) : null}
+      </ListGroupFrameComponent>
+    </Stack>
   );
 });
 
@@ -251,6 +266,7 @@ function VirtualizedExplorerRowList({
             itemCount={row.itemCount}
             ListGroupFrameComponent={ListGroupFrameComponent}
             onToggleGroup={onToggleGroup}
+            separated={row.separated}
           />
         );
       }
@@ -377,6 +393,7 @@ export function ExplorerItemsView({
           itemCount: group.items.length,
           key: `group:${group.key}`,
           kind: "group",
+          separated: rows.length > 0,
         });
       }
       if (!collapsed) {

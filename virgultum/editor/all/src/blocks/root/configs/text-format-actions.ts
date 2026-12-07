@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
+import { TextUtils } from "@virgultum/canvas-runtime/surface";
 import {
   formatBlockCommand,
   formatNativeCommand,
@@ -18,12 +19,19 @@ import {
   getSelectedModelsCommand,
   getTextSelectionCommand,
 } from "@virgultum/core/commands";
-import { ParagraphBlockModel, TextAlign } from "@virgultum/core/models";
+import {
+  EdgelessTextBlockModel,
+  ListBlockModel,
+  type ListBulletStyle,
+  ParagraphBlockModel,
+  TextAlign,
+} from "@virgultum/core/models";
 import {
   INLINE_ROOT_ATTR,
   type InlineRootElement,
 } from "@virgultum/core/runtime/inline";
 import {
+  DocModeProvider,
   type EditorI18nMessage,
   EditorI18nProvider,
   type ToolbarActionGenerator,
@@ -530,6 +538,514 @@ export const labelToneAction: ToolbarActionGenerator = {
               refocusSelection();
             },
           },
+        ],
+      },
+    };
+  },
+};
+
+function isEdgelessMode(ctx: ToolbarContext): boolean {
+  return ctx.std.getOptional(DocModeProvider)?.getEditorMode() === "edgeless";
+}
+
+function findEnclosingEdgelessText(
+  ctx: ToolbarContext,
+): EdgelessTextBlockModel | null {
+  const models = queryTextOrBlockModels(ctx);
+  if (!models?.length) return null;
+  let current = ctx.store.getParent(models[0]);
+  while (current) {
+    if (current instanceof EdgelessTextBlockModel) return current;
+    current = ctx.store.getParent(current);
+  }
+  return null;
+}
+
+const PRESENTATION_FONT_SIZES = [
+  10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 44, 54, 64, 72, 96,
+] as const;
+
+/**
+ * Presentation-only (Edgeless) inline Font Family dropdown exposing the entire
+ * server-projected font catalog without affecting Page mode.
+ */
+export const edgelessFontFamilyAction: ToolbarActionGenerator = {
+  id: "b.edgeless-font-family",
+  when: (ctx) =>
+    !ctx.readonly && supportsFormatting(ctx) && isEdgelessMode(ctx),
+  generate(ctx) {
+    const { chain, std } = ctx;
+    const [ok, { textAttributeState }] = chain
+      .pipe(getTextAttributeState, { key: "fontFamily" })
+      .run();
+    if (!ok || !textAttributeState) return null;
+
+    const families = TextUtils.getFontFamilies();
+    if (!families.length) return null;
+
+    const i18n = std.getOptional(EditorI18nProvider) ?? undefined;
+    const renderMsg = (msg: EditorI18nMessage) =>
+      resolveEditorMessage(msg, i18n);
+
+    const enclosing = findEnclosingEdgelessText(ctx);
+    const inheritedFont = enclosing?.props.fontFamily
+      ? TextUtils.getFontFamilyName(enclosing.props.fontFamily)
+      : undefined;
+    const rawActive =
+      typeof textAttributeState.value === "string" &&
+      textAttributeState.value.trim().length > 0
+        ? TextUtils.getFontFamilyName(textAttributeState.value)
+        : undefined;
+    const displayFont = textAttributeState.mixed
+      ? renderMsg(editorMessage("com.myoxus.editor.label-tone.mixed", "Mixed"))
+      : (rawActive ??
+        inheritedFont ??
+        renderMsg(editorMessage("com.myoxus.editor.toolbar.font", "Font")));
+
+    const [hasTextSel, { currentTextSelection }] = chain
+      .pipe(getTextSelectionCommand)
+      .run();
+    const resolveNativeRange = captureNativeInlineRange(hasTextSel);
+    const refocusSelection = () => {
+      if (hasTextSel && currentTextSelection) {
+        std.range.syncTextSelectionToRange(currentTextSelection);
+      } else {
+        const range = resolveNativeRange();
+        if (range) std.range.set(range);
+      }
+    };
+
+    const writeFont = (fontFamily: string | null) => {
+      const styles: MyoxusTextAttributes = { fontFamily };
+      if (hasTextSel && currentTextSelection) {
+        std.range.syncTextSelectionToRange(currentTextSelection);
+        chain
+          .pipe(formatTextCommand, {
+            styles,
+            textSelection: currentTextSelection,
+          })
+          .run();
+        return;
+      }
+      const nativePayload: { styles: MyoxusTextAttributes; range?: Range } = {
+        styles,
+        range: resolveNativeRange(),
+      };
+      chain
+        .try((sub) => [
+          sub.pipe(getBlockSelectionsCommand).pipe(formatBlockCommand, {
+            styles,
+          }),
+          sub.pipe(formatNativeCommand, nativePayload),
+        ])
+        .run();
+    };
+
+    const allChoices =
+      rawActive && !families.includes(rawActive)
+        ? [rawActive, ...families]
+        : families;
+
+    const defaultMsg = editorMessage(
+      "com.myoxus.editor.toolbar.font-default",
+      "Default font",
+    );
+
+    return {
+      label: displayFont,
+      showLabel: true,
+      icon: "FontIcon",
+      active: Boolean(rawActive) && !textAttributeState.mixed,
+      control: {
+        type: "menu",
+        onClose: refocusSelection,
+        items: [
+          {
+            id: "default",
+            icon: "ResetIcon" as const,
+            label: defaultMsg,
+            active: !textAttributeState.mixed && rawActive === undefined,
+            run: () => {
+              writeFont(null);
+              refocusSelection();
+            },
+          },
+          ...allChoices.map((family) => ({
+            id: family,
+            label: family,
+            active: !textAttributeState.mixed && rawActive === family,
+            run: () => {
+              writeFont(family);
+              refocusSelection();
+            },
+          })),
+        ],
+      },
+    };
+  },
+};
+
+/**
+ * Presentation-only (Edgeless) inline Font Size dropdown exposing the full
+ * slide typography scale (`10–96 px` plus custom imported sizes).
+ */
+export const edgelessFontSizeAction: ToolbarActionGenerator = {
+  id: "b.edgeless-font-size",
+  when: (ctx) =>
+    !ctx.readonly && supportsFormatting(ctx) && isEdgelessMode(ctx),
+  generate(ctx) {
+    const { chain, std } = ctx;
+    const [ok, { textAttributeState }] = chain
+      .pipe(getTextAttributeState, { key: "fontSize" })
+      .run();
+    if (!ok || !textAttributeState) return null;
+
+    const i18n = std.getOptional(EditorI18nProvider) ?? undefined;
+    const renderMsg = (msg: EditorI18nMessage) =>
+      resolveEditorMessage(msg, i18n);
+
+    const activeSize =
+      typeof textAttributeState.value === "number" &&
+      Number.isFinite(textAttributeState.value)
+        ? Math.round(textAttributeState.value)
+        : undefined;
+    const displaySize = textAttributeState.mixed
+      ? renderMsg(editorMessage("com.myoxus.editor.label-tone.mixed", "Mixed"))
+      : activeSize !== undefined
+        ? `${activeSize} px`
+        : renderMsg(
+            editorMessage("com.myoxus.editor.toolbar.font-size", "Font size"),
+          );
+
+    const [hasTextSel, { currentTextSelection }] = chain
+      .pipe(getTextSelectionCommand)
+      .run();
+    const resolveNativeRange = captureNativeInlineRange(hasTextSel);
+    const refocusSelection = () => {
+      if (hasTextSel && currentTextSelection) {
+        std.range.syncTextSelectionToRange(currentTextSelection);
+      } else {
+        const range = resolveNativeRange();
+        if (range) std.range.set(range);
+      }
+    };
+
+    const writeSize = (fontSize: number | null) => {
+      const styles: MyoxusTextAttributes = { fontSize };
+      if (hasTextSel && currentTextSelection) {
+        std.range.syncTextSelectionToRange(currentTextSelection);
+        chain
+          .pipe(formatTextCommand, {
+            styles,
+            textSelection: currentTextSelection,
+          })
+          .run();
+        return;
+      }
+      const nativePayload: { styles: MyoxusTextAttributes; range?: Range } = {
+        styles,
+        range: resolveNativeRange(),
+      };
+      chain
+        .try((sub) => [
+          sub.pipe(getBlockSelectionsCommand).pipe(formatBlockCommand, {
+            styles,
+          }),
+          sub.pipe(formatNativeCommand, nativePayload),
+        ])
+        .run();
+    };
+
+    const sizes: number[] = [...PRESENTATION_FONT_SIZES];
+    if (activeSize !== undefined && !sizes.includes(activeSize)) {
+      sizes.push(activeSize);
+      sizes.sort((a, b) => a - b);
+    }
+
+    const defaultMsg = editorMessage(
+      "com.myoxus.editor.toolbar.font-size-default",
+      "Default size",
+    );
+
+    return {
+      label: displaySize,
+      showLabel: true,
+      active: activeSize !== undefined && !textAttributeState.mixed,
+      control: {
+        type: "menu",
+        onClose: refocusSelection,
+        items: [
+          {
+            id: "default",
+            icon: "ResetIcon" as const,
+            label: defaultMsg,
+            active: !textAttributeState.mixed && activeSize === undefined,
+            run: () => {
+              writeSize(null);
+              refocusSelection();
+            },
+          },
+          ...sizes.map((size) => ({
+            id: `size-${size}`,
+            label: `${size} px`,
+            active: !textAttributeState.mixed && activeSize === size,
+            run: () => {
+              writeSize(size);
+              refocusSelection();
+            },
+          })),
+        ],
+      },
+    };
+  },
+};
+
+type EdgelessListStylePreset = {
+  id: ListBulletStyle;
+  listType: "bulleted" | "numbered";
+  label: EditorI18nMessage;
+};
+
+const EDGELESS_LIST_STYLE_PRESETS: readonly EdgelessListStylePreset[] = [
+  {
+    id: "disc",
+    listType: "bulleted",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.disc",
+      "• Filled round",
+    ),
+  },
+  {
+    id: "circle",
+    listType: "bulleted",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.circle",
+      "○ Hollow round",
+    ),
+  },
+  {
+    id: "square",
+    listType: "bulleted",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.square",
+      "▪ Filled square",
+    ),
+  },
+  {
+    id: "hollow-square",
+    listType: "bulleted",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.hollow-square",
+      "▫ Hollow square",
+    ),
+  },
+  {
+    id: "diamond",
+    listType: "bulleted",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.diamond",
+      "❖ Diamond",
+    ),
+  },
+  {
+    id: "arrow",
+    listType: "bulleted",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.arrow",
+      "▸ Arrow",
+    ),
+  },
+  {
+    id: "check",
+    listType: "bulleted",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.check",
+      "✓ Checkmark",
+    ),
+  },
+  {
+    id: "dash",
+    listType: "bulleted",
+    label: editorMessage("com.myoxus.editor.toolbar.list-style.dash", "– Dash"),
+  },
+  {
+    id: "decimal",
+    listType: "numbered",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.decimal",
+      "1. Numbers (1. 2. 3.)",
+    ),
+  },
+  {
+    id: "decimal-paren",
+    listType: "numbered",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.decimal-paren",
+      "1) Numbers (1) 2) 3))",
+    ),
+  },
+  {
+    id: "upper-alpha",
+    listType: "numbered",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.upper-alpha",
+      "A. Uppercase letters",
+    ),
+  },
+  {
+    id: "lower-alpha",
+    listType: "numbered",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.lower-alpha",
+      "a. Lowercase letters",
+    ),
+  },
+  {
+    id: "upper-roman",
+    listType: "numbered",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.upper-roman",
+      "I. Roman numerals",
+    ),
+  },
+  {
+    id: "lower-roman",
+    listType: "numbered",
+    label: editorMessage(
+      "com.myoxus.editor.toolbar.list-style.lower-roman",
+      "i. Lowercase roman",
+    ),
+  },
+];
+
+/**
+ * Presentation-only (Edgeless) PowerPoint-style Bullets & Numbering ("Gliederungszeichen")
+ * dropdown for paragraphs and lists inside slides.
+ */
+export const edgelessListStyleAction: ToolbarActionGenerator = {
+  id: "b.edgeless-list-style",
+  when: (ctx) =>
+    !ctx.readonly && supportsFormatting(ctx) && isEdgelessMode(ctx),
+  generate(ctx) {
+    const models = queryTextOrBlockModels(ctx);
+    if (!models?.length) return null;
+    const eligible = models.filter(
+      (m): m is ParagraphBlockModel | ListBlockModel =>
+        m instanceof ParagraphBlockModel || m instanceof ListBlockModel,
+    );
+    if (!eligible.length) return null;
+
+    const head = eligible[0];
+    const activeListType =
+      head instanceof ListBlockModel ? head.props.type : undefined;
+    const activeBulletStyle =
+      head instanceof ListBlockModel
+        ? (head.props.bulletStyle ??
+          (head.props.type === "numbered"
+            ? "decimal"
+            : head.props.type === "bulleted"
+              ? "disc"
+              : undefined))
+        : undefined;
+
+    const [hasTextSel, { currentTextSelection }] = ctx.chain
+      .pipe(getTextSelectionCommand)
+      .run();
+    const resolveNativeRange = captureNativeInlineRange(hasTextSel);
+    const refocusSelection = () => {
+      if (hasTextSel && currentTextSelection) {
+        ctx.std.range.syncTextSelectionToRange(currentTextSelection);
+      } else {
+        const range = resolveNativeRange();
+        if (range) ctx.std.range.set(range);
+      }
+    };
+
+    const applyNone = () => {
+      ctx.chain
+        .pipe(updateBlockType, {
+          flavour: "myoxus:paragraph",
+          props: { type: "text" },
+        })
+        .run();
+    };
+
+    const applyPreset = (preset: EdgelessListStylePreset) => {
+      const liveLists = eligible
+        .map((m) => ctx.store.getBlock(m.id)?.model)
+        .filter((m): m is ListBlockModel => m instanceof ListBlockModel);
+      if (liveLists.length === eligible.length) {
+        ctx.store.captureSync();
+        for (const list of liveLists) {
+          ctx.store.updateBlock(list, {
+            type: preset.listType,
+            bulletStyle: preset.id,
+            ...(preset.listType === "numbered" ? {} : { order: null }),
+          });
+        }
+        ctx.store.captureSync();
+        return;
+      }
+      const [, payload] = ctx.chain
+        .pipe(updateBlockType, {
+          flavour: "myoxus:list",
+          props: {
+            type: preset.listType,
+            bulletStyle: preset.id,
+          },
+        })
+        .run();
+      const updated = payload.updatedBlocks ?? [];
+      if (updated.length > 0) {
+        ctx.store.captureSync();
+        for (const block of updated) {
+          if (block instanceof ListBlockModel) {
+            ctx.store.updateBlock(block, {
+              type: preset.listType,
+              bulletStyle: preset.id,
+            });
+          }
+        }
+        ctx.store.captureSync();
+      }
+    };
+
+    return {
+      label: editorMessage(
+        "com.myoxus.editor.toolbar.list-style",
+        "Bullets & numbering",
+      ),
+      icon:
+        activeListType === "numbered" ? "NumberedListIcon" : "BulletedListIcon",
+      active: activeListType === "bulleted" || activeListType === "numbered",
+      control: {
+        type: "menu",
+        onClose: refocusSelection,
+        items: [
+          {
+            id: "none",
+            icon: "ResetIcon" as const,
+            label: editorMessage(
+              "com.myoxus.editor.toolbar.list-style.none",
+              "No bullet or number",
+            ),
+            active: activeListType === undefined,
+            run: () => {
+              applyNone();
+              refocusSelection();
+            },
+          },
+          ...EDGELESS_LIST_STYLE_PRESETS.map((preset) => ({
+            id: preset.id,
+            label: preset.label,
+            active:
+              activeListType === preset.listType &&
+              activeBulletStyle === preset.id,
+            run: () => {
+              applyPreset(preset);
+              refocusSelection();
+            },
+          })),
         ],
       },
     };

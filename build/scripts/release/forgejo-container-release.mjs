@@ -1,143 +1,426 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 const origin = process.env.MYOXUS_FORGEJO_URL ?? "https://git.blume29.de";
 const repository = "/api/v1/repos/myoxus/myoxus";
-const failed = new Set(["failure", "cancelled"]);
+const WORKFLOW = "release-linux.yml";
+const RECOVERY_WORKFLOW = "recover-container-release.yml";
+export const RELEASE_TARGETS = ["all", "containers", "packages", "deb", "rpm"];
+const failed = new Set([
+  "failure",
+  "failed",
+  "cancelled",
+  "canceled",
+  "timed_out",
+]);
+const active = new Set(["queued", "waiting", "running", "in_progress"]);
+
+function parsePayload(value) {
+  if (!value) return null;
+  if (typeof value === "object") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+export function buildDispatchInputs(target, version) {
+  if (!RELEASE_TARGETS.includes(target)) {
+    throw new Error(
+      `Unsupported release target '${target}'; expected one of ${RELEASE_TARGETS.join(", ")}`,
+    );
+  }
+  const includesContainers = target === "all" || target === "containers";
+  return {
+    release_target: target,
+    server_version: version,
+    frontend_version: includesContainers ? version : "",
+    build_server: "true",
+    build_frontends: includesContainers ? "true" : "false",
+    publish_containers: includesContainers ? "true" : "false",
+  };
+}
 
 // Rerunning a prerequisite also reruns its dependants. Select only the earliest
-// failed tier; never rerun successful sibling images or separately queue the
-// acceptance job that Forgejo will already restart as a dependant.
+// failed tier; never rerun successful sibling images or separately queue jobs
+// that Forgejo will already restart as dependants.
 export function selectRetryJobs(jobs, component) {
   const candidates = jobs.filter((job) => failed.has(job.status));
   const preflight = candidates.filter(
     (job) => job.name === "Container preflight",
   );
   if (preflight.length) return preflight;
-  const ownsImage = (job) =>
+
+  const isServerBuild = (job) => job.name === "Server image";
+  const isFrontendBuild = (job) =>
+    /^Frontend images?(?:$|[- (])/.test(job.name);
+  const ownsBuild = (job) =>
     component === "server"
-      ? job.name === "Server image"
+      ? isServerBuild(job)
       : component === "frontends"
-        ? /^Frontend images(?:$|[- (])/.test(job.name)
-        : /^(Server image|Frontend images)(?:$|[- (])/.test(job.name);
-  // Forgejo can resume only the first dependent matrix child after a failed
+        ? isFrontendBuild(job)
+        : isServerBuild(job) || isFrontendBuild(job);
+
+  // Forgejo can resume only the first dependent child after a failed
   // prerequisite. A selected, still-skipped sibling needs its own native retry.
-  const images = jobs.filter(
+  const preflightPassed = jobs.some(
+    (p) => p.name === "Container preflight" && p.status === "success",
+  );
+  const builds = jobs.filter(
     (job) =>
-      ownsImage(job) &&
+      ownsBuild(job) &&
       (failed.has(job.status) ||
         (component &&
+          component !== "all" &&
           job.status === "skipped" &&
-          jobs.some(
-            (p) => p.name === "Container preflight" && p.status === "success",
-          ))),
+          preflightPassed)),
   );
-  if (images.length) return images;
+  if (builds.length) return builds;
+
+  const midTier = candidates.filter((job) => {
+    if (component === "frontends") {
+      return job.name === "Accept and promote container images";
+    }
+    return (
+      job.name === "Accept and promote container images" ||
+      job.name === "Native server packages"
+    );
+  });
+  if (midTier.length) return midTier;
+
+  const installTier = candidates.filter((job) =>
+    /^Install native server /.test(job.name),
+  );
+  if (installTier.length) return installTier;
+
   return candidates.filter(
-    (job) => job.name === "Accept and promote container images",
+    (job) => job.name === "Retain accepted server packages for publication",
   );
 }
 
+function matchesReleaseRun(run, { tag, revision, target, notBefore = 0 }) {
+  if (run.workflow_id !== WORKFLOW || run.commit_sha !== revision) return false;
+  if (![tag, `refs/tags/${tag}`].includes(run.prettyref)) return false;
+  if (target) {
+    const payload = parsePayload(run.event_payload);
+    const runTarget = payload?.inputs?.release_target ?? "";
+    if (runTarget !== target) return false;
+  }
+  if (notBefore) {
+    const created = Date.parse(run.created ?? run.created_at ?? "");
+    if (!Number.isFinite(created) || created < notBefore) return false;
+  }
+  return true;
+}
+
+async function listWorkflowRuns(request, { workflowId, revision, tag, ref }) {
+  const query = new URLSearchParams({
+    workflow_id: workflowId,
+    limit: "50",
+  });
+  if (revision) query.set("head_sha", revision);
+  if (tag) query.set("ref", `refs/tags/${tag}`);
+  else if (ref) query.set("ref", `refs/heads/${ref}`);
+  const data = await request(`${repository}/actions/runs?${query}`);
+  return (data.workflow_runs ?? []).sort(
+    (left, right) => Number(right.id) - Number(left.id),
+  );
+}
+
+async function fetchRunJobs(request, runId) {
+  const data = await request(`${repository}/actions/runs/${runId}/jobs`);
+  return Array.isArray(data) ? data : (data.jobs ?? []);
+}
+
+async function showRun(request, label, value) {
+  const jobs = await fetchRunJobs(request, value.id);
+  const payload = parsePayload(value.event_payload);
+  const targetNote = payload?.inputs?.release_target
+    ? ` [target=${payload.inputs.release_target}]`
+    : "";
+  console.log(
+    `${label} (${value.workflow_id}${targetNote}): ${value.status} — ${value.html_url}`,
+  );
+  for (const job of jobs) {
+    console.log(
+      `  ${String(job.status).padEnd(10)} ${job.name} (job ${job.id}, attempt ${job.attempt})`,
+    );
+  }
+  return jobs;
+}
+
 export async function runContainerOperation(args, request) {
-  const [operation, component, version, revision, ref = "wip"] = args;
+  const [operation, scope, version, revision, ref = "wip"] = args;
+  const validOps = [
+    "status",
+    "retry",
+    "publish",
+    "dispatch",
+    "wait",
+    "verify-native",
+  ];
   if (
-    !["status", "retry", "publish"].includes(operation) ||
-    !["server", "frontends"].includes(component) ||
+    !validOps.includes(operation) ||
     !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version ?? "") ||
     !/^[0-9a-f]{40}$/.test(revision ?? "")
   ) {
     throw new Error(
-      "Expected status|retry|publish server|frontends <version> <full-release-sha> [workflow-ref]",
+      "Expected status|retry|publish|dispatch|wait|verify-native <component|target> <version> <full-release-sha> [workflow-ref]",
     );
   }
+
   if (operation === "publish") {
+    if (!["server", "frontends"].includes(scope)) {
+      throw new Error("publish requires component server or frontends");
+    }
     // The workflow code comes from the maintained branch; it resolves product
     // source independently from the existing immutable component release tag.
     const result = await request(
-      `${repository}/actions/workflows/recover-container-release.yml/dispatches`,
+      `${repository}/actions/workflows/${RECOVERY_WORKFLOW}/dispatches`,
       {
         ref,
-        inputs: { component, version, source_revision: revision },
+        inputs: { component: scope, version, source_revision: revision },
       },
     );
     console.log(
-      `Publish-only ${component} ${version} requested (source ${revision}). No build permitted.`,
+      `Publish-only ${scope} ${version} requested (source ${revision}). No build permitted.`,
     );
     if (result?.html_url) console.log(result.html_url);
     return;
   }
-  const tag = `${component}-v${version}`;
-  const query = new URLSearchParams({
-    workflow_id: "release-linux.yml",
-    head_sha: revision,
-    ref: `refs/tags/${tag}`,
-    limit: "50",
-  });
-  const data = await request(`${repository}/actions/runs?${query}`);
-  const runs = (data.workflow_runs ?? [])
-    .filter(
-      (run) =>
-        run.workflow_id === "release-linux.yml" &&
-        run.commit_sha === revision &&
-        [tag, `refs/tags/${tag}`].includes(run.prettyref),
-    )
-    .sort((left, right) => Number(right.id) - Number(left.id));
-  const run = runs[0];
-  async function showRun(value) {
-    const data = await request(`${repository}/actions/runs/${value.id}/jobs`);
-    const jobs = Array.isArray(data) ? data : (data.jobs ?? []);
-    console.log(
-      `${component} ${version} (${value.workflow_id}): ${value.status} — ${value.html_url}`,
-    );
-    for (const job of jobs)
-      console.log(
-        `  ${job.status.padEnd(10)} ${job.name} (job ${job.id}, attempt ${job.attempt})`,
-      );
-    return jobs;
-  }
-  if (operation === "status") {
-    if (run) await showRun(run);
-    const query = new URLSearchParams({
-      workflow_id: "recover-container-release.yml",
-      ref: `refs/heads/${ref}`,
-      limit: "50",
+
+  if (operation === "dispatch") {
+    const target = scope;
+    const inputs = buildDispatchInputs(target, version);
+    const tag = `server-v${version}`;
+    const existingRuns = await listWorkflowRuns(request, {
+      workflowId: WORKFLOW,
+      revision,
+      tag,
     });
-    const data = await request(`${repository}/actions/runs?${query}`);
-    const recovery = (data.workflow_runs ?? [])
-      .filter((value) => {
-        let payload = value.event_payload;
-        try {
-          if (typeof payload === "string") payload = JSON.parse(payload);
-        } catch {
-          return false;
-        }
-        return (
-          value.workflow_id === "recover-container-release.yml" &&
-          payload?.inputs?.component === component &&
-          payload?.inputs?.version === version &&
-          payload?.inputs?.source_revision === revision
+    const reusable = existingRuns.find(
+      (run) =>
+        matchesReleaseRun(run, { tag, revision, target }) &&
+        active.has(String(run.status).toLowerCase()),
+    );
+    if (reusable) {
+      console.log(
+        `Reusing active ${WORKFLOW} run ${reusable.id} for ${tag} [target=${target}] — ${reusable.html_url}`,
+      );
+      return reusable;
+    }
+    const dispatchedAt = Date.now() - 5_000;
+    const result = await request(
+      `${repository}/actions/workflows/${WORKFLOW}/dispatches?return_run_info=true`,
+      {
+        ref: tag,
+        inputs,
+      },
+    );
+    let run = result?.id ? result : (result?.workflow_run ?? null);
+    for (let attempt = 0; !run?.id && attempt < 15; attempt += 1) {
+      const runs = await listWorkflowRuns(request, {
+        workflowId: WORKFLOW,
+        revision,
+        tag,
+      });
+      run = runs.find((candidate) =>
+        matchesReleaseRun(candidate, {
+          tag,
+          revision,
+          target,
+          notBefore: dispatchedAt,
+        }),
+      );
+      if (!run?.id) await delay(2_000);
+    }
+    if (!run?.id) {
+      throw new Error(
+        `Dispatched ${WORKFLOW} for ${tag} [target=${target}], but Forgejo returned no run ID.`,
+      );
+    }
+    console.log(
+      `Dispatched ${WORKFLOW} run ${run.id} for ${tag} [target=${target}] — ${run.html_url ?? `${origin}/myoxus/myoxus/actions/runs/${run.id}`}`,
+    );
+    return run;
+  }
+
+  if (operation === "wait" || operation === "verify-native") {
+    const target = scope;
+    if (!RELEASE_TARGETS.includes(target)) {
+      throw new Error(
+        `Unsupported release target '${target}'; expected one of ${RELEASE_TARGETS.join(", ")}`,
+      );
+    }
+    const tag = `server-v${version}`;
+    const pollSeconds = Number(process.env.MYOXUS_RELEASE_POLL_SECONDS ?? "20");
+    const timeoutSeconds = Number(
+      process.env.MYOXUS_RELEASE_TIMEOUT_SECONDS ?? "7200",
+    );
+    const deadline = Date.now() + timeoutSeconds * 1000;
+
+    const findMatchingRun = async () => {
+      const runs = await listWorkflowRuns(request, {
+        workflowId: WORKFLOW,
+        revision,
+        tag,
+      });
+      return (
+        runs.find((candidate) =>
+          matchesReleaseRun(candidate, { tag, revision, target }),
+        ) ??
+        (operation === "verify-native" && (target === "deb" || target === "rpm")
+          ? (runs.find((candidate) =>
+              matchesReleaseRun(candidate, {
+                tag,
+                revision,
+                target: "packages",
+              }),
+            ) ??
+            runs.find((candidate) =>
+              matchesReleaseRun(candidate, { tag, revision, target: "all" }),
+            ))
+          : operation === "verify-native" && target === "packages"
+            ? runs.find((candidate) =>
+                matchesReleaseRun(candidate, { tag, revision, target: "all" }),
+              )
+            : null)
+      );
+    };
+
+    let run = await findMatchingRun();
+    if (!run) {
+      throw new Error(
+        `No matching ${WORKFLOW} run for ${tag} (${revision}) with target '${target}'.`,
+      );
+    }
+
+    if (operation === "verify-native") {
+      const jobs = await showRun(request, `${target} ${version}`, run);
+      if (String(run.status).toLowerCase() !== "success") {
+        throw new Error(
+          `Release run ${run.id} is '${run.status}', not 'success'.`,
         );
-      })
-      .sort((left, right) => Number(right.id) - Number(left.id))[0];
-    if (recovery) await showRun(recovery);
-    if (!run && !recovery)
+      }
+      const retain = jobs.find(
+        (job) => job.name === "Retain accepted server packages for publication",
+      );
+      if (!retain || retain.status !== "success") {
+        throw new Error(
+          `Native server packages were not accepted in run ${run.id}.`,
+        );
+      }
+      return run;
+    }
+
+    const seenStates = new Map();
+    while (true) {
+      const current = await request(`${repository}/actions/runs/${run.id}`);
+      const jobs = await fetchRunJobs(request, run.id);
+      for (const job of jobs) {
+        const previous = seenStates.get(job.name);
+        if (previous !== job.status) {
+          seenStates.set(job.name, job.status);
+          console.log(
+            `  [run ${run.id}] ${job.name}: ${previous ? `${previous} -> ` : ""}${job.status}`,
+          );
+        }
+      }
+      const status = String(current.status ?? "").toLowerCase();
+      if (status === "success") {
+        console.log(
+          `Release workflow run ${run.id} succeeded [target=${target}] — ${current.html_url}`,
+        );
+        return current;
+      }
+      if (failed.has(status)) {
+        const failedJobs = jobs
+          .filter((job) => failed.has(job.status))
+          .map((job) => `${job.name} (job ${job.id})`)
+          .join(", ");
+        throw new Error(
+          `Release workflow run ${run.id} ended in '${status}'${failedJobs ? `: ${failedJobs}` : ""} — ${current.html_url}. Retry with: build/scripts/release/release-containers.sh retry ${version}`,
+        );
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Timed out waiting for release workflow run ${run.id} after ${timeoutSeconds}s — ${current.html_url}`,
+        );
+      }
+      await delay(pollSeconds * 1000);
+    }
+  }
+
+  if (!["all", "server", "frontends"].includes(scope)) {
+    throw new Error(
+      `${operation} requires component all, server, or frontends (got '${scope}')`,
+    );
+  }
+  const tag =
+    scope === "frontends" ? `frontends-v${version}` : `server-v${version}`;
+  let runs = await listWorkflowRuns(request, {
+    workflowId: WORKFLOW,
+    revision,
+    tag,
+  });
+  let run = runs.find((candidate) =>
+    matchesReleaseRun(candidate, { tag, revision }),
+  );
+  // Unified dispatches live on server-v<version>; fall back to it when checking
+  // or retrying frontends for a unified run.
+  if (!run && scope === "frontends") {
+    const unifiedTag = `server-v${version}`;
+    const unifiedRuns = await listWorkflowRuns(request, {
+      workflowId: WORKFLOW,
+      revision,
+      tag: unifiedTag,
+    });
+    run = unifiedRuns.find((candidate) =>
+      matchesReleaseRun(candidate, { tag: unifiedTag, revision }),
+    );
+  }
+
+  if (operation === "status") {
+    if (run) await showRun(request, `${scope} ${version}`, run);
+    const recoveryRuns = await listWorkflowRuns(request, {
+      workflowId: RECOVERY_WORKFLOW,
+      ref,
+    });
+    const recovery = recoveryRuns.find((value) => {
+      const payload = parsePayload(value.event_payload);
+      return (
+        value.workflow_id === RECOVERY_WORKFLOW &&
+        (scope === "all" || payload?.inputs?.component === scope) &&
+        payload?.inputs?.version === version &&
+        payload?.inputs?.source_revision === revision
+      );
+    });
+    if (recovery) await showRun(request, `${scope} ${version}`, recovery);
+    if (!run && !recovery) {
       throw new Error(
         `No matching release or recovery run for ${tag} at ${revision}.`,
       );
+    }
     return;
   }
-  if (!run)
+
+  // retry
+  if (!run) {
     throw new Error(
-      `No matching OCI run for ${tag} at ${revision}; no tags changed.`,
+      `No matching release run for ${tag} at ${revision}; no tags changed.`,
     );
-  const jobs = await showRun(run);
-  const selected = selectRetryJobs(jobs, component);
-  if (!selected.length)
+  }
+  const jobs = await showRun(request, `${scope} ${version}`, run);
+  const selected = selectRetryJobs(jobs, scope);
+  if (!selected.length) {
     throw new Error(
-      "No failed release job to resume; use verify for published images or publish-only for upload recovery.",
+      "No failed release job to resume; use verify for published artifacts or publish-only for upload recovery.",
     );
+  }
   for (const job of selected) {
     await request(`${repository}/actions/jobs/${job.id}/rerun`, {});
     console.log(
@@ -149,10 +432,11 @@ export async function runContainerOperation(args, request) {
 async function main() {
   const token = process.env.MYOXUS_FORGEJO_TOKEN;
   delete process.env.MYOXUS_FORGEJO_TOKEN;
-  if (!token)
+  if (!token) {
     throw new Error(
       "MYOXUS_FORGEJO_TOKEN is required; use the repository temporary-token wrapper.",
     );
+  }
   await runContainerOperation(process.argv.slice(2), async (path, body) => {
     const url = new URL(path, origin);
     const response = await fetch(url, {
@@ -166,10 +450,11 @@ async function main() {
       redirect: "manual",
       signal: AbortSignal.timeout(30_000),
     });
-    if (!response.ok)
+    if (!response.ok) {
       throw new Error(
         `Forgejo ${url.pathname} returned HTTP ${response.status}; read back status before retrying an uncertain mutation.`,
       );
+    }
     return response.status === 204 ? null : response.json();
   });
 }

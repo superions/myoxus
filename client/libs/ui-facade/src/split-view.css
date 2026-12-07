@@ -294,6 +294,7 @@
   height: calc(var(--mantine-spacing-md) + var(--mantine-spacing-2xs));
   align-items: center;
   justify-content: center;
+  pointer-events: none;
   -webkit-app-region: no-drag;
   transform: translateX(-50%);
 }
@@ -311,6 +312,7 @@
   padding-inline: calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs));
   color: var(--myoxus-placeholder-color);
   cursor: grab;
+  pointer-events: auto;
   -webkit-app-region: no-drag;
   transition:
     color 200ms,

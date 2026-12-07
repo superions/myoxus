@@ -362,7 +362,11 @@ export function SidebarNavRoot({
 export function SidebarNavList({
   children,
   collapsed = false,
-}: PropsWithChildren<{ collapsed?: boolean }>) {
+  scrollBehavior = "list",
+}: PropsWithChildren<{
+  collapsed?: boolean;
+  scrollBehavior?: "list" | "section";
+}>) {
   return (
     <Stack
       component="nav"
@@ -375,13 +379,18 @@ export function SidebarNavList({
       w="100%"
       style={{
         overflowX: collapsed ? "visible" : "hidden",
-        overflowY: collapsed ? "visible" : "auto",
+        overflowY: collapsed
+          ? "visible"
+          : scrollBehavior === "section"
+            ? "hidden"
+            : "auto",
         paddingInline: collapsed
           ? 0
           : "calc(var(--mantine-spacing-md) + var(--mantine-spacing-2xs))",
       }}
       data-myoxus-ui-role="sidebar-nav-list"
       data-collapsed={collapsed || undefined}
+      data-scroll-behavior={scrollBehavior}
     >
       {children}
     </Stack>
@@ -391,23 +400,67 @@ export function SidebarNavList({
 export function SidebarNavSection({
   children,
   collapsed = false,
+  scrollable = false,
   style,
   "data-myoxus-ui-role": uiRole = "sidebar-nav-section",
   ...props
 }: PropsWithChildren<
   HTMLAttributes<HTMLDivElement> & {
     collapsed?: boolean;
+    scrollable?: boolean;
     "data-myoxus-ui-role"?: string;
   }
 >) {
   return (
     <Stack
       {...props}
+      flex={scrollable ? "0 1 auto" : "0 0 auto"}
       gap={0}
+      mih={scrollable ? 0 : undefined}
       align={collapsed ? "center" : "stretch"}
-      style={{ width: "100%", ...style }}
+      style={{
+        overflow: scrollable ? "hidden" : undefined,
+        width: "100%",
+        ...style,
+      }}
       data-myoxus-ui-role={uiRole}
       data-collapsed={collapsed || undefined}
+      data-scrollable={scrollable || undefined}
+    >
+      {children}
+    </Stack>
+  );
+}
+
+export function SidebarNavSectionBody({
+  children,
+  expanded = true,
+  scrollable = false,
+  style,
+  ...props
+}: PropsWithChildren<
+  HTMLAttributes<HTMLDivElement> & {
+    expanded?: boolean;
+    scrollable?: boolean;
+  }
+>) {
+  return (
+    <Stack
+      {...props}
+      flex={scrollable ? "1 1 auto" : "0 0 auto"}
+      gap={0}
+      hidden={!expanded}
+      mih={0}
+      style={{
+        display: expanded ? "flex" : "none",
+        overflowX: scrollable ? "hidden" : undefined,
+        overflowY: scrollable ? "auto" : undefined,
+        width: "100%",
+        ...style,
+      }}
+      data-myoxus-ui-role="sidebar-nav-section-body"
+      data-expanded={expanded ? "true" : "false"}
+      data-scrollable={scrollable || undefined}
     >
       {children}
     </Stack>
@@ -467,6 +520,7 @@ export function SidebarNavSectionHeading({
     return (
       <Group
         align="center"
+        flex="0 0 auto"
         justify="space-between"
         wrap="nowrap"
         data-myoxus-ui-role="sidebar-nav-section-heading"
@@ -492,6 +546,7 @@ export function SidebarNavSectionHeading({
   return (
     <Group
       align="center"
+      flex="0 0 auto"
       justify="space-between"
       wrap="nowrap"
       data-myoxus-ui-role="sidebar-nav-section-heading"

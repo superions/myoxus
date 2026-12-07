@@ -162,7 +162,21 @@ export function DocxImportStatus({
                 autoComplete="off"
                 data-testid="office-import-password-input"
               />
-              <Group>
+              {onSelect ? (
+                <Group>
+                  <Button
+                    variant="primary"
+                    disabled={!password}
+                    data-testid="office-import-password-submit"
+                    onClick={() => submitPassword(password)}
+                  >
+                    {t["com.myoxus.office.password.unlock"]()}
+                  </Button>
+                  <Button onClick={onSelect}>
+                    {t["com.myoxus.workspace-import.choose-file"]()}
+                  </Button>
+                </Group>
+              ) : (
                 <Button
                   variant="primary"
                   disabled={!password}
@@ -171,12 +185,7 @@ export function DocxImportStatus({
                 >
                   {t["com.myoxus.office.password.unlock"]()}
                 </Button>
-                {onSelect ? (
-                  <Button onClick={onSelect}>
-                    {t["com.myoxus.workspace-import.choose-file"]()}
-                  </Button>
-                ) : null}
-              </Group>
+              )}
             </Stack>
           ) : attempt.reason === "unknown" || !onSelect ? (
             <Button variant="primary" onClick={onInspect}>

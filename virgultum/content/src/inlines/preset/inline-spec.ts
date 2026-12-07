@@ -145,6 +145,42 @@ export const ColorInlineSpecExtension =
     renderer: renderText,
   });
 
+export const FontSizeInlineSpecExtension =
+  InlineSpecExtension<MyoxusTextAttributes>({
+    name: "font-size",
+    schema: z.object({
+      fontSize: z
+        .number()
+        .min(6)
+        .max(200)
+        .optional()
+        .nullable()
+        .catch(undefined),
+    }),
+    match: (delta) => {
+      return typeof delta.attributes?.fontSize === "number";
+    },
+    renderer: renderText,
+  });
+
+export const FontFamilyInlineSpecExtension =
+  InlineSpecExtension<MyoxusTextAttributes>({
+    name: "font-family",
+    schema: z.object({
+      fontFamily: z
+        .string()
+        .min(1)
+        .max(120)
+        .optional()
+        .nullable()
+        .catch(undefined),
+    }),
+    match: (delta) => {
+      return !!delta.attributes?.fontFamily;
+    },
+    renderer: renderText,
+  });
+
 export const LabelToneInlineSpecExtension =
   InlineSpecExtension<MyoxusTextAttributes>({
     name: "label-tone",
@@ -171,5 +207,7 @@ export const InlineSpecExtensions: ExtensionType[] = [
   CodeInlineSpecExtension,
   BackgroundInlineSpecExtension,
   ColorInlineSpecExtension,
+  FontSizeInlineSpecExtension,
+  FontFamilyInlineSpecExtension,
   LabelToneInlineSpecExtension,
 ];

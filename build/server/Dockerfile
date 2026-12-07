@@ -75,28 +75,19 @@ RUN --mount=type=cache,id=myoxus-server-cargo-registry,target=/usr/local/cargo/r
     --mount=type=cache,id=myoxus-server-cargo-cyclonedx-target,target=/tmp/cargo-cyclonedx-target,sharing=locked \
     CARGO_TARGET_DIR=/tmp/cargo-cyclonedx-target cargo install --locked cargo-cyclonedx --version 0.5.10
 
-FROM builder-base AS builder
-ARG MYOXUS_SOURCE_PROVENANCE_SHA256=""
-COPY --from=sbom-tools /usr/local/cargo/bin/cargo-cyclonedx /usr/local/cargo/bin/cargo-cyclonedx
+FROM builder-base AS server-compile
 
-COPY LICENSE ./LICENSE
-COPY build/scripts/release/assemble-server-legal.mjs ./build/scripts/release/assemble-server-legal.mjs
-COPY build/scripts/release/assemble-server-legal.sh ./build/scripts/release/assemble-server-legal.sh
-COPY build/scripts/release/generate-sbom.sh ./build/scripts/release/generate-sbom.sh
-COPY build/scripts/release/normalize-server-sbom.mjs ./build/scripts/release/normalize-server-sbom.mjs
-COPY build/scripts/release/source-correspondence.mjs ./build/scripts/release/source-correspondence.mjs
+COPY build/scripts/ci/sync-cargo-source-mtimes.mjs ./build/scripts/ci/sync-cargo-source-mtimes.mjs
 COPY server/Cargo.toml server/Cargo.lock ./server/
 COPY vendor/cargo ./vendor/cargo
 COPY vendor/craft-libs ./vendor/craft-libs
 COPY vendor/deckcraft ./vendor/deckcraft
 COPY vendor/wordcraft ./vendor/wordcraft
-COPY build/dependencies/paste-consumers-source.json build/dependencies/safer-bytes-license.txt ./build/dependencies/
 COPY server/crates ./server/crates
 # Additive label defaults compile from their sole authored locale sources.
 COPY server/templates/html/i18n ./server/templates/html/i18n
 COPY virgultum/icons/src/icon-names.json ./virgultum/icons/src/icon-names.json
 COPY client/libs/core/public/favicon.ico ./client/libs/core/public/favicon.ico
-COPY server/provenance ./server/provenance
 COPY server/static/branding/theme-catalog.json ./server/static/branding/theme-catalog.json
 COPY server/static/icons/document-icons.json ./server/static/icons/document-icons.json
 COPY server/static/icc ./server/static/icc
@@ -118,14 +109,48 @@ RUN --mount=type=cache,id=myoxus-server-cargo-registry,target=/usr/local/cargo/r
     set -eux; \
     if [ -n "${CARGO_BUILD_JOBS:-}" ]; then export CARGO_BUILD_JOBS; fi; \
     cd /app/server; \
-    # COPY retains source mtimes across checkouts; a shared target may contain newer, unrelated artifacts. \
-    # Refresh workspace inputs before Cargo's mtime checks, retaining compiled external dependencies. \
-    find crates /app/vendor -type f -exec touch {} +; \
+    # Sync source mtimes by content SHA-256 against the shared target cache so \
+    # unchanged vendored/workspace crates stay Fresh while changed or reverted \
+    # files are always strictly newer than cached rlibs. \
+    node /app/build/scripts/ci/sync-cargo-source-mtimes.mjs prepare \
+      --state /app/server/target/.myoxus-source-mtimes.json \
+      --pending /tmp/myoxus-source-mtimes.next.json \
+      /app/server/Cargo.toml \
+      /app/server/Cargo.lock \
+      /app/server/crates \
+      /app/vendor \
+      /app/server/templates/html/i18n \
+      /app/virgultum/icons/src/icon-names.json \
+      /app/client/libs/core/public/favicon.ico \
+      /app/server/static/branding/theme-catalog.json \
+      /app/server/static/icons/document-icons.json \
+      /app/server/static/icc \
+      /app/server/static/fonts/noto-emoji-vf.ttf; \
     cargo build --locked --release --bins -p myoxus-api -p myoxus-cli -p myoxus-pdf-export; \
+    mv /tmp/myoxus-source-mtimes.next.json /app/server/target/.myoxus-source-mtimes.json; \
     mkdir -p /tmp/myoxus-server-build; \
     cp target/release/server /tmp/myoxus-server-build/myoxus-server; \
     cp target/release/myoxus-cli /tmp/myoxus-server-build/myoxus-cli; \
     cp target/release/myoxus-pdf-compiler /tmp/myoxus-server-build/myoxus-pdf-compiler
+
+# Reusable export target for native DEB/RPM packaging without building an image.
+FROM scratch AS server-binaries
+COPY --from=server-compile /tmp/myoxus-server-build/myoxus-server /myoxus-server
+COPY --from=server-compile /tmp/myoxus-server-build/myoxus-cli /myoxus-cli
+COPY --from=server-compile /tmp/myoxus-server-build/myoxus-pdf-compiler /myoxus-pdf-compiler
+
+FROM server-compile AS builder
+ARG MYOXUS_SOURCE_PROVENANCE_SHA256=""
+COPY --from=sbom-tools /usr/local/cargo/bin/cargo-cyclonedx /usr/local/cargo/bin/cargo-cyclonedx
+
+COPY LICENSE ./LICENSE
+COPY build/scripts/release/assemble-server-legal.mjs ./build/scripts/release/assemble-server-legal.mjs
+COPY build/scripts/release/assemble-server-legal.sh ./build/scripts/release/assemble-server-legal.sh
+COPY build/scripts/release/generate-sbom.sh ./build/scripts/release/generate-sbom.sh
+COPY build/scripts/release/normalize-server-sbom.mjs ./build/scripts/release/normalize-server-sbom.mjs
+COPY build/scripts/release/source-correspondence.mjs ./build/scripts/release/source-correspondence.mjs
+COPY build/dependencies/paste-consumers-source.json build/dependencies/safer-bytes-license.txt ./build/dependencies/
+COPY server/provenance ./server/provenance
 
 ARG GITHUB_SHA=localdev
 ARG SOURCE_DATE_EPOCH=0

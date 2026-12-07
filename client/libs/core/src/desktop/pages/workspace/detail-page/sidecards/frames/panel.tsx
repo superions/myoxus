@@ -4,6 +4,7 @@ import {
   type WorkspacePresentationTemplateDescriptor,
 } from "@myoxus/core/modules/template-doc";
 import { extractPresentationTemplateApplyPayload } from "@myoxus/core/modules/template-doc/services/presentation-template-materializer";
+import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -79,6 +80,7 @@ export const EditorFramePanel = ({
 }: EditorFramePanelProps) => {
   const t = useI18n();
   const templateDocService = useServiceOptional(TemplateDocService);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const workspace = useServiceOptional(WorkspaceService)?.workspace;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [layoutPickerOpen, setLayoutPickerOpen] = useState(false);
@@ -639,7 +641,10 @@ export const EditorFramePanel = ({
                 data-testid="context-presentation-button"
                 disabled={!hasFrames}
                 prefix={<PresentationIcon />}
-                onClick={() => controller.enterPresentationMode()}
+                onClick={() => {
+                  workbench?.closeContextPanel();
+                  controller.enterPresentationMode();
+                }}
               >
                 {labels.presentation}
               </Button>
@@ -651,6 +656,7 @@ export const EditorFramePanel = ({
         <EditorFrameNavigator
           controller={controller}
           emptyLabel={labels.emptyPlaceholder}
+          onEnterPresentation={() => workbench?.closeContextPanel()}
         />
       </Box>
       {hasFrames ? (

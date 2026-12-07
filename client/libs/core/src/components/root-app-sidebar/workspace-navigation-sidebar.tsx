@@ -22,6 +22,7 @@ import { AudioAttachmentService } from "@myoxus/core/modules/media/services/audi
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { CMDKQuickSearchService } from "@myoxus/core/modules/quicksearch";
 import { AuthService, DefaultServerService } from "@myoxus/core/modules/server";
+import { GlobalState } from "@myoxus/core/modules/storage";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import {
   canUseLocalWorkspaces,
@@ -33,7 +34,13 @@ import { UserFriendlyError } from "@myoxus/error";
 import { ServerFeature } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { CollaborationIcon, TrashIcon } from "@myoxus/icons/react";
-import { LiveData, useLiveData, useService, useServices } from "@myoxus/infra";
+import {
+  LiveData,
+  useFramework,
+  useLiveData,
+  useService,
+  useServices,
+} from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
 import {
@@ -68,6 +75,35 @@ import { UserInfo } from "./sidebar-utilities";
 import { TagExplorerSidebarSection } from "./tag-explorer-section";
 import { WorkspaceMenu } from "./workspace-menu";
 import { WorkspaceSidebarHeader } from "./workspace-sidebar-header";
+
+export type SidebarAccordionSectionId =
+  "favorites" | "library" | "folders" | "tag-explorer";
+
+export const SIDEBAR_ACTIVE_SECTION_KEY = "sidebar:section:active";
+
+const VALID_SIDEBAR_ACCORDION_SECTIONS: ReadonlySet<string> = new Set<string>([
+  "favorites",
+  "library",
+  "folders",
+  "tag-explorer",
+]);
+
+/**
+ * Resolves the persisted active accordion section for the left sidebar.
+ * Defaults to `"folders"` when unset; `"none"` represents all sections closed.
+ */
+export function parseSidebarAccordionSection(
+  stored: unknown,
+): SidebarAccordionSectionId | null {
+  if (stored === "none" || stored === null) return null;
+  if (
+    typeof stored === "string" &&
+    VALID_SIDEBAR_ACCORDION_SECTIONS.has(stored)
+  ) {
+    return stored as SidebarAccordionSectionId;
+  }
+  return "folders";
+}
 
 function runSmoothTransition(step: () => void) {
   if (document.startViewTransition) {
@@ -293,6 +329,49 @@ export const RootAppSidebar = memo(
     const defaultServer = useService(DefaultServerService).server;
     const workbench = workbenchService.workbench;
     const { jumpToPage } = useNavigateHelper();
+    const framework = useFramework();
+    const globalState = useMemo(
+      () => framework.getOptional(GlobalState) ?? null,
+      [framework],
+    );
+    const [activeSection, setActiveSection] =
+      useState<SidebarAccordionSectionId | null>(() =>
+        parseSidebarAccordionSection(
+          globalState?.get<string>(SIDEBAR_ACTIVE_SECTION_KEY),
+        ),
+      );
+
+    useEffect(() => {
+      if (!globalState) return;
+      const subscription = globalState
+        .watch<string>(SIDEBAR_ACTIVE_SECTION_KEY)
+        .subscribe((value) => {
+          setActiveSection(parseSidebarAccordionSection(value));
+        });
+      return () => subscription.unsubscribe();
+    }, [globalState]);
+
+    const toggleAccordionSection = useCallback(
+      (section: SidebarAccordionSectionId) => {
+        const next = activeSection === section ? null : section;
+        setActiveSection(next);
+        globalState?.set(SIDEBAR_ACTIVE_SECTION_KEY, next ?? "none");
+      },
+      [activeSection, globalState],
+    );
+
+    const setAccordionSectionExpanded = useCallback(
+      (section: SidebarAccordionSectionId, expanded: boolean) => {
+        const next = expanded
+          ? section
+          : activeSection === section
+            ? null
+            : activeSection;
+        setActiveSection(next);
+        globalState?.set(SIDEBAR_ACTIVE_SECTION_KEY, next ?? "none");
+      },
+      [activeSection, globalState],
+    );
 
     const openSearch = useCallback(
       () => cMDKQuickSearchService.toggle(),
@@ -380,14 +459,32 @@ export const RootAppSidebar = memo(
     );
 
     const navigationRegion = (
-      <SidebarNavList>
+      <SidebarNavList scrollBehavior="section">
         <WorkspaceViewsNavigation />
-        <FavoritesSidebarSection />
-        <LibrarySection />
-        <SidebarNavSection data-myoxus-ui-role="sidebar-folder-section">
-          <StructureTreeOrganizeTree chrome="folders" />
+        <FavoritesSidebarSection
+          expanded={activeSection === "favorites"}
+          onToggle={() => toggleAccordionSection("favorites")}
+        />
+        <LibrarySection
+          expanded={activeSection === "library"}
+          onToggle={() => toggleAccordionSection("library")}
+        />
+        <SidebarNavSection
+          data-myoxus-ui-role="sidebar-folder-section"
+          scrollable={activeSection === "folders"}
+        >
+          <StructureTreeOrganizeTree
+            chrome="folders"
+            expanded={activeSection === "folders"}
+            onExpandedChange={(expanded) =>
+              setAccordionSectionExpanded("folders", expanded)
+            }
+          />
         </SidebarNavSection>
-        <TagExplorerSidebarSection />
+        <TagExplorerSidebarSection
+          expanded={activeSection === "tag-explorer"}
+          onToggle={() => toggleAccordionSection("tag-explorer")}
+        />
       </SidebarNavList>
     );
 

@@ -9,6 +9,7 @@ import type { WorkspaceMetadata } from "@myoxus/core/modules/workspace";
 import { describe, expect, test } from "vitest";
 
 import { sortWorkspaceNavigationItems } from "./workspace-menu";
+import { parseSidebarAccordionSection } from "./workspace-navigation-sidebar";
 
 const base = join(
   process.cwd(),
@@ -49,24 +50,41 @@ describe("Workspace navigation", () => {
 
     expect(composition).toContain("<SidebarNavPinned>");
     expect(composition).toContain("<PrimaryNavigation />");
-    expect(composition).toContain("<SidebarNavList>");
+    expect(composition).toContain('<SidebarNavList scrollBehavior="section">');
     expect(composition).toContain("<WorkspaceViewsNavigation />");
-    expect(composition).toContain("<LibrarySection />");
+    expect(composition).toContain("<FavoritesSidebarSection");
+    expect(composition).toContain("<LibrarySection");
+    expect(composition).toContain("<StructureTreeOrganizeTree");
+    expect(composition).toContain('chrome="folders"');
+    expect(composition).toContain("<TagExplorerSidebarSection");
+    expect(composition).toContain('toggleAccordionSection("library")');
+    expect(composition).toContain('toggleAccordionSection("tag-explorer")');
     expect(composition).toContain(
-      '<StructureTreeOrganizeTree chrome="folders" />',
+      'setAccordionSectionExpanded("folders", expanded)',
     );
     expect(composition).toContain("<SidebarNavSectionDivider />");
     expect(composition).toContain("<TrashButton />");
     expect(composition).toContain("<UserInfo />");
     expect(composition.indexOf("<SidebarNavPinned>")).toBeLessThan(
-      composition.indexOf("<SidebarNavList>"),
+      composition.indexOf('<SidebarNavList scrollBehavior="section">'),
     );
-    expect(composition.indexOf("<SidebarNavList>")).toBeLessThan(
-      composition.indexOf("<SidebarNavFooter>"),
-    );
+    expect(
+      composition.indexOf('<SidebarNavList scrollBehavior="section">'),
+    ).toBeLessThan(composition.indexOf("<SidebarNavFooter>"));
     expect(composition.indexOf("<TrashButton />")).toBeLessThan(
       composition.indexOf("<UserInfo />"),
     );
+  });
+
+  test("resolves single-open sidebar accordion persistence with folders default and explicit collapsed state", () => {
+    expect(parseSidebarAccordionSection(undefined)).toBe("folders");
+    expect(parseSidebarAccordionSection("invalid")).toBe("folders");
+    expect(parseSidebarAccordionSection("folders")).toBe("folders");
+    expect(parseSidebarAccordionSection("library")).toBe("library");
+    expect(parseSidebarAccordionSection("tag-explorer")).toBe("tag-explorer");
+    expect(parseSidebarAccordionSection("favorites")).toBe("favorites");
+    expect(parseSidebarAccordionSection("none")).toBeNull();
+    expect(parseSidebarAccordionSection(null)).toBeNull();
   });
 
   test("keeps primary routes direct and Library contextual", () => {

@@ -583,10 +583,12 @@ pub async fn import_pptx_handler(
 
   let task = tokio::spawn(async move {
     let _permit = permit;
-    let (_font_names, approved_fonts) = super::docx::load_approved_pptx_font_profile(&state, workspace).await;
-    let parsed = tokio::task::spawn_blocking(move || pptx::prepare_pptx(&bytes, &filename, &approved_fonts))
-      .await
-      .map_err(|_| PptxImportError::Conversion)??;
+    let (font_profile, approved_fonts) = super::docx::load_approved_pptx_font_profile(&state, workspace).await;
+    let parsed = tokio::task::spawn_blocking(move || {
+      pptx::prepare_pptx_with_fonts(&bytes, &filename, &font_profile, &approved_fonts)
+    })
+    .await
+    .map_err(|_| PptxImportError::Conversion)??;
     publish_created_presentation(&state, workspace, actor, parsed).await
   });
 
@@ -683,7 +685,9 @@ pub async fn export_pptx_handler(
       .ok_or_else(|| PptxExportError::Storage(myoxus_application::auth::AuthError::NotFound("document".into())))?;
 
     let captured = pptx::capture_export_source(state.doc(), workspace, &document).await?;
-    let (fonts, _font_blobs) = super::docx::load_approved_pptx_font_profile(&state, workspace).await;
+    let referenced_fonts = pptx::collect_referenced_font_families(&captured.deck);
+    let (fonts, embedded_fonts) =
+      super::docx::load_approved_pptx_export_fonts(&state, workspace, &referenced_fonts).await;
 
     let can_read_blobs = match state
       .permission_service()
@@ -722,7 +726,14 @@ pub async fn export_pptx_handler(
     };
 
     tokio::task::spawn_blocking(move || {
-      pptx::encode_export_with_limits(&captured, &blobs, &fonts, master_potx.as_deref(), Some(zip_limits))
+      pptx::encode_export_with_fonts_and_limits(
+        &captured,
+        &blobs,
+        &fonts,
+        &embedded_fonts,
+        master_potx.as_deref(),
+        Some(zip_limits),
+      )
     })
     .await
     .map_err(|_| PptxExportError::Conversion)?

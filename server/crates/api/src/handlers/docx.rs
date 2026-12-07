@@ -233,6 +233,19 @@ pub(crate) async fn load_approved_pptx_font_profile(
   state: &ApiState,
   workspace: Uuid,
 ) -> (myoxus_application::pptx::PptxExportFonts, Vec<Vec<u8>>) {
+  let (fonts, embedded) = load_approved_pptx_export_fonts(state, workspace, &std::collections::BTreeSet::new()).await;
+  let blobs = embedded.into_iter().map(|font| (*font.data).clone()).collect();
+  (fonts, blobs)
+}
+
+/// Loads the workspace's active typography roles, the full approved server font palette
+/// (`PptxExportFonts.available`), and static TTF/OTF font faces ready for PPTX font embedding
+/// (covering both active theme fonts and every approved family referenced in `extra_families`).
+pub(crate) async fn load_approved_pptx_export_fonts(
+  state: &ApiState,
+  workspace: Uuid,
+  extra_families: &std::collections::BTreeSet<String>,
+) -> (myoxus_application::pptx::PptxExportFonts, Vec<docx::FontToEmbed>) {
   let Some(pool) = state.metrics_pool() else {
     return (myoxus_application::pptx::PptxExportFonts::default(), Vec::new());
   };
@@ -257,8 +270,35 @@ pub(crate) async fn load_approved_pptx_font_profile(
     }
   }
 
-  let (font_blobs, aliases) = match export_font_assets(state, &pool, &requested).await {
-    Ok((assets, aliases)) => (assets.into_iter().map(|font| (*font.data).clone()).collect(), aliases),
+  let catalog = myoxus_infrastructure::branding::list_font_families(&pool, true)
+    .await
+    .unwrap_or_default();
+  let mut available = Vec::new();
+  for family in &catalog {
+    if family.license_status == "approved" && !family.css_family.trim().is_empty() {
+      available.push(family.css_family.clone());
+    }
+  }
+  available.sort();
+  available.dedup();
+
+  // Only add extra requested deck families that actually exist in the approved catalog with a PDF TTF/OTF face,
+  // so an unapproved or external PowerPoint font name never aborts embedding for approved families.
+  for extra in extra_families {
+    if let Some(matched) = catalog.iter().find(|f| {
+      f.license_status == "approved"
+        && (f.display_name.eq_ignore_ascii_case(extra) || f.css_family.eq_ignore_ascii_case(extra))
+        && f
+          .assets
+          .iter()
+          .any(|a| a.usage == "pdf" && matches!(a.format.as_str(), "ttf" | "otf") && a.style == "normal")
+    }) {
+      requested.insert(matched.css_family.clone());
+    }
+  }
+
+  let (embedded, aliases) = match export_font_assets(state, &pool, &requested).await {
+    Ok((assets, aliases)) => (assets, aliases),
     Err(_) => (Vec::new(), std::collections::BTreeMap::new()),
   };
 
@@ -273,8 +313,13 @@ pub(crate) async fn load_approved_pptx_font_profile(
   }
 
   (
-    myoxus_application::pptx::PptxExportFonts { heading, body, mono },
-    font_blobs,
+    myoxus_application::pptx::PptxExportFonts {
+      heading,
+      body,
+      mono,
+      available,
+    },
+    embedded,
   )
 }
 

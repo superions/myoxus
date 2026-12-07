@@ -291,6 +291,84 @@ async fn graphql_and_rest_search_apply_acl_paging_and_sorting() {
     .await
     .expect("soft-delete doc while leaving stale search_content row");
 
+  // Seed a template and a building block with matching text + alias: neither
+  // may ever appear in free-text, alias, or operator-only workspace search.
+  for (external_id, title, metadata_json, alias) in [
+    ("external-template", "rust template", "{}", "TemplateAliasToken"),
+    (
+      "external-building-block",
+      "rust building block",
+      "{\"category\":\"building-blocks\"}",
+      "BlockAliasToken",
+    ),
+  ] {
+    let tpl_doc = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, external_id, title, default_role, meta, created_by, updated_by, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'viewer', $5::jsonb, $6, $6, $7, $8)",
+    )
+    .bind(tpl_doc)
+    .bind(workspace.id)
+    .bind(external_id)
+    .bind(title)
+    .bind(json!({"aliases": [alias]}))
+    .bind(owner_id)
+    .bind(created_at)
+    .bind(updated_at)
+    .execute(&pool)
+    .await
+    .expect("seed template/building-block doc");
+    sqlx::query(
+      "INSERT INTO document_template_state (doc_id, state, source, metadata) VALUES ($1, 'managed', 'workspace', $2::jsonb)",
+    )
+    .bind(tpl_doc)
+    .bind(metadata_json)
+    .execute(&pool)
+    .await
+    .expect("mark doc template state");
+    SearchRepository::upsert_search_doc(
+      search_repo.as_ref(),
+      &SearchDocument {
+        workspace_id: workspace.id,
+        doc_id: tpl_doc,
+        title: title.to_string(),
+        plain_text: format!("rust rust rust templateonlytoken {alias}"),
+        workspace_tags: Vec::new(),
+        search_vector: None,
+        updated_at: chrono::Utc::now(),
+      },
+    )
+    .await
+    .expect("upsert search template/building-block");
+  }
+
+  for keyword in [
+    "templateonlytoken",
+    "TemplateAliasToken",
+    "BlockAliasToken",
+    "alias:TemplateAliasToken",
+    "alias:BlockAliasToken",
+  ] {
+    let resp = graphql(
+      &app,
+      owner_session,
+      json!({
+        "query": "query($id:String!,$kw:String!){workspace(id:$id){searchDocs(input:{keyword:$kw,limit:10}){externalId}}}",
+        "variables": {"id": workspace.id.to_string(), "kw": keyword}
+      }),
+    )
+    .await;
+    assert!(
+      resp.get("errors").is_none(),
+      "template/block search for {keyword} must not error: {resp}"
+    );
+    assert_eq!(
+      resp["data"]["workspace"]["searchDocs"],
+      json!([]),
+      "templates and building blocks must not match keyword {keyword}"
+    );
+  }
+
   // Only trashed documents match `trashedonlytoken`: must return a successful empty list, never an error.
   let trashed_only_docs = graphql(
     &app,

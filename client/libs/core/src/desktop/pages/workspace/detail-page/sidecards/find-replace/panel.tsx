@@ -18,8 +18,11 @@ import {
 import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import {
   Alert,
+  Box,
   Button,
   Collapse,
+  Divider,
+  Flex,
   Group,
   IconButton,
   MyoxusText,
@@ -37,6 +40,8 @@ import {
   useRef,
   useState,
 } from "react";
+
+import { FindReplaceMatchList } from "./match-list";
 
 export interface FindReplacePanelProps {
   readonly readonly: boolean;
@@ -275,6 +280,13 @@ export function FindReplacePanel({
     [handleEscape],
   );
 
+  const handleSelectMatch = useCallback(
+    (index: number) => {
+      findReplace.selectIndex(index, { jump: true });
+    },
+    [findReplace],
+  );
+
   const otherMode = mode === "page" ? "edgeless" : "page";
   const otherModeLabel = otherMode === "page" ? t["Page"]() : t["Edgeless"]();
   const selectionDisabled = !hasSelection && !options.inSelection;
@@ -283,285 +295,321 @@ export function FindReplacePanel({
     !readonly && Boolean(activeMatch && !activeMatch.protected);
   const canReplaceAll =
     !readonly && !capped && matches.some((match) => !match.protected);
+  const showMatchList = matches.length > 0 && !regexError;
+  const showNoMatches = Boolean(query) && !regexError && matches.length === 0;
 
   return (
-    <Stack
+    <Flex
+      direction="column"
+      flex={1}
+      mih={0}
+      miw={0}
       data-myoxus-ui-role="find-replace-panel"
       data-testid="find-replace-panel"
       onKeyDown={handlePanelKeyDown}
-      pt="xs"
     >
-      <MyoxusTextInput
-        ref={findInputRef}
-        block
-        value={displayedQuery}
-        onChange={handleFindChange}
-        onCompositionStart={handleCompositionStart}
-        onCompositionEnd={handleCompositionEnd}
-        onKeyDown={handleFindKeyDown}
-        placeholder={t["com.myoxus.find-replace.find-placeholder"]()}
-        aria-label={t["com.myoxus.find-replace.find-placeholder"]()}
-        status={regexError ? "error" : "default"}
-        data-testid="find-replace-find-input"
-        endFix={
-          displayedQuery ? (
+      <Stack flex="0 0 auto" pt="xs">
+        <MyoxusTextInput
+          ref={findInputRef}
+          block
+          value={displayedQuery}
+          onChange={handleFindChange}
+          onCompositionStart={handleCompositionStart}
+          onCompositionEnd={handleCompositionEnd}
+          onKeyDown={handleFindKeyDown}
+          placeholder={t["com.myoxus.find-replace.find-placeholder"]()}
+          aria-label={t["com.myoxus.find-replace.find-placeholder"]()}
+          status={regexError ? "error" : "default"}
+          data-testid="find-replace-find-input"
+          endFix={
+            displayedQuery ? (
+              <IconButton
+                size="small"
+                variant="plain"
+                aria-label={t["com.myoxus.find-replace.clear-find"]()}
+                tooltip={t["com.myoxus.find-replace.clear-find"]()}
+                onClick={handleClear}
+                data-testid="find-replace-clear"
+              >
+                <CloseIcon />
+              </IconButton>
+            ) : undefined
+          }
+        />
+
+        <Group justify="space-between" wrap="nowrap">
+          <MyoxusText
+            typographySlot="body-small"
+            tone="secondary"
+            aria-live="polite"
+            data-testid="find-replace-count"
+          >
+            {matchCountLabel}
+          </MyoxusText>
+          <Group wrap="nowrap">
             <IconButton
               size="small"
               variant="plain"
-              aria-label={t["com.myoxus.find-replace.clear-find"]()}
-              tooltip={t["com.myoxus.find-replace.clear-find"]()}
-              onClick={handleClear}
-              data-testid="find-replace-clear"
+              disabled={matches.length === 0}
+              aria-label={t["com.myoxus.find-replace.previous-match"]()}
+              tooltip={t["com.myoxus.find-replace.previous-match"]()}
+              onClick={() => findReplace.previous()}
+              data-testid="find-replace-prev"
             >
-              <CloseIcon />
+              <ArrowUpSmallIcon />
             </IconButton>
-          ) : undefined
-        }
-      />
+            <IconButton
+              size="small"
+              variant="plain"
+              disabled={matches.length === 0}
+              aria-label={t["com.myoxus.find-replace.next-match"]()}
+              tooltip={t["com.myoxus.find-replace.next-match"]()}
+              onClick={() => findReplace.next()}
+              data-testid="find-replace-next"
+            >
+              <ArrowDownSmallIcon />
+            </IconButton>
+            {!readonly ? (
+              <IconButton
+                size="small"
+                variant={replaceExpanded ? "soft" : "plain"}
+                aria-pressed={replaceExpanded}
+                aria-label={t["com.myoxus.find-replace.toggle-replace"]()}
+                tooltip={t["com.myoxus.find-replace.toggle-replace"]()}
+                onClick={() => {
+                  const nextExpanded = !replaceExpanded;
+                  findReplace.setReplaceExpanded(nextExpanded);
+                  if (nextExpanded) {
+                    requestAnimationFrame(() => {
+                      replaceInputRef.current?.focus({ preventScroll: true });
+                    });
+                  }
+                }}
+                data-testid="find-replace-toggle-replace"
+              >
+                <ReplaceIcon />
+              </IconButton>
+            ) : null}
+          </Group>
+        </Group>
 
-      <Group justify="space-between" wrap="nowrap">
-        <MyoxusText
-          typographySlot="body-small"
-          tone="secondary"
-          aria-live="polite"
-          data-testid="find-replace-count"
-        >
-          {matchCountLabel}
-        </MyoxusText>
         <Group wrap="nowrap">
           <IconButton
             size="small"
-            variant="plain"
-            disabled={matches.length === 0}
-            aria-label={t["com.myoxus.find-replace.previous-match"]()}
-            tooltip={t["com.myoxus.find-replace.previous-match"]()}
-            onClick={() => findReplace.previous()}
-            data-testid="find-replace-prev"
+            variant={options.matchCase ? "soft" : "plain"}
+            aria-pressed={options.matchCase}
+            aria-label={t["com.myoxus.find-replace.option.match-case"]()}
+            tooltip={t["com.myoxus.find-replace.option.match-case"]()}
+            onClick={() => findReplace.toggleOption("matchCase")}
+            data-testid="find-replace-opt-case"
           >
-            <ArrowUpSmallIcon />
+            Aa
           </IconButton>
           <IconButton
             size="small"
-            variant="plain"
-            disabled={matches.length === 0}
-            aria-label={t["com.myoxus.find-replace.next-match"]()}
-            tooltip={t["com.myoxus.find-replace.next-match"]()}
-            onClick={() => findReplace.next()}
-            data-testid="find-replace-next"
+            variant={options.wholeWord ? "soft" : "plain"}
+            aria-pressed={options.wholeWord}
+            aria-label={t["com.myoxus.find-replace.option.whole-word"]()}
+            tooltip={t["com.myoxus.find-replace.option.whole-word"]()}
+            onClick={() => findReplace.toggleOption("wholeWord")}
+            data-testid="find-replace-opt-word"
           >
-            <ArrowDownSmallIcon />
+            ab
           </IconButton>
-          {!readonly ? (
-            <IconButton
-              size="small"
-              variant={replaceExpanded ? "soft" : "plain"}
-              aria-pressed={replaceExpanded}
-              aria-label={t["com.myoxus.find-replace.toggle-replace"]()}
-              tooltip={t["com.myoxus.find-replace.toggle-replace"]()}
-              onClick={() => {
-                const nextExpanded = !replaceExpanded;
-                findReplace.setReplaceExpanded(nextExpanded);
-                if (nextExpanded) {
-                  requestAnimationFrame(() => {
-                    replaceInputRef.current?.focus({ preventScroll: true });
-                  });
-                }
-              }}
-              data-testid="find-replace-toggle-replace"
-            >
-              <ReplaceIcon />
-            </IconButton>
-          ) : null}
-        </Group>
-      </Group>
-
-      <Group wrap="nowrap">
-        <IconButton
-          size="small"
-          variant={options.matchCase ? "soft" : "plain"}
-          aria-pressed={options.matchCase}
-          aria-label={t["com.myoxus.find-replace.option.match-case"]()}
-          tooltip={t["com.myoxus.find-replace.option.match-case"]()}
-          onClick={() => findReplace.toggleOption("matchCase")}
-          data-testid="find-replace-opt-case"
-        >
-          Aa
-        </IconButton>
-        <IconButton
-          size="small"
-          variant={options.wholeWord ? "soft" : "plain"}
-          aria-pressed={options.wholeWord}
-          aria-label={t["com.myoxus.find-replace.option.whole-word"]()}
-          tooltip={t["com.myoxus.find-replace.option.whole-word"]()}
-          onClick={() => findReplace.toggleOption("wholeWord")}
-          data-testid="find-replace-opt-word"
-        >
-          ab
-        </IconButton>
-        <IconButton
-          size="small"
-          variant={options.useRegex ? "soft" : "plain"}
-          aria-pressed={options.useRegex}
-          aria-label={t["com.myoxus.find-replace.option.regex"]()}
-          tooltip={t["com.myoxus.find-replace.option.regex"]()}
-          onClick={() => findReplace.toggleOption("useRegex")}
-          data-testid="find-replace-opt-regex"
-        >
-          .*
-        </IconButton>
-        <Tooltip
-          content={
-            selectionDisabled
-              ? t["com.myoxus.find-replace.option.in-selection-empty"]()
-              : t["com.myoxus.find-replace.option.in-selection"]()
-          }
-        >
-          <span>
-            <IconButton
-              size="small"
-              variant={options.inSelection ? "soft" : "plain"}
-              aria-pressed={options.inSelection}
-              aria-label={t["com.myoxus.find-replace.option.in-selection"]()}
-              disabled={selectionDisabled}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => findReplace.toggleOption("inSelection")}
-              data-testid="find-replace-opt-selection"
-            >
-              <SelectionIcon />
-            </IconButton>
-          </span>
-        </Tooltip>
-      </Group>
-
-      {regexError ? (
-        <Alert
-          color="myoxusError"
-          role="alert"
-          variant="light"
-          data-testid="find-replace-regex-error"
-        >
-          {t["com.myoxus.find-replace.invalid-regex"]()}
-        </Alert>
-      ) : null}
-
-      {capped ? (
-        <Alert
-          color="myoxusWarning"
-          role="status"
-          variant="light"
-          data-testid="find-replace-capped-warning"
-        >
-          {t["com.myoxus.find-replace.capped-warning"]({
-            limit: numberFormatter.format(MAX_FIND_MATCHES),
-          })}
-        </Alert>
-      ) : null}
-
-      {readonly && readonlyNotice ? (
-        <Alert
-          color="myoxus"
-          role="status"
-          variant="light"
-          data-testid="find-replace-readonly-notice"
-        >
-          {t["com.myoxus.find-replace.readonly-notice"]()}
-        </Alert>
-      ) : null}
-
-      {otherModeMatchCount > 0 && !regexError ? (
-        <Group
-          justify="space-between"
-          wrap="nowrap"
-          data-testid="find-replace-other-mode-hint"
-        >
-          <MyoxusText typographySlot="body-small" tone="secondary">
-            {otherModeMatchCount === 1
-              ? t["com.myoxus.find-replace.other-mode-hint_one"]({
-                  count: numberFormatter.format(otherModeMatchCount),
-                  mode: otherModeLabel,
-                })
-              : t["com.myoxus.find-replace.other-mode-hint_other"]({
-                  count: numberFormatter.format(otherModeMatchCount),
-                  mode: otherModeLabel,
-                })}
-          </MyoxusText>
-          <Button
-            variant="plain"
-            onClick={() => editor.setMode(otherMode)}
-            data-testid="find-replace-switch-mode"
+          <IconButton
+            size="small"
+            variant={options.useRegex ? "soft" : "plain"}
+            aria-pressed={options.useRegex}
+            aria-label={t["com.myoxus.find-replace.option.regex"]()}
+            tooltip={t["com.myoxus.find-replace.option.regex"]()}
+            onClick={() => findReplace.toggleOption("useRegex")}
+            data-testid="find-replace-opt-regex"
           >
-            {t["com.myoxus.find-replace.switch-mode"]({
-              mode: otherModeLabel,
-            })}
-          </Button>
+            .*
+          </IconButton>
+          <Tooltip
+            content={
+              selectionDisabled
+                ? t["com.myoxus.find-replace.option.in-selection-empty"]()
+                : t["com.myoxus.find-replace.option.in-selection"]()
+            }
+          >
+            <span>
+              <IconButton
+                size="small"
+                variant={options.inSelection ? "soft" : "plain"}
+                aria-pressed={options.inSelection}
+                aria-label={t["com.myoxus.find-replace.option.in-selection"]()}
+                disabled={selectionDisabled}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => findReplace.toggleOption("inSelection")}
+                data-testid="find-replace-opt-selection"
+              >
+                <SelectionIcon />
+              </IconButton>
+            </span>
+          </Tooltip>
         </Group>
+
+        {regexError ? (
+          <Alert
+            color="myoxusError"
+            role="alert"
+            variant="light"
+            data-testid="find-replace-regex-error"
+          >
+            {t["com.myoxus.find-replace.invalid-regex"]()}
+          </Alert>
+        ) : null}
+
+        {capped ? (
+          <Alert
+            color="myoxusWarning"
+            role="status"
+            variant="light"
+            data-testid="find-replace-capped-warning"
+          >
+            {t["com.myoxus.find-replace.capped-warning"]({
+              limit: numberFormatter.format(MAX_FIND_MATCHES),
+            })}
+          </Alert>
+        ) : null}
+
+        {readonly && readonlyNotice ? (
+          <Alert
+            color="myoxus"
+            role="status"
+            variant="light"
+            data-testid="find-replace-readonly-notice"
+          >
+            {t["com.myoxus.find-replace.readonly-notice"]()}
+          </Alert>
+        ) : null}
+
+        {otherModeMatchCount > 0 && !regexError ? (
+          <Group
+            justify="space-between"
+            wrap="nowrap"
+            data-testid="find-replace-other-mode-hint"
+          >
+            <MyoxusText typographySlot="body-small" tone="secondary">
+              {otherModeMatchCount === 1
+                ? t["com.myoxus.find-replace.other-mode-hint_one"]({
+                    count: numberFormatter.format(otherModeMatchCount),
+                    mode: otherModeLabel,
+                  })
+                : t["com.myoxus.find-replace.other-mode-hint_other"]({
+                    count: numberFormatter.format(otherModeMatchCount),
+                    mode: otherModeLabel,
+                  })}
+            </MyoxusText>
+            <Button
+              variant="plain"
+              onClick={() => editor.setMode(otherMode)}
+              data-testid="find-replace-switch-mode"
+            >
+              {t["com.myoxus.find-replace.switch-mode"]({
+                mode: otherModeLabel,
+              })}
+            </Button>
+          </Group>
+        ) : null}
+
+        {!readonly ? (
+          <Collapse expanded={replaceExpanded}>
+            <Stack pt="xs" data-testid="find-replace-replace-section">
+              <MyoxusTextInput
+                ref={replaceInputRef}
+                block
+                value={replacement}
+                onChange={(nextValue) => findReplace.setReplacement(nextValue)}
+                onKeyDown={handleReplaceKeyDown}
+                placeholder={t["com.myoxus.find-replace.replace-placeholder"]()}
+                aria-label={t["com.myoxus.find-replace.replace-placeholder"]()}
+                data-testid="find-replace-replace-input"
+              />
+              <Group justify="space-between" wrap="nowrap">
+                <Tooltip
+                  content={
+                    options.useRegex
+                      ? t[
+                          "com.myoxus.find-replace.option.preserve-case-disabled-regex"
+                        ]()
+                      : t["com.myoxus.find-replace.option.preserve-case"]()
+                  }
+                >
+                  <span>
+                    <IconButton
+                      size="small"
+                      variant={
+                        options.preserveCase && !options.useRegex
+                          ? "soft"
+                          : "plain"
+                      }
+                      aria-pressed={options.preserveCase && !options.useRegex}
+                      aria-label={t[
+                        "com.myoxus.find-replace.option.preserve-case"
+                      ]()}
+                      disabled={options.useRegex}
+                      onClick={() => findReplace.toggleOption("preserveCase")}
+                      data-testid="find-replace-opt-preserve-case"
+                    >
+                      AB
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Group wrap="nowrap">
+                  <Button
+                    variant="secondary"
+                    disabled={!canReplaceActive}
+                    onClick={handleReplaceActive}
+                    data-testid="find-replace-replace-btn"
+                  >
+                    {t["com.myoxus.find-replace.replace"]()}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={!canReplaceAll}
+                    onClick={handleReplaceAll}
+                    data-testid="find-replace-replace-all-btn"
+                  >
+                    {t["com.myoxus.find-replace.replace-all"]()}
+                  </Button>
+                </Group>
+              </Group>
+            </Stack>
+          </Collapse>
+        ) : null}
+      </Stack>
+
+      {showNoMatches ? (
+        <>
+          <Divider space="sm" />
+          <Box py="sm" data-testid="find-replace-no-matches">
+            <MyoxusText
+              typographySlot="body-small"
+              tone="secondary"
+              ta="center"
+            >
+              {t["com.myoxus.find-replace.matches.no-matches"]()}
+            </MyoxusText>
+          </Box>
+        </>
       ) : null}
 
-      {!readonly ? (
-        <Collapse expanded={replaceExpanded}>
-          <Stack pt="xs" data-testid="find-replace-replace-section">
-            <MyoxusTextInput
-              ref={replaceInputRef}
-              block
-              value={replacement}
-              onChange={(nextValue) => findReplace.setReplacement(nextValue)}
-              onKeyDown={handleReplaceKeyDown}
-              placeholder={t["com.myoxus.find-replace.replace-placeholder"]()}
-              aria-label={t["com.myoxus.find-replace.replace-placeholder"]()}
-              data-testid="find-replace-replace-input"
-            />
-            <Group justify="space-between" wrap="nowrap">
-              <Tooltip
-                content={
-                  options.useRegex
-                    ? t[
-                        "com.myoxus.find-replace.option.preserve-case-disabled-regex"
-                      ]()
-                    : t["com.myoxus.find-replace.option.preserve-case"]()
-                }
-              >
-                <span>
-                  <IconButton
-                    size="small"
-                    variant={
-                      options.preserveCase && !options.useRegex
-                        ? "soft"
-                        : "plain"
-                    }
-                    aria-pressed={options.preserveCase && !options.useRegex}
-                    aria-label={t[
-                      "com.myoxus.find-replace.option.preserve-case"
-                    ]()}
-                    disabled={options.useRegex}
-                    onClick={() => findReplace.toggleOption("preserveCase")}
-                    data-testid="find-replace-opt-preserve-case"
-                  >
-                    AB
-                  </IconButton>
-                </span>
-              </Tooltip>
-              <Group wrap="nowrap">
-                <Button
-                  variant="secondary"
-                  disabled={!canReplaceActive}
-                  onClick={handleReplaceActive}
-                  data-testid="find-replace-replace-btn"
-                >
-                  {t["com.myoxus.find-replace.replace"]()}
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={!canReplaceAll}
-                  onClick={handleReplaceAll}
-                  data-testid="find-replace-replace-all-btn"
-                >
-                  {t["com.myoxus.find-replace.replace-all"]()}
-                </Button>
-              </Group>
-            </Group>
-          </Stack>
-        </Collapse>
+      {showMatchList ? (
+        <>
+          <Divider space="sm" />
+          <FindReplaceMatchList
+            query={query}
+            matches={matches}
+            activeIndex={activeIndex}
+            capped={capped}
+            numberFormatter={numberFormatter}
+            onSelectMatch={handleSelectMatch}
+          />
+        </>
       ) : null}
-    </Stack>
+    </Flex>
   );
 }

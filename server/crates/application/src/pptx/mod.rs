@@ -13,11 +13,13 @@ pub mod template_bundle;
 
 pub use export::{
   CapturedPptx, ExportedPptx, PptxExportBlob, PptxExportError, PptxExportFonts, capture_export_source,
-  collect_referenced_blob_keys, encode_export, encode_export_with_limits, resolve_export_blobs,
+  collect_referenced_blob_keys, collect_referenced_font_families, encode_export, encode_export_with_fonts_and_limits,
+  encode_export_with_limits, resolve_export_blobs,
 };
 
 pub use import::{
-  ImportedPptx, MAX_IMPORT_SLIDES, PptxImportError, PreparedPptx, SLIDE_FRAME_GAP_X, prepare_pptx, publish_pptx,
+  ImportedPptx, MAX_IMPORT_SLIDES, PptxImportError, PreparedPptx, SLIDE_FRAME_GAP_X, prepare_pptx,
+  prepare_pptx_with_fonts, publish_pptx,
 };
 pub use media::{MediaReject, PptxAsset, PreparedMedia, prepare_picture_media, safe_hyperlink_url};
 pub use raster::{
@@ -70,7 +72,7 @@ mod tests {
   use deckcraft_model::anim::Animation;
   use deckcraft_model::chart::{Chart, ChartType};
   use deckcraft_model::style::{ColorRef, Fill, Gradient, GradientShape, GradientStop, Line, LineEnd, PictureFill};
-  use deckcraft_model::text::{Action, Align, Bullet, Hyperlink, Paragraph, Run, RunProps, Strike, TextBody};
+  use deckcraft_model::text::{Action, Align, Bullet, Hyperlink, Paragraph, Run, RunKind, RunProps, Strike, TextBody};
   use deckcraft_model::{
     Geom, PhType, Placeholder, Presentation, Shape, ShapeId, ShapeKind, Slide, SlideId, Table, Transition,
   };
@@ -470,19 +472,22 @@ mod tests {
     });
     assert!(has_table, "native table must be placed inside myoxus:edgeless-text");
 
-    // Rotated semi-transparent shape on slide 1
+    // Rotated semi-transparent shape on slide 1 encodes fill alpha in #RRGGBBAA so
+    // stroke and shape text remain crisp at opacity 1.0.
     let has_semi_transparent_shape = f1.elements.iter().any(|el| match el {
       EdgelessSlideElement::Shape(s) => {
         s.morph_key.as_deref() == Some("!!callout")
           && (s.rotate - 15.0).abs() < 0.5
-          && (s.opacity - 0.5).abs() < 0.05
+          && (s.opacity - 1.0).abs() < 0.01
+          && s.fill_color.eq_ignore_ascii_case("#2563eb80")
+          && s.stroke_color.eq_ignore_ascii_case("#1e40af")
           && s.radius > 0.1
       }
       _ => false,
     });
     assert!(
       has_semi_transparent_shape,
-      "rotated semi-transparent shape must survive"
+      "rotated semi-transparent shape must survive with #RRGGBBAA fill alpha and opaque text"
     );
 
     // Connector and Group with hexagon contour on slide 1
@@ -837,6 +842,7 @@ mod tests {
           segments: vec![yjs::YjsTextSegment::plain("Parent bullet")],
           checked: false,
           order: None,
+          bullet_style: Some("disc".into()),
           children: vec![EdgelessRichBlock::Table(EdgelessTableSpec {
             rows: vec![vec![
               EdgelessTableCellSpec {
@@ -1910,5 +1916,315 @@ mod tests {
 
     let rendered = render_slide_fit_webp(&pres, 0, 320).expect("must finish cleanly without OOM or hang");
     assert!(rendered.width > 0 && rendered.height > 0);
+  }
+
+  #[test]
+  fn prepare_pptx_preserves_rich_shape_overlays_bullet_styles_real_fonts_zoom_and_hidden_slide_numbers() {
+    let mut pres = Presentation::default();
+    let layout_id = pres.slides[0].layout;
+    pres.header_footer.slide_number = true;
+
+    // Slide 1 (visible -> slide number 1): Filled rounded card with mixed sizes, bullet styles, hyperlink, and mono font.
+    {
+      let slide1 = Arc::make_mut(&mut pres.slides[0]);
+      slide1.shapes.clear();
+      slide1.transition = Some(Transition {
+        kind: "shape".into(),
+        option: "in".into(),
+        duration_ms: 700,
+        ..Default::default()
+      });
+
+      let p_title = Paragraph {
+        runs: vec![Run::with(
+          "Card Heading",
+          RunProps {
+            size: Some(24.0),
+            bold: Some(true),
+            font: Some("Poppins".into()),
+            ..Default::default()
+          },
+        )],
+        ..Default::default()
+      };
+      let mut p_bullet = Paragraph {
+        runs: vec![Run::with(
+          "Arrow bullet with link",
+          RunProps {
+            size: Some(13.0),
+            font: Some("JetBrains Mono".into()),
+            link: Some(Hyperlink {
+              action: Action::Url {
+                url: "https://myoxus.example/docs".into(),
+              },
+              tooltip: String::new(),
+              highlight_click: false,
+              sound: None,
+              stop_sound: false,
+              zoom_return: None,
+            }),
+            ..Default::default()
+          },
+        )],
+        ..Default::default()
+      };
+      p_bullet.props.bullet = Some(Bullet::Char { char: "▸".into() });
+
+      let mut p_num = Paragraph {
+        runs: vec![Run::with(
+          "Roman numbered item",
+          RunProps {
+            size: Some(13.0),
+            ..Default::default()
+          },
+        )],
+        ..Default::default()
+      };
+      p_num.props.bullet = Some(Bullet::AutoNum {
+        scheme: "romanUcPeriod".into(),
+        start_at: 1,
+      });
+
+      slide1.shapes.push(Shape {
+        id: ShapeId(101),
+        name: "!!rich-card".into(),
+        xfrm: Some(Xfrm::new(40.0, 60.0, 420.0, 220.0)),
+        geom: Geom::Preset {
+          name: "roundRect".into(),
+          adj: vec![12_000.0],
+        },
+        fill: Some(Fill::solid(ColorRef::rgb(Rgba::rgb(0x1E, 0x29, 0x3B)))),
+        text: Some(TextBody {
+          paragraphs: vec![p_title, p_bullet, p_num],
+          ..Default::default()
+        }),
+        ..Default::default()
+      });
+      slide1.shapes.push(Shape {
+        id: ShapeId(102),
+        name: "Slide Number".into(),
+        xfrm: Some(Xfrm::new(880.0, 500.0, 50.0, 24.0)),
+        ph: Some(Placeholder {
+          kind: PhType::SlideNum,
+          idx: 0,
+          ..Default::default()
+        }),
+        text: Some(TextBody {
+          paragraphs: vec![Paragraph {
+            runs: vec![Run {
+              text: "1".into(),
+              kind: RunKind::Field {
+                field: "slidenum".into(),
+              },
+              props: RunProps::default(),
+            }],
+            ..Default::default()
+          }],
+          ..Default::default()
+        }),
+        ..Default::default()
+      });
+    }
+
+    // Slide 2 (hidden -> empty slide number)
+    let mut slide2 = Slide {
+      id: SlideId(201),
+      layout: layout_id,
+      hidden: true,
+      ..Default::default()
+    };
+    slide2.shapes.push(Shape {
+      id: ShapeId(202),
+      name: "Slide Number".into(),
+      xfrm: Some(Xfrm::new(880.0, 500.0, 50.0, 24.0)),
+      ph: Some(Placeholder {
+        kind: PhType::SlideNum,
+        idx: 0,
+        ..Default::default()
+      }),
+      text: Some(TextBody {
+        paragraphs: vec![Paragraph {
+          runs: vec![Run {
+            text: "2".into(),
+            kind: RunKind::Field {
+              field: "slidenum".into(),
+            },
+            props: RunProps::default(),
+          }],
+          ..Default::default()
+        }],
+        ..Default::default()
+      }),
+      ..Default::default()
+    });
+    pres.slides.push(Arc::new(slide2));
+
+    // Slide 3 (visible -> slide number 2, NOT 3!)
+    let mut slide3 = Slide {
+      id: SlideId(301),
+      layout: layout_id,
+      hidden: false,
+      ..Default::default()
+    };
+    slide3.shapes.push(Shape {
+      id: ShapeId(302),
+      name: "Slide Number".into(),
+      xfrm: Some(Xfrm::new(880.0, 500.0, 50.0, 24.0)),
+      ph: Some(Placeholder {
+        kind: PhType::SlideNum,
+        idx: 0,
+        ..Default::default()
+      }),
+      text: Some(TextBody {
+        paragraphs: vec![Paragraph {
+          runs: vec![Run {
+            text: "3".into(),
+            kind: RunKind::Field {
+              field: "slidenum".into(),
+            },
+            props: RunProps::default(),
+          }],
+          ..Default::default()
+        }],
+        ..Default::default()
+      }),
+      ..Default::default()
+    });
+    pres.slides.push(Arc::new(slide3));
+    pres.fix_next_id();
+
+    let pptx_bytes = deckcraft_pptx::export(&pres).expect("export synthetic deck");
+    let font_profile = PptxExportFonts {
+      heading: "Inter".into(),
+      body: "Inter".into(),
+      mono: "JetBrains Mono".into(),
+      available: vec!["Inter".into(), "Poppins".into(), "JetBrains Mono".into(), "Lora".into()],
+    };
+    let prepared = prepare_pptx_with_fonts(&pptx_bytes, "rich-overlay.pptx", &font_profile, &[])
+      .expect("prepare_pptx_with_fonts must succeed");
+    let deck = read_edgeless_deck(prepared.snapshot()).expect("decode snapshot");
+    assert_eq!(deck.frames.len(), 3);
+
+    // Zoom transition mapped cleanly from `<p:zoom dir="in"/>` (`shape` + `in`)
+    assert_eq!(
+      deck.frames[0].transition,
+      Some(SlideTransition {
+        transition_type: SlideTransitionType::Zoom,
+        duration_ms: 700,
+        direction: None,
+      })
+    );
+
+    // Rich card splits into background shape (`text: None`, `!!rich-card`) + inset overlay (`!!rich-card::text`)
+    let bg_shape = deck.frames[0]
+      .elements
+      .iter()
+      .find_map(|el| match el {
+        EdgelessSlideElement::Shape(s) if s.morph_key.as_deref() == Some("!!rich-card") => Some(s),
+        _ => None,
+      })
+      .expect("background shape must exist");
+    assert!(
+      bg_shape.text.is_none(),
+      "rich card background must not duplicate flattened text"
+    );
+    assert_eq!(bg_shape.font_family, "Inter");
+
+    let overlay = deck.frames[0]
+      .elements
+      .iter()
+      .find_map(|el| match el {
+        EdgelessSlideElement::EdgelessText(t) if t.morph_key.as_deref() == Some("!!rich-card::text") => Some(t),
+        _ => None,
+      })
+      .expect("rich card overlay edgeless-text must exist");
+    assert_eq!(overlay.font_family, "Poppins");
+    assert_eq!(overlay.blocks.len(), 3);
+    assert!(matches!(
+      &overlay.blocks[0],
+      EdgelessRichBlock::Paragraph { segments, .. } if segments.iter().any(|s| s.font_size == Some(24))
+    ));
+    assert!(matches!(
+      &overlay.blocks[1],
+      EdgelessRichBlock::List { kind, bullet_style, segments, .. }
+        if kind == "bulleted"
+          && bullet_style.as_deref() == Some("arrow")
+          && segments.iter().any(|s| s.font_family.as_deref() == Some("JetBrains Mono")
+            && s.font_size == Some(13)
+            && s.link.as_deref() == Some("https://myoxus.example/docs"))
+    ));
+    assert!(matches!(
+      &overlay.blocks[2],
+      EdgelessRichBlock::List { kind, bullet_style, .. }
+        if kind == "numbered" && bullet_style.as_deref() == Some("upper-roman")
+    ));
+
+    // Hidden slide 2 emits blank slide number; visible slide 3 emits "2" (not duplicate "2"/"3").
+    let slide_num_text = |frame: &yjs::edgeless::EdgelessFrameSnapshot| -> String {
+      frame
+        .elements
+        .iter()
+        .find_map(|el| match el {
+          EdgelessSlideElement::EdgelessText(t) if t.deck_role == Some(yjs::edgeless::DeckRole::SlideNumber) => Some(
+            t.blocks
+              .iter()
+              .flat_map(|b| match b {
+                EdgelessRichBlock::Paragraph { segments, .. } => {
+                  segments.iter().map(|s| s.text.as_str()).collect::<Vec<_>>()
+                }
+                _ => vec![],
+              })
+              .collect::<String>(),
+          ),
+          _ => None,
+        })
+        .unwrap_or_default()
+    };
+    assert_eq!(slide_num_text(&deck.frames[0]), "1");
+    assert_eq!(slide_num_text(&deck.frames[1]), "");
+    assert_eq!(slide_num_text(&deck.frames[2]), "2");
+
+    // Roundtrip export preserves bullet glyph ("▸"), roman numbering ("romanUcPeriod"), link, and exact sizes!
+    let referenced = collect_referenced_font_families(&deck);
+    assert!(referenced.contains("Poppins") && referenced.contains("JetBrains Mono"));
+    let exported = encode_export(
+      &CapturedPptx {
+        title: "Rich Overlay".into(),
+        deck,
+      },
+      &std::collections::BTreeMap::new(),
+      &font_profile,
+      None,
+    )
+    .expect("export roundtrip must succeed");
+    let (re_pres, _, _) = deckcraft_pptx::import_report(&exported.bytes).expect("re-parse exported pptx");
+    let has_arrow_bullet_and_link = re_pres.slides[0].shapes.iter().any(|sh| {
+      sh.text.as_ref().is_some_and(|body| {
+        body.paragraphs.iter().any(|p| {
+          matches!(&p.props.bullet, Some(Bullet::Char { char }) if char == "▸")
+            && p.runs.iter().any(|r| {
+              r.props.size == Some(13.0)
+                && r.props.font.as_deref() == Some("JetBrains Mono")
+                && matches!(&r.props.link, Some(h) if matches!(&h.action, Action::Url { url } if url == "https://myoxus.example/docs"))
+            })
+        })
+      })
+    });
+    assert!(
+      has_arrow_bullet_and_link,
+      "exported PPTX must retain arrow bullet, Mono font, 13pt size, and hyperlink"
+    );
+    let has_roman_num = re_pres.slides[0].shapes.iter().any(|sh| {
+      sh.text.as_ref().is_some_and(|body| {
+        body
+          .paragraphs
+          .iter()
+          .any(|p| matches!(&p.props.bullet, Some(Bullet::AutoNum { scheme, .. }) if scheme == "romanUcPeriod"))
+      })
+    });
+    assert!(
+      has_roman_num,
+      "exported PPTX must retain romanUcPeriod numbering scheme"
+    );
   }
 }

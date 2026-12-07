@@ -146,6 +146,7 @@ export const RouteContainer = () => {
       <WorkbenchRouteRoot data-workbench-view-id={view.id}>
         <WorkbenchRouteHeader
           showSwitch={showSwitch && !leftSidebarOpen}
+          splitView={showPaneClose}
           data-testid="workbench-view-header"
         >
           {(showSwitch && !leftSidebarOpen) || showWebPaneHistory ? (
@@ -155,9 +156,14 @@ export const RouteContainer = () => {
             </WorkbenchRouteEdgeActionSlot>
           ) : null}
           <WorkbenchRouteHeaderSlot>
-            <ViewHeaderTarget
+            <Box
+              component={ViewHeaderTarget}
               viewId={view.id}
               data-myoxus-ui-role="workbench-view-header-target"
+              display="flex"
+              flex="1 1 auto"
+              miw={0}
+              w="100%"
             />
           </WorkbenchRouteHeaderSlot>
           {showPaneClose ||

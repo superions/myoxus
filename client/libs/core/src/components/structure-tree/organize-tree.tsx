@@ -56,6 +56,7 @@ import {
   FavoriteIcon,
   FilterIcon,
   FolderIcon,
+  FolderOffIcon,
   FolderOpenIcon,
   GlobeIcon,
   HomeIcon,
@@ -95,7 +96,9 @@ import {
   MenuSub,
   notify,
   SearchInput,
+  SidebarNavSectionBody,
   SidebarNavSectionHeading,
+  Stack,
   StructureTreeActionButton,
   StructureTreeColorIcon,
   StructureTreeEmptySection,
@@ -194,8 +197,8 @@ const OrganizeTreeViewContext = createContext<OrganizeTreeViewState>(
   DEFAULT_TREE_VIEW_STATE,
 );
 
-const UnfiledSectionIcon: StructureTreeNodeIcon = (props) => (
-  <PageIcon {...props} />
+const UnfiledSectionIcon: StructureTreeNodeIcon = ({ className }) => (
+  <FolderOffIcon className={className} />
 );
 
 const FolderClosedIcon: StructureTreeNodeIcon = ({
@@ -2028,6 +2031,7 @@ function UnfiledDocRow({ docId }: { docId: string }) {
   const workbenchService = useServiceOptional(WorkbenchService);
   const docRecord = useLiveData(docsService.list.doc$(docId));
   const trashed = useLiveData(docRecord?.trash$);
+  const isTemplate = useLiveData(docRecord?.isTemplate$);
   const title = useLiveData(docDisplayMetaService.title$(docId));
   const DocIcon = useLiveData(docDisplayMetaService.icon$(docId));
   const isFavorite = useLiveData(
@@ -2039,8 +2043,8 @@ function UnfiledDocRow({ docId }: { docId: string }) {
 
   const RenderedDocIcon = useMemo<StructureTreeNodeIcon>(
     () =>
-      function UnfiledDocTreeIcon(props) {
-        return <DocIcon {...props} />;
+      function UnfiledDocTreeIcon({ className }) {
+        return <DocIcon className={className} />;
       },
     [DocIcon],
   );
@@ -2102,7 +2106,7 @@ function UnfiledDocRow({ docId }: { docId: string }) {
     workbenchService,
   ]);
 
-  if (!docRecord || trashed) return null;
+  if (!docRecord || trashed || isTemplate) return null;
 
   return (
     <StructureTreeNode
@@ -2136,14 +2140,52 @@ function UnfiledDocsBranch({
   const journalService = useServiceOptional(JournalService);
   const [collapsed, setCollapsed] = useTreeCollapsed(UNFILED_TREE_PATH);
   const docs = useLiveData(docsService?.list.docs$);
+  const templateStates$ = useMemo(
+    () =>
+      docsService && typeof docsService.propertyValues$ === "function"
+        ? LiveData.from<ReadonlyMap<string, string | undefined> | undefined>(
+            docsService.propertyValues$("isTemplate"),
+            undefined,
+          )
+        : undefined,
+    [docsService],
+  );
+  const templateStates = useLiveData(templateStates$);
+  const journalDates$ = useMemo(
+    () =>
+      docsService && typeof docsService.propertyValues$ === "function"
+        ? LiveData.from<ReadonlyMap<string, string | undefined> | undefined>(
+            docsService.propertyValues$("journal"),
+            undefined,
+          )
+        : undefined,
+    [docsService],
+  );
+  const journalDates = useLiveData(journalDates$);
 
   const unfiledDocs = useMemo(() => {
     if (!docs) return [];
+    // Wait for confirmed workspace template/journal metadata before rendering
+    // unfiled documents so templates, building blocks, guides, and journals
+    // never flash into the unfiled section during initial cloud hydration.
+    if (templateStates$ && templateStates === undefined) return [];
+    if (journalDates$ && journalDates === undefined) return [];
     const trimmedFilter = filterQuery.trim();
     const candidates = docs.filter((doc) => {
       if (doc.trash$.value) return false;
       if (linkedDocIds.has(doc.id)) return false;
-      if (journalService?.journalDate$(doc.id).value) return false;
+      if (
+        templateStates?.get(doc.id) === "true" ||
+        doc.isTemplate$?.value === true
+      ) {
+        return false;
+      }
+      if (
+        journalDates?.get(doc.id) ||
+        journalService?.journalDate$(doc.id).value
+      ) {
+        return false;
+      }
       if (trimmedFilter) {
         const title = doc.title$.value || t["Untitled"]();
         if (!fuzzyMatchText(title, trimmedFilter).matched) return false;
@@ -2157,7 +2199,18 @@ function UnfiledDocsBranch({
       updatedAt: doc.meta$.value.updatedDate ?? doc.meta$.value.createDate ?? 0,
       createdAt: doc.meta$.value.createDate ?? 0,
     }));
-  }, [docs, filterQuery, journalService, linkedDocIds, sortMode, t]);
+  }, [
+    docs,
+    filterQuery,
+    journalDates,
+    journalDates$,
+    journalService,
+    linkedDocIds,
+    sortMode,
+    t,
+    templateStates,
+    templateStates$,
+  ]);
 
   if (unfiledDocs.length === 0) return null;
 
@@ -2189,9 +2242,13 @@ function UnfiledDocsBranch({
 export function StructureTreeOrganizeTree({
   chrome = "folders",
   currentDocId,
+  expanded: controlledExpanded,
+  onExpandedChange,
 }: {
   chrome?: "folders" | "organize" | "section" | "plain";
   currentDocId?: string;
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
 }) {
   const t = useI18n();
   const services = useServices({
@@ -2232,9 +2289,14 @@ export function StructureTreeOrganizeTree({
     () => framework.getOptional(GlobalState) ?? null,
     [framework],
   );
-  const [sectionExpanded, setSectionExpanded] = useState(
-    () => globalState?.get<boolean>(FOLDERS_SECTION_EXPANDED_KEY) ?? true,
-  );
+  const isControlledExpanded = controlledExpanded !== undefined;
+  const [uncontrolledSectionExpanded, setUncontrolledSectionExpanded] =
+    useState(
+      () => globalState?.get<boolean>(FOLDERS_SECTION_EXPANDED_KEY) ?? true,
+    );
+  const sectionExpanded = isControlledExpanded
+    ? controlledExpanded
+    : uncontrolledSectionExpanded;
   const [sortMode, setSortMode] = useState<OrganizeTreeSortMode>(() => {
     const stored = globalState?.get<string>(FOLDERS_SORT_MODE_KEY);
     return isValidSortMode(stored) ? stored : "manual";
@@ -2242,29 +2304,39 @@ export function StructureTreeOrganizeTree({
 
   useEffect(() => {
     if (!globalState) return;
-    const expandedSub = globalState
-      .watch<boolean>(FOLDERS_SECTION_EXPANDED_KEY)
-      .subscribe((value) => {
-        setSectionExpanded(value ?? true);
-      });
+    const expandedSub = isControlledExpanded
+      ? null
+      : globalState
+          .watch<boolean>(FOLDERS_SECTION_EXPANDED_KEY)
+          .subscribe((value) => {
+            setUncontrolledSectionExpanded(value ?? true);
+          });
     const sortSub = globalState
       .watch<string>(FOLDERS_SORT_MODE_KEY)
       .subscribe((value) => {
         if (isValidSortMode(value)) setSortMode(value);
       });
     return () => {
-      expandedSub.unsubscribe();
+      expandedSub?.unsubscribe();
       sortSub.unsubscribe();
     };
-  }, [globalState]);
+  }, [globalState, isControlledExpanded]);
+
+  const setSectionExpanded = useCallback(
+    (next: boolean) => {
+      if (onExpandedChange) {
+        onExpandedChange(next);
+        return;
+      }
+      setUncontrolledSectionExpanded(next);
+      globalState?.set(FOLDERS_SECTION_EXPANDED_KEY, next);
+    },
+    [globalState, onExpandedChange],
+  );
 
   const toggleSectionExpanded = useCallback(() => {
-    setSectionExpanded((previous) => {
-      const next = !previous;
-      globalState?.set(FOLDERS_SECTION_EXPANDED_KEY, next);
-      return next;
-    });
-  }, [globalState]);
+    setSectionExpanded(!sectionExpanded);
+  }, [sectionExpanded, setSectionExpanded]);
 
   const handleSortModeChange = useCallback(
     (next: OrganizeTreeSortMode) => {
@@ -2368,7 +2440,6 @@ export function StructureTreeOrganizeTree({
     if (!resolvedDocId) return;
     if (!sectionExpanded) {
       setSectionExpanded(true);
-      globalState?.set(FOLDERS_SECTION_EXPANDED_KEY, true);
     }
     const ancestorIds =
       typeof folderTree.folderPathForLinkedDoc === "function"
@@ -2392,9 +2463,9 @@ export function StructureTreeOrganizeTree({
     });
   }, [
     folderTree,
-    globalState,
     resolvedDocId,
     sectionExpanded,
+    setSectionExpanded,
     structureTreeStateService,
   ]);
 
@@ -2663,20 +2734,6 @@ export function StructureTreeOrganizeTree({
     </OrganizeTreeViewContext.Provider>
   ) : (
     <OrganizeTreeViewContext.Provider value={treeViewState}>
-      {filterOpen ? (
-        <Box px="xs" pb="xs">
-          <SearchInput
-            block
-            clearable
-            autoFocus
-            value={filterQuery}
-            onChange={setFilterQuery}
-            placeholder={t["com.myoxus.sidebar.hierarchy.filter-placeholder"]()}
-            aria-label={t["com.myoxus.sidebar.hierarchy.filter-placeholder"]()}
-            data-testid="sidebar-folders-filter-input"
-          />
-        </Box>
-      ) : null}
       <StructureTreeRoot density="compact">
         <StructureTreeNode
           name={workspaceName}
@@ -2715,17 +2772,50 @@ export function StructureTreeOrganizeTree({
     </OrganizeTreeViewContext.Provider>
   );
 
-  return (
-    <div data-testid="structure-tree-organize">
-      {chrome === "folders" ? (
+  if (chrome === "folders") {
+    return (
+      <Stack
+        flex="1 1 auto"
+        gap={0}
+        mih={0}
+        style={{ overflow: "hidden" }}
+        data-testid="structure-tree-organize"
+      >
         <SidebarNavSectionHeading
           expanded={sectionExpanded}
           onToggle={toggleSectionExpanded}
-          action={foldersHeaderActions}
+          action={sectionExpanded ? foldersHeaderActions : undefined}
         >
           {t["com.myoxus.sidebar.hierarchy.folders"]()}
         </SidebarNavSectionHeading>
-      ) : chrome === "section" ? (
+        {sectionExpanded && filterOpen ? (
+          <Box flex="0 0 auto" px="xs" pb="xs">
+            <SearchInput
+              block
+              clearable
+              autoFocus
+              value={filterQuery}
+              onChange={setFilterQuery}
+              placeholder={t[
+                "com.myoxus.sidebar.hierarchy.filter-placeholder"
+              ]()}
+              aria-label={t[
+                "com.myoxus.sidebar.hierarchy.filter-placeholder"
+              ]()}
+              data-testid="sidebar-folders-filter-input"
+            />
+          </Box>
+        ) : null}
+        <SidebarNavSectionBody expanded={sectionExpanded} scrollable>
+          {treeContent}
+        </SidebarNavSectionBody>
+      </Stack>
+    );
+  }
+
+  return (
+    <div data-testid="structure-tree-organize">
+      {chrome === "section" ? (
         <SidebarNavSectionHeading
           expanded={sectionExpanded}
           onToggle={toggleSectionExpanded}

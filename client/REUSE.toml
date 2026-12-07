@@ -5977,3 +5977,11 @@ path = [
   "libs/graphql/src/graphql/document-custom-properties.gql",
   "libs/graphql/src/graphql/workspace-presentation-templates.gql",
 ]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "libs/core/src/desktop/pages/workspace/detail-page/sidecards/find-replace/match-list.tsx",
+]

@@ -11,14 +11,46 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SERVER_BUILD_DIR="${SERVER_BUILD_DIR:-dist/server-build}"
 SERVER_BUNDLE_NAME="${SERVER_BUNDLE_NAME:-myoxus-server-linux-x64}"
 SERVER_BINARY_RENAMES="${SERVER_BINARY_RENAMES:-server:myoxus-server}"
-export SERVER_BINARY_RENAMES
+SERVER_BINARY_NAMES="${SERVER_BINARY_NAMES:-server myoxus-cli myoxus-pdf-compiler}"
+SERVER_PACKAGE_FORMATS="${SERVER_PACKAGE_FORMATS:-all}"
+export SERVER_BINARY_RENAMES SERVER_BINARY_NAMES SERVER_PACKAGE_FORMATS
+
+case "$SERVER_PACKAGE_FORMATS" in
+  all)
+    build_deb=true
+    build_rpm=true
+    ;;
+  deb)
+    build_deb=true
+    build_rpm=false
+    ;;
+  rpm)
+    build_deb=false
+    build_rpm=true
+    ;;
+  *)
+    echo "SERVER_PACKAGE_FORMATS must be all, deb, or rpm (got '$SERVER_PACKAGE_FORMATS')" >&2
+    exit 2
+    ;;
+esac
 
 cd "$REPO_ROOT"
 
-for tool in dpkg-deb dpkg-shlibdeps readelf rpmbuild rpm2cpio cpio; do
+required_tools=(readelf)
+if [ "$build_deb" = true ]; then
+  required_tools+=(dpkg-deb dpkg-shlibdeps)
+fi
+if [ "$build_rpm" = true ]; then
+  required_tools+=(rpmbuild rpm2cpio cpio)
+fi
+for tool in "${required_tools[@]}"; do
   command -v "$tool" >/dev/null || { echo "Native packaging requires $tool" >&2; exit 1; }
 done
-bash build/scripts/ci/verify-runner-toolchain.sh --rust --rust-components
+if [ -n "${SERVER_PREBUILT_BIN_DIR:-}" ]; then
+  bash build/scripts/ci/verify-runner-toolchain.sh --rust
+else
+  bash build/scripts/ci/verify-runner-toolchain.sh --rust --rust-components
+fi
 # Public source archives have no private Git history; validate their shipped bytes.
 node build/scripts/ci/verify-server-source-provenance.mjs --source-tree
 bash build/scripts/release/test-server-legal.sh
@@ -33,7 +65,7 @@ server_version="$(
 )"
 # A metadata-only retry of the same version can consume the already accepted
 # packages. The existing reuse path below still verifies every checksum/input.
-if [ -z "${SERVER_REUSE_RUN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+if [ -z "${SERVER_PREBUILT_BIN_DIR:-}" ] && [ -z "${SERVER_REUSE_RUN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
   for accepted in "${CI_RUNNER_CACHE:-/var/cache/ci-runner}/artifacts/$GITHUB_REPOSITORY/server-release/"*; do
     sbom="$accepted/bundle/$SERVER_BUNDLE_NAME/legal/sbom/server.cdx.json"
     [ -f "$sbom" ] || continue
@@ -48,7 +80,42 @@ if [ -z "${SERVER_REUSE_RUN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
     fi
   done
 fi
-if [ -n "${SERVER_REUSE_RUN:-}" ]; then
+if [ -n "${SERVER_PREBUILT_BIN_DIR:-}" ]; then
+  prebuilt_dir="$SERVER_PREBUILT_BIN_DIR"
+  test -d "$prebuilt_dir" || { echo "Missing SERVER_PREBUILT_BIN_DIR: $prebuilt_dir" >&2; exit 1; }
+  if [ -f "$prebuilt_dir/SHA256SUMS" ]; then
+    bash build/scripts/ci/verify-sha256sums.sh "$prebuilt_dir" >/dev/null
+  fi
+  test -f "$prebuilt_dir/.source-revision" || { echo "Prebuilt binary directory lacks .source-revision" >&2; exit 1; }
+  test -f "$prebuilt_dir/.server-version" || { echo "Prebuilt binary directory lacks .server-version" >&2; exit 1; }
+  prebuilt_sha="$(tr -d '[:space:]' <"$prebuilt_dir/.source-revision")"
+  prebuilt_version="$(tr -d '[:space:]' <"$prebuilt_dir/.server-version")"
+  [ "$prebuilt_sha" = "$git_sha" ] || {
+    echo "Prebuilt binaries belong to $prebuilt_sha, expected $git_sha" >&2
+    exit 1
+  }
+  [ "$prebuilt_version" = "$server_version" ] || {
+    echo "Prebuilt binaries belong to version $prebuilt_version, expected $server_version" >&2
+    exit 1
+  }
+  mkdir -p "$bundle_dir/bin"
+  for binary in myoxus-server myoxus-cli myoxus-pdf-compiler; do
+    test -x "$prebuilt_dir/$binary" || { echo "Missing executable prebuilt binary: $prebuilt_dir/$binary" >&2; exit 1; }
+    install -m 0755 "$prebuilt_dir/$binary" "$bundle_dir/bin/$binary"
+  done
+  bash build/scripts/ci/collect-server-runtime-assets.sh \
+    server \
+    docs/ops/deployment \
+    "$bundle_dir" \
+    "$bundle_dir/bin/myoxus-cli"
+
+  source_date_epoch="${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct "$git_sha")}"
+  bash build/scripts/release/assemble-server-legal.sh \
+    "$bundle_dir/legal" \
+    "$git_sha" \
+    "$server_version" \
+    "$source_date_epoch"
+elif [ -n "${SERVER_REUSE_RUN:-}" ]; then
   [[ "$SERVER_REUSE_RUN" =~ ^[0-9]+$ ]] || { echo "Expected a native build run number" >&2; exit 2; }
   candidates=("${CI_RUNNER_CACHE:-/var/cache/ci-runner}/artifacts/${GITHUB_REPOSITORY:?}/server-build/$SERVER_REUSE_RUN-"*)
   test "${#candidates[@]}" -eq 1 && test -d "${candidates[0]}"
@@ -64,9 +131,16 @@ if [ -n "${SERVER_REUSE_RUN:-}" ]; then
     docs/ops/deployment/systemd/myoxus-api.service docs/ops/deployment/systemd/myoxus.env.example >/dev/null
   export SERVER_BUILD_REVISION="$revision"
   packaging_revision=$(sed -n 's/^- packaging-sha: //p' "$previous/SERVER_BUILD.md" 2>/dev/null || true)
-  # Test/workflow-only corrections reuse the finished packages as well. Keep
-  # their original summary and filenames so the packaging source stays truthful.
-  if [[ "$packaging_revision" =~ ^[0-9a-f]{40}$ ]] &&
+  # Test/workflow-only corrections reuse the finished packages as well when the
+  # retained run already contains every requested format.
+  can_reuse_packages=true
+  if [ "$build_deb" = true ] && ! find "$previous/packages/deb" -maxdepth 1 -type f -name '*.deb' -print -quit 2>/dev/null | grep -q .; then
+    can_reuse_packages=false
+  fi
+  if [ "$build_rpm" = true ] && ! find "$previous/packages/rpm" -maxdepth 1 -type f -name '*.rpm' -print -quit 2>/dev/null | grep -q .; then
+    can_reuse_packages=false
+  fi
+  if [ "$can_reuse_packages" = true ] && [[ "$packaging_revision" =~ ^[0-9a-f]{40}$ ]] &&
     git diff --quiet "$packaging_revision" HEAD -- build/server/packages \
       build/scripts/ci/package-server-deb.sh build/scripts/ci/package-server-rpm.sh \
       build/scripts/ci/stage-server-package.sh build/scripts/ci/create-server-bundle-archive.sh; then
@@ -80,7 +154,9 @@ if [ -n "${SERVER_REUSE_RUN:-}" ]; then
 else
   (
     cd server
-    cargo build --workspace --bins --release --locked --all-features
+    # Build only the three shipped production binaries with their declared feature
+    # set — matching build/server/Dockerfile and skipping test/unused features.
+    cargo build --locked --release --bins -p myoxus-api -p myoxus-cli -p myoxus-pdf-export
   )
 
   bash build/scripts/ci/collect-server-binaries.sh \
@@ -107,17 +183,22 @@ bash build/scripts/ci/create-server-bundle-archive.sh \
   "$SERVER_BUNDLE_NAME" \
   "$SERVER_BUILD_DIR/archives"
 
+mkdir -p "$SERVER_BUILD_DIR/packages"
 package_version="${server_version}+git.${git_sha:0:12}"
-bash build/scripts/ci/package-server-deb.sh \
-  "$SERVER_BUILD_DIR/bundle/$SERVER_BUNDLE_NAME" \
-  "$SERVER_BUILD_DIR/packages/deb" \
-  "$package_version" \
-  amd64
-bash build/scripts/ci/package-server-rpm.sh \
-  "$bundle_dir" \
-  "$SERVER_BUILD_DIR/packages/rpm" \
-  "$package_version" \
-  x86_64
+if [ "$build_deb" = true ]; then
+  bash build/scripts/ci/package-server-deb.sh \
+    "$SERVER_BUILD_DIR/bundle/$SERVER_BUNDLE_NAME" \
+    "$SERVER_BUILD_DIR/packages/deb" \
+    "$package_version" \
+    amd64
+fi
+if [ "$build_rpm" = true ]; then
+  bash build/scripts/ci/package-server-rpm.sh \
+    "$bundle_dir" \
+    "$SERVER_BUILD_DIR/packages/rpm" \
+    "$package_version" \
+    x86_64
+fi
 
 bash build/scripts/ci/write-server-build-summary.sh "$SERVER_BUILD_DIR"
 bash build/scripts/ci/write-artifact-manifest.sh "$SERVER_BUILD_DIR"

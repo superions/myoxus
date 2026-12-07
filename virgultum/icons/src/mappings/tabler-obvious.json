@@ -7,9 +7,9 @@
     "license": "MIT"
   },
   "scope": {
-    "publicIconCount": 723,
+    "publicIconCount": 724,
     "previouslyReviewedGlyphCount": 197,
-    "acceptedObviousGlyphCount": 468,
+    "acceptedObviousGlyphCount": 469,
     "remainingAfterObviousCount": 58
   },
   "methodology": {
@@ -1094,6 +1094,12 @@
     {
       "myoxus": "Folder3PanelIcon",
       "tabler": "IconFolder",
+      "classification": "semantic-alias",
+      "status": "accepted"
+    },
+    {
+      "myoxus": "FolderOffIcon",
+      "tabler": "IconFolderOff",
       "classification": "semantic-alias",
       "status": "accepted"
     },

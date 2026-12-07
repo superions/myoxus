@@ -29,7 +29,14 @@ export function pageTextRun(
       node = el;
     }
   }
-  if (a.color || a.background || a.code || isMyoxusLabelTone(a.labelTone)) {
+  if (
+    a.color ||
+    a.background ||
+    a.code ||
+    a.fontSize ||
+    a.fontFamily ||
+    isMyoxusLabelTone(a.labelTone)
+  ) {
     const el = doc.createElement("span");
     for (const [key, value] of Object.entries(
       myoxusTextStyles(a as MyoxusTextAttributes),

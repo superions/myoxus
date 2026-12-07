@@ -4,7 +4,7 @@ import { fromPromise, LiveData, Service } from "@myoxus/infra";
 import type { IndexerPreferOptions, IndexerSyncState } from "@myoxus/storage";
 import type { ReferenceParams } from "@virgultum/editor/model";
 import { isEmpty, omit } from "lodash-es";
-import { map, type Observable, of, switchMap } from "rxjs";
+import { combineLatest, map, type Observable, of, switchMap } from "rxjs";
 import { z } from "zod";
 
 import { normalizeSearchText } from "../../../utils/normalize-search-text";
@@ -33,9 +33,30 @@ export class DocsSearchService extends Service {
     } as IndexerSyncState);
   }
 
+  private templateStates$(): Observable<ReadonlyMap<
+    string,
+    string | undefined
+  > | null> {
+    return typeof this.docsService.propertyValues$ === "function"
+      ? this.docsService.propertyValues$("isTemplate")
+      : of(null);
+  }
+
+  private isTemplateDoc(
+    docId: string,
+    templateStates: ReadonlyMap<string, string | undefined> | null,
+  ): boolean {
+    if (templateStates) {
+      return templateStates.get(docId) === "true";
+    }
+    return (
+      this.docsService.list?.doc$(docId)?.value?.isTemplate$?.value === true
+    );
+  }
+
   searchTitle$(query: string) {
-    return this.indexer
-      .search$(
+    return combineLatest([
+      this.indexer.search$(
         "doc",
         {
           type: "match",
@@ -48,12 +69,15 @@ export class DocsSearchService extends Service {
             limit: Infinity,
           },
         },
-      )
-      .pipe(
-        map(({ nodes }) => {
-          return nodes.map((node) => node.id);
-        }),
-      );
+      ),
+      this.templateStates$(),
+    ]).pipe(
+      map(([{ nodes }, templateStates]) => {
+        return nodes
+          .map((node) => node.id)
+          .filter((docId) => !this.isTemplateDoc(docId, templateStates));
+      }),
+    );
   }
 
   /** Remote pages follow the server's source order; native indexer paging is unchanged. */
@@ -115,8 +139,8 @@ export class DocsSearchService extends Service {
       });
     }
 
-    return this.indexer
-      .aggregate$(
+    return combineLatest([
+      this.indexer.aggregate$(
         "block",
         {
           type: "boolean",
@@ -171,50 +195,51 @@ export class DocsSearchService extends Service {
           },
           prefer,
         },
-      )
-      .pipe(
-        map(({ buckets }) => {
-          const result = [];
+      ),
+      this.templateStates$(),
+    ]).pipe(
+      map(([{ buckets }, templateStates]) => {
+        const result = [];
 
-          for (const bucket of buckets) {
-            const firstMatchFlavour = bucket.hits.nodes[0]?.fields.flavour;
-            if (firstMatchFlavour === "myoxus:page") {
-              // is title match
-              const blockContent = normalizeSearchText(
-                bucket.hits.nodes[1]?.highlights.content[0],
-              ); // try to get block content
-              result.push({
-                docId: bucket.key,
-                title: normalizeSearchText(
-                  bucket.hits.nodes[0].highlights.content[0],
-                ),
-                score: bucket.score,
-                blockContent,
-              });
-            } else {
-              const title =
-                this.docsService.list.doc$(bucket.key).value?.title$.value ??
-                "";
-              const matchedBlockId = bucket.hits.nodes[0]?.fields.blockId;
-              // is block match
-              result.push({
-                docId: bucket.key,
-                title: title,
-                blockId:
-                  typeof matchedBlockId === "string"
-                    ? matchedBlockId
-                    : matchedBlockId[0],
-                score: bucket.score,
-                blockContent: normalizeSearchText(
-                  bucket.hits.nodes[0]?.highlights.content[0],
-                ),
-              });
-            }
+        for (const bucket of buckets) {
+          if (this.isTemplateDoc(bucket.key, templateStates)) continue;
+          const firstMatchFlavour = bucket.hits.nodes[0]?.fields.flavour;
+          if (firstMatchFlavour === "myoxus:page") {
+            // is title match
+            const blockContent = normalizeSearchText(
+              bucket.hits.nodes[1]?.highlights.content[0],
+            ); // try to get block content
+            result.push({
+              docId: bucket.key,
+              title: normalizeSearchText(
+                bucket.hits.nodes[0].highlights.content[0],
+              ),
+              score: bucket.score,
+              blockContent,
+            });
+          } else {
+            const title =
+              this.docsService.list.doc$(bucket.key).value?.title$.value ?? "";
+            const matchedBlockId = bucket.hits.nodes[0]?.fields.blockId;
+            // is block match
+            result.push({
+              docId: bucket.key,
+              title: title,
+              blockId:
+                typeof matchedBlockId === "string"
+                  ? matchedBlockId
+                  : matchedBlockId[0],
+              score: bucket.score,
+              blockContent: normalizeSearchText(
+                bucket.hits.nodes[0]?.highlights.content[0],
+              ),
+            });
           }
+        }
 
-          return result;
-        }),
-      );
+        return result;
+      }),
+    );
   }
 
   watchRefsFrom(ids: string | string[]) {

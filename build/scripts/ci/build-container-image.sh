@@ -297,6 +297,23 @@ if [ "$release_role" = server ]; then
   bash "$tools_root/build/scripts/ci/scan-server-dependencies.sh" \
     "$commit_image" dist/container-security/final --image
 fi
+if [ "$release_role" = server ] && [ -n "${SERVER_EXPORT_BINARIES_DIR:-}" ]; then
+  # Export the exact compiled server binaries from the verified container image
+  # so native DEB/RPM packaging reuses the identical build without recompiling.
+  export_bin_dir="$SERVER_EXPORT_BINARIES_DIR"
+  bash "$tools_root/build/scripts/ci/prepare-artifact-dir.sh" "$export_bin_dir"
+  identity_container="$(docker create "$commit_image" /__myoxus_binary_export__)"
+  for binary in myoxus-server myoxus-cli myoxus-pdf-compiler; do
+    docker cp "$identity_container:/usr/local/bin/$binary" "$export_bin_dir/$binary"
+    chmod 0755 "$export_bin_dir/$binary"
+  done
+  docker rm "$identity_container" >/dev/null
+  identity_container=""
+  printf '%s\n' "$github_sha" >"$export_bin_dir/.source-revision"
+  printf '%s\n' "$product_version" >"$export_bin_dir/.server-version"
+  bash "$tools_root/build/scripts/ci/write-sha256sums.sh" "$export_bin_dir"
+  bash "$tools_root/build/scripts/ci/verify-sha256sums.sh" "$export_bin_dir" >/dev/null
+fi
 if [ "$publish_containers" = "true" ]; then
   mkdir -p "$recovery_dir"
   printf '%s\n' "$image_id" >"$recovery_receipt.tmp"

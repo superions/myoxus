@@ -142,6 +142,7 @@ export const splitListCommand: Command<{
         {
           type: model.props.type,
           text: afterText,
+          bulletStyle: model.props.bulletStyle,
           order:
             model.props.type === "numbered" && model.props.order !== null
               ? model.props.order + 1
@@ -186,6 +187,7 @@ export const splitListCommand: Command<{
         {
           type: model.props.type,
           text: afterText,
+          bulletStyle: model.props.bulletStyle,
           order: model.props.type === "numbered" ? 1 : null,
         },
         model,
@@ -237,6 +239,7 @@ export const splitListCommand: Command<{
       {
         type: model.props.type,
         text: afterText,
+        bulletStyle: model.props.bulletStyle,
         order: null,
       },
       parent,

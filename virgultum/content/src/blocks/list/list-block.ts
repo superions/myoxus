@@ -68,6 +68,15 @@ export class ListBlockComponent extends TextBlock<ListBlockModel> {
         );
       }),
     );
+    const syncPrefixOnTextChange = () => {
+      if (this.model.props.bulletStyle$?.value) {
+        updateListPrefix(prefix, this.model, !this.collapsed);
+      }
+    };
+    this.model.props.text.yText.observe(syncPrefixOnTextChange);
+    this.disposables.add(() => {
+      this.model.props.text.yText.unobserve(syncPrefixOnTextChange);
+    });
     this.disposables.add(
       effect(() => {
         const type = this.model.props.type$.value;

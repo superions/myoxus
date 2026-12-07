@@ -236,7 +236,7 @@ impl CopilotEmbeddingRepository for SqlxCopilotEmbeddingRepository {
                {distance} AS distance \
         FROM copilot_embeddings e \
          WHERE workspace_id = $2 AND model = $4 AND source_type='doc' AND vector_dims(e.embedding)={dimensions} \
-          AND EXISTS(SELECT 1 FROM docs d WHERE d.workspace_id=e.workspace_id AND d.id::text=e.source_id AND d.deleted_at IS NULL AND NOT d.blocked AND NOT d.is_workspace_root AND d.external_id NOT LIKE 'db$%' AND d.external_id NOT LIKE 'userdata$%' AND NOT (COALESCE((SELECT ignored_doc_ids FROM copilot_workspaces WHERE workspace_id=$2),'[]'::jsonb) ? d.id::text)) \
+          AND EXISTS(SELECT 1 FROM docs d WHERE d.workspace_id=e.workspace_id AND d.id::text=e.source_id AND d.deleted_at IS NULL AND NOT d.blocked AND NOT d.is_workspace_root AND d.external_id NOT LIKE 'db$%' AND d.external_id NOT LIKE 'userdata$%' AND NOT EXISTS (SELECT 1 FROM document_template_state dts WHERE dts.doc_id=d.id AND dts.state<>'none') AND NOT (COALESCE((SELECT ignored_doc_ids FROM copilot_workspaces WHERE workspace_id=$2),'[]'::jsonb) ? d.id::text)) \
           AND (cardinality($5::uuid[])=0 OR source_id IN(SELECT unnest($5::uuid[])::text)) \
            AND NOT EXISTS (SELECT 1 FROM (SELECT state FROM copilot_jobs j WHERE j.workspace_id=e.workspace_id AND j.job_type='copilot.embedding.add' AND j.payload->>'model'=e.model AND COALESCE(j.payload->>'dimensions','1536')=vector_dims(e.embedding)::text AND j.payload->>'sourceId'=e.source_id AND j.payload->>'sourceType'=e.source_type ORDER BY created_at DESC,id DESC LIMIT 1) latest WHERE latest.state<>'finished') \
         ORDER BY {distance} \
@@ -338,6 +338,7 @@ impl CopilotEmbeddingRepository for SqlxCopilotEmbeddingRepository {
          JOIN docs d ON d.workspace_id=e.workspace_id AND d.id::text=e.source_id
           WHERE e.workspace_id = $2 AND e.source_type='doc' AND e.model=$5 AND vector_dims(e.embedding)={dimensions}
            AND d.deleted_at IS NULL AND NOT d.blocked AND NOT d.is_workspace_root AND d.external_id NOT LIKE 'db$%' AND d.external_id NOT LIKE 'userdata$%'
+           AND NOT EXISTS (SELECT 1 FROM document_template_state dts WHERE dts.doc_id = d.id AND dts.state <> 'none')
            AND (cardinality($6::uuid[])=0 OR d.id=ANY($6))
            AND NOT (COALESCE((SELECT ignored_doc_ids FROM copilot_workspaces WHERE workspace_id=$2),'[]'::jsonb) ? d.id::text)
             AND NOT EXISTS (SELECT 1 FROM (SELECT state FROM copilot_jobs j WHERE j.workspace_id=e.workspace_id AND j.job_type='copilot.embedding.add' AND j.payload->>'model'=e.model AND COALESCE(j.payload->>'dimensions','1536')=vector_dims(e.embedding)::text AND j.payload->>'sourceId'=e.source_id AND j.payload->>'sourceType'='doc' ORDER BY created_at DESC,id DESC LIMIT 1) latest WHERE latest.state<>'finished')

@@ -13,12 +13,32 @@ bundle_root="$build_dir/bundle"
 archive_dir="$build_dir/archives"
 deb_dir="$build_dir/packages/deb"
 rpm_dir="$build_dir/packages/rpm"
+package_formats="${SERVER_PACKAGE_FORMATS:-all}"
+
+case "$package_formats" in
+  all)
+    verify_deb=true
+    verify_rpm=true
+    ;;
+  deb)
+    verify_deb=true
+    verify_rpm=false
+    ;;
+  rpm)
+    verify_deb=false
+    verify_rpm=true
+    ;;
+  *)
+    echo "SERVER_PACKAGE_FORMATS must be all, deb, or rpm (got '$package_formats')" >&2
+    exit 2
+    ;;
+esac
 
 test -d "$build_dir"
 test -d "$bundle_root"
 test -d "$archive_dir"
-test -d "$deb_dir"
-test -d "$rpm_dir"
+if [ "$verify_deb" = true ]; then test -d "$deb_dir"; fi
+if [ "$verify_rpm" = true ]; then test -d "$rpm_dir"; fi
 test -s "$build_dir/SERVER_BUILD.md"
 test -s "$build_dir/ARTIFACTS.md"
 test -s "$build_dir/SHA256SUMS"
@@ -104,29 +124,36 @@ for native_family in databases assistants documents; do
   test ! -e "$archive_bundle/templates/$native_family"
 done
 
-deb_count="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d '[:space:]')"
-if [ "$deb_count" -lt 1 ]; then
-  echo "No Debian server package found under $deb_dir" >&2
-  exit 1
+package_roots=()
+if [ "$verify_deb" = true ]; then
+  deb_count="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d '[:space:]')"
+  if [ "$deb_count" -lt 1 ]; then
+    echo "No Debian server package found under $deb_dir" >&2
+    exit 1
+  fi
+  deb_path="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' | sort | head -1)"
+  deb_contents="$verification_tmp/deb"
+  mkdir -p "$deb_contents"
+  dpkg-deb --extract "$deb_path" "$deb_contents"
+  deb_legal="$deb_contents/usr/share/doc/myoxus-server"
+  for relative_path in LICENSE THIRD_PARTY_NOTICES.md SOURCE.md provenance/components.json sbom/server.cdx.json; do
+    test -s "$deb_legal/$relative_path"
+    cmp -s "$legal_dir/$relative_path" "$deb_legal/$relative_path"
+  done
+  package_roots+=("$deb_contents")
 fi
-deb_path="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' | sort | head -1)"
-deb_contents="$verification_tmp/deb"
-mkdir -p "$deb_contents"
-dpkg-deb --extract "$deb_path" "$deb_contents"
-deb_legal="$deb_contents/usr/share/doc/myoxus-server"
-for relative_path in LICENSE THIRD_PARTY_NOTICES.md SOURCE.md provenance/components.json sbom/server.cdx.json; do
-  test -s "$deb_legal/$relative_path"
-  cmp -s "$legal_dir/$relative_path" "$deb_legal/$relative_path"
-done
 
+if [ "$verify_rpm" = true ]; then
+  rpm_path="$(find "$rpm_dir" -maxdepth 1 -type f -name '*.rpm' | sort | head -1)"
+  test -n "$rpm_path"
+  rpm -qp --provides "$rpm_path" > "$verification_tmp/rpm-provides.txt"
+  grep -Fxq 'group(myoxus)' "$verification_tmp/rpm-provides.txt"
+  mkdir -p "$verification_tmp/rpm"
+  (cd "$verification_tmp/rpm"; rpm2cpio "$rpm_path" | cpio -idm --quiet)
+  package_roots+=("$verification_tmp/rpm")
+fi
 
-rpm_path="$(find "$rpm_dir" -maxdepth 1 -type f -name '*.rpm' | sort | head -1)"
-test -n "$rpm_path"
-rpm -qp --provides "$rpm_path" > "$verification_tmp/rpm-provides.txt"
-grep -Fxq 'group(myoxus)' "$verification_tmp/rpm-provides.txt"
-mkdir -p "$verification_tmp/rpm"
-(cd "$verification_tmp/rpm"; rpm2cpio "$rpm_path" | cpio -idm --quiet)
-for package_root in "$deb_contents" "$verification_tmp/rpm"; do
+for package_root in "${package_roots[@]}"; do
   for binary in myoxus-server myoxus-cli myoxus-pdf-compiler; do
     cmp -s "$bundle_dir/bin/$binary" "$package_root/usr/bin/$binary"
   done
@@ -143,7 +170,9 @@ for package_root in "$deb_contents" "$verification_tmp/rpm"; do
   test "$(readlink "$package_root/usr/share/myoxus/config/local.yaml")" = /etc/myoxus/local.yaml
   grep -q '^MYOXUS__CONFIG__WRITEBACK_PATH=/var/lib/myoxus/runtime-config/local.yaml$' "$package_root/etc/myoxus/myoxus.env"
 done
-grep -q 'packages/rpm/.*\.rpm' "$build_dir/ARTIFACTS.md"
+if [ "$verify_rpm" = true ]; then
+  grep -q 'packages/rpm/.*\.rpm' "$build_dir/ARTIFACTS.md"
+fi
 
 if ! grep -q 'bundle/.*/bin/myoxus-server' "$build_dir/SERVER_BUILD.md"; then
   echo "SERVER_BUILD.md does not list server binaries." >&2
@@ -160,7 +189,7 @@ if ! grep -q 'archives/.*\.tar\.' "$build_dir/ARTIFACTS.md"; then
   exit 1
 fi
 
-if ! grep -q 'packages/deb/.*\.deb' "$build_dir/ARTIFACTS.md"; then
+if [ "$verify_deb" = true ] && ! grep -q 'packages/deb/.*\.deb' "$build_dir/ARTIFACTS.md"; then
   echo "ARTIFACTS.md does not list the Debian server package." >&2
   exit 1
 fi

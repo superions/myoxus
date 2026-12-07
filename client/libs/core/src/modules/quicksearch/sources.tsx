@@ -341,6 +341,9 @@ export class DocsQuickSearchSession
   private readonly instantQuery$ = new LiveData("");
   private readonly activeQuery$ = new LiveData("");
   private readonly hits$ = new LiveData<RawDocHit[]>([]);
+  private readonly templateStates$: LiveData<
+    ReadonlyMap<string, string | undefined> | undefined
+  > | null;
   private subscription: Subscription | null = null;
   private lastQuery = "";
   readonly isLoading$ = new LiveData(false);
@@ -371,6 +374,13 @@ export class DocsQuickSearchSession
     private readonly docDisplayMetaService: DocDisplayMetaService,
   ) {
     super();
+    this.templateStates$ =
+      typeof this.docsService.propertyValues$ === "function"
+        ? LiveData.from<ReadonlyMap<string, string | undefined> | undefined>(
+            this.docsService.propertyValues$("isTemplate"),
+            undefined,
+          )
+        : null;
     this.subscription = this.rawQuery$
       .pipe(
         distinctUntilChanged(),
@@ -448,16 +458,38 @@ export class DocsQuickSearchSession
         QuickSearchItem<"docs", DocSearchHitPayload>
       >();
 
+      const templateStates = this.templateStates$
+        ? get(this.templateStates$)
+        : null;
+      const isTemplateDoc = (
+        docId: string,
+        doc?: { isTemplate$?: LiveData<boolean> } | null,
+      ) => {
+        if (templateStates) {
+          return (
+            templateStates.get(docId) === "true" ||
+            doc?.isTemplate$?.value === true
+          );
+        }
+        return Boolean(doc?.isTemplate$ && get(doc.isTemplate$));
+      };
+
       // Instant local fuzzy title & alias matching over workspace docs (0ms latency).
+      // Wait for confirmed template metadata on cloud workspaces so templates,
+      // building blocks, and guides never flash into instant search results.
       const customProperties = this.customPropertiesService;
       const aliasesMap = customProperties
         ? get(customProperties.workspaceAliases$)
         : null;
-      const allDocs = this.docsService.list.docs$
-        ? get(this.docsService.list.docs$)
-        : [];
+      const allDocs =
+        this.templateStates$ && templateStates === undefined
+          ? []
+          : this.docsService.list.docs$
+            ? get(this.docsService.list.docs$)
+            : [];
       for (const doc of allDocs) {
-        if (get(doc.trash$)) continue;
+        if ((doc.trash$ && get(doc.trash$)) || isTemplateDoc(doc.id, doc))
+          continue;
         const meta = this.docDisplayMetaService.getDocDisplayMeta(doc);
         const rawTitle = typeof meta.title === "string" ? meta.title : "";
         const titleMatch = rawTitle
@@ -467,7 +499,10 @@ export class DocsQuickSearchSession
         let bestAliasMatch: { markedText: string; score: number } | null = null;
         for (const alias of docAliases) {
           const hit = matchQuickSearchText(alias, effectiveQuery);
-          if (hit.matched && (!bestAliasMatch || hit.score > bestAliasMatch.score)) {
+          if (
+            hit.matched &&
+            (!bestAliasMatch || hit.score > bestAliasMatch.score)
+          ) {
             bestAliasMatch = { markedText: hit.markedText, score: hit.score };
           }
         }
@@ -504,6 +539,8 @@ export class DocsQuickSearchSession
       // Merge remote/local full-text search hits (body excerpts & server ranking).
       for (const hit of hits) {
         const localDoc = get(this.docsService.list.doc$(hit.docId));
+        if (localDoc?.trash$ && get(localDoc.trash$)) continue;
+        if (isTemplateDoc(hit.docId, localDoc)) continue;
         const meta = localDoc
           ? this.docDisplayMetaService.getDocDisplayMeta(localDoc)
           : null;
@@ -596,7 +633,10 @@ export class RecentDocsQuickSearchSession extends QueryBackedQuickSearchSession<
       if (get(this.query$).trim()) return [];
       return this.recentWorkspaceItemsService
         .getRecentDocs()
-        .filter((doc) => !get(doc.trash$))
+        .filter(
+          (doc) =>
+            !get(doc.trash$) && !(doc.isTemplate$ && get(doc.isTemplate$)),
+        )
         .map((doc) => {
           const meta = this.docDisplayMetaService.getDocDisplayMeta(doc);
           return {

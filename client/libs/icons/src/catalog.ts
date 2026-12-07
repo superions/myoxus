@@ -313,6 +313,7 @@ import {
   Folder2PanelIcon as SourceFolder2PanelIcon,
   Folder3PanelIcon as SourceFolder3PanelIcon,
   FolderIcon as SourceFolderIcon,
+  FolderOffIcon as SourceFolderOffIcon,
   FolderOpenIcon as SourceFolderOpenIcon,
   FolderPanelIcon as SourceFolderPanelIcon,
   FontIcon as SourceFontIcon,
@@ -2575,6 +2576,12 @@ export const FolderIcon = /*#__PURE__*/ createMyoxusIcon(
   "FolderIcon",
 );
 export const Folder = FolderIcon;
+
+export const FolderOffIcon = /*#__PURE__*/ createMyoxusIcon(
+  SourceFolderOffIcon,
+  "FolderOffIcon",
+);
+export const FolderOff = FolderOffIcon;
 
 export const FolderOpenIcon = /*#__PURE__*/ createMyoxusIcon(
   SourceFolderOpenIcon,

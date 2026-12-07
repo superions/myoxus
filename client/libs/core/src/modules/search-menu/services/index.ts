@@ -17,6 +17,7 @@ import { catchError, combineLatest, map, of } from "rxjs";
 import { fuzzyMatchText, markFuzzyRanges } from "../../../utils/fuzzy-match";
 import { normalizeSearchText } from "../../../utils/normalize-search-text";
 import type { CollectionMeta, CollectionService } from "../../collection";
+import { DocsService } from "../../doc";
 import type { DocDisplayMetaService } from "../../doc-display-meta";
 import { DocumentCustomPropertiesService } from "../../document-custom-properties";
 import {
@@ -65,6 +66,14 @@ export class SearchMenuService extends Service {
     }
   }
 
+  private get docsService(): DocsService | null {
+    try {
+      return this.framework.getOptional(DocsService) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   getDocMenuGroup(
     query: string,
     action: SearchDocMenuAction,
@@ -87,7 +96,9 @@ export class SearchMenuService extends Service {
     const recentDocs = this.recentItemsService.getRecentDocs();
     const recent = (allowed?: Set<string>) =>
       recentDocs
-        .filter((doc) => !allowed || allowed.has(doc.id))
+        .filter(
+          (doc) => (!allowed || allowed.has(doc.id)) && !doc.isTemplate$?.value,
+        )
         .map((doc) => {
           const meta = rawMetas.find((meta) => meta.id === doc.id);
           if (!meta) {
@@ -103,7 +114,13 @@ export class SearchMenuService extends Service {
     const { signal: items, cleanup } = createSignalFromObservable(
       observeConfirmedDocumentMetadataIndex(this.metadata).pipe(
         map(({ rows }) =>
-          recent(new Set(rows.map((row) => row.externalId ?? row.docId))),
+          recent(
+            new Set(
+              rows
+                .filter((row) => !row.isTemplate)
+                .map((row) => row.externalId ?? row.docId),
+            ),
+          ),
         ),
         catchError(() => of([])),
       ),
@@ -204,7 +221,9 @@ export class SearchMenuService extends Service {
       ]).pipe(
         map(([{ rows }, aliasesMap]) => {
           const allowed = new Set(
-            rows.map((row) => row.externalId ?? row.docId),
+            rows
+              .filter((row) => !row.isTemplate)
+              .map((row) => row.externalId ?? row.docId),
           );
           return this.workspaceService.workspace.docCollection.meta.docMetas
             .flatMap((doc) => {
@@ -212,8 +231,11 @@ export class SearchMenuService extends Service {
               const title = doc.title || "";
               const aliases = aliasesMap.get(doc.id) ?? [];
               const matchAlias = () => {
-                let best: { alias: string; highlights: string; score: number } | null =
-                  null;
+                let best: {
+                  alias: string;
+                  highlights: string;
+                  score: number;
+                } | null = null;
                 for (const alias of aliases) {
                   const hit = fuzzyMatchText(alias, query);
                   if (hit.matched) {
@@ -236,7 +258,10 @@ export class SearchMenuService extends Service {
                 const fuzzy = fuzzyMatchText(title, query);
                 const aliasHit = matchAlias();
                 if (!fuzzy.matched && !aliasHit) return [];
-                if (aliasHit && (!fuzzy.matched || aliasHit.score > fuzzy.score / 1000)) {
+                if (
+                  aliasHit &&
+                  (!fuzzy.matched || aliasHit.score > fuzzy.score / 1000)
+                ) {
                   const displayTitle = title || I18n.t("Untitled");
                   return [
                     {
@@ -287,8 +312,12 @@ export class SearchMenuService extends Service {
         }),
       );
     }
-    return this.docsSearch.indexer
-      .search$(
+    const templateStates$ =
+      this.docsService && typeof this.docsService.propertyValues$ === "function"
+        ? this.docsService.propertyValues$("isTemplate")
+        : of<ReadonlyMap<string, string | undefined> | null>(null);
+    return combineLatest([
+      this.docsSearch.indexer.search$(
         "doc",
         {
           type: "match",
@@ -305,28 +334,34 @@ export class SearchMenuService extends Service {
             },
           ],
         },
-      )
-      .pipe(
-        map(({ nodes }) =>
-          nodes.map((node) => {
-            const id =
-              typeof node.fields.docId === "string"
-                ? node.fields.docId
-                : node.fields.docId[0];
-            const title = normalizeSearchText(
-              typeof node.fields.title === "string"
-                ? node.fields.title
-                : node.fields.title[0],
-            );
-            const highlights = normalizeSearchText(node.highlights?.title?.[0]);
-            return {
+      ),
+      templateStates$,
+    ]).pipe(
+      map(([{ nodes }, templateStates]) =>
+        nodes.flatMap((node) => {
+          const id =
+            typeof node.fields.docId === "string"
+              ? node.fields.docId
+              : node.fields.docId[0];
+          if (templateStates?.get(id) === "true") {
+            return [];
+          }
+          const title = normalizeSearchText(
+            typeof node.fields.title === "string"
+              ? node.fields.title
+              : node.fields.title[0],
+          );
+          const highlights = normalizeSearchText(node.highlights?.title?.[0]);
+          return [
+            {
               id,
               title,
               highlights: highlights || undefined,
-            };
-          }),
-        ),
-      );
+            },
+          ];
+        }),
+      ),
+    );
   }
 
   private toDocMenuItem(

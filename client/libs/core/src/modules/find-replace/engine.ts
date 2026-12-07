@@ -27,11 +27,18 @@ import {
   readPageContent,
 } from "../../editor/virgultum/doc-editor/plain-page-model";
 import {
+  FIND_SNIPPET_PAGE_SIZE,
+  type FindGroupKind,
   type FindMatch,
+  type FindMatchSnippet,
+  type FindMatchSnippetItem,
+  type FindMatchSnippetOptions,
+  type FindMatchSnippetPage,
   type FindMode,
   type FindOptions,
   type FindResult,
   type FindSegment,
+  type FindSegmentGroup,
   type FindSegmentModeScope,
   type FindSelectionScope,
   MAX_FIND_MATCHES,
@@ -208,6 +215,104 @@ function noteModeScope(note: NoteBlockModel | null): FindSegmentModeScope {
   return "both";
 }
 
+const DEFAULT_SNIPPET_MAX_BEFORE = 28;
+const DEFAULT_SNIPPET_MAX_AFTER = 42;
+const DEFAULT_SNIPPET_MAX_MATCH = 64;
+const MAX_GROUP_LABEL_CHARS = 80;
+
+function extractPlainTextElidingSentinels(
+  yText: Y.Text,
+  maxChars = MAX_GROUP_LABEL_CHARS,
+): string {
+  const delta = yText.toDelta() as Array<{
+    insert: unknown;
+    attributes?: Record<string, unknown>;
+  }>;
+  let out = "";
+  for (const op of delta) {
+    if (
+      typeof op.insert !== "string" ||
+      hasInlineSentinelAttribute(op.attributes)
+    ) {
+      if (out.length > 0 && !out.endsWith(" ")) {
+        out += " ";
+      }
+      continue;
+    }
+    out += op.insert;
+    if (out.length > maxChars * 2) {
+      break;
+    }
+  }
+  const normalized = out.replace(/\s+/gu, " ").trim();
+  if (normalized.length <= maxChars) return normalized;
+  return `${normalized.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
+}
+
+function isInsideFootnoteDefinition(store: Store, model: BlockModel): boolean {
+  let cursor: BlockModel | null = store.getParent(model.id);
+  while (cursor) {
+    if (cursor.flavour === "myoxus:footnote-definition") {
+      return true;
+    }
+    if (cursor.flavour === "myoxus:note" || cursor.flavour === "myoxus:page") {
+      return false;
+    }
+    cursor = store.getParent(cursor.id);
+  }
+  return false;
+}
+
+function parseHeadingLevel(
+  heading: PageLine["heading"],
+): 1 | 2 | 3 | 4 | 5 | 6 | null {
+  switch (heading) {
+    case "h1":
+      return 1;
+    case "h2":
+      return 2;
+    case "h3":
+      return 3;
+    case "h4":
+      return 4;
+    case "h5":
+      return 5;
+    case "h6":
+      return 6;
+    default:
+      return null;
+  }
+}
+
+function defaultGroupForSegment(segment: FindSegment): FindSegmentGroup {
+  if (segment.group) return segment.group;
+  switch (segment.targetKind) {
+    case "page-title":
+      return { key: "page:title", kind: "title" };
+    case "page-table-cell":
+      return { key: "page:table", kind: "table" };
+    case "page-code":
+      return { key: "page:code", kind: "code" };
+    case "page-caption":
+      return { key: "page:caption", kind: "caption" };
+    case "edgeless-frame-title":
+      return {
+        key: segment.frameId ? `frame:${segment.frameId}` : "edgeless:frame",
+        kind: "frame",
+      };
+    case "edgeless-group-title":
+      return { key: "edgeless:group", kind: "group" };
+    case "edgeless-text":
+      return { key: "edgeless:edgeless-text", kind: "edgeless-text" };
+    case "edgeless-note-block":
+      return { key: "edgeless:note", kind: "note" };
+    case "edgeless-element-text":
+      return { key: "edgeless:text", kind: "text" };
+    default:
+      return { key: "page:body", kind: "body" };
+  }
+}
+
 function pushTableSegments(
   segments: FindSegment[],
   model: TableBlockModel,
@@ -217,11 +322,16 @@ function pushTableSegments(
     frameId?: string;
     xywh?: string;
     inEdgeless?: boolean;
+    group?: FindSegmentGroup;
   },
 ) {
   const rowIds = sortedTableIds(model.props.rows);
   const colIds = sortedTableIds(model.props.columns);
   const cells = model.props.cells ?? {};
+  const group: FindSegmentGroup = meta?.group ?? {
+    key: "page:table",
+    kind: "table",
+  };
   for (const rowId of rowIds) {
     for (const columnId of colIds) {
       const yText = cells[`${rowId}:${columnId}`]?.text?.yText;
@@ -232,6 +342,7 @@ function pushTableSegments(
         targetKind: meta?.inEdgeless
           ? "edgeless-note-block"
           : "page-table-cell",
+        group,
         blockId: model.id,
         noteId: meta?.noteId,
         frameId: meta?.frameId,
@@ -257,6 +368,7 @@ function pushCodeSegments(
     frameId?: string;
     xywh?: string;
     inEdgeless?: boolean;
+    group?: FindSegmentGroup;
   },
 ) {
   const yText = model.props.text?.yText;
@@ -265,6 +377,7 @@ function pushCodeSegments(
       id: `code:${model.id}`,
       storage: "ytext",
       targetKind: meta?.inEdgeless ? "edgeless-note-block" : "page-code",
+      group: meta?.group ?? { key: "page:code", kind: "code" },
       blockId: model.id,
       noteId: meta?.noteId,
       frameId: meta?.frameId,
@@ -288,7 +401,12 @@ function pushCaptionSegment(
     | AttachmentBlockModel
     | BookmarkBlockModel,
   modeScope: FindSegmentModeScope,
-  meta?: { noteId?: string; frameId?: string; xywh?: string },
+  meta?: {
+    noteId?: string;
+    frameId?: string;
+    xywh?: string;
+    group?: FindSegmentGroup;
+  },
 ) {
   const readCaption = () => {
     const raw = (model.props as { caption?: unknown }).caption;
@@ -299,6 +417,7 @@ function pushCaptionSegment(
     id: `caption:${model.id}`,
     storage: "string-prop",
     targetKind: "page-caption",
+    group: meta?.group ?? { key: "page:caption", kind: "caption" },
     blockId: model.id,
     noteId: meta?.noteId,
     frameId: meta?.frameId,
@@ -320,12 +439,14 @@ function pushLineSegment(
     frameId?: string;
     xywh?: string;
     inEdgeless?: boolean;
+    group?: FindSegmentGroup;
   },
 ) {
   segments.push({
     id: `text:${line.model.id}`,
     storage: "ytext",
     targetKind: meta?.inEdgeless ? "edgeless-note-block" : "page-text",
+    group: meta?.group ?? { key: "page:body", kind: "body" },
     blockId: line.model.id,
     noteId: meta?.noteId,
     frameId: meta?.frameId,
@@ -350,6 +471,7 @@ function collectPageSegments(store: Store, isJournal: boolean): FindSegment[] {
       id: `title:${titleLine.model.id}`,
       storage: "ytext",
       targetKind: "page-title",
+      group: { key: "page:title", kind: "title" },
       blockId: titleLine.model.id,
       propName: "title",
       yText: titleLine.text,
@@ -360,11 +482,37 @@ function collectPageSegments(store: Store, isJournal: boolean): FindSegment[] {
     });
   }
 
+  let activeHeading: FindSegmentGroup | null = null;
+  const footnoteGroup: FindSegmentGroup = {
+    key: "page:footnote",
+    kind: "footnote",
+  };
+
   for (const item of content.order) {
     if (EXCLUDED_FLAVOURS.has(item.model.flavour)) continue;
     const owningNote = findOwningNote(store, item.model);
     const scope = noteModeScope(owningNote);
     const noteId = owningNote?.id;
+    const inFootnote = isInsideFootnoteDefinition(store, item.model);
+
+    if (!inFootnote && item.kind === "text" && item.heading) {
+      const level = parseHeadingLevel(item.heading);
+      const headingLabel = extractPlainTextElidingSentinels(item.text);
+      if (level !== null && headingLabel.length > 0) {
+        activeHeading = {
+          key: `heading:${item.model.id}`,
+          kind: "heading",
+          label: headingLabel,
+          headingLevel: level,
+        };
+      }
+    }
+
+    const resolveGroup = (fallbackKind: FindGroupKind): FindSegmentGroup => {
+      if (inFootnote) return footnoteGroup;
+      if (activeHeading) return activeHeading;
+      return { key: `page:${fallbackKind}`, kind: fallbackKind };
+    };
 
     switch (item.kind) {
       case "text":
@@ -372,18 +520,30 @@ function collectPageSegments(store: Store, isJournal: boolean): FindSegment[] {
       case "bulleted":
       case "numbered":
       case "todo":
-        pushLineSegment(segments, item, scope, { noteId });
+        pushLineSegment(segments, item, scope, {
+          noteId,
+          group: resolveGroup("body"),
+        });
         break;
       case "table":
-        pushTableSegments(segments, item.model, scope, { noteId });
+        pushTableSegments(segments, item.model, scope, {
+          noteId,
+          group: resolveGroup("table"),
+        });
         break;
       case "code":
-        pushCodeSegments(segments, item.model, scope, { noteId });
+        pushCodeSegments(segments, item.model, scope, {
+          noteId,
+          group: resolveGroup("code"),
+        });
         break;
       case "image":
       case "attachment":
       case "bookmark":
-        pushCaptionSegment(segments, item.model, scope, { noteId });
+        pushCaptionSegment(segments, item.model, scope, {
+          noteId,
+          group: resolveGroup("caption"),
+        });
         break;
       default:
         break;
@@ -401,7 +561,12 @@ function collectNoteChildSegments(
   parent: BlockModel,
   modeScope: FindSegmentModeScope,
   targetKind: "edgeless-note-block" | "edgeless-text",
-  meta: { noteId?: string; frameId?: string; xywh?: string },
+  meta: {
+    noteId?: string;
+    frameId?: string;
+    xywh?: string;
+    group: FindSegmentGroup;
+  },
   out: FindSegment[],
   seen: Set<string>,
 ) {
@@ -421,6 +586,7 @@ function collectNoteChildSegments(
           id: `${targetKind}:${m.id}`,
           storage: "ytext",
           targetKind,
+          group: meta.group,
           blockId: m.id,
           noteId: meta.noteId,
           frameId: meta.frameId,
@@ -445,6 +611,7 @@ function collectNoteChildSegments(
           id: `${targetKind}:${m.id}`,
           storage: "ytext",
           targetKind,
+          group: meta.group,
           blockId: m.id,
           noteId: meta.noteId,
           frameId: meta.frameId,
@@ -537,9 +704,23 @@ function isYText(value: unknown): value is Y.Text {
   );
 }
 
+function edgelessElementGroupKind(type: string): FindGroupKind {
+  switch (type) {
+    case "shape":
+      return "shape";
+    case "connector":
+      return "connector";
+    case "group":
+      return "group";
+    default:
+      return "text";
+  }
+}
+
 function collectSurfaceElementSegments(
   surface: SurfaceBlockModel,
   frames: ReadonlyArray<{ id: string; rect: ParsedRect; area: number }>,
+  resolveFrameGroup: (frameId: string) => FindSegmentGroup,
   entries: SpatialEntry[],
   nextOrder: () => number,
 ) {
@@ -558,6 +739,10 @@ function collectSurfaceElementSegments(
     const rect = parseXywh(xywh);
     const frameId = findContainingFrameId(rect, frames);
     const isGroup = type === "group";
+    const fallbackKind = edgelessElementGroupKind(type);
+    const group: FindSegmentGroup = frameId
+      ? resolveFrameGroup(frameId)
+      : { key: `edgeless:${fallbackKind}`, kind: fallbackKind };
     entries.push({
       frameId,
       rect,
@@ -569,6 +754,7 @@ function collectSurfaceElementSegments(
           targetKind: isGroup
             ? "edgeless-group-title"
             : "edgeless-element-text",
+          group,
           elementId: id,
           frameId,
           propName: isGroup ? "title" : "text",
@@ -666,13 +852,24 @@ function collectEdgelessSegments(store: Store): FindSegment[] {
 
   const frames: Array<{ id: string; rect: ParsedRect; area: number }> = [];
   const frameRectMap = new Map<string, ParsedRect>();
+  const frameGroupMap = new Map<string, FindSegmentGroup>();
   for (const frame of frameModels) {
+    const titleLabel = frame.props.title?.yText
+      ? extractPlainTextElidingSentinels(frame.props.title.yText)
+      : "";
+    frameGroupMap.set(frame.id, {
+      key: `frame:${frame.id}`,
+      kind: "frame",
+      label: titleLabel.length > 0 ? titleLabel : undefined,
+    });
     const rect = parseXywh(frame.props.xywh);
     if (rect) {
       frames.push({ id: frame.id, rect, area: rect.w * rect.h });
       frameRectMap.set(frame.id, rect);
     }
   }
+  const resolveFrameGroup = (frameId: string): FindSegmentGroup =>
+    frameGroupMap.get(frameId) ?? { key: `frame:${frameId}`, kind: "frame" };
 
   let orderCounter = 0;
   const nextOrder = () => orderCounter++;
@@ -692,6 +889,7 @@ function collectEdgelessSegments(store: Store): FindSegment[] {
             id: `frame:${frame.id}`,
             storage: "ytext",
             targetKind: "edgeless-frame-title",
+            group: resolveFrameGroup(frame.id),
             blockId: frame.id,
             frameId: frame.id,
             propName: "title",
@@ -708,19 +906,28 @@ function collectEdgelessSegments(store: Store): FindSegment[] {
   }
 
   if (surface) {
-    collectSurfaceElementSegments(surface, frames, entries, nextOrder);
+    collectSurfaceElementSegments(
+      surface,
+      frames,
+      resolveFrameGroup,
+      entries,
+      nextOrder,
+    );
 
     for (const child of surface.children) {
       if (child.flavour !== "myoxus:edgeless-text") continue;
       const xywh = (child as { props?: { xywh?: string } }).props?.xywh;
       const rect = parseXywh(xywh);
       const frameId = findContainingFrameId(rect, frames);
+      const group: FindSegmentGroup = frameId
+        ? resolveFrameGroup(frameId)
+        : { key: "edgeless:edgeless-text", kind: "edgeless-text" };
       const childSegments: FindSegment[] = [];
       collectNoteChildSegments(
         child,
         "edgeless",
         "edgeless-text",
-        { frameId, xywh },
+        { frameId, xywh, group },
         childSegments,
         new Set<string>(),
       );
@@ -744,12 +951,15 @@ function collectEdgelessSegments(store: Store): FindSegment[] {
     const xywh = note.props.xywh;
     const rect = parseXywh(xywh);
     const frameId = findContainingFrameId(rect, frames);
+    const group: FindSegmentGroup = frameId
+      ? resolveFrameGroup(frameId)
+      : { key: "edgeless:note", kind: "note" };
     const noteSegments: FindSegment[] = [];
     collectNoteChildSegments(
       note,
       modeScope,
       "edgeless-note-block",
-      { noteId: note.id, frameId, xywh },
+      { noteId: note.id, frameId, xywh, group },
       noteSegments,
       new Set<string>(),
     );
@@ -1056,5 +1266,253 @@ export function findMatchesInStore(
     regexError: null,
     otherModeMatchCount: otherScan.matches.length,
     otherModeHasBodyMatch: otherScan.matches.some((m) => !m.isTitle),
+  };
+}
+
+function normalizeSnippetInlineWhitespace(text: string): string {
+  return text.replace(/[\r\n\t]+/gu, " ").replace(/ {2,}/gu, " ");
+}
+
+function trimContextBefore(
+  rawBefore: string,
+  maxBefore: number,
+  hadEarlierContent: boolean,
+): { readonly text: string; readonly truncated: boolean } {
+  const normalized = normalizeSnippetInlineWhitespace(rawBefore).replace(
+    /^ +/u,
+    "",
+  );
+  if (normalized.length <= maxBefore) {
+    return { text: normalized, truncated: hadEarlierContent };
+  }
+  const sliceStart = normalized.length - maxBefore;
+  const charJustBefore = normalized[sliceStart - 1] ?? "";
+  let tail = normalized.slice(sliceStart);
+  if (charJustBefore !== " ") {
+    const firstSpace = tail.indexOf(" ");
+    if (firstSpace > 0 && firstSpace <= Math.floor(maxBefore / 2)) {
+      tail = tail.slice(firstSpace + 1);
+    }
+  }
+  return { text: tail.replace(/^ +/u, ""), truncated: true };
+}
+
+function trimContextAfter(
+  rawAfter: string,
+  maxAfter: number,
+  hasLaterContent: boolean,
+): { readonly text: string; readonly truncated: boolean } {
+  const normalized = normalizeSnippetInlineWhitespace(rawAfter).replace(
+    / +$/u,
+    "",
+  );
+  if (normalized.length <= maxAfter) {
+    return { text: normalized, truncated: hasLaterContent };
+  }
+  const charJustAfter = normalized[maxAfter] ?? "";
+  let head = normalized.slice(0, maxAfter);
+  if (charJustAfter !== " ") {
+    const lastSpace = head.lastIndexOf(" ");
+    if (lastSpace >= Math.ceil(maxAfter / 2)) {
+      head = head.slice(0, lastSpace);
+    }
+  }
+  return { text: head.replace(/ +$/u, ""), truncated: true };
+}
+
+function clampMatchSnippetText(text: string, maxMatch: number): string {
+  const normalized = normalizeSnippetInlineWhitespace(text);
+  if (normalized.length <= maxMatch) return normalized;
+  return `${normalized.slice(0, Math.max(1, maxMatch - 1)).trimEnd()}…`;
+}
+
+/**
+ * Lazily extracts a bounded surrounding plain-text context snippet for a single
+ * match, eliding inline-object sentinels cleanly without scanning outside a
+ * local character window around `[match.start, match.end)`.
+ */
+export function extractMatchSnippet(
+  match: FindMatch,
+  options?: FindMatchSnippetOptions,
+): FindMatchSnippet {
+  const maxBefore = Math.max(
+    4,
+    options?.maxBefore ?? DEFAULT_SNIPPET_MAX_BEFORE,
+  );
+  const maxAfter = Math.max(4, options?.maxAfter ?? DEFAULT_SNIPPET_MAX_AFTER);
+  const maxMatch = Math.max(8, options?.maxMatch ?? DEFAULT_SNIPPET_MAX_MATCH);
+
+  const start = Math.max(0, match.start);
+  const end = Math.max(start, match.end);
+  const beforeWindowStart = Math.max(0, start - maxBefore * 4);
+  const afterWindowEnd = end + maxAfter * 4;
+
+  let rawBefore = "";
+  let rawMatch = "";
+  let rawAfter = "";
+  let hadEarlierContent = false;
+  let hasLaterContent = false;
+  let pendingAfterSpace = false;
+
+  const { segment } = match;
+  if (segment.storage === "ytext" && segment.yText) {
+    const delta = segment.yText.toDelta() as Array<{
+      insert: unknown;
+      attributes?: Record<string, unknown>;
+    }>;
+    let offset = 0;
+
+    for (const op of delta) {
+      const isString = typeof op.insert === "string";
+      const opLen = isString ? (op.insert as string).length : 1;
+      const opStart = offset;
+      const opEnd = offset + opLen;
+      offset = opEnd;
+
+      if (!isString || hasInlineSentinelAttribute(op.attributes)) {
+        // Elide inline-object sentinels while keeping a single space between
+        // neighboring words so surrounding text never collapses together.
+        if (opEnd > beforeWindowStart && opStart < start) {
+          if (rawBefore.length > 0 && !rawBefore.endsWith(" ")) {
+            rawBefore += " ";
+          }
+        } else if (opStart >= end && opStart < afterWindowEnd) {
+          pendingAfterSpace = true;
+        }
+        continue;
+      }
+
+      const text = op.insert as string;
+
+      if (opStart < beforeWindowStart) {
+        const prefixSlice = text.slice(
+          0,
+          Math.min(opLen, beforeWindowStart - opStart),
+        );
+        if (prefixSlice.trim().length > 0) {
+          hadEarlierContent = true;
+        }
+      }
+
+      if (opEnd > beforeWindowStart && opStart < start) {
+        const from = Math.max(0, beforeWindowStart - opStart);
+        const to = Math.min(opLen, start - opStart);
+        if (to > from) {
+          rawBefore += text.slice(from, to);
+        }
+      }
+
+      if (opEnd > start && opStart < end) {
+        const from = Math.max(0, start - opStart);
+        const to = Math.min(opLen, end - opStart);
+        if (to > from) {
+          rawMatch += text.slice(from, to);
+        }
+      }
+
+      if (opEnd > end && opStart < afterWindowEnd) {
+        const from = Math.max(0, end - opStart);
+        const to = Math.min(opLen, afterWindowEnd - opStart);
+        if (to > from) {
+          const chunk = text.slice(from, to);
+          if (pendingAfterSpace && chunk.length > 0 && !chunk.startsWith(" ")) {
+            if (!rawAfter.endsWith(" ")) {
+              rawAfter += " ";
+            }
+          }
+          pendingAfterSpace = false;
+          rawAfter += chunk;
+        }
+      }
+
+      if (opEnd > afterWindowEnd) {
+        const suffixSlice = text.slice(Math.max(0, afterWindowEnd - opStart));
+        if (suffixSlice.trim().length > 0) {
+          hasLaterContent = true;
+          break;
+        }
+      }
+    }
+  } else {
+    const fullText = segment.getText();
+    const clampedStart = Math.min(start, fullText.length);
+    const clampedEnd = Math.min(end, fullText.length);
+    const winStart = Math.min(beforeWindowStart, clampedStart);
+    const winEnd = Math.min(afterWindowEnd, fullText.length);
+    hadEarlierContent =
+      winStart > 0 && fullText.slice(0, winStart).trim().length > 0;
+    hasLaterContent =
+      winEnd < fullText.length && fullText.slice(winEnd).trim().length > 0;
+    rawBefore = fullText.slice(winStart, clampedStart);
+    rawMatch = fullText.slice(clampedStart, clampedEnd);
+    rawAfter = fullText.slice(clampedEnd, winEnd);
+  }
+
+  const beforeResult = trimContextBefore(
+    rawBefore,
+    maxBefore,
+    hadEarlierContent,
+  );
+  const afterResult = trimContextAfter(rawAfter, maxAfter, hasLaterContent);
+  const resolvedMatch = clampMatchSnippetText(rawMatch || match.text, maxMatch);
+
+  return {
+    before: beforeResult.text,
+    match: resolvedMatch,
+    after: afterResult.text,
+    truncatedBefore: beforeResult.truncated,
+    truncatedAfter: afterResult.truncated,
+  };
+}
+
+/**
+ * Materializes a paginated, consecutively grouped slice of match snippets.
+ * Only extracts snippets for the visible `[0, limit)` window so documents with
+ * thousands of matches stay strictly bounded in CPU and memory.
+ */
+export function buildMatchSnippetPage(
+  matches: readonly FindMatch[],
+  options?: {
+    readonly limit?: number;
+    readonly snippetOptions?: FindMatchSnippetOptions;
+  },
+): FindMatchSnippetPage {
+  const totalCount = matches.length;
+  const requestedLimit = options?.limit ?? FIND_SNIPPET_PAGE_SIZE;
+  const visibleCount = Math.min(
+    totalCount,
+    Math.max(0, Math.floor(requestedLimit)),
+  );
+
+  const groups: Array<{
+    readonly key: string;
+    readonly group: FindSegmentGroup;
+    readonly items: FindMatchSnippetItem[];
+  }> = [];
+
+  for (let i = 0; i < visibleCount; i += 1) {
+    const match = matches[i]!;
+    const group = defaultGroupForSegment(match.segment);
+    const snippet = extractMatchSnippet(match, options?.snippetOptions);
+    const item: FindMatchSnippetItem = { match, index: i, snippet };
+
+    const lastGroup = groups[groups.length - 1];
+    if (lastGroup && lastGroup.key === group.key) {
+      lastGroup.items.push(item);
+    } else {
+      groups.push({
+        key: group.key,
+        group,
+        items: [item],
+      });
+    }
+  }
+
+  return {
+    groups,
+    visibleCount,
+    totalCount,
+    hasMore: visibleCount < totalCount,
+    remainingCount: totalCount - visibleCount,
   };
 }

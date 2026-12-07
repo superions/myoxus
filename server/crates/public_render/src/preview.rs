@@ -144,10 +144,13 @@ impl PreparedPreviewContext {
   /// are disabled by that parser; source XML is never copied into the package.
   pub fn outline_svg(&self, bytes: &[u8], policy: &PreviewPolicy) -> Result<Vec<u8>, RenderDiagnostic> {
     let tree = bounded_svg_tree(bytes, self, policy, "figure")?;
-    let svg = tree.to_string(&WriteOptions {
-      preserve_text: false,
-      ..Default::default()
-    });
+    let svg = serialize_usvg_tree_with_viewbox(
+      &tree,
+      &WriteOptions {
+        preserve_text: false,
+        ..Default::default()
+      },
+    );
     if svg.len() > policy.max_output_svg_bytes {
       return Err(media_diagnostic(
         "figure",
@@ -5317,6 +5320,52 @@ pub fn verify_bounded_usvg_tree(tree: &Tree, max_nodes: usize, max_path_verbs: u
     max_path_verbs,
   };
   walk_usvg_group(tree.root(), 0, tree.root().transform(), None, None, 0, &mut counters)
+}
+
+/// Serialize a validated `usvg::Tree` and guarantee the root `<svg ...>` tag
+/// carries an explicit `viewBox="0 0 W H"` attribute. `usvg::Tree::to_string`
+/// emits `width`/`height` without `viewBox`, which prevents proportional vector
+/// scaling whenever an `<img>` or Office consumer renders the SVG at a size
+/// different from its intrinsic viewport.
+pub fn serialize_usvg_tree_with_viewbox(tree: &Tree, options: &WriteOptions) -> String {
+  let svg = tree.to_string(options);
+  let size = tree.size();
+  let w = size.width();
+  let h = size.height();
+  if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+    return svg;
+  }
+  let Some(open_start) = svg.find("<svg") else {
+    return svg;
+  };
+  let Some(rel_end) = svg[open_start..].find('>') else {
+    return svg;
+  };
+  let open_end = open_start + rel_end;
+  let open_tag = &svg[open_start..open_end];
+  if open_tag.contains("viewBox=") {
+    return svg;
+  }
+  let insert_at = if open_tag.ends_with('/') {
+    open_end - 1
+  } else {
+    open_end
+  };
+  let fmt_dim = |v: f32| {
+    let s = format!("{v:.3}");
+    let trimmed = s.trim_end_matches('0').trim_end_matches('.');
+    if trimmed.is_empty() || trimmed == "-0" {
+      "0".to_string()
+    } else {
+      trimmed.to_string()
+    }
+  };
+  let vb = format!(r#" viewBox="0 0 {} {}""#, fmt_dim(w), fmt_dim(h));
+  let mut out = String::with_capacity(svg.len() + vb.len());
+  out.push_str(&svg[..insert_at]);
+  out.push_str(&vb);
+  out.push_str(&svg[insert_at..]);
+  out
 }
 
 /// Validate an embedded raster `data:` URI payload against byte, MIME/format-match,

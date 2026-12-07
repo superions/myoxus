@@ -24,8 +24,13 @@ import { SurfaceBlockSchemaExtension } from "@virgultum/editor/blocks/surface";
 import { describe, expect, test } from "vitest";
 import * as Y from "yjs";
 
-import { extractSearchableRuns, findMatchesInStore } from "./engine";
-import { DEFAULT_FIND_OPTIONS } from "./types";
+import {
+  buildMatchSnippetPage,
+  extractMatchSnippet,
+  extractSearchableRuns,
+  findMatchesInStore,
+} from "./engine";
+import { DEFAULT_FIND_OPTIONS, FIND_SNIPPET_PAGE_SIZE } from "./types";
 
 const ALL_TEST_EXTENSIONS = [
   RootBlockSchemaExtension,
@@ -494,5 +499,231 @@ describe("find-replace pure engine (FR-03)", () => {
     );
     expect(scopedBlocks.matches).toHaveLength(1);
     expect(scopedBlocks.matches[0]?.text).toBe("test");
+  });
+});
+
+describe("find-replace snippets, grouping, and pagination (FR-11)", () => {
+  test("extracts bounded context snippets with clean inline-object sentinel elision", () => {
+    const { store, noteId } = createTestStore("Doc");
+    const longParagraphId = store.addBlock(
+      "myoxus:paragraph",
+      {
+        text: new Text(
+          "Introductory context that is intentionally much longer than the snippet prefix limit before needle appears right in the middle followed by plenty of trailing words beyond the suffix limit.",
+        ),
+      },
+      noteId,
+    );
+    const sentinelParagraphId = store.addBlock(
+      "myoxus:paragraph",
+      { text: new Text() },
+      noteId,
+    );
+    const sentinelModel = store.getBlock(sentinelParagraphId)!.model as {
+      text: { yText: Y.Text };
+    };
+    store.transact(() => {
+      sentinelModel.text.yText.applyDelta([
+        { insert: "See" },
+        {
+          insert: " ",
+          attributes: { reference: { pageId: "doc-2", type: "LinkedPage" } },
+        },
+        { insert: "needle" },
+        {
+          insert: " ",
+          attributes: { mention: { member: "user-1" } },
+        },
+        { insert: "afterwards" },
+      ]);
+    });
+
+    const result = findMatchesInStore(store, "needle", DEFAULT_FIND_OPTIONS, {
+      mode: "page",
+    });
+    expect(result.matches).toHaveLength(2);
+    expect(result.matches[0]?.segment.blockId).toBe(longParagraphId);
+
+    const longSnippet = extractMatchSnippet(result.matches[0]!, {
+      maxBefore: 24,
+      maxAfter: 32,
+    });
+    expect(longSnippet.match).toBe("needle");
+    expect(longSnippet.truncatedBefore).toBe(true);
+    expect(longSnippet.truncatedAfter).toBe(true);
+    expect(longSnippet.before.length).toBeLessThanOrEqual(24);
+    expect(longSnippet.after.length).toBeLessThanOrEqual(32);
+    expect(longSnippet.before.endsWith("before ")).toBe(true);
+    expect(longSnippet.after.startsWith(" appears")).toBe(true);
+
+    const sentinelSnippet = extractMatchSnippet(result.matches[1]!);
+    expect(sentinelSnippet).toEqual({
+      before: "See ",
+      match: "needle",
+      after: " afterwards",
+      truncatedBefore: false,
+      truncatedAfter: false,
+    });
+  });
+
+  test("groups Page matches by title, block type before headings, nearest heading, and footnotes", () => {
+    const { store, noteId } = createTestStore("Alpha Spec");
+    store.addBlock(
+      "myoxus:paragraph",
+      { text: new Text("Alpha lead paragraph") },
+      noteId,
+    );
+    store.addBlock(
+      "myoxus:code",
+      { text: new Text("const alpha = 1;") },
+      noteId,
+    );
+    const headingId = store.addBlock(
+      "myoxus:paragraph",
+      { text: new Text("Architecture Overview"), type: "h2" },
+      noteId,
+    );
+    store.addBlock(
+      "myoxus:paragraph",
+      { text: new Text("Alpha inside architecture") },
+      noteId,
+    );
+    const footnoteId = store.addBlock(
+      "myoxus:footnote-definition",
+      { label: "1" },
+      noteId,
+    );
+    store.addBlock(
+      "myoxus:paragraph",
+      { text: new Text("Alpha footnote note") },
+      footnoteId,
+    );
+
+    const result = findMatchesInStore(store, "alpha", DEFAULT_FIND_OPTIONS, {
+      mode: "page",
+    });
+    const page = buildMatchSnippetPage(result.matches);
+
+    expect(page.totalCount).toBe(5);
+    expect(page.hasMore).toBe(false);
+    expect(
+      page.groups.map((g) => ({
+        key: g.key,
+        kind: g.group.kind,
+        label: g.group.label,
+        count: g.items.length,
+      })),
+    ).toEqual([
+      { key: "page:title", kind: "title", label: undefined, count: 1 },
+      { key: "page:body", kind: "body", label: undefined, count: 1 },
+      { key: "page:code", kind: "code", label: undefined, count: 1 },
+      {
+        key: `heading:${headingId}`,
+        kind: "heading",
+        label: "Architecture Overview",
+        count: 1,
+      },
+      { key: "page:footnote", kind: "footnote", label: undefined, count: 1 },
+    ]);
+  });
+
+  test("groups Edgeless matches by containing Frame title or canvas element kind", () => {
+    const { store, rootId, surfaceId } = createTestStore("Canvas");
+    const frameId = store.addBlock(
+      "myoxus:frame",
+      { title: new Text("Sprint Board"), xywh: "[0,0,500,500]" },
+      surfaceId,
+    );
+    const shapeText = new Y.Text();
+    shapeText.insert(0, "beta shape inside frame");
+    addSurfaceElement(store, surfaceId, "shape-in-frame", {
+      type: "shape",
+      xywh: "[40,60,120,80]",
+      text: shapeText,
+    });
+    const connectorText = new Y.Text();
+    connectorText.insert(0, "beta connector outside");
+    addSurfaceElement(store, surfaceId, "conn-outside", {
+      type: "connector",
+      xywh: "[600,100,120,40]",
+      text: connectorText,
+    });
+    const freeNote = store.addBlock(
+      "myoxus:note",
+      { displayMode: "edgeless", xywh: "[700,200,240,120]" },
+      rootId,
+    );
+    store.addBlock(
+      "myoxus:paragraph",
+      { text: new Text("beta note outside") },
+      freeNote,
+    );
+
+    const result = findMatchesInStore(store, "beta", DEFAULT_FIND_OPTIONS, {
+      mode: "edgeless",
+    });
+    const page = buildMatchSnippetPage(result.matches);
+
+    expect(
+      page.groups.map((g) => ({
+        key: g.key,
+        kind: g.group.kind,
+        label: g.group.label,
+        count: g.items.length,
+      })),
+    ).toEqual([
+      {
+        key: `frame:${frameId}`,
+        kind: "frame",
+        label: "Sprint Board",
+        count: 1,
+      },
+      {
+        key: "edgeless:connector",
+        kind: "connector",
+        label: undefined,
+        count: 1,
+      },
+      { key: "edgeless:note", kind: "note", label: undefined, count: 1 },
+    ]);
+  });
+
+  test("paginates lazily over 1,200+ matches without extracting snippets beyond the visible window", () => {
+    const { store, noteId } = createTestStore("Large Doc");
+    for (let i = 0; i < 60; i += 1) {
+      store.addBlock(
+        "myoxus:paragraph",
+        {
+          text: new Text(
+            Array.from({ length: 20 }, (_, j) => `item-${i}-${j} token`).join(
+              " ",
+            ),
+          ),
+        },
+        noteId,
+      );
+    }
+
+    const result = findMatchesInStore(store, "token", DEFAULT_FIND_OPTIONS, {
+      mode: "page",
+    });
+    expect(result.matches).toHaveLength(1_200);
+
+    const firstPage = buildMatchSnippetPage(result.matches);
+    expect(firstPage.visibleCount).toBe(FIND_SNIPPET_PAGE_SIZE);
+    expect(firstPage.totalCount).toBe(1_200);
+    expect(firstPage.hasMore).toBe(true);
+    expect(firstPage.remainingCount).toBe(1_100);
+    expect(firstPage.groups.reduce((sum, g) => sum + g.items.length, 0)).toBe(
+      100,
+    );
+    expect(firstPage.groups[0]?.items[0]?.index).toBe(0);
+    expect(firstPage.groups.at(-1)?.items.at(-1)?.index).toBe(99);
+
+    const secondPage = buildMatchSnippetPage(result.matches, { limit: 250 });
+    expect(secondPage.visibleCount).toBe(250);
+    expect(secondPage.hasMore).toBe(true);
+    expect(secondPage.remainingCount).toBe(950);
+    expect(secondPage.groups.at(-1)?.items.at(-1)?.index).toBe(249);
   });
 });

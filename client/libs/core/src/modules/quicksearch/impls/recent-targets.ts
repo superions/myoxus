@@ -33,6 +33,9 @@ export class RecentTargetsQuickSearchSession
   implements QuickSearchSession<"recent-target", RecentTargetQuickSearchPayload>
 {
   readonly group = group;
+  private readonly templateStates$: LiveData<
+    ReadonlyMap<string, string | undefined> | undefined
+  > | null;
   constructor(
     private readonly recentItemsService: RecentWorkspaceItemsService,
     private readonly docsService: DocsService,
@@ -41,6 +44,13 @@ export class RecentTargetsQuickSearchSession
     private readonly workspaceServerService: WorkspaceServerService,
   ) {
     super();
+    this.templateStates$ =
+      typeof this.docsService.propertyValues$ === "function"
+        ? LiveData.from<ReadonlyMap<string, string | undefined> | undefined>(
+            this.docsService.propertyValues$("isTemplate"),
+            undefined,
+          )
+        : null;
   }
 
   private readonly query$ = new LiveData("");
@@ -65,6 +75,9 @@ export class RecentTargetsQuickSearchSession
 
     const docs = get(this.docsService.list.docs$);
     const docsById = new Map(docs.map((doc) => [doc.id, doc]));
+    const templateStates = this.templateStates$
+      ? get(this.templateStates$)
+      : null;
     const databases = get(this.databases$);
     const organize = this.organizeService;
     const items: QuickSearchItem<
@@ -74,8 +87,13 @@ export class RecentTargetsQuickSearchSession
 
     for (const recent of this.recentItemsService.getRecentItems()) {
       if (recent.type === "doc") {
+        if (this.templateStates$ && templateStates === undefined) continue;
         const doc = docsById.get(recent.id);
-        if (!doc || get(doc.trash$)) continue;
+        const isTemplate = templateStates
+          ? templateStates.get(recent.id) === "true" ||
+            doc?.isTemplate$?.value === true
+          : Boolean(doc?.isTemplate$ && get(doc.isTemplate$));
+        if (!doc || get(doc.trash$) || isTemplate) continue;
         const { title, icon, updatedDate } =
           this.docDisplayMetaService.getDocDisplayMeta(doc);
         const folderPath = organize

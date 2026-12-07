@@ -257,6 +257,7 @@ pub enum EdgelessRichBlock {
     segments: Vec<YjsTextSegment>,
     checked: bool,
     order: Option<u32>,
+    bullet_style: Option<String>,
     children: Vec<EdgelessRichBlock>,
   },
   Table(EdgelessTableSpec),
@@ -320,7 +321,7 @@ impl Default for EdgelessTextSpec {
       bound: EdgelessBound::new(0.0, 0.0, 320.0, 48.0),
       blocks: Vec::new(),
       color: "#1f2937".to_string(),
-      font_family: "myoxus:font:sans".to_string(),
+      font_family: "Inter".to_string(),
       font_style: "normal".to_string(),
       font_weight: "400".to_string(),
       text_align: "left".to_string(),
@@ -415,7 +416,7 @@ impl Default for EdgelessShapeSpec {
       contour: Vec::new(),
       text: None,
       color: "#1f2937".to_string(),
-      font_family: "myoxus:font:sans".to_string(),
+      font_family: "Inter".to_string(),
       font_size: 16.0,
       font_weight: "400".to_string(),
       font_style: "normal".to_string(),
@@ -453,7 +454,7 @@ impl Default for EdgelessSurfaceTextSpec {
       bound: EdgelessBound::new(0.0, 0.0, 240.0, 36.0),
       text: String::new(),
       color: "#1f2937".to_string(),
-      font_family: "myoxus:font:sans".to_string(),
+      font_family: "Inter".to_string(),
       font_size: 16.0,
       font_weight: "400".to_string(),
       font_style: "normal".to_string(),
@@ -1013,6 +1014,7 @@ fn write_rich_block(
       segments,
       checked,
       order,
+      bullet_style,
       children,
     } => {
       let id = alloc_id_from(id_seq, "lst");
@@ -1022,6 +1024,9 @@ fn write_rich_block(
       block.insert(txn, "prop:checked", *checked);
       if let Some(ord) = order {
         block.insert(txn, "prop:order", f64::from(*ord));
+      }
+      if let Some(style) = bullet_style.as_deref().filter(|s| !s.is_empty()) {
+        block.insert(txn, "prop:bulletStyle", style);
       }
       let text = block.insert(txn, "prop:text", yrs::TextPrelim::new(""));
       insert_yjs_segments(&text, txn, 0, segments);
@@ -1784,7 +1789,7 @@ fn parse_edgeless_text(
       .unwrap_or_default(),
     blocks: rich_blocks,
     color: read_color_prop(block, txn, "prop:color").unwrap_or_else(|| "#1f2937".to_string()),
-    font_family: map_string(block, txn, "prop:fontFamily").unwrap_or_else(|| "myoxus:font:sans".to_string()),
+    font_family: map_string(block, txn, "prop:fontFamily").unwrap_or_else(|| "Inter".to_string()),
     font_style: map_string(block, txn, "prop:fontStyle").unwrap_or_else(|| "normal".to_string()),
     font_weight: map_string(block, txn, "prop:fontWeight").unwrap_or_else(|| "400".to_string()),
     text_align: map_string(block, txn, "prop:textAlign").unwrap_or_else(|| "left".to_string()),
@@ -1872,7 +1877,7 @@ fn parse_surface_element(id: &str, map: &yrs::MapRef, txn: &impl ReadTxn) -> Opt
         contour,
         text: read_text_or_string(map, txn, "text"),
         color: read_color_prop(map, txn, "color").unwrap_or_else(|| "#1f2937".to_string()),
-        font_family: map_string(map, txn, "fontFamily").unwrap_or_else(|| "myoxus:font:sans".to_string()),
+        font_family: map_string(map, txn, "fontFamily").unwrap_or_else(|| "Inter".to_string()),
         font_size: map_f64(map, txn, "fontSize").unwrap_or(16.0),
         font_weight: map_string(map, txn, "fontWeight").unwrap_or_else(|| "400".to_string()),
         font_style: map_string(map, txn, "fontStyle").unwrap_or_else(|| "normal".to_string()),
@@ -1889,7 +1894,7 @@ fn parse_surface_element(id: &str, map: &yrs::MapRef, txn: &impl ReadTxn) -> Opt
       bound,
       text: read_text_or_string(map, txn, "text").unwrap_or_default(),
       color: read_color_prop(map, txn, "color").unwrap_or_else(|| "#1f2937".to_string()),
-      font_family: map_string(map, txn, "fontFamily").unwrap_or_else(|| "myoxus:font:sans".to_string()),
+      font_family: map_string(map, txn, "fontFamily").unwrap_or_else(|| "Inter".to_string()),
       font_size: map_f64(map, txn, "fontSize").unwrap_or(16.0),
       font_weight: map_string(map, txn, "fontWeight").unwrap_or_else(|| "400".to_string()),
       font_style: map_string(map, txn, "fontStyle").unwrap_or_else(|| "normal".to_string()),
@@ -2000,6 +2005,7 @@ fn read_child_rich_blocks(
         let kind = map_string(&child, txn, "prop:type").unwrap_or_else(|| "bulleted".to_string());
         let checked = map_bool(&child, txn, "prop:checked").unwrap_or(false);
         let order = map_f64(&child, txn, "prop:order").map(|v| v as u32);
+        let bullet_style = map_string(&child, txn, "prop:bulletStyle").filter(|s| !s.is_empty());
         let segments = read_rich_text_segments(&child, txn, "prop:text");
         let nested = read_child_rich_blocks(&child, blocks, txn, depth + 1, visited, budget, table_cell_budget);
         out.push(EdgelessRichBlock::List {
@@ -2007,6 +2013,7 @@ fn read_child_rich_blocks(
           segments,
           checked,
           order,
+          bullet_style,
           children: nested,
         });
       }
@@ -2191,6 +2198,23 @@ fn extract_ytext_segments(text: &yrs::TextRef, txn: &impl ReadTxn) -> Vec<YjsTex
       }
       if let Some(Any::String(link)) = attrs.get("link") {
         seg.link = Some(link.to_string());
+      }
+      if let Some(Any::String(ff)) = attrs.get("fontFamily") {
+        let trimmed = ff.trim();
+        if !trimmed.is_empty() {
+          seg.font_family = Some(trimmed.to_string());
+        }
+      }
+      match attrs.get("fontSize") {
+        Some(Any::Number(n)) => {
+          if let Some(v) = n.as_f64().filter(|v| v.is_finite() && *v >= 6.0 && *v <= 200.0) {
+            seg.font_size = Some(v.round() as u16);
+          }
+        }
+        Some(Any::BigInt(n)) if (6..=200).contains(n) => {
+          seg.font_size = Some(*n as u16);
+        }
+        _ => {}
       }
     }
     segments.push(seg);
@@ -2405,6 +2429,7 @@ mod tests {
             segments: vec![YjsTextSegment::plain("Revenue +42%")],
             checked: false,
             order: None,
+            bullet_style: Some("disc".to_string()),
             children: vec![],
           },
           EdgelessRichBlock::Table(EdgelessTableSpec {

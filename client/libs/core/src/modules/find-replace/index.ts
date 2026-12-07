@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export {
+  buildMatchSnippetPage,
   collectSearchableSegments,
+  extractMatchSnippet,
   extractSearchableRuns,
   findMatchesInStore,
   type SearchableTextRun,
@@ -34,13 +36,21 @@ export {
 } from "./shortcuts";
 export {
   DEFAULT_FIND_OPTIONS,
+  FIND_SNIPPET_PAGE_SIZE,
   type FindCellKey,
+  type FindGroupKind,
   type FindMatch,
+  type FindMatchSnippet,
+  type FindMatchSnippetGroup,
+  type FindMatchSnippetItem,
+  type FindMatchSnippetOptions,
+  type FindMatchSnippetPage,
   type FindMode,
   type FindOptions,
   type FindPageTextRange,
   type FindResult,
   type FindSegment,
+  type FindSegmentGroup,
   type FindSegmentModeScope,
   type FindSelectionScope,
   type FindStorageKind,

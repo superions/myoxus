@@ -286,4 +286,82 @@ describe("FindReplacePanel", () => {
 
     scope.dispose();
   });
+
+  test("renders grouped clickable match snippets with highlights, protected badge, no-matches state, and >100 pagination (FR-12)", () => {
+    const { scope, service, store } = createHarness();
+    const noteId = store.getBlocksByFlavour("myoxus:note")[0]!.id;
+    store.addBlock(
+      "myoxus:paragraph",
+      { text: new Text("Release Notes"), type: "h2" },
+      noteId,
+    );
+    store.addBlock(
+      "myoxus:paragraph",
+      { text: new Text("Protected hello item"), textProtection: "fixed" },
+      noteId,
+    );
+
+    render(
+      <MyoxusUIProvider>
+        <FrameworkScope scope={scope}>
+          <FindReplacePanel readonly={false} isJournal={false} />
+        </FrameworkScope>
+      </MyoxusUIProvider>,
+    );
+
+    const findInput = screen.getByTestId("find-replace-find-input");
+    fireEvent.change(findInput, { target: { value: "no-such-term" } });
+    expect(screen.getByTestId("find-replace-no-matches")).toBeTruthy();
+    expect(screen.queryByTestId("find-replace-match-list")).toBeNull();
+
+    fireEvent.change(findInput, { target: { value: "hello" } });
+    expect(screen.queryByTestId("find-replace-no-matches")).toBeNull();
+    expect(screen.getByTestId("find-replace-match-list")).toBeTruthy();
+
+    const groups = screen.getAllByTestId("find-replace-match-group");
+    expect(groups).toHaveLength(2);
+    const groupLabels = screen
+      .getAllByTestId("find-replace-match-group-label")
+      .map((el) => el.textContent);
+    expect(groupLabels).toEqual([
+      "com.myoxus.find-replace.matches.group.body",
+      "Release Notes",
+    ]);
+
+    const items = screen.getAllByTestId("find-replace-match-item");
+    expect(items).toHaveLength(3);
+    expect(items[0]?.getAttribute("aria-current")).toBe("true");
+    expect(screen.getAllByTestId("find-replace-match-protected")).toHaveLength(
+      1,
+    );
+
+    // Click the third match (inside Release Notes) and verify exact jump selection
+    const selectSpy = vi.spyOn(service, "selectIndex");
+    fireEvent.click(items[2]!);
+    expect(selectSpy).toHaveBeenCalledWith(2, { jump: true });
+    expect(service.activeIndex$.value).toBe(2);
+    expect(items[2]?.getAttribute("aria-current")).toBe("true");
+
+    // Add 130 occurrences of "bulk" and verify pagination renders 100 then expands on Show more
+    for (let i = 0; i < 13; i += 1) {
+      store.addBlock(
+        "myoxus:paragraph",
+        {
+          text: new Text(
+            Array.from({ length: 10 }, (_, j) => `bulk-${i}-${j}`).join(" "),
+          ),
+        },
+        noteId,
+      );
+    }
+    fireEvent.change(findInput, { target: { value: "bulk" } });
+    expect(screen.getAllByTestId("find-replace-match-item")).toHaveLength(100);
+    expect(screen.getByTestId("find-replace-match-pagination")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("find-replace-show-more"));
+    expect(screen.getAllByTestId("find-replace-match-item")).toHaveLength(130);
+    expect(screen.queryByTestId("find-replace-match-pagination")).toBeNull();
+
+    scope.dispose();
+  });
 });

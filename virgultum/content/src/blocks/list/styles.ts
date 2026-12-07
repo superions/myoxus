@@ -7,8 +7,17 @@ export const listPrefix = `
 
   .myoxus-list-block__numbered {
     min-width: 22px;
-    height: 24px;
+    padding-inline-end: 4px;
+    line-height: 1.28;
     margin-left: 2px;
+  }
+
+  .myoxus-list-block__bulleted-custom {
+    display: inline-flex;
+    flex: 0 0 1.35em;
+    align-items: baseline;
+    justify-content: center;
+    line-height: 1.28;
   }
 
   .myoxus-list-block__bulleted {

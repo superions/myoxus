@@ -22,9 +22,9 @@ import {
 } from "@myoxus/icons/react";
 import { useFramework, useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
-  Collapse,
   MenuItem,
   SidebarNavSection,
+  SidebarNavSectionBody,
   SidebarNavSectionHeading,
   StructureTreeColorIcon,
 } from "@myoxus/ui-facade";
@@ -41,12 +41,12 @@ import {
 
 const FAVORITES_SECTION_EXPANDED_KEY = "sidebar:section:favorites:expanded";
 
-const CollectionFavoriteIcon: StructureTreeNodeIcon = (props) => (
-  <CollectionsIcon {...props} />
+const CollectionFavoriteIcon: StructureTreeNodeIcon = ({ className }) => (
+  <CollectionsIcon className={className} />
 );
 
-const FolderFavoriteIcon: StructureTreeNodeIcon = (props) => (
-  <FolderIcon {...props} />
+const FolderFavoriteIcon: StructureTreeNodeIcon = ({ className }) => (
+  <FolderIcon className={className} />
 );
 
 function FavoriteDocRow({ docId }: { docId: string }) {
@@ -66,8 +66,8 @@ function FavoriteDocRow({ docId }: { docId: string }) {
 
   const RenderedIcon = useMemo<StructureTreeNodeIcon>(
     () =>
-      function FavoriteDocIcon(props) {
-        return DocIcon ? <DocIcon {...props} /> : null;
+      function FavoriteDocIcon({ className }) {
+        return DocIcon ? <DocIcon className={className} /> : null;
       },
     [DocIcon],
   );
@@ -312,7 +312,13 @@ function FavoriteFolderRow({ folderId }: { folderId: string }) {
  * Mirrors Obsidian's Bookmarks pane while reusing Myoxus's FavoriteService,
  * Hover Page Preview, and Split View actions. Hidden cleanly when empty.
  */
-export function FavoritesSidebarSection() {
+export function FavoritesSidebarSection({
+  expanded: controlledExpanded,
+  onToggle: controlledToggle,
+}: {
+  expanded?: boolean;
+  onToggle?: () => void;
+} = {}) {
   const t = useI18n();
   const framework = useFramework();
   const favoriteService = useServiceOptional(FavoriteService);
@@ -321,27 +327,31 @@ export function FavoritesSidebarSection() {
     () => framework.getOptional(GlobalState) ?? null,
     [framework],
   );
+  const isControlled = controlledExpanded !== undefined;
 
-  const [expanded, setExpanded] = useState(
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(
     () => globalState?.get<boolean>(FAVORITES_SECTION_EXPANDED_KEY) ?? true,
   );
   useEffect(() => {
-    if (!globalState) return;
+    if (isControlled || !globalState) return;
     const subscription = globalState
       .watch<boolean>(FAVORITES_SECTION_EXPANDED_KEY)
       .subscribe((value) => {
-        setExpanded(value ?? true);
+        setUncontrolledExpanded(value ?? true);
       });
     return () => subscription.unsubscribe();
-  }, [globalState]);
+  }, [globalState, isControlled]);
 
+  const expanded = isControlled ? controlledExpanded : uncontrolledExpanded;
   const toggleExpanded = useCallback(() => {
-    setExpanded((previous) => {
-      const next = !previous;
-      globalState?.set(FAVORITES_SECTION_EXPANDED_KEY, next);
-      return next;
-    });
-  }, [globalState]);
+    if (controlledToggle) {
+      controlledToggle();
+      return;
+    }
+    const next = !uncontrolledExpanded;
+    setUncontrolledExpanded(next);
+    globalState?.set(FAVORITES_SECTION_EXPANDED_KEY, next);
+  }, [controlledToggle, globalState, uncontrolledExpanded]);
 
   const favorites = useLiveData(favoriteService?.favoriteList.sortedList$);
   const docs = useLiveData(docsService?.list.docs$);
@@ -365,11 +375,12 @@ export function FavoritesSidebarSection() {
     <SidebarNavSection
       data-myoxus-ui-role="sidebar-favorites-section"
       data-testid="sidebar-favorites-section"
+      scrollable={expanded}
     >
       <SidebarNavSectionHeading expanded={expanded} onToggle={toggleExpanded}>
         {t["Favorites"]()}
       </SidebarNavSectionHeading>
-      <Collapse expanded={expanded} keepMounted>
+      <SidebarNavSectionBody expanded={expanded} scrollable>
         <StructureTreeRoot density="compact">
           {visibleFavorites.map((fav) => {
             if (fav.type === "doc") {
@@ -394,7 +405,7 @@ export function FavoritesSidebarSection() {
             return null;
           })}
         </StructureTreeRoot>
-      </Collapse>
+      </SidebarNavSectionBody>
     </SidebarNavSection>
   );
 }

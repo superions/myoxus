@@ -27,7 +27,10 @@ prepare_scanner() {
   cache_dir="$(cd "$cache_dir" && pwd -P)"
   # Native updates replace the database directory; scans must not race replacement.
   exec 9>"$cache_dir/.database.lock"
-  flock -w 300 9
+  if ! flock -w 600 9; then
+    echo "Timed out waiting 600s for Grype vulnerability database lock: $cache_dir/.database.lock" >&2
+    exit 124
+  fi
   # No socket, credentials or checkout reach the scanner. Retain fail-closed 72h age.
   scanner=(timeout --signal=TERM --kill-after=15s 300s docker run --rm
     --name "$scanner_name" --user "$(id -u):$(id -g)" --cap-drop ALL

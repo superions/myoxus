@@ -143,7 +143,12 @@ export class EdgelessTextController {
           return;
         }
         const key = payload.props.key;
-        if (key !== "fontStyle" && key !== "color" && key !== "fontWeight") {
+        if (
+          key !== "fontStyle" &&
+          key !== "color" &&
+          key !== "fontWeight" &&
+          key !== "fontFamily"
+        ) {
           return;
         }
         if (
@@ -199,6 +204,13 @@ export class EdgelessTextController {
                 blockSelections,
                 styles: {
                   bold: null,
+                },
+              });
+            } else if (key === "fontFamily") {
+              command.exec(formatBlockCommand, {
+                blockSelections,
+                styles: {
+                  fontFamily: null,
                 },
               });
             }

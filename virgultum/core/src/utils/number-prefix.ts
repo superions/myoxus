@@ -47,7 +47,30 @@ function getPrefix(depth: number, index: number) {
   return map[depth % map.length]();
 }
 
-export function getNumberPrefix(index: number, depth: number) {
-  const prefix = getPrefix(depth, index);
-  return `${prefix}.`;
+export function getNumberPrefix(
+  index: number,
+  depth: number,
+  bulletStyle?: string,
+) {
+  const safeIndex = Math.max(1, Math.trunc(index));
+  switch (bulletStyle) {
+    case "decimal":
+      return `${safeIndex}.`;
+    case "decimal-paren":
+      return `${safeIndex})`;
+    case "upper-alpha":
+      return `${number2letter(safeIndex - 1).toUpperCase()}.`;
+    case "lower-alpha":
+      return `${number2letter(safeIndex - 1)}.`;
+    case "lower-alpha-paren":
+      return `${number2letter(safeIndex - 1)})`;
+    case "upper-roman":
+      return `${number2roman(safeIndex)}.`;
+    case "lower-roman":
+      return `${number2roman(safeIndex).toLowerCase()}.`;
+    default: {
+      const prefix = getPrefix(depth, safeIndex);
+      return `${prefix}.`;
+    }
+  }
 }

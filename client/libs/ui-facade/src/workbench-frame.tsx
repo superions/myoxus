@@ -9,19 +9,24 @@ import {
   ScrollArea,
   Stack,
 } from "@mantine/core";
-import { myoxusWebBreakpoints } from "@myoxus/theme";
 import type {
   ComponentProps,
   HTMLAttributes,
   PropsWithChildren,
   ReactNode,
 } from "react";
-import { forwardRef } from "react";
+import { createContext, forwardRef, useContext } from "react";
+import { joinClassName } from "./helpers/class-name";
+
+const WorkbenchRouteHeaderContext = createContext<{ splitView: boolean }>({
+  splitView: false,
+});
 
 export type WorkbenchHeaderFrameProps = Omit<
-  ComponentProps<typeof Grid>,
+  ComponentProps<typeof Box>,
   "children" | "left" | "right" | "title"
 > & {
+  className?: string;
   left?: ReactNode;
   title?: ReactNode;
   right?: ReactNode;
@@ -29,6 +34,7 @@ export type WorkbenchHeaderFrameProps = Omit<
 };
 
 export function WorkbenchHeaderFrame({
+  className,
   left,
   title,
   right,
@@ -38,71 +44,62 @@ export function WorkbenchHeaderFrame({
   const hasLeft = left != null;
   const hasRight = right != null;
   const onlyTitle = !hasLeft && !hasRight;
-  const balanceWithoutLeft = !hasLeft && hasRight;
+  const layout = onlyTitle
+    ? "title-only"
+    : hasLeft && hasRight
+      ? "balanced"
+      : hasRight
+        ? "balance-right"
+        : "balance-left";
 
   return (
-    <Box data-myoxus-ui-role={uiRole} flex="1 1 auto" miw={0} w="100%">
-      <Grid
-        {...props}
-        align="center"
-        breakpoints={myoxusWebBreakpoints}
-        columns={12}
+    <Box
+      {...props}
+      className={joinClassName("myoxus-workbench-header-frame", className)}
+      data-myoxus-ui-role={uiRole}
+      flex="1 1 auto"
+      miw={0}
+      w="100%"
+    >
+      <Box
+        className="myoxus-workbench-header-frame-grid"
+        data-layout={layout}
         data-myoxus-ui-role={`${uiRole}:grid`}
-        gap="xs"
-        type="container"
+        miw={0}
         w="100%"
       >
         {!onlyTitle ? (
-          <Grid.Col
-            span={
-              balanceWithoutLeft
-                ? { base: "content", md: 4 }
-                : { base: 12, sm: "content", md: 4 }
-            }
-            order={balanceWithoutLeft ? { base: 1, sm: 1 } : { base: 3, sm: 1 }}
-          >
-            <Group
-              data-myoxus-ui-role="workbench-header-frame-left"
-              wrap="nowrap"
-            >
-              {left}
-            </Group>
-          </Grid.Col>
-        ) : null}
-        <Grid.Col
-          span={
-            onlyTitle
-              ? { base: 12, md: 4 }
-              : { base: "auto", sm: "auto", md: 4 }
-          }
-          offset={onlyTitle ? { md: 4 } : undefined}
-          order={balanceWithoutLeft ? { base: 2, sm: 2 } : { base: 1, sm: 2 }}
-          miw={0}
-        >
           <Group
-            data-myoxus-ui-role="workbench-header-frame-title"
-            justify="center"
+            data-myoxus-ui-role="workbench-header-frame-left"
+            gap="xs"
+            justify="flex-start"
             miw={0}
             wrap="nowrap"
           >
-            {title}
+            {left}
           </Group>
-        </Grid.Col>
-        {!onlyTitle ? (
-          <Grid.Col
-            span={{ base: "content", sm: "content", md: 4 }}
-            order={balanceWithoutLeft ? { base: 3, sm: 3 } : { base: 2, sm: 3 }}
-          >
-            <Group
-              data-myoxus-ui-role="workbench-header-frame-right"
-              justify="flex-end"
-              wrap="nowrap"
-            >
-              {right}
-            </Group>
-          </Grid.Col>
         ) : null}
-      </Grid>
+        <Group
+          data-myoxus-ui-role="workbench-header-frame-title"
+          justify="center"
+          miw={0}
+          w="100%"
+          wrap="nowrap"
+        >
+          {title}
+        </Group>
+        {!onlyTitle ? (
+          <Group
+            data-myoxus-ui-role="workbench-header-frame-right"
+            gap="xs"
+            justify="flex-end"
+            miw={0}
+            wrap="nowrap"
+          >
+            {right}
+          </Group>
+        ) : null}
+      </Box>
     </Box>
   );
 }
@@ -156,37 +153,46 @@ export function WorkbenchRouteRoot({
 export function WorkbenchRouteHeader({
   children,
   showSwitch = false,
+  splitView = false,
   "data-myoxus-ui-role": uiRole = "workbench-route-header",
   ...props
-}: WorkbenchRouteChromeProps & { showSwitch?: boolean }) {
+}: WorkbenchRouteChromeProps & { showSwitch?: boolean; splitView?: boolean }) {
   return (
-    <Box
-      {...props}
-      component="header"
-      data-myoxus-ui-role={uiRole}
-      pb="sm"
-      w="100%"
-    >
-      <Center
-        data-myoxus-ui-role={`${uiRole}:content`}
-        mih="calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-lg) + var(--mantine-spacing-xs))"
-        pl={showSwitch ? "xs" : "lg"}
-        pr="lg"
-        py="xs"
+    <WorkbenchRouteHeaderContext.Provider value={{ splitView }}>
+      <Box
+        {...props}
+        component="header"
+        data-myoxus-ui-role={uiRole}
+        data-split-view={splitView ? "true" : undefined}
+        pb="sm"
         w="100%"
       >
-        <Grid
-          align="center"
-          columns={12}
-          data-myoxus-ui-role={`${uiRole}:grid`}
-          gap={0}
+        <Center
+          data-myoxus-ui-role={`${uiRole}:content`}
+          mih={
+            splitView
+              ? "calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-xl) + var(--mantine-spacing-sm))"
+              : "calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-lg) + var(--mantine-spacing-xs))"
+          }
+          pl={showSwitch ? "xs" : splitView ? "sm" : "lg"}
+          pr={splitView ? "sm" : "lg"}
+          pt={splitView ? "lg" : "xs"}
+          pb={splitView ? "sm" : "xs"}
           w="100%"
         >
-          {children}
-        </Grid>
-      </Center>
-      <Divider data-myoxus-ui-role={`${uiRole}:divider`} />
-    </Box>
+          <Group
+            align="center"
+            data-myoxus-ui-role={`${uiRole}:grid`}
+            gap={splitView ? "xs" : "sm"}
+            w="100%"
+            wrap="nowrap"
+          >
+            {children}
+          </Group>
+        </Center>
+        <Divider data-myoxus-ui-role={`${uiRole}:divider`} />
+      </Box>
+    </WorkbenchRouteHeaderContext.Provider>
   );
 }
 
@@ -198,11 +204,16 @@ export function WorkbenchRouteEdgeActionSlot({
 }: WorkbenchRouteChromeProps & { visible?: boolean }) {
   if (!visible) return null;
   return (
-    <Grid.Col {...props} data-myoxus-ui-role={uiRole} span="content">
-      <Group align="center" gap="xs" wrap="nowrap">
-        {children}
-      </Group>
-    </Grid.Col>
+    <Group
+      {...props}
+      align="center"
+      data-myoxus-ui-role={uiRole}
+      flex="0 0 auto"
+      gap="xs"
+      wrap="nowrap"
+    >
+      {children}
+    </Group>
   );
 }
 
@@ -211,18 +222,25 @@ export function WorkbenchRouteHeaderSlot({
   "data-myoxus-ui-role": uiRole = "workbench-route-header-slot",
   ...props
 }: WorkbenchRouteChromeProps) {
+  const { splitView } = useContext(WorkbenchRouteHeaderContext);
   return (
-    <Grid.Col {...props} data-myoxus-ui-role={uiRole} span="auto">
+    <Box
+      {...props}
+      data-myoxus-ui-role={uiRole}
+      flex="1 1 auto"
+      miw={0}
+      w="100%"
+    >
       <Box
         data-myoxus-ui-role="workbench-route-header-slot-inner"
-        display="grid"
+        display="flex"
         miw={0}
-        px="lg"
+        px={splitView ? 0 : "sm"}
         w="100%"
       >
         {children}
       </Box>
-    </Grid.Col>
+    </Box>
   );
 }
 

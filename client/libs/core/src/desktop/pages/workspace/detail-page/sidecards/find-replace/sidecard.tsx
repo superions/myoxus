@@ -181,6 +181,7 @@ export function FindReplaceSidecard({
       tooltip={t["com.myoxus.find-replace.tooltip"]()}
       icon={<SearchIcon />}
       viewFamilies={FIND_REPLACE_VIEW_FAMILIES}
+      boundedBody
     >
       <FindReplacePanel readonly={readonly} isJournal={isJournal} />
     </ViewContextSurface>

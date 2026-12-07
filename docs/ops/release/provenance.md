@@ -269,16 +269,21 @@ has `name`, `url`, `sha256` and optional `size`; identify original legal/SBOM
 files with `kind: "legal"` / `kind: "sbom"`, and the release provenance report
 with `kind: "provenance"`. New publication inputs require the qualified Git tree
 and reject duplicate source-archive assets; historical reports remain readable.
-Server Build starts automatically on `server-v*` tags.
-After the existing Ubuntu DEB and Fedora RPM installation jobs pass, it retains
-the accepted packages and original native SBOM in the runner's `server-release`
-cache. The GitHub workflow automatically adds those three files from the accepted
-run for the exact provenance revision/version, with download links and checksums.
-Producer-approved reuse keeps original package filenames and SBOM build revisions;
-the publisher does not relabel them or repeat the producer's source qualification.
-Do not add them manually to the input list. If Server Build is still running or
-failed, preparation stops before a GitHub write; finish or recover that existing
-run and prepare again. Copying performs no build, repackaging or installation.
+Native server packages (`.deb` and/or `.rpm`) are produced inside the unified
+`release-linux.yml` pipeline from the exact same single Rust compilation as the
+server OCI image when `release_target` is `all`, `packages`, `deb`, or `rpm` (or
+manually via `server-build.yml`). After every requested Ubuntu DEB and Fedora
+RPM installation job passes, `native-release` retains the accepted packages and
+original native SBOM in the runner's `server-release` cache. The GitHub
+workflow adds the requested files (`native_packages`: `all`, `deb`, `rpm`, or
+`none` for container-only releases; default `all`) from the accepted run for
+the exact provenance revision/version, with download links and checksums.
+Producer-approved reuse keeps original package filenames and SBOM build
+revisions; the publisher does not relabel them or repeat the producer's source
+qualification. Do not add them manually to the input list. If the requested
+native package run is still running or failed, preparation stops before a
+GitHub write; finish or recover that existing run and prepare again. Copying
+performs no build, repackaging or installation.
 Desktop packages keep their separate release scope.
 Set `scope: "selfhost"` for server releases; it excludes desktop packages and
 update metadata. Artifacts come from Forgejo. Preparation packs the unchanged

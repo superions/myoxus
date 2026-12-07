@@ -23,6 +23,7 @@ export const getFontFaces = IS_FIREFOX
 
 const unquote = (family: string) => family.replace(/^(['"])(.*)\1$/, "$2");
 const legacyPrefix = "virgultum:surface:";
+const legacyMyoxusFontPrefix = "myoxus:font:";
 const familyKey = (family: string) =>
   unquote(family).replace(legacyPrefix, "").replace(/\s/g, "").toLowerCase();
 
@@ -50,8 +51,30 @@ export function getFontFamilies(): string[] {
 
 /** Preserve deployed document IDs while rendering their canonical server family. */
 export function getFontFamilyName(family: string): string {
-  if (!family.startsWith(legacyPrefix)) return unquote(family);
-  return family.slice(legacyPrefix.length).replace(/([a-z])([A-Z])/g, "$1 $2");
+  const cleaned = unquote(family).trim();
+  if (cleaned.startsWith(legacyPrefix)) {
+    return cleaned
+      .slice(legacyPrefix.length)
+      .replace(/([a-z])([A-Z])/g, "$1 $2");
+  }
+  if (cleaned.startsWith(legacyMyoxusFontPrefix)) {
+    const slot = cleaned.slice(legacyMyoxusFontPrefix.length).toLowerCase();
+    const available = getFontFamilies();
+    if (slot === "mono") {
+      return available.find((f) => /mono|code/i.test(f)) ?? "JetBrains Mono";
+    }
+    if (slot === "serif") {
+      return (
+        available.find((f) =>
+          /^(Lora|Merriweather|PT Serif|Source Serif)/i.test(f),
+        ) ??
+        available.find((f) => /serif/i.test(f)) ??
+        "Lora"
+      );
+    }
+    return available.find((f) => /^Inter$/i.test(f)) ?? available[0] ?? "Inter";
+  }
+  return cleaned;
 }
 
 export const isSameFontFamily =

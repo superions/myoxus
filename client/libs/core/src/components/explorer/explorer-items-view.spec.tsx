@@ -56,7 +56,7 @@ test("native virtualization fills a desktop window without mounting a 300-row in
   expect(screen.queryByText("collapsed-0")).toBeNull();
 });
 
-test("grouped parent-scrolled list mounts one shared Virtuoso across many groups and toggles collapse by mouse click", async () => {
+test("grouped parent-scrolled list mounts one shared Virtuoso across many groups, separates groups and toggles collapse by mouse click", async () => {
   const manyGroups = Array.from({ length: 18 }, (_, index) =>
     group(`day-${index}`, 15),
   );
@@ -99,6 +99,23 @@ test("grouped parent-scrolled list mounts one shared Virtuoso across many groups
   ).toBe(1);
   expect(screen.getAllByTestId("list-row").length).toBeLessThan(35);
   expect(screen.queryByText("day-17-14")).toBeNull();
+
+  // Day groups (All content "Today", "Dec 6", …) must stay visually separated:
+  // every mounted group header after the first is preceded by a divider.
+  const headers = Array.from(
+    document.querySelectorAll(
+      '[data-myoxus-ui-role="explorer-list-accordion-header"]',
+    ),
+  );
+  expect(headers.length).toBeGreaterThan(1);
+  headers.forEach((header, index) => {
+    const separator = header.previousElementSibling;
+    if (index === 0) {
+      expect(separator).toBeNull();
+    } else {
+      expect(separator?.getAttribute("role")).toBe("separator");
+    }
+  });
 
   const firstControl = document.querySelector(
     '[data-myoxus-ui-role="explorer-list-accordion-control"]',

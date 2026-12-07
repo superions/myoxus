@@ -31,6 +31,8 @@ pub struct YjsTextSegment {
   pub color: Option<String>,
   pub label_tone: Option<String>,
   pub background: Option<String>,
+  pub font_size: Option<u16>,
+  pub font_family: Option<String>,
   pub link: Option<String>,
   pub reference: Option<markdown::MarkdownDocumentReference>,
   pub annotation: Option<String>,
@@ -147,11 +149,15 @@ impl YjsTextSegment {
       ("color", &self.color),
       ("labelTone", &self.label_tone),
       ("background", &self.background),
+      ("fontFamily", &self.font_family),
       ("link", &self.link),
     ] {
       if let Some(value) = value {
         attrs.insert(Arc::from(name), Any::String(value.clone().into()));
       }
+    }
+    if let Some(font_size) = self.font_size {
+      attrs.insert(Arc::from("fontSize"), Any::from(f64::from(font_size.clamp(6, 200))));
     }
   }
 }

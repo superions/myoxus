@@ -15,6 +15,23 @@ import type {
 // `toggle` type has been deprecated, do not use it
 export type ListType = "bulleted" | "numbered" | "todo" | "toggle";
 
+export type ListBulletStyle =
+  | "disc"
+  | "circle"
+  | "square"
+  | "hollow-square"
+  | "diamond"
+  | "arrow"
+  | "check"
+  | "dash"
+  | "decimal"
+  | "decimal-paren"
+  | "upper-alpha"
+  | "lower-alpha"
+  | "lower-alpha-paren"
+  | "upper-roman"
+  | "lower-roman";
+
 export type ListProps = {
   type: ListType;
   text: Text;
@@ -23,6 +40,8 @@ export type ListProps = {
   checked: boolean;
   collapsed: boolean;
   order: number | null;
+  /** Optional PowerPoint/presentation marker style (bullet glyph or numbering scheme). */
+  bulletStyle?: ListBulletStyle | string;
   comments?: Record<string, boolean>;
   repeat?: TemplateRepeatBinding;
   /** Document-scoped Markdown provenance, independent of this block's native ID. */
@@ -42,6 +61,7 @@ export const ListBlockSchema = defineBlockSchema({
 
       // number type only for numbered list
       order: null,
+      bulletStyle: undefined,
       comments: undefined,
       repeat: undefined,
       markdownAnchor: undefined,

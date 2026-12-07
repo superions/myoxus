@@ -1677,15 +1677,6 @@ export function TemplateCatalogInventoryContent({
       h={state.type === "building-blocks" ? "100%" : undefined}
       mih={0}
     >
-      {!picker ? (
-        <MyoxusText tone="secondary">
-          {state.type === "building-blocks"
-            ? t["com.myoxus.templates.library.blocks.purpose"]()
-            : state.type === "presentations"
-              ? t["com.myoxus.templates.library.presentations.purpose"]()
-              : t["com.myoxus.templates.library.purpose"]()}
-        </MyoxusText>
-      ) : null}
       <ListViewToolbar
         search={
           <SearchInput

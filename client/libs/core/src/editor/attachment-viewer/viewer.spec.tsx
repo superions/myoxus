@@ -505,9 +505,23 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
           text: [
             { text: "Read " },
             { text: "docs", link: "https://example.org/docs", bold: true },
+            { text: " " },
+            { text: "italicized", italic: true },
+            { text: " " },
+            { text: "removed", strike: true },
             { text: " and " },
             { text: "ignored-script", link: "javascript:alert(1)" },
           ],
+        },
+        {
+          kind: "list",
+          listKind: "bulleted",
+          items: [{ text: [{ text: "Vector bullet item" }] }],
+        },
+        {
+          kind: "list",
+          listKind: "numbered",
+          items: [{ text: [{ text: "Ordered step one" }] }],
         },
         {
           kind: "table",
@@ -579,11 +593,29 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
     expect(screen.queryByRole("link", { name: "ignored-script" })).toBeNull();
     expect(screen.getByText(/ignored-script/)).toBeTruthy();
 
-    // Vector SVG renders strictly via browser-isolated <img> with data:image/svg+xml.
+    // Vector SVG renders strictly via browser-isolated <img> with data:image/svg+xml
+    // and never stretches small figures to full column width.
     const diagramImg = screen.getByRole("img", {
       name: "Architecture diagram",
     });
     expect(diagramImg.getAttribute("src")).toBe(svgUri);
+    expect(diagramImg.style.width).toBe("auto");
+    expect(diagramImg.style.maxWidth).toBe("100%");
+    expect(diagramImg.parentElement?.className).not.toContain(
+      "mantine-Stack-root",
+    );
+    // Inline italic & strikethrough survive global CSS resets via explicit Mantine Text props.
+    const emEl = screen.getByText("italicized");
+    expect(emEl.tagName.toLowerCase()).toBe("em");
+    expect(emEl.style.fontStyle).toBe("italic");
+    const delEl = screen.getByText("removed");
+    expect(delEl.tagName.toLowerCase()).toBe("del");
+    expect(delEl.style.textDecoration).toBe("line-through");
+    // Bulleted and numbered lists render via Mantine List with explicit list markers.
+    const bulletLi = screen.getByText("Vector bullet item").closest("li");
+    const orderedLi = screen.getByText("Ordered step one").closest("li");
+    expect(bulletLi?.closest("ul")?.style.listStyleType).toBe("disc");
+    expect(orderedLi?.closest("ol")?.style.listStyleType).toBe("decimal");
     // Unsafe image URI falls back to plain alt text rather than mounting <img src="javascript:...">
     expect(
       screen.queryByRole("img", { name: "Blocked image fallback" }),

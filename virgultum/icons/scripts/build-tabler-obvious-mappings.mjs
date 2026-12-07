@@ -185,6 +185,7 @@ const safeAliases = {
   FlipDirectionIcon: "IconSwitchHorizontal",
   Folder2PanelIcon: "IconFolder",
   Folder3PanelIcon: "IconFolder",
+  FolderOffIcon: "IconFolderOff",
   FoodPanelIcon: "IconToolsKitchen2",
   ForwardPanelIcon: "IconPlayerTrackNext",
   ForwardThirtySecondsIcon: "IconRewindForward30",

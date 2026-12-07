@@ -1202,18 +1202,20 @@ export class EdgelessFrameManager extends GfxExtension {
     const frames = rawFrames
       .filter((frame) => !excludeFrameIds?.has(frame.id))
       .sort(EdgelessFrameManager.framePresentationComparator);
+    if (frames.length === 0) return 0;
     const visibleFrames = frames.filter((frame) => frame.props.hidden !== true);
-    if (visibleFrames.length === 0) return 0;
+    const visibleIndexByFrameId = new Map<string, number>();
+    for (let idx = 0; idx < visibleFrames.length; idx++) {
+      visibleIndexByFrameId.set(visibleFrames[idx].id, idx + 1);
+    }
 
     const surface = store.getModelsByFlavour("myoxus:surface")[0] as
       SurfaceBlockModel | undefined;
     const total = visibleFrames.length;
     const updates: Array<() => void> = [];
+    let dominantPattern = "";
 
-    for (let idx = 0; idx < visibleFrames.length; idx++) {
-      const frame = visibleFrames[idx];
-      const slideNumber = idx + 1;
-
+    const collectFrameSlideNumberTargets = (frame: FrameBlockModel) => {
       const candidateIds: string[] = [];
       const visited = new Set<string>([frame.id]);
       const enqueueId = (id: string) => {
@@ -1269,6 +1271,7 @@ export class EdgelessFrameManager extends GfxExtension {
         }
       }
 
+      const targets: unknown[] = [];
       for (const childId of candidateIds) {
         const block = store.getBlock(childId)?.model as
           | (BlockModel & {
@@ -1277,26 +1280,16 @@ export class EdgelessFrameManager extends GfxExtension {
             })
           | undefined;
         if (block) {
-          const role = block.props?.deckRole;
-          if (role === "slide-number") {
+          if (block.props?.deckRole === "slide-number") {
             const firstRichChild = block.children?.find((child) => {
               const p = (child as { props?: { text?: unknown } }).props;
               return p && p.text !== undefined;
             }) as { props?: { text?: unknown } } | undefined;
             const targetText = firstRichChild?.props?.text ?? block.props?.text;
-            if (targetText) {
-              const current = textPropToString(targetText);
-              const next = formatSlideNumberValue(current, slideNumber, total);
-              if (current !== next) {
-                updates.push(() => {
-                  replaceTextValue(targetText, next);
-                });
-              }
-            }
+            if (targetText) targets.push(targetText);
           }
           continue;
         }
-
         const element = surface?.getElementById?.(childId) as
           | {
               type?: string;
@@ -1309,9 +1302,37 @@ export class EdgelessFrameManager extends GfxExtension {
         const elRole = element.deckRole ?? element.yMap?.get?.("deckRole");
         if (elRole !== "slide-number") continue;
         const targetText = element.text ?? element.yMap?.get?.("text");
-        if (!targetText) continue;
+        if (targetText) targets.push(targetText);
+      }
+      return targets;
+    };
+
+    const frameTargets = frames.map((frame) => {
+      const targets = collectFrameSlideNumberTargets(frame);
+      if (!dominantPattern && visibleIndexByFrameId.has(frame.id)) {
+        for (const targetText of targets) {
+          const current = textPropToString(targetText).trim();
+          if (current.length > 0) {
+            dominantPattern = current;
+            break;
+          }
+        }
+      }
+      return { frame, targets };
+    });
+
+    for (const { frame, targets } of frameTargets) {
+      const slideNumber = visibleIndexByFrameId.get(frame.id) ?? null;
+      for (const targetText of targets) {
         const current = textPropToString(targetText);
-        const next = formatSlideNumberValue(current, slideNumber, total);
+        const next =
+          slideNumber === null
+            ? ""
+            : formatSlideNumberValue(
+                current.trim().length > 0 ? current : dominantPattern,
+                slideNumber,
+                total,
+              );
         if (current !== next) {
           updates.push(() => {
             replaceTextValue(targetText, next);
