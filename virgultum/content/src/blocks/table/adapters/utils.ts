@@ -150,6 +150,7 @@ export const tableHtmlSections = (
     table.rows.length,
     colCount,
     (r, c) => table.rows[r]?.cells[c],
+    count,
   );
   const section = (
     tagName: "thead" | "tbody",

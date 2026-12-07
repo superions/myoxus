@@ -59,6 +59,8 @@ export const NoteBlockSchema = defineBlockSchema({
     background: DefaultTheme.noteBackgrounColor,
     index: "a0",
     lockedBySelf: false,
+    deckRole: undefined,
+    morphKey: undefined,
     hidden: false,
     displayMode: NoteDisplayMode.DocAndEdgeless,
     edgeless: {

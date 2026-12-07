@@ -294,9 +294,15 @@ export function tableMenuActions(
     else manager.insertRow(after);
   };
   const move = (after: number) => {
-    if (column) manager.moveColumn(index(), after);
-    else if (!manager.moveRow(index(), after))
+    const from = index();
+    if (column) {
+      manager.moveColumn(from, after);
+    } else if (
+      manager.canMoveRow(from, after) &&
+      !manager.moveRow(from, after)
+    ) {
       cell.notifyHeaderRepeatConflict();
+    }
   };
   const header = (value: number) => {
     if (!manager.setHeaderRows(value)) cell.notifyHeaderRepeatConflict();
@@ -497,7 +503,12 @@ export function tableMenuActions(
       action([labels.before, icons[0]], () => insert(index() - 1)),
       action([labels.after, icons[1]], () => insert(index())),
       action([labels.previous, icons[2]], () => move(index() - 2), {
-        disabled: fixed || index() === 0,
+        disabled:
+          fixed ||
+          index() === 0 ||
+          !(column
+            ? manager.canMoveColumn(index(), index() - 2)
+            : manager.canMoveRow(index(), index() - 2)),
       }),
       action([labels.next, icons[3]], () => move(index() + 1), {
         disabled:
@@ -506,7 +517,10 @@ export function tableMenuActions(
             (column
               ? manager.columns$.value.length
               : manager.rows$.value.length) -
-              1,
+              1 ||
+          !(column
+            ? manager.canMoveColumn(index(), index() + 1)
+            : manager.canMoveRow(index(), index() + 1)),
       }),
     ]),
     group("edit", [

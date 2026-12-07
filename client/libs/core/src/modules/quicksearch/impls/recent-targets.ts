@@ -3,6 +3,7 @@ import { Entity, LiveData } from "@myoxus/infra";
 
 import type { DocsService } from "../../doc";
 import type { DocDisplayMetaService } from "../../doc-display-meta";
+import { OrganizeService } from "../../organize";
 import type { WorkspaceServerService } from "../../server";
 import type { WorkspaceService } from "../../workspace";
 import type {
@@ -49,6 +50,14 @@ export class RecentTargetsQuickSearchSession
   readonly error$ = new LiveData<unknown>(null);
   readonly isLoading$ = new LiveData(false);
 
+  private get organizeService(): OrganizeService | null {
+    try {
+      return this.framework.getOptional(OrganizeService) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   readonly items$: LiveData<
     QuickSearchItem<"recent-target", RecentTargetQuickSearchPayload>[]
   > = LiveData.computed((get) => {
@@ -57,6 +66,7 @@ export class RecentTargetsQuickSearchSession
     const docs = get(this.docsService.list.docs$);
     const docsById = new Map(docs.map((doc) => [doc.id, doc]));
     const databases = get(this.databases$);
+    const organize = this.organizeService;
     const items: QuickSearchItem<
       "recent-target",
       RecentTargetQuickSearchPayload
@@ -68,11 +78,19 @@ export class RecentTargetsQuickSearchSession
         if (!doc || get(doc.trash$)) continue;
         const { title, icon, updatedDate } =
           this.docDisplayMetaService.getDocDisplayMeta(doc);
+        const folderPath = organize
+          ? get(organize.folderTree.folderPathNamesForLinkedDoc$(doc.id))
+          : [];
         items.push({
           id: `recent-target:doc:${doc.id}`,
           source: "recent-target",
           group,
-          label: { title },
+          label: {
+            title,
+            ...(folderPath.length > 0
+              ? { subTitle: folderPath.join(" / ") }
+              : {}),
+          },
           icon,
           timestamp: updatedDate,
           payload: {

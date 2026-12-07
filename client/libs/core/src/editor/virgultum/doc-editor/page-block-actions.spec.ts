@@ -4,19 +4,21 @@
 
 import { replaceIdMiddleware } from "@virgultum/core/adapters";
 import {
+  AttachmentBlockSchemaExtension,
   BookmarkBlockSchemaExtension,
   EmbedYoutubeBlockSchemaExtension,
   MermaidBlockSchemaExtension,
   NoteBlockSchemaExtension,
   ParagraphBlockSchemaExtension,
   RootBlockSchemaExtension,
+  type AttachmentBlockModel,
   type BookmarkBlockModel,
   type MermaidBlockModel,
   type ParagraphBlockModel,
 } from "@virgultum/core/models";
 import { Slice, Text } from "@virgultum/core/store";
 import { TestWorkspace } from "@virgultum/core/store/test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   convertCardBlockToInlineLink,
@@ -24,6 +26,7 @@ import {
   deletePageBlock,
   duplicatePageBlock,
   embedFlavourForUrl,
+  insertFilesAfterPageBlock,
   pasteAfterPageBlock,
 } from "./page-block-actions";
 
@@ -37,6 +40,7 @@ function createStore() {
       RootBlockSchemaExtension,
       NoteBlockSchemaExtension,
       ParagraphBlockSchemaExtension,
+      AttachmentBlockSchemaExtension,
       BookmarkBlockSchemaExtension,
       EmbedYoutubeBlockSchemaExtension,
       MermaidBlockSchemaExtension,
@@ -192,5 +196,29 @@ describe("page-block-actions (SPE-02)", () => {
       (pastedModel.props as Record<string, unknown>).reference,
     ).toBeUndefined();
     expect(original.childIds).toEqual(["shape-1", "edge-1"]);
+  });
+
+  test("appends dropped file attachments into the page note when anchored on page root or note", async () => {
+    const { store, note } = createStore();
+    const pageRoot = store.root!;
+    vi.spyOn(store.blobSync, "set").mockResolvedValue("blob-office-1");
+    const docxFile = new File(
+      [new Uint8Array([0x50, 0x4b, 0x03, 0x04])],
+      "brief.docx",
+      {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      },
+    );
+
+    expect(await insertFilesAfterPageBlock(pageRoot, [docxFile])).toBe(true);
+    expect(await insertFilesAfterPageBlock(note, [docxFile])).toBe(true);
+
+    const attachments = note.children.filter(
+      (child): child is AttachmentBlockModel =>
+        child.flavour === "myoxus:attachment",
+    );
+    expect(attachments).toHaveLength(2);
+    expect(attachments[0]?.props.name).toBe("brief.docx");
+    expect(attachments[0]?.props.sourceId).toBe("blob-office-1");
   });
 });

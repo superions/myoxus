@@ -94,6 +94,8 @@ export interface StructureTreeNodeProps extends Omit<
   onDrop?: (data: DropTargetDropEvent<MyoxusDNDData>) => void;
   dropEffect?: StructureTreeNodeDropEffect;
   reorderable?: boolean;
+  /** Enables a lazy document hover preview card when hovering the tree row. */
+  hoverPreviewDocId?: string;
 }
 
 export type GenericStructureTreeNode = Pick<

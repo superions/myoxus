@@ -10,12 +10,6 @@ import { BehaviorSubject, debounceTime, Subject } from "rxjs";
 
 import type { GfxViewportElement } from ".";
 
-function cutoff(value: number, ref: number, sign: number) {
-  if (sign > 0 && value > ref) return ref;
-  if (sign < 0 && value < ref) return ref;
-  return value;
-}
-
 export const ZOOM_MAX = 6.0;
 export const ZOOM_MIN = 0.1;
 export const ZOOM_STEP = 0.25;
@@ -76,6 +70,8 @@ export class Viewport {
   protected _locked = false;
 
   protected _rafId: number | null = null;
+
+  private _smoothAnimationToken = 0;
 
   protected _top = 0;
 
@@ -297,11 +293,16 @@ export class Viewport {
     this._cachedOffsetWidth = null;
   }
 
-  dispose() {
+  cancelSmoothAnimation() {
+    this._smoothAnimationToken += 1;
     if (this._rafId !== null) {
       cancelAnimationFrame(this._rafId);
       this._rafId = null;
     }
+  }
+
+  dispose() {
+    this.cancelSmoothAnimation();
     this._resetZooming.cancel();
     this._resetPanning.cancel();
     this.clearViewportElement();
@@ -474,6 +475,7 @@ export class Viewport {
     newCenter = Vec.toVec(this.center),
     smooth = false,
     forceUpdate = true,
+    onSmoothComplete?: () => void,
   ) {
     // Force complete any pending resize operations if forceUpdate is true
     if (forceUpdate && this._isResizing) {
@@ -481,22 +483,46 @@ export class Viewport {
     }
 
     const preZoom = this._zoom;
+    const targetZoom = clamp(newZoom, this.ZOOM_MIN, this.ZOOM_MAX);
     if (smooth) {
-      const cofficient = preZoom / newZoom;
-      if (cofficient === 1) {
-        this.smoothTranslate(newCenter[0], newCenter[1]);
+      const cofficient = preZoom / targetZoom;
+      if (
+        Math.abs(targetZoom - preZoom) < 1e-6 ||
+        Math.abs(1 - cofficient) < 1e-6
+      ) {
+        if (targetZoom !== preZoom) {
+          this.cancelSmoothAnimation();
+          this._zoom = targetZoom;
+          this.viewportUpdated.next({
+            zoom: this.zoom,
+            center: Vec.toVec(this.center) as IVec,
+          });
+        }
+        this.smoothTranslate(
+          newCenter[0],
+          newCenter[1],
+          undefined,
+          onSmoothComplete,
+        );
       } else {
         const center = [this.centerX, this.centerY] as IVec;
         const focusPoint = Vec.mul(
           Vec.sub(newCenter, Vec.mul(center, cofficient)),
           1 / (1 - cofficient),
         );
-        this.smoothZoom(newZoom, Vec.toPoint(focusPoint));
+        this.smoothZoom(
+          targetZoom,
+          Vec.toPoint(focusPoint),
+          undefined,
+          onSmoothComplete,
+        );
       }
     } else {
+      this.cancelSmoothAnimation();
       this._center.x = newCenter[0];
       this._center.y = newCenter[1];
-      this.setZoom(newZoom, undefined, false, forceUpdate);
+      this.setZoom(targetZoom, undefined, false, forceUpdate);
+      onSmoothComplete?.();
     }
   }
 
@@ -514,6 +540,7 @@ export class Viewport {
     padding: [number, number, number, number] = [0, 0, 0, 0],
     smooth = false,
     forceUpdate = true,
+    onSmoothComplete?: () => void,
   ) {
     let [pt, pr, pb, pl] = padding;
 
@@ -548,7 +575,7 @@ export class Viewport {
       bound.y + (bound.h + pb / zoom) / 2 - pt / zoom / 2,
     ] as IVec;
 
-    this.setViewport(zoom, center, smooth, forceUpdate);
+    this.setViewport(zoom, center, smooth, forceUpdate, onSmoothComplete);
   }
 
   /** This is the outer container of the viewport, which is the host of the viewport element */
@@ -606,42 +633,84 @@ export class Viewport {
     this._resetZooming();
   }
 
-  smoothTranslate(x: number, y: number, numSteps = 10) {
-    const { center } = this;
-    const delta = { x: x - center.x, y: y - center.y };
+  smoothTranslate(
+    x: number,
+    y: number,
+    numSteps = 10,
+    onComplete?: () => void,
+  ) {
+    this.cancelSmoothAnimation();
+    const token = ++this._smoothAnimationToken;
+    const startX = this.centerX;
+    const startY = this.centerY;
+    const delta = { x: x - startX, y: y - startY };
+    if (delta.x === 0 && delta.y === 0) {
+      onComplete?.();
+      return;
+    }
+    const totalSteps = Math.max(1, Math.round(numSteps));
+    let stepIndex = 0;
     const innerSmoothTranslate = () => {
-      if (this._rafId) cancelAnimationFrame(this._rafId);
       this._rafId = requestAnimationFrame(() => {
-        const step = { x: delta.x / numSteps, y: delta.y / numSteps };
-        const nextCenter = {
-          x: this.centerX + step.x,
-          y: this.centerY + step.y,
-        };
-        const signX = delta.x > 0 ? 1 : -1;
-        const signY = delta.y > 0 ? 1 : -1;
-        nextCenter.x = cutoff(nextCenter.x, x, signX);
-        nextCenter.y = cutoff(nextCenter.y, y, signY);
-        this.setCenter(nextCenter.x, nextCenter.y, true);
+        this._rafId = null;
+        if (this._smoothAnimationToken !== token) return;
+        stepIndex += 1;
+        const done = stepIndex >= totalSteps;
+        const ratio = stepIndex / totalSteps;
+        const nextX = done ? x : startX + delta.x * ratio;
+        const nextY = done ? y : startY + delta.y * ratio;
+        this.setCenter(nextX, nextY, true);
+        if (this._smoothAnimationToken !== token) return;
 
-        if (nextCenter.x != x || nextCenter.y != y) innerSmoothTranslate();
+        if (!done) {
+          innerSmoothTranslate();
+        } else {
+          onComplete?.();
+        }
       });
     };
     innerSmoothTranslate();
   }
 
-  smoothZoom(zoom: number, focusPoint?: IPoint, numSteps = 10) {
-    const delta = zoom - this.zoom;
-    if (this._rafId) cancelAnimationFrame(this._rafId);
+  smoothZoom(
+    zoom: number,
+    focusPoint?: IPoint,
+    numSteps = 10,
+    onComplete?: () => void,
+  ) {
+    this.cancelSmoothAnimation();
+    const token = ++this._smoothAnimationToken;
+    const targetZoom = clamp(zoom, this.ZOOM_MIN, this.ZOOM_MAX);
+    const startZoom = this.zoom;
+    const delta = targetZoom - startZoom;
+    if (Math.abs(delta) < 1e-9) {
+      if (delta !== 0) {
+        this.setZoom(targetZoom, focusPoint, undefined, true);
+      }
+      onComplete?.();
+      return;
+    }
 
+    const totalSteps = Math.max(1, Math.round(numSteps));
+    let stepIndex = 0;
     const innerSmoothZoom = () => {
       this._rafId = requestAnimationFrame(() => {
-        const sign = delta > 0 ? 1 : -1;
-        const step = delta / numSteps;
-        const nextZoom = cutoff(this.zoom + step, zoom, sign);
+        this._rafId = null;
+        if (this._smoothAnimationToken !== token) return;
+        stepIndex += 1;
+        const done = stepIndex >= totalSteps;
+        const nextZoom = done
+          ? targetZoom
+          : startZoom + delta * (stepIndex / totalSteps);
 
         this.setZoom(nextZoom, focusPoint, undefined, true);
+        if (this._smoothAnimationToken !== token) return;
 
-        if (nextZoom != zoom) innerSmoothZoom();
+        if (!done) {
+          innerSmoothZoom();
+        } else {
+          onComplete?.();
+        }
       });
     };
     innerSmoothZoom();

@@ -38,7 +38,10 @@ const createToolFixture = (options?: {
 }) => {
   const applyDeltaCenter = vi.fn();
   const selectionSet = vi.fn();
-  const setTool = vi.fn();
+  let activeTool: unknown = null;
+  const setTool = vi.fn().mockImplementation((toolCtor: unknown) => {
+    activeTool = toolCtor === PanTool ? tool : null;
+  });
   const navigatorSettingUpdated = {
     next: vi.fn(),
   };
@@ -63,7 +66,7 @@ const createToolFixture = (options?: {
     },
     tool: {
       currentTool$: {
-        peek: () => null,
+        peek: () => activeTool,
       },
       currentToolOption$: {
         peek: () => currentToolOption,
@@ -125,12 +128,18 @@ describe("PanTool", () => {
     expect(applyDeltaCenter).not.toHaveBeenCalled();
   });
 
-  test("middle click temporary pan restores frameNavigator with restoredAfterPan", () => {
-    const { tool, navigatorSettingUpdated, selectionSet, setTool } =
-      createToolFixture({
-        currentToolName: "frameNavigator",
-        currentToolOptions: { mode: "fit" },
-      });
+  test("middle click temporary pan restores frameNavigator with restoredAfterPan and flushes pending pan delta", () => {
+    mockRaf();
+    const {
+      tool,
+      applyDeltaCenter,
+      navigatorSettingUpdated,
+      selectionSet,
+      setTool,
+    } = createToolFixture({
+      currentToolName: "frameNavigator",
+      currentToolOptions: { mode: "fit" },
+    });
 
     const hooks: Partial<Record<"pointerDown", PointerDownHandler>> = {};
     (tool as any).eventTarget = {
@@ -152,17 +161,21 @@ describe("PanTool", () => {
 
     expect(ret).toBe(false);
     expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(navigatorSettingUpdated.next).toHaveBeenCalledWith({
-      blackBackground: false,
-    });
+    expect(navigatorSettingUpdated.next).not.toHaveBeenCalled();
     expect(setTool).toHaveBeenNthCalledWith(1, PanTool, {
       panning: true,
+      returnToTool: "frameNavigator",
     });
+
+    tool.dragStart({ x: 100, y: 100 } as any);
+    tool.dragMove({ x: 60, y: 80 } as any);
 
     document.dispatchEvent(
       new PointerEvent("pointerup", { button: MouseButton.MIDDLE }),
     );
 
+    expect(applyDeltaCenter).toHaveBeenCalledTimes(1);
+    expect(applyDeltaCenter).toHaveBeenCalledWith(20, 10);
     expect(selectionSet).toHaveBeenCalledWith([{ elements: ["shape-1"] }]);
     expect(setTool).toHaveBeenNthCalledWith(
       2,
@@ -194,6 +207,9 @@ describe("PanTool", () => {
       shiftKey: true,
       cancelable: true,
     });
+    if (!extEvent.shiftKey) {
+      Object.defineProperty(extEvent, "shiftKey", { value: true });
+    }
     wheelCanvas(viewport, extEvent, rect, false);
     expect(applyDeltaCenter).toHaveBeenLastCalledWith(60, 0);
 
@@ -204,6 +220,9 @@ describe("PanTool", () => {
       shiftKey: true,
       cancelable: true,
     });
+    if (!nativeEvent.shiftKey) {
+      Object.defineProperty(nativeEvent, "shiftKey", { value: true });
+    }
     wheelCanvas(viewport, nativeEvent, rect, false);
     expect(applyDeltaCenter).toHaveBeenLastCalledWith(20, 0);
   });

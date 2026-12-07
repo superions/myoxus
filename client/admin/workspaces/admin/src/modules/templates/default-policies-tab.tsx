@@ -38,7 +38,7 @@ import {
   SurfaceListItem,
   SurfaceListItemMain,
 } from "@myoxus/ui-facade";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
 import { formatAdminDateTime } from "../../utils/locale-format";
@@ -82,11 +82,9 @@ function EditPolicyDrawer({
   onSaved,
 }: EditDrawerProps) {
   const i18n = useI18n();
-  const [selectionMode, setSelectionMode] = useState<SelectionModeType>(
-    SelectionModeType.Published,
-  );
   const [provisioningMode, setProvisioningMode] =
     useState<ProvisioningModeType>(ProvisioningModeType.SeedOnce);
+  const savingRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
   const { revisions } = useTemplateRevisionsQuery(
     open ? (policy?.templateId ?? null) : null,
@@ -98,10 +96,6 @@ function EditPolicyDrawer({
 
   useEffect(() => {
     if (!open || !policy) return;
-    setSelectionMode(
-      (policy.selectionMode as SelectionModeType) ??
-        SelectionModeType.Published,
-    );
     setProvisioningMode(
       (policy.provisioningMode as ProvisioningModeType) ??
         ProvisioningModeType.SeedOnce,
@@ -116,13 +110,15 @@ function EditPolicyDrawer({
   );
 
   const handleSave = useCallback(async () => {
-    if (!policy) return;
+    if (!policy || savingRef.current) return;
+    savingRef.current = true;
     setIsSaving(true);
     try {
       await setTemplateDefaultPolicy({
         templateId: policy.templateId,
         applyToNewWorkspaces: policy.applyToNewWorkspaces,
-        selectionMode,
+        // Default policies cannot bind a selected_revision_id; server requires Published.
+        selectionMode: SelectionModeType.Published,
         provisioningMode: isGuide
           ? ProvisioningModeType.SeedOnce
           : provisioningMode,
@@ -140,17 +136,10 @@ function EditPolicyDrawer({
         ),
       });
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
-  }, [
-    policy,
-    selectionMode,
-    provisioningMode,
-    isGuide,
-    onOpenChange,
-    onSaved,
-    i18n,
-  ]);
+  }, [policy, provisioningMode, isGuide, onOpenChange, onSaved, i18n]);
 
   return (
     <Drawer
@@ -168,18 +157,15 @@ function EditPolicyDrawer({
             {i18n.t("admin.templates.default-policies.col.selection")}
           </SettingsSectionHeading>
           <RadioGroup
-            value={selectionMode}
-            onChange={(value) => setSelectionMode(value as SelectionModeType)}
+            value={SelectionModeType.Published}
+            disabled
+            onChange={() => {}}
             items={[
               {
                 value: SelectionModeType.Published,
                 label: i18n.t(
                   "admin.templates.default-policies.mode.published",
                 ),
-              },
-              {
-                value: SelectionModeType.PinnedRevision,
-                label: i18n.t("admin.templates.default-policies.mode.pinned"),
               },
             ]}
           />
@@ -232,11 +218,17 @@ function EditPolicyDrawer({
 
 function DefaultPoliciesContent() {
   const i18n = useI18n();
-  const { policies: raw } = useTemplateDefaultPoliciesQuery();
-  const { entries: templates } = useTemplateCatalogQuery({
+  const policiesQuery = useTemplateDefaultPoliciesQuery();
+  const catalogQuery = useTemplateCatalogQuery({
     skip: 0,
-    take: 100,
+    take: 500,
   });
+  const raw = policiesQuery.policies;
+  const templates = catalogQuery.entries;
+  const queryError = policiesQuery.error ?? catalogQuery.error;
+  const isInitialLoading =
+    (policiesQuery.isLoading && raw.length === 0) ||
+    (catalogQuery.isLoading && templates.length === 0);
   const policies = adaptDefaultPolicies(raw as any[]);
   const { revalidateCatalog, revalidateDefaultPolicies } =
     useTemplateRegistryRevalidate();
@@ -251,6 +243,7 @@ function DefaultPoliciesContent() {
   const [editOpen, setEditOpen] = useState(false);
   const [toggleTarget, setToggleTarget] =
     useState<DefaultPolicyViewModel | null>(null);
+  const savingRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const openPolicies = policies.filter(
@@ -308,12 +301,15 @@ function DefaultPoliciesContent() {
 
   const handleToggleApply = useCallback(
     async (policy: DefaultPolicyViewModel, next: boolean) => {
+      if (savingRef.current || isSaving) return;
+      savingRef.current = true;
       setIsSaving(true);
       try {
         await setTemplateDefaultPolicy({
           templateId: policy.templateId,
           applyToNewWorkspaces: next,
-          selectionMode: policy.selectionMode as SelectionModeType,
+          // Normalize legacy pinned default policies to Published so toggling rollout succeeds.
+          selectionMode: SelectionModeType.Published,
           provisioningMode: policy.provisioningMode as ProvisioningModeType,
         });
         notify.success({
@@ -329,11 +325,12 @@ function DefaultPoliciesContent() {
           ),
         });
       } finally {
+        savingRef.current = false;
         setIsSaving(false);
         setToggleTarget(null);
       }
     },
-    [revalidateDefaultPolicies, revalidateCatalog, i18n],
+    [isSaving, revalidateDefaultPolicies, revalidateCatalog, i18n],
   );
 
   return (
@@ -353,11 +350,14 @@ function DefaultPoliciesContent() {
         title={i18n.t("admin.templates.default-policies.col.apply")}
         description={i18n.t("admin.templates.default-policies.description")}
         confirmText={i18n.t("admin.common.confirm")}
-        onConfirm={() => {
-          if (toggleTarget) {
-            handleToggleApply(toggleTarget, !toggleTarget.applyToNewWorkspaces);
-          }
-        }}
+        onConfirm={() =>
+          toggleTarget
+            ? handleToggleApply(
+                toggleTarget,
+                !toggleTarget.applyToNewWorkspaces,
+              )
+            : undefined
+        }
       />
 
       <Stack component="section">
@@ -385,7 +385,32 @@ function DefaultPoliciesContent() {
           headingLevel={2}
         />
         <Stack>
-          {policies.length === 0 ? (
+          {queryError ? (
+            <SettingsNotice
+              tone="error"
+              title={i18n.t("com.myoxus.settings.common.load-error")}
+            >
+              {queryError.message}
+              <Group>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    void policiesQuery.mutate?.(undefined, {
+                      throwOnError: false,
+                    });
+                    void catalogQuery.mutate?.(undefined, {
+                      throwOnError: false,
+                    });
+                  }}
+                >
+                  {i18n.t("admin.error.retry")}
+                </Button>
+              </Group>
+            </SettingsNotice>
+          ) : isInitialLoading ? (
+            <DefaultPoliciesSkeleton />
+          ) : policies.length === 0 ? (
             <SettingsEmptyState
               title={i18n.t("admin.templates.default-policies.empty")}
               description={i18n.t(
@@ -532,9 +557,5 @@ function DefaultPoliciesSkeleton() {
 }
 
 export function DefaultPoliciesTab() {
-  return (
-    <Suspense fallback={<DefaultPoliciesSkeleton />}>
-      <DefaultPoliciesContent />
-    </Suspense>
-  );
+  return <DefaultPoliciesContent />;
 }

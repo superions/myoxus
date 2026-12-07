@@ -182,14 +182,12 @@ export function CollectionOperations(props: CollectionMenuProps) {
             t["com.myoxus.workbench.tab.page-menu-open"](),
             () => openAt("new-tab"),
           )}
-          {BUILD_CONFIG.isElectron
-            ? row(
-                "split",
-                <SplitViewIcon />,
-                t["com.myoxus.workbench.split-view.page-menu-open"](),
-                () => openAt("tail"),
-              )
-            : null}
+          {row(
+            "split",
+            <SplitViewIcon />,
+            t["com.myoxus.workbench.split-view.page-menu-open"](),
+            () => openAt("tail"),
+          )}
           <UI.MenuSeparator />
           {row(
             "del",

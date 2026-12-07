@@ -182,7 +182,9 @@ fn native_current_sources(
       .ok_or("native export component unavailable")?;
     if matches!(
       component.kind,
-      FeatureComponentKind::DocumentTemplate | FeatureComponentKind::Workflow
+      FeatureComponentKind::DocumentTemplate
+        | FeatureComponentKind::PresentationTemplate
+        | FeatureComponentKind::Workflow
     ) {
       let identity = component
         .native_identity

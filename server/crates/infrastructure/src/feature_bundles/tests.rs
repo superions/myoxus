@@ -410,3 +410,49 @@ fn feature_database_update_files_remain_required_pinned_native_children() {
     "{error}"
   );
 }
+
+#[test]
+fn base_feature_bundle_admits_external_starter_presentation_templates_with_webp_previews() {
+  use myoxus_application::feature_bundle::{validate_feature_native_sources, validate_feature_references};
+  use myoxus_application::template_registry::bundle::TemplateInputFormat;
+
+  let captured = capture_feature_source(&shipped(), "features/base/manifest.yaml")
+    .expect("Basis manifest must capture cleanly with presentationTemplate components");
+  validate_feature_native_sources(&captured, &[]).expect("Basis native sources valid");
+  validate_feature_references(&captured, &[]).expect("Basis references valid");
+
+  let presentations: Vec<_> = captured
+    .manifest
+    .components
+    .iter()
+    .filter(|c| c.kind == FeatureComponentKind::PresentationTemplate)
+    .collect();
+  assert!(
+    presentations.len() >= 2,
+    "expected at least 2 starter presentationTemplate components in Basis"
+  );
+  for slug in ["myoxus-clean-16x9", "myoxus-executive-16x9"] {
+    let comp = presentations
+      .iter()
+      .find(|c| c.native_identity.as_ref().is_some_and(|id| id.id == slug))
+      .unwrap_or_else(|| panic!("missing starter presentationTemplate component {slug}"));
+    let parsed = parse_bundle_with_limits(&captured.files[&comp.path], TemplateBundleZipLimits::default())
+      .expect("parse shipped presentation bundle");
+    assert_eq!(parsed.format, TemplateInputFormat::PresentationTemplateBundle);
+    let pres = parsed.manifest.presentation.as_ref().expect("presentation metadata");
+    assert_eq!(pres.layouts.len(), 7, "{slug} must ship 7 layouts");
+    assert!(
+      myoxus_application::template_registry::bundle::is_valid_webp(
+        parsed.preview_bytes.as_deref().expect("cover.webp")
+      ),
+      "{slug} cover preview must be valid WebP"
+    );
+    for layout in &pres.layouts {
+      assert!(
+        myoxus_application::template_registry::bundle::is_valid_webp(&parsed.layout_previews[&layout.id]),
+        "{slug} layout {} preview must be valid WebP",
+        layout.id
+      );
+    }
+  }
+}

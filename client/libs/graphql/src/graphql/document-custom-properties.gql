@@ -1,0 +1,71 @@
+query documentCustomProperties($workspaceId: String!, $docId: String!) {
+  workspace(id: $workspaceId) {
+    id
+    documentCustomProperties(docId: $docId) {
+      docId
+      externalId
+      aliases
+      properties {
+        key
+        valueType
+        textValue
+        numberValue
+        boolValue
+        dateValue
+        listValues
+      }
+      updatedAt
+    }
+  }
+}
+
+query workspaceDocumentAliases($workspaceId: String!) {
+  workspace(id: $workspaceId) {
+    id
+    workspaceDocumentAliases {
+      docId
+      externalId
+      title
+      aliases
+    }
+  }
+}
+
+mutation updateDocumentCustomProperties(
+  $input: UpdateDocumentCustomPropertiesInput!
+) {
+  updateDocumentCustomProperties(input: $input) {
+    docId
+    externalId
+    aliases
+    properties {
+      key
+      valueType
+      textValue
+      numberValue
+      boolValue
+      dateValue
+      listValues
+    }
+    updatedAt
+  }
+}
+
+query documentUnlinkedMentions(
+  $workspaceId: String!
+  $docId: String!
+  $limit: Int
+) {
+  workspace(id: $workspaceId) {
+    id
+    documentUnlinkedMentions(docId: $docId, limit: $limit) {
+      sourceDocId
+      sourceExternalId
+      sourceTitle
+      matchedTerm
+      snippet
+      matchCount
+      updatedAt
+    }
+  }
+}

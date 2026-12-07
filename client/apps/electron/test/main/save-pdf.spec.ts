@@ -31,6 +31,9 @@ test("retains Unicode with bounded safe filenames", () => {
   expect(nativeExportFilename("Überblick/東京:2026.docx", "docx")).toBe(
     "Überblick-東京-2026.docx",
   );
+  expect(nativeExportFilename("Überblick/東京:2026.odt", "odt")).toBe(
+    "Überblick-東京-2026.odt",
+  );
   expect(
     Buffer.byteLength(nativeExportFilename("東京".repeat(100), "pdf")),
   ).toBeLessThanOrEqual(244);
@@ -52,6 +55,20 @@ test("atomically publishes complete bytes without staging residue", async () => 
     mocks.windows[0],
     expect.objectContaining({
       filters: [{ name: "Word (.docx)", extensions: ["docx"] }],
+    }),
+  );
+
+  const odtTarget = join(directory, "Bericht.odt");
+  mocks.dialog.mockResolvedValue({ canceled: false, filePath: odtTarget });
+  expect(
+    await saveExportFile(sender, "odt", "Bericht.odt", bytes.buffer),
+  ).toEqual({ status: "saved" });
+  expect(await readFile(odtTarget)).toEqual(Buffer.from(bytes));
+  expect(mocks.dialog).toHaveBeenCalledWith(
+    mocks.windows[0],
+    expect.objectContaining({
+      defaultPath: "/downloads/Bericht.odt",
+      filters: [{ name: "OpenDocument (.odt)", extensions: ["odt"] }],
     }),
   );
 });
@@ -85,6 +102,9 @@ test("invalid packages and open-ended formats never reach the chooser", async ()
   await expect(
     saveExportFile(sender, "docx", "bad.docx", invalid),
   ).rejects.toThrow("Invalid DOCX");
+  await expect(
+    saveExportFile(sender, "odt", "bad.odt", invalid),
+  ).rejects.toThrow("Invalid ODT");
   await expect(
     saveExportFile(sender, "exe" as "docx", "bad.exe", invalid),
   ).rejects.toThrow("Unsupported");
@@ -121,4 +141,25 @@ test("foreign requesters cannot use another window's dialog", async () => {
     "window unavailable",
   );
   expect(mocks.dialog).not.toHaveBeenCalled();
+});
+
+test("nativeExportFilename strips bidi format controls and saveExportFile sanitizes fs errors and caps size", async () => {
+  expect(nativeExportFilename("report\u202Efdp.odt", "odt")).toBe(
+    "report-fdp.odt",
+  );
+
+  const sender = { isDestroyed: () => false } as Electron.WebContents;
+  mocks.windows = [{ webContents: sender, isDestroyed: () => false }];
+
+  // Empty payload fails closed before opening the chooser.
+  await expect(
+    saveExportFile(sender, "odt", "empty.odt", new ArrayBuffer(0)),
+  ).rejects.toThrow("size limit");
+  expect(mocks.dialog).not.toHaveBeenCalled();
+
+  // Publication failures never leak local host filesystem paths across IPC.
+  directory = await mkdtemp(join(tmpdir(), "myoxus-sanitize-"));
+  await expect(
+    publishExport(directory, Buffer.from("%PDF-1.7"), () => true),
+  ).rejects.toThrow("Could not save exported file");
 });

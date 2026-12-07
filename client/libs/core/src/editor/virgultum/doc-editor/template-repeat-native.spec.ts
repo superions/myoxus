@@ -108,6 +108,7 @@ test("explicit table headers preserve positional edits and reject repeat conflic
 
   store.resetHistory();
   const insertedHeader = manager.addRow();
+  expect(insertedHeader).toBeDefined();
   expect(manager.headerRows$.value).toBe(2);
   expect(manager.rows$.value[0]?.rowId).toBe(insertedHeader);
   store.undo();
@@ -119,7 +120,7 @@ test("explicit table headers preserve positional edits and reject repeat conflic
 
   manager.addRow(1);
   expect(manager.headerRows$.value).toBe(2);
-  manager.deleteRow(insertedHeader);
+  manager.deleteRow(insertedHeader!);
   expect(manager.headerRows$.value).toBe(1);
 });
 
@@ -155,7 +156,8 @@ test("column alignment is one undoable flat property preserved by column operati
   manager.moveColumn(1, undefined);
   expect(manager.columns$.value[0]?.columnId).toBe(duplicateId);
   const insertedId = manager.addColumn(manager.columns$.value.length - 1);
-  expect(table.props.columns[insertedId]?.textAlign).toBeUndefined();
+  expect(insertedId).toBeDefined();
+  expect(table.props.columns[insertedId!]?.textAlign).toBeUndefined();
 
   manager.setColumnTextAlign("c", undefined);
   expect(table.props.columns.c).not.toHaveProperty("textAlign");

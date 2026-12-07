@@ -5,6 +5,7 @@ import { downloadBlob } from "@myoxus/core/utils/resource";
 import { formatSize } from "@virgultum/editor/shared/utils";
 import type { AttachmentBlockModel } from "@virgultum/editor/model";
 
+import { isSupportedOfficeFile } from "../virgultum/doc-editor/office-block-insert";
 import type { AttachmentPreviewKind } from "./contracts";
 
 export interface AttachmentNameParts {
@@ -47,14 +48,22 @@ const AUDIO_EXTENSIONS = new Set([
 export function classifyAttachment(
   model: AttachmentBlockModel,
 ): AttachmentPreviewKind {
-  const mime = (model.props.type ?? "").toLowerCase();
-  const name = (model.props.name ?? "").toLowerCase();
+  const mime = (model.props?.type ?? "").toLowerCase();
+  const name = (model.props?.name ?? "").toLowerCase();
   const ext = splitAttachmentFilename(name).extension.toLowerCase();
   if (mime === "application/pdf" || ext === "pdf") {
     return "pdf";
   }
   if (mime.startsWith("audio/") || AUDIO_EXTENSIONS.has(ext)) {
     return "audio";
+  }
+  if (
+    isSupportedOfficeFile({
+      name: model.props?.name,
+      type: model.props?.type,
+    })
+  ) {
+    return "office";
   }
   return "unsupported";
 }

@@ -630,6 +630,25 @@ pub struct TemplateCatalogViewInput {
   pub view: String,
 }
 
+#[derive(SimpleObject)]
+pub struct HotkeyOverrideType {
+  pub command_id: String,
+  pub binding: Option<String>,
+}
+
+#[derive(InputObject)]
+pub struct HotkeyOverrideInput {
+  pub command_id: String,
+  pub binding: Option<String>,
+}
+
+fn map_hotkey_overrides(overrides: std::collections::BTreeMap<String, Option<String>>) -> Vec<HotkeyOverrideType> {
+  overrides
+    .into_iter()
+    .map(|(command_id, binding)| HotkeyOverrideType { command_id, binding })
+    .collect()
+}
+
 fn map_template_catalog_views(views: HashMap<Uuid, String>) -> Vec<TemplateCatalogViewType> {
   let mut views = views.into_iter().collect::<Vec<_>>();
   views.sort_by_key(|(id, _)| *id);
@@ -722,9 +741,11 @@ impl From<WorkbenchViewFamilyType> for WorkbenchViewFamily {
 #[graphql(name = "WorkbenchToolId", rename_items = "PascalCase")]
 pub enum WorkbenchToolIdType {
   Outline,
+  Links,
   Tags,
   Frame,
   DocumentInfo,
+  LocalGraph,
   Calendar,
   Agenda,
   Activity,
@@ -743,9 +764,11 @@ impl From<WorkbenchToolId> for WorkbenchToolIdType {
   fn from(value: WorkbenchToolId) -> Self {
     match value {
       WorkbenchToolId::Outline => Self::Outline,
+      WorkbenchToolId::Links => Self::Links,
       WorkbenchToolId::Tags => Self::Tags,
       WorkbenchToolId::Frame => Self::Frame,
       WorkbenchToolId::DocumentInfo => Self::DocumentInfo,
+      WorkbenchToolId::LocalGraph => Self::LocalGraph,
       WorkbenchToolId::Calendar => Self::Calendar,
       WorkbenchToolId::Agenda => Self::Agenda,
       WorkbenchToolId::Activity => Self::Activity,
@@ -766,9 +789,11 @@ impl From<WorkbenchToolIdType> for WorkbenchToolId {
   fn from(value: WorkbenchToolIdType) -> Self {
     match value {
       WorkbenchToolIdType::Outline => Self::Outline,
+      WorkbenchToolIdType::Links => Self::Links,
       WorkbenchToolIdType::Tags => Self::Tags,
       WorkbenchToolIdType::Frame => Self::Frame,
       WorkbenchToolIdType::DocumentInfo => Self::DocumentInfo,
+      WorkbenchToolIdType::LocalGraph => Self::LocalGraph,
       WorkbenchToolIdType::Calendar => Self::Calendar,
       WorkbenchToolIdType::Agenda => Self::Agenda,
       WorkbenchToolIdType::Activity => Self::Activity,
@@ -1087,6 +1112,8 @@ pub struct UserPreferenceValuesType {
   pub workbench_tool_layouts: Option<Vec<WorkbenchToolLayoutType>>,
   pub workspace_dashboard_layouts: Option<Vec<WorkspaceDashboardLayoutType>>,
   pub template_catalog_views: Option<Vec<TemplateCatalogViewType>>,
+  pub keymap_preset: Option<String>,
+  pub hotkey_overrides: Option<Vec<HotkeyOverrideType>>,
 }
 
 impl From<UserPreferences> for UserPreferenceValuesType {
@@ -1142,6 +1169,8 @@ impl From<UserPreferences> for UserPreferenceValuesType {
       workbench_tool_layouts: values.workbench_tool_layouts.map(map_workbench_tool_layouts),
       workspace_dashboard_layouts: values.workspace_dashboard_layouts.map(map_workspace_dashboard_layouts),
       template_catalog_views: values.template_catalog_views.map(map_template_catalog_views),
+      keymap_preset: values.keymap_preset,
+      hotkey_overrides: values.hotkey_overrides.map(map_hotkey_overrides),
     }
   }
 }
@@ -1179,6 +1208,8 @@ pub struct EffectiveUserPreferenceValuesType {
   pub workbench_tool_layouts: Option<Vec<WorkbenchToolLayoutType>>,
   pub workspace_dashboard_layouts: Option<Vec<WorkspaceDashboardLayoutType>>,
   pub template_catalog_views: Option<Vec<TemplateCatalogViewType>>,
+  pub keymap_preset: String,
+  pub hotkey_overrides: Vec<HotkeyOverrideType>,
 }
 
 impl From<EffectiveUserPreferences> for EffectiveUserPreferenceValuesType {
@@ -1214,6 +1245,8 @@ impl From<EffectiveUserPreferences> for EffectiveUserPreferenceValuesType {
       workbench_tool_layouts: values.workbench_tool_layouts.map(map_workbench_tool_layouts),
       workspace_dashboard_layouts: values.workspace_dashboard_layouts.map(map_workspace_dashboard_layouts),
       template_catalog_views: values.template_catalog_views.map(map_template_catalog_views),
+      keymap_preset: values.keymap_preset,
+      hotkey_overrides: map_hotkey_overrides(values.hotkey_overrides),
     }
   }
 }
@@ -1363,6 +1396,8 @@ pub struct UpdateUserPreferencesInput {
   pub workbench_tool_layouts: MaybeUndefined<Option<Vec<WorkbenchToolLayoutInput>>>,
   pub workspace_dashboard_layouts: MaybeUndefined<Option<Vec<WorkspaceDashboardLayoutInput>>>,
   pub template_catalog_views: MaybeUndefined<Option<Vec<TemplateCatalogViewInput>>>,
+  pub keymap_preset: MaybeUndefined<Option<String>>,
+  pub hotkey_overrides: MaybeUndefined<Option<Vec<HotkeyOverrideInput>>>,
 }
 
 /// Input for updating user profile fields.

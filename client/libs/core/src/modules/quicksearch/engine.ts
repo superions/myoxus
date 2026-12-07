@@ -8,11 +8,13 @@ import { notify } from "@myoxus/ui-facade";
 
 import type { DocsService } from "../doc";
 import { normalizeSearchHandoffQuery } from "../find-replace";
+import { PeekViewService } from "../peek-view";
 import type { WorkbenchService } from "../workbench";
 import type { WorkspaceService } from "../workspace";
 import type {
   AnyQuickSearchSession,
   QuickSearchItem,
+  QuickSearchOpenTarget,
   QuickSearchOptions,
   QuickSearchResultCallback,
   QuickSearchSessionItem,
@@ -102,10 +104,10 @@ export class QuickSearch extends Entity {
       session.query(nextQuery);
   }
 
-  submit(item: QuickSearchItem) {
+  submit(item: QuickSearchItem, openTarget: QuickSearchOpenTarget = "active") {
     const active = this.active$.value;
     if (!active || (item.beforeSubmit && item.beforeSubmit() === false)) return;
-    this.teardown(active, item);
+    this.teardown(active, item, openTarget);
   }
 
   hide() {
@@ -120,13 +122,18 @@ export class QuickSearch extends Entity {
   private teardown(
     active: ActivePaletteSession,
     result: QuickSearchItem | null,
+    openTarget?: QuickSearchOpenTarget,
   ) {
     this.active$.next(null);
     this.show$.next(false);
     this.query$.next("");
     this.options$.next({});
     for (const session of active.sessions) session.dispose?.();
-    active.callback(result);
+    if (openTarget && openTarget !== "active") {
+      active.callback(result, openTarget);
+    } else {
+      active.callback(result);
+    }
   }
 }
 
@@ -159,6 +166,10 @@ export class CMDKQuickSearchService extends Service {
   toggle(initialQuery?: string) {
     const palette = this.quickSearchService.quickSearch;
     if (palette.show$.value) {
+      if (initialQuery !== undefined && palette.query$.value !== initialQuery) {
+        palette.setQuery(initialQuery);
+        return;
+      }
       palette.hide();
       return;
     }
@@ -170,78 +181,135 @@ export class CMDKQuickSearchService extends Service {
         ) as unknown as AnyQuickSearchSession,
     );
     const isCloud = this.workspaceService.workspace.flavour !== "local";
-    palette.show(sessions, (result) => result && this.handleSelection(result), {
-      defaultQuery: initialQuery,
-      placeholder: { i18nKey: "com.myoxus.cmdk.placeholder" },
-      onOpenPage: isCloud
-        ? (query: string) => {
-            palette.hide();
-            const params = new URLSearchParams({ q: query });
-            this.workbenchService.workbench.open(
-              `/search/results?${params.toString()}`,
-              {
-                at: "active",
-              },
-            );
-          }
-        : undefined,
-    });
+    palette.show(
+      sessions,
+      (result, openTarget) =>
+        result && this.handleSelection(result, openTarget ?? "active"),
+      {
+        defaultQuery: initialQuery,
+        placeholder: { i18nKey: "com.myoxus.cmdk.placeholder" },
+        onOpenPage: isCloud
+          ? (query: string) => {
+              palette.hide();
+              const params = new URLSearchParams({ q: query });
+              this.workbenchService.workbench.open(
+                `/search/results?${params.toString()}`,
+                {
+                  at: "active",
+                },
+              );
+            }
+          : undefined,
+      },
+    );
   }
 
-  private handleSelection(result: QuickSearchItem) {
+  private openDocWithTarget(
+    docId: string,
+    openTarget: QuickSearchOpenTarget,
+    extra?: { blockIds?: string[]; find?: string; mode?: "page" | "edgeless" },
+  ) {
+    const workbench = this.workbenchService.workbench;
+    if (openTarget === "peek") {
+      let peekView: PeekViewService["peekView"] | undefined;
+      try {
+        peekView = this.framework.getOptional(PeekViewService)?.peekView;
+      } catch {
+        peekView = undefined;
+      }
+      if (peekView) {
+        void peekView.open({
+          docRef: { docId, blockIds: extra?.blockIds, mode: extra?.mode },
+        });
+        return;
+      }
+    }
+    if (extra?.blockIds || extra?.find || extra?.mode) {
+      const targetPayload = {
+        docId,
+        ...(extra.mode ? { mode: extra.mode } : {}),
+        ...(extra.blockIds ? { blockIds: extra.blockIds } : {}),
+        ...(extra.find ? { find: extra.find } : {}),
+      };
+      if (openTarget === "split") {
+        workbench.openDoc(targetPayload, { at: "beside" });
+      } else {
+        workbench.openDoc(targetPayload);
+      }
+    } else if (openTarget === "split") {
+      workbench.openDoc(docId, { at: "beside" });
+    } else {
+      workbench.openDoc(docId);
+    }
+  }
+
+  private handleSelection(
+    result: QuickSearchItem,
+    openTarget: QuickSearchOpenTarget = "active",
+  ) {
     const workbench = this.workbenchService.workbench;
     const payload = result.payload as Record<string, any> | undefined;
     if (!payload) return;
+    const openOpts =
+      openTarget === "split" ? ({ at: "beside" } as const) : undefined;
 
     if (result.source === "docs" && payload.docId) {
       const hasBodyHit = Boolean(payload.blockId || payload.blockContent);
       const find = hasBodyHit
         ? normalizeSearchHandoffQuery(String(payload.query ?? ""))
         : "";
-      if (payload.blockId || find) {
-        workbench.openDoc({
-          docId: payload.docId,
-          ...(payload.blockId ? { blockIds: [payload.blockId] } : {}),
-          ...(find ? { find } : {}),
-        });
-      } else {
-        workbench.openDoc(payload.docId);
-      }
+      this.openDocWithTarget(payload.docId, openTarget, {
+        ...(payload.blockId ? { blockIds: [payload.blockId] } : {}),
+        ...(find ? { find } : {}),
+      });
     } else if (result.source === "recent-doc" && payload.docId) {
-      workbench.openDoc(payload.docId);
+      this.openDocWithTarget(payload.docId, openTarget);
     } else if (
       result.source === "recent-target" ||
       result.source === "favorites"
     ) {
       if (payload.type === "doc" && payload.docId)
-        workbench.openDoc(payload.docId);
+        this.openDocWithTarget(payload.docId, openTarget);
       else if (payload.type === "collection" && payload.collectionId)
-        workbench.openCollection(payload.collectionId);
+        openOpts
+          ? workbench.openCollection(payload.collectionId, openOpts)
+          : workbench.openCollection(payload.collectionId);
       else if (payload.type === "tag" && payload.tagId)
-        workbench.openTag(payload.tagId);
-      else if (payload.route) workbench.open(payload.route);
+        openOpts
+          ? workbench.openTag(payload.tagId, openOpts)
+          : workbench.openTag(payload.tagId);
+      else if (payload.route)
+        openOpts
+          ? workbench.open(payload.route, openOpts)
+          : workbench.open(payload.route);
     } else if (
       (result.source === "databases" || result.source === "database-rows") &&
       payload.route
     ) {
-      workbench.open(payload.route);
+      openOpts
+        ? workbench.open(payload.route, openOpts)
+        : workbench.open(payload.route);
     } else if (
       (result.source === "collections" || result.source === "collection") &&
       payload.collectionId
     ) {
-      workbench.openCollection(payload.collectionId);
+      openOpts
+        ? workbench.openCollection(payload.collectionId, openOpts)
+        : workbench.openCollection(payload.collectionId);
     } else if (
       (result.source === "tags" || result.source === "tag") &&
       payload.tagId
     ) {
-      workbench.openTag(payload.tagId);
+      openOpts
+        ? workbench.openTag(payload.tagId, openOpts)
+        : workbench.openTag(payload.tagId);
     } else if (result.source === "creation") {
       const mode = payload.mode === "edgeless" ? "edgeless" : "page";
       const created = this.docsService.createDoc({
         primaryMode: mode,
         title: payload.title ?? "",
       });
-      workbench.openDoc({ docId: created.id, mode });
+      this.openDocWithTarget(created.id, openTarget, { mode });
     } else if (
       result.source === "commands" &&
       typeof payload.run === "function"

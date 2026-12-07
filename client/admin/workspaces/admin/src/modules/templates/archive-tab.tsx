@@ -19,6 +19,7 @@ import {
   SettingsEmptyState,
   SettingsListItemMeta,
   SettingsListItemTitle,
+  SettingsNotice,
   SettingsSkeleton,
   SettingsStatusText,
   Stack,
@@ -26,14 +27,14 @@ import {
   SurfaceListItem,
   SurfaceListItemMain,
 } from "@myoxus/ui-facade";
-import { Suspense, useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import {
   enableTemplate,
   useTemplateCatalogQuery,
   useTemplateRegistryRevalidate,
 } from "./api";
-import { TemplateStatusBadge } from "./badges";
+import { TemplateStatusBadge, templateStatusLabel } from "./badges";
 import { withTemplateErrorContext } from "./error-utils";
 import {
   templateDisplayDescription,
@@ -55,16 +56,22 @@ function ArchiveSkeleton() {
 
 function ArchiveContent() {
   const i18n = useI18n();
-  const { entries, totalCount } = useTemplateCatalogQuery({
-    skip: 0,
-    take: 100,
-    status: TemplateStatusType.Archived,
-  });
+  const { entries, totalCount, error, isLoading, mutate } =
+    useTemplateCatalogQuery({
+      skip: 0,
+      take: 500,
+      status: TemplateStatusType.Archived,
+    });
   const { revalidateCatalog } = useTemplateRegistryRevalidate();
 
   const handleRefresh = useCallback(() => {
     revalidateCatalog();
   }, [revalidateCatalog]);
+
+  const restoringIdsRef = useRef(new Set<string>());
+  const [restoringIds, setRestoringIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   const handleRestore = useCallback(
     async (entry: {
@@ -73,6 +80,9 @@ function ArchiveContent() {
       slug: string;
       source: string;
     }) => {
+      if (restoringIdsRef.current.has(entry.id)) return;
+      restoringIdsRef.current.add(entry.id);
+      setRestoringIds(new Set(restoringIdsRef.current));
       try {
         await enableTemplate(entry.id);
         notify.success({
@@ -88,6 +98,9 @@ function ArchiveContent() {
             e,
           ),
         });
+      } finally {
+        restoringIdsRef.current.delete(entry.id);
+        setRestoringIds(new Set(restoringIdsRef.current));
       }
     },
 
@@ -113,7 +126,25 @@ function ArchiveContent() {
         }
         headingLevel={2}
       />
-      {entries.length === 0 ? (
+      {error ? (
+        <SettingsNotice
+          tone="error"
+          title={i18n.t("com.myoxus.settings.common.load-error")}
+        >
+          {error.message}
+          <Group>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void mutate?.(undefined, { throwOnError: false })}
+            >
+              {i18n.t("admin.error.retry")}
+            </Button>
+          </Group>
+        </SettingsNotice>
+      ) : isLoading && entries.length === 0 ? (
+        <ArchiveSkeleton />
+      ) : entries.length === 0 ? (
         <SettingsEmptyState
           title={i18n.t("admin.templates.archive.empty")}
           description={i18n.t("admin.templates.archive.empty-hint")}
@@ -146,6 +177,7 @@ function ArchiveContent() {
                     type="button"
                     variant="plain"
                     prefix={<ArchiveRestoreIcon />}
+                    disabled={restoringIds.has(entry.id)}
                     onClick={() => handleRestore(entry)}
                   >
                     {i18n.t("admin.templates.archive.restore")}
@@ -162,9 +194,8 @@ function ArchiveContent() {
                   </SettingsDefinitionItem>
                   <SettingsDefinitionItem
                     label={i18n.t("admin.templates.archive.col.status")}
-                    mono
                   >
-                    {entry.status ?? "ARCHIVED"}
+                    {templateStatusLabel(i18n, entry.status ?? "Archived")}
                   </SettingsDefinitionItem>
                 </SettingsDefinitionList>
               </SurfaceListItem>
@@ -181,9 +212,5 @@ function ArchiveContent() {
 // ---------------------------------------------------------------------------
 
 export function ArchiveTab() {
-  return (
-    <Suspense fallback={<ArchiveSkeleton />}>
-      <ArchiveContent />
-    </Suspense>
-  );
+  return <ArchiveContent />;
 }

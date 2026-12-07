@@ -6,7 +6,9 @@ import { useI18n } from "@myoxus/i18n";
 import {
   ArrowDownSmallIcon,
   ArrowUpSmallIcon,
+  CollapseIcon,
   EdgelessIcon,
+  ExpandIcon,
   InvisibleIcon,
   LinkIcon,
   MoreHorizontalIcon,
@@ -28,9 +30,11 @@ import {
   MenuItem,
   MyoxusText,
   Scrollable,
+  SearchInput,
   Stack,
-  StructureTreeLabel,
+  StructureTreeCollapseButton,
   StructureTreeContent,
+  StructureTreeLabel,
   StructureTreeRoot,
   StructureTreeRow,
 } from "@myoxus/ui-facade";
@@ -40,7 +44,15 @@ import type {
   EditorOutlineEntryControls,
   EditorOutlineState,
 } from "@virgultum/editor/shared/services";
-import { Fragment, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { editorGlyph } from "./glyphs";
 
 function ReferenceIcon({ docId }: { docId: string }) {
@@ -49,38 +61,106 @@ function ReferenceIcon({ docId }: { docId: string }) {
   return <Icon />;
 }
 
+type OutlineTreeEntry = EditorOutlineState["entries"][number];
+
+const FILTER_MIN_HEADINGS = 6;
+
+function computeCollapsibleEntryIds(entries: readonly OutlineTreeEntry[]) {
+  const parents = new Set<string>();
+  for (let index = 0; index < entries.length - 1; index += 1) {
+    if (entries[index + 1]!.level > entries[index]!.level) {
+      parents.add(entries[index]!.id);
+    }
+  }
+  return parents;
+}
+
+function visibleOutlineEntries(
+  entries: readonly OutlineTreeEntry[],
+  collapsedIds: ReadonlySet<string>,
+  filterQuery: string,
+): OutlineTreeEntry[] {
+  const normalized = filterQuery.trim().toLocaleLowerCase();
+  if (normalized) {
+    return entries.filter((entry) =>
+      entry.label.toLocaleLowerCase().includes(normalized),
+    );
+  }
+  const result: OutlineTreeEntry[] = [];
+  let hiddenBelowLevel: number | null = null;
+  for (const entry of entries) {
+    if (hiddenBelowLevel !== null) {
+      if (entry.level > hiddenBelowLevel) continue;
+      hiddenBelowLevel = null;
+    }
+    result.push(entry);
+    if (collapsedIds.has(entry.id)) {
+      hiddenBelowLevel = entry.level;
+    }
+  }
+  return result;
+}
+
 export function EditorOutlineEntry({
   entry,
   active,
   showIcon,
   disabled,
   activate,
-}: EditorOutlineEntryControls) {
+  collapsible = false,
+  collapsed = false,
+  onToggleCollapse,
+}: EditorOutlineEntryControls & {
+  collapsible?: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+}) {
+  const t = useI18n();
   return (
     <StructureTreeContent level={entry.level}>
-      <StructureTreeRow
-        component="button"
-        active={active}
-        disabled={disabled}
-        title={entry.label}
-        data-outline-id={entry.id}
-        onClick={(event) => activate(event.shiftKey)}
-        leftSection={showIcon ? editorGlyph(entry.icon) : undefined}
-        label={
-          <StructureTreeLabel>
-            {entry.segments?.map((segment, index) => (
-              <Fragment key={index}>
-                {segment.docId ? (
-                  <ReferenceIcon docId={segment.docId} />
-                ) : segment.unavailable ? (
-                  <LinkIcon />
-                ) : null}
-                {segment.text}
-              </Fragment>
-            )) ?? entry.label}
-          </StructureTreeLabel>
-        }
-      />
+      <Group wrap="nowrap" align="center">
+        {collapsible && onToggleCollapse ? (
+          <StructureTreeCollapseButton
+            collapsed={collapsed}
+            aria-label={
+              collapsed
+                ? t["com.myoxus.common.expand-all"]()
+                : t["com.myoxus.common.collapse-all"]()
+            }
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onToggleCollapse();
+            }}
+            data-testid={`outline-collapse-${entry.id}`}
+          />
+        ) : null}
+        <Box miw={0} flex={1}>
+          <StructureTreeRow
+            component="button"
+            active={active}
+            disabled={disabled}
+            title={entry.label}
+            data-outline-id={entry.id}
+            onClick={(event) => activate(event.shiftKey)}
+            leftSection={showIcon ? editorGlyph(entry.icon) : undefined}
+            label={
+              <StructureTreeLabel>
+                {entry.segments?.map((segment, index) => (
+                  <Fragment key={index}>
+                    {segment.docId ? (
+                      <ReferenceIcon docId={segment.docId} />
+                    ) : segment.unavailable ? (
+                      <LinkIcon />
+                    ) : null}
+                    {segment.text}
+                  </Fragment>
+                )) ?? entry.label}
+              </StructureTreeLabel>
+            }
+          />
+        </Box>
+      </Group>
     </StructureTreeContent>
   );
 }
@@ -205,6 +285,43 @@ export function EditorDocumentOutline({
 }) {
   const t = useI18n();
   const state = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
+  const [filterQuery, setFilterQuery] = useState("");
+  const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+
+  const collapsibleIds = useMemo(
+    () => computeCollapsibleEntryIds(state.entries),
+    [state.entries],
+  );
+  const filteredEntries = useMemo(
+    () => visibleOutlineEntries(state.entries, collapsedIds, filterQuery),
+    [collapsedIds, filterQuery, state.entries],
+  );
+  const toggleHeadingCollapse = useCallback((id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const allCollapsed =
+    collapsibleIds.size > 0 &&
+    [...collapsibleIds].every((id) => collapsedIds.has(id));
+  const toggleCollapseAll = useCallback(() => {
+    setCollapsedIds((prev) => {
+      const currentlyAllCollapsed =
+        collapsibleIds.size > 0 &&
+        [...collapsibleIds].every((id) => prev.has(id));
+      return currentlyAllCollapsed ? new Set() : new Set(collapsibleIds);
+    });
+  }, [collapsibleIds]);
+  const showFilter =
+    !state.notes.length && state.entries.length >= FILTER_MIN_HEADINGS;
+  const showCollapseAll = !state.notes.length && collapsibleIds.size > 0;
+  const showToolbar = showFilter || showCollapseAll;
+
   return (
     <Stack
       data-myoxus-ui-role="document-outline"
@@ -218,7 +335,10 @@ export function EditorDocumentOutline({
           event.preventDefault();
           event.stopPropagation();
           controls.history(key === "y" || event.shiftKey);
-        } else if (event.key === "Enter" || event.key === " ")
+        } else if (
+          (event.key === "Enter" || event.key === " ") &&
+          !(event.target instanceof HTMLInputElement)
+        )
           event.stopPropagation();
       }}
     >
@@ -256,6 +376,48 @@ export function EditorDocumentOutline({
           </Group>
         </Group>
       )}
+      {showToolbar ? (
+        <Group
+          justify={showFilter ? "space-between" : "flex-end"}
+          wrap="nowrap"
+        >
+          {showFilter ? (
+            <Box miw={0} flex={1}>
+              <SearchInput
+                block
+                clearable
+                value={filterQuery}
+                onChange={setFilterQuery}
+                placeholder={t[
+                  "com.myoxus.sidebar.outline.filter-placeholder"
+                ]()}
+                aria-label={t[
+                  "com.myoxus.sidebar.outline.filter-placeholder"
+                ]()}
+                data-testid="outline-filter-input"
+              />
+            </Box>
+          ) : null}
+          {showCollapseAll ? (
+            <IconButton
+              size="sm"
+              icon={allCollapsed ? <ExpandIcon /> : <CollapseIcon />}
+              aria-label={
+                allCollapsed
+                  ? t["com.myoxus.common.expand-all"]()
+                  : t["com.myoxus.common.collapse-all"]()
+              }
+              tooltip={
+                allCollapsed
+                  ? t["com.myoxus.common.expand-all"]()
+                  : t["com.myoxus.common.collapse-all"]()
+              }
+              onClick={toggleCollapseAll}
+              data-testid="outline-collapse-toggle"
+            />
+          ) : null}
+        </Group>
+      ) : null}
       <Scrollable.Viewport
         autosize
         maxHeight="popover"
@@ -298,12 +460,17 @@ export function EditorDocumentOutline({
                   </IconButton>
                 </Group>
               )}
-              {state.entries.map((entry) => (
+              {filteredEntries.map((entry) => (
                 <EditorOutlineEntry
                   key={entry.id}
                   entry={entry}
                   active={state.activeId === entry.id}
                   showIcon={state.showIcons}
+                  collapsible={
+                    !filterQuery.trim() && collapsibleIds.has(entry.id)
+                  }
+                  collapsed={collapsedIds.has(entry.id)}
+                  onToggleCollapse={() => toggleHeadingCollapse(entry.id)}
                   activate={() => controls.navigate(entry.id)}
                 />
               ))}
@@ -327,6 +494,14 @@ export function EditorDocumentOutline({
               data-testid="empty-panel-placeholder"
             />
           )}
+          {state.entries.length > 0 &&
+            !state.notes.length &&
+            filteredEntries.length === 0 && (
+              <EmptyState
+                title={t["com.myoxus.editCollection.rules.empty.noResults"]()}
+                data-testid="outline-filter-empty"
+              />
+            )}
         </StructureTreeRoot>
       </Scrollable.Viewport>
       {state.notice && (

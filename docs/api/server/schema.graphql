@@ -1259,6 +1259,7 @@ type AdminRoot {
   List template catalog entries (replaces `templateRegistry { templateCatalog(...) }`).
   """
   templateCatalog(
+    kind: String
     skip: Int! = 0
     status: TemplateStatusType
     take: Int! = 20
@@ -1266,7 +1267,7 @@ type AdminRoot {
   """
   Count template catalog entries (replaces `templateRegistry { templateCatalogCount(...) }`).
   """
-  templateCatalogCount(status: TemplateStatusType): Int!
+  templateCatalogCount(kind: String, status: TemplateStatusType): Int!
   templateDefaultPolicies: [TemplateDefaultPolicyType!]!
   """
   List template jobs (replaces `templateRegistry { templateJobs(...) }`).
@@ -2664,6 +2665,9 @@ type ApiMutationRoot {
   updateDatabaseView(input: UpdateDatabaseViewInput!): DatabaseViewType!
   updateDocDefaultRole(input: UpdateDocDefaultRoleInput!): Boolean!
   updateDocUserRole(input: UpdateDocUserRoleInput!): Boolean!
+  updateDocumentCustomProperties(
+    input: UpdateDocumentCustomPropertiesInput!
+  ): DocumentCustomProperties!
   """
   Update a named document version's mutable label/description metadata.
   """
@@ -7885,6 +7889,42 @@ type DocumentComparisonNoticeType {
   kind: DocumentComparisonNoticeKindType!
 }
 
+type DocumentCustomProperties {
+  aliases: [String!]!
+  docId: ID!
+  externalId: String!
+  properties: [DocumentCustomProperty!]!
+  updatedAt: DateTime!
+}
+
+type DocumentCustomProperty {
+  boolValue: Boolean
+  dateValue: String
+  key: String!
+  listValues: [String!]!
+  numberValue: Float
+  textValue: String
+  valueType: DocumentCustomPropertyValueType!
+}
+
+input DocumentCustomPropertyInput {
+  boolValue: Boolean
+  dateValue: String
+  key: String!
+  listValues: [String!]! = []
+  numberValue: Float
+  textValue: String
+  valueType: DocumentCustomPropertyValueType!
+}
+
+enum DocumentCustomPropertyValueType {
+  Checkbox
+  Date
+  List
+  Number
+  Text
+}
+
 """
 Editor discovery only. Existing native fields can be filled without fetching
 this catalog; it contains no document values, identities or authored options.
@@ -7960,10 +8000,12 @@ type DocumentGraphIndexStatusType {
 
 input DocumentGraphInput {
   after: String
+  depth: Int
   direction: DocumentGraphDirection!
   first: Int
   focusDocId: ID
   includeOccurrences: Boolean
+  includeOrphans: Boolean
   metadataFilter: DocumentGraphMetadataFilterInput
 }
 
@@ -8406,6 +8448,16 @@ type DocumentTypeDefinitionType {
   label: String!
 }
 
+type DocumentUnlinkedMention {
+  matchCount: Int!
+  matchedTerm: String!
+  snippet: String!
+  sourceDocId: ID!
+  sourceExternalId: String!
+  sourceTitle: String!
+  updatedAt: DateTime!
+}
+
 enum DocumentVersionBlockDiffKindType {
   added
   modified
@@ -8534,9 +8586,11 @@ type EffectiveUserPreferenceValuesType {
   editorFontFamily: String!
   editorFontSize: Int!
   fullWidthLayout: Boolean!
+  hotkeyOverrides: [HotkeyOverrideType!]!
   imageAntialiasing: Boolean!
   journalFirstDayOfWeek: String!
   journalShowCalendarWeeks: Boolean!
+  keymapPreset: String!
   locale: String!
   newDocumentMode: String!
   noisyBackground: Boolean!
@@ -9387,6 +9441,16 @@ input GrantDocUserRolesInput {
 type GraphqlBadRequestDataType {
   code: String!
   message: String!
+}
+
+input HotkeyOverrideInput {
+  binding: String
+  commandId: String!
+}
+
+type HotkeyOverrideType {
+  binding: String
+  commandId: String!
 }
 
 type HttpRequestErrorDataType {
@@ -10306,6 +10370,9 @@ type MutationRoot {
     input: UpdateDatabaseRowTitleInput!
   ): DatabaseCellValueType!
   updateDatabaseView(input: UpdateDatabaseViewInput!): DatabaseViewType!
+  updateDocumentCustomProperties(
+    input: UpdateDocumentCustomPropertiesInput!
+  ): DocumentCustomProperties!
   """
   Update an existing workspace event tag.
   """
@@ -11564,6 +11631,36 @@ type PreparedWorkspaceSetup {
   locale: String!
   package: AssistantPackageIdentity!
   workflow: AssistantWorkflowIdentity!
+}
+
+"""
+One slide layout descriptor exposed for a workspace-authorized presentation template.
+"""
+type PresentationLayoutDescriptorType {
+  id: String!
+  previewUrl: String!
+  role: String!
+  title: String!
+}
+
+"""
+Presentation slide canvas dimensions in Edgeless world points.
+"""
+type PresentationSlideSizeType {
+  height: Float!
+  width: Float!
+}
+
+"""
+Visual theme summary for a workspace-assigned presentation template.
+"""
+type PresentationThemeType {
+  accent: String!
+  background: String!
+  foreground: String!
+  headingFont: String
+  palette: [String!]!
+  primaryFont: String!
 }
 
 input PreviewDatabaseCsvImportInput {
@@ -13212,6 +13309,10 @@ type TemplateCatalogEntryType {
   createdAt: DateTime!
   description: String
   id: ID!
+  """
+  Authoritative template kind resolved from the active/latest revision manifest (`"page"`, `"edgeless"`, `"presentation"`).
+  """
+  kind: String
   minClientVersion: Int!
   slug: String!
   source: TemplateSourceType!
@@ -13369,9 +13470,17 @@ A template revision as exposed via GraphQL.
 """
 type TemplateRevisionType {
   checksum: String
+  """
+  Authenticated preview image route when this revision stores a preview (`cover.webp` or `preview.svg`).
+  """
+  coverUrl: String
   createdAt: DateTime!
   createdBy: String
   id: ID!
+  """
+  Template kind declared in the revision manifest (`"page"`, `"edgeless"`, `"presentation"`).
+  """
+  kind: String
   """
   File-owned locale, title and purpose metadata of this immutable revision.
   """
@@ -13830,6 +13939,13 @@ input UpdateDocUserRoleInput {
   workspaceId: String!
 }
 
+input UpdateDocumentCustomPropertiesInput {
+  aliases: [String!]! = []
+  docId: ID!
+  properties: [DocumentCustomPropertyInput!]! = []
+  workspaceId: ID!
+}
+
 """
 Input for updating an existing workspace event tag.
 """
@@ -13931,9 +14047,11 @@ input UpdateUserPreferencesInput {
   editorFontFamily: String
   editorFontSize: Int
   fullWidthLayout: Boolean
+  hotkeyOverrides: [HotkeyOverrideInput!]
   imageAntialiasing: Boolean
   journalFirstDayOfWeek: String
   journalShowCalendarWeeks: Boolean
+  keymapPreset: String
   locale: String
   newDocumentMode: String
   noisyBackground: Boolean
@@ -14188,9 +14306,11 @@ type UserPreferenceValuesType {
   editorFontFamily: String
   editorFontSize: Int
   fullWidthLayout: Boolean
+  hotkeyOverrides: [HotkeyOverrideType!]
   imageAntialiasing: Boolean
   journalFirstDayOfWeek: String
   journalShowCalendarWeeks: Boolean
+  keymapPreset: String
   locale: String
   newDocumentMode: String
   noisyBackground: Boolean
@@ -14415,6 +14535,8 @@ enum WorkbenchToolId {
   FindReplace
   Frame
   GraphDetails
+  Links
+  LocalGraph
   Outline
   Presence
   Tags
@@ -15127,6 +15249,13 @@ type WorkspaceDocType {
   workspaceId: String!
 }
 
+type WorkspaceDocumentAliases {
+  aliases: [String!]!
+  docId: ID!
+  externalId: String!
+  title: String!
+}
+
 input WorkspaceDocumentMetadataVisibilityInput {
   fields: [DocumentMetadataFieldVisibilityInput!]!
   workspaceId: ID!
@@ -15523,6 +15652,27 @@ type WorkspacePermissions {
   Workspace_TransferOwner: Boolean!
   Workspace_Users_Manage: Boolean!
   Workspace_Users_Read: Boolean!
+}
+
+"""
+Workspace-authorized external presentation template descriptor.
+"""
+type WorkspacePresentationTemplateType {
+  aspectRatio: String!
+  category: String
+  coverUrl: String!
+  description: String
+  layouts: [PresentationLayoutDescriptorType!]!
+  layoutsUrl: String!
+  revisionId: ID!
+  slideSize: PresentationSlideSizeType!
+  slug: String!
+  tags: [String!]!
+  templateId: ID!
+  theme: PresentationThemeType!
+  title: String!
+  updatedAt: DateTime!
+  version: String!
 }
 
 """
@@ -15969,6 +16119,10 @@ type WorkspaceType {
   Used by get-doc-created-by-updated-by-list.gql.
   """
   docs(pagination: PaginationInput!): PaginatedDocType!
+  """
+  Server-authoritative custom properties and aliases for a single document.
+  """
+  documentCustomProperties(docId: String!): DocumentCustomProperties!
   documentGraph(input: DocumentGraphInput!): DocumentGraphResult!
   documentGraphIndexStatus(docId: ID): DocumentGraphIndexStatusType!
   documentLinks(input: DocumentLinksInput!): DocumentLinksResult!
@@ -15979,6 +16133,13 @@ type WorkspaceType {
   Batch list snippets without loading document leaves or scheduling indexing.
   """
   documentSnippets(docIds: [ID!]!): [WorkspaceDocumentSnippetType!]!
+  """
+  ACL-safe unlinked mentions of a document's title and aliases in other readable workspace docs.
+  """
+  documentUnlinkedMentions(
+    docId: String!
+    limit: Int
+  ): [DocumentUnlinkedMention!]!
   """
   Ordered SQL assignments for at most 200 external document keys. Null means
   missing or forbidden; an empty array is a confirmed empty assignment.
@@ -16142,6 +16303,10 @@ type WorkspaceType {
   prepareTaskPreparation(
     input: PrepareTaskPreparationInput!
   ): PreparedTaskPreparation!
+  """
+  Workspace-authorized external presentation templates with authenticated WebP cover/layout preview URLs.
+  """
+  presentationTemplates(locale: String): [WorkspacePresentationTemplateType!]!
   projectSetup(requestId: ID!): ProjectSetup
   public: Boolean!
   """
@@ -16209,6 +16374,10 @@ type WorkspaceType {
   """
   trashedDatabases(first: Int, offset: Int): [DatabaseSummary!]!
   unusedBlobs(first: Int!, offset: Int!): UnusedBlobPage!
+  """
+  ACL-filtered aliases across active workspace documents (for Quick Switcher & wikilinks).
+  """
+  workspaceDocumentAliases: [WorkspaceDocumentAliases!]!
   """
   Guided help projects authored public source choices, never the creator's
   answers or personal preferences. Native admission reads current scope.

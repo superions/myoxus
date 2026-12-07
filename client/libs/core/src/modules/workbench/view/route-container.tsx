@@ -1,9 +1,16 @@
 import { MyoxusErrorBoundary } from "@myoxus/core/components/myoxus/myoxus-error-boundary";
 import { useI18n } from "@myoxus/i18n";
-import { InformationPanelIcon } from "@myoxus/icons/react";
+import {
+  ArrowLeftSmallIcon,
+  ArrowRightSmallIcon,
+  CloseIcon,
+  InformationPanelIcon,
+} from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
   Box,
+  HeaderActionGroup,
+  IconButton,
   WorkbenchContextPanelToggleButton,
   WorkbenchRouteEdgeActionSlot,
   WorkbenchRouteHeader,
@@ -11,7 +18,7 @@ import {
   WorkbenchRouteRoot,
   WorkbenchRouteSurface,
 } from "@myoxus/ui-facade";
-import { Suspense, useCallback, useRef } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Outlet } from "react-router";
 
 import { AppSidebarService } from "../../app-sidebar";
@@ -54,12 +61,60 @@ const ToggleButton = ({
   );
 };
 
+const PaneHistoryButtons = () => {
+  const t = useI18n();
+  const view = useService(ViewService).view;
+  const [navState, setNavState] = useState(() => ({
+    backable: view.history.index > 0 && view.history.entries.length > 1,
+    forwardable: view.history.index < view.history.entries.length - 1,
+  }));
+
+  useEffect(() => {
+    const sync = () => {
+      setNavState({
+        backable: view.history.index > 0 && view.history.entries.length > 1,
+        forwardable: view.history.index < view.history.entries.length - 1,
+      });
+    };
+    sync();
+    return view.history.listen(sync);
+  }, [view]);
+
+  return (
+    <HeaderActionGroup data-myoxus-ui-role="web-pane-navigation-actions">
+      <IconButton
+        size="sm"
+        aria-label={t["Go Back"]()}
+        tooltip={t["Go Back"]()}
+        tooltipShortcut={["$mod", "["]}
+        data-testid="workbench-pane-back"
+        disabled={!navState.backable}
+        onClick={() => view.history.back()}
+      >
+        <ArrowLeftSmallIcon />
+      </IconButton>
+      <IconButton
+        size="sm"
+        aria-label={t["Go Forward"]()}
+        tooltip={t["Go Forward"]()}
+        tooltipShortcut={["$mod", "]"]}
+        data-testid="workbench-pane-forward"
+        disabled={!navState.forwardable}
+        onClick={() => view.history.forward()}
+      >
+        <ArrowRightSmallIcon />
+      </IconButton>
+    </HeaderActionGroup>
+  );
+};
+
 export const RouteContainer = () => {
   const viewPosition = useViewPosition();
   const isActiveView = useIsActiveView();
   const appSidebarService = useService(AppSidebarService).sidebar;
   const leftSidebarOpen = useLiveData(appSidebarService.open$);
   const workbench = useService(WorkbenchService).workbench;
+  const views = useLiveData(workbench.views$);
   const view = useService(ViewService).view;
   const contextSurfaces = useLiveData(view.contextSurfaces$);
   const toolLayout = useLiveData(view.toolLayout$);
@@ -70,8 +125,14 @@ export const RouteContainer = () => {
   const handleToggleContextPanel = useCallback(() => {
     workbench.toggleContextPanel();
   }, [workbench]);
+  const handleClosePane = useCallback(() => {
+    workbench.close(view);
+  }, [view, workbench]);
 
   const showSwitch = !BUILD_CONFIG.isElectron && viewPosition.isFirst;
+  const showWebPaneHistory = !BUILD_CONFIG.isElectron;
+  const showPaneClose = views.length > 1;
+  const t = useI18n();
 
   const contextAvailable =
     isActiveView &&
@@ -87,28 +148,45 @@ export const RouteContainer = () => {
           showSwitch={showSwitch && !leftSidebarOpen}
           data-testid="workbench-view-header"
         >
-          {showSwitch && !leftSidebarOpen && (
+          {(showSwitch && !leftSidebarOpen) || showWebPaneHistory ? (
             <WorkbenchRouteEdgeActionSlot>
-              <AppSidebarToggle />
+              {showSwitch && !leftSidebarOpen ? <AppSidebarToggle /> : null}
+              {showWebPaneHistory ? <PaneHistoryButtons /> : null}
             </WorkbenchRouteEdgeActionSlot>
-          )}
+          ) : null}
           <WorkbenchRouteHeaderSlot>
             <ViewHeaderTarget
               viewId={view.id}
               data-myoxus-ui-role="workbench-view-header-target"
             />
           </WorkbenchRouteHeaderSlot>
-          {!BUILD_CONFIG.isElectron &&
+          {showPaneClose ||
+          (!BUILD_CONFIG.isElectron &&
             isActiveView &&
-            contextSurfaces.length > 0 && (
-              <WorkbenchRouteEdgeActionSlot>
+            contextSurfaces.length > 0) ? (
+            <WorkbenchRouteEdgeActionSlot>
+              {showPaneClose ? (
+                <IconButton
+                  size="sm"
+                  aria-label={t["com.myoxus.workbench.split-view-menu.close"]()}
+                  tooltip={t["com.myoxus.workbench.split-view-menu.close"]()}
+                  data-testid="workbench-pane-close"
+                  onClick={handleClosePane}
+                >
+                  <CloseIcon />
+                </IconButton>
+              ) : null}
+              {!BUILD_CONFIG.isElectron &&
+              isActiveView &&
+              contextSurfaces.length > 0 ? (
                 <ToggleButton
                   buttonRef={contextPanelToggleRef}
                   open={Boolean(contextPanelOpen)}
                   onToggle={handleToggleContextPanel}
                 />
-              </WorkbenchRouteEdgeActionSlot>
-            )}
+              ) : null}
+            </WorkbenchRouteEdgeActionSlot>
+          ) : null}
         </WorkbenchRouteHeader>
 
         <MyoxusErrorBoundary>

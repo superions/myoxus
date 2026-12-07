@@ -30,6 +30,10 @@ const CANONICAL_CONTENT_ENTRY: &str = "content.template.zip";
 const LEGACY_CONTENT_ENTRY: &str = "content.affine.zip";
 const PREVIEW_ENTRY: &str = "preview.svg";
 const MANIFEST_ENTRY: &str = "manifest.json";
+pub const PRESENTATION_LAYOUTS_ENTRY: &str = "layouts.template.zip";
+pub const PRESENTATION_MASTER_POTX_ENTRY: &str = "master.potx";
+pub const PRESENTATION_COVER_PREVIEW_ENTRY: &str = "previews/cover.webp";
+const MAX_PRESENTATION_LAYOUTS: usize = 64;
 
 const DEFAULT_MAX_ZIP_ENTRIES: usize = 256;
 const DEFAULT_MAX_ZIP_SINGLE_FILE_SIZE: u64 = 50 * 1024 * 1024;
@@ -81,11 +85,11 @@ pub struct Manifest {
   pub tags: Vec<String>,
   /// Default payload language; older single-language bundles used this as a hint.
   pub locale: Option<String>,
-  /// Template kind (e.g. `"page"`, `"edgeless"`).
+  /// Template kind (e.g. `"page"`, `"edgeless"`, `"presentation"`).
   pub kind: Option<String>,
   /// Minimum server version required to use this template.
   pub min_server_version: Option<String>,
-  /// SHA-256 checksum of `content.template.zip`.
+  /// SHA-256 checksum of `content.template.zip` (or `layouts.template.zip` for presentation templates).
   pub checksum: Option<String>,
   /// Native alternatives are captured with the bundle, never generated at runtime.
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -94,6 +98,313 @@ pub struct Manifest {
   pub title_policy: Option<TitlePolicy>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub purpose: Option<TemplatePurpose>,
+  /// Localized display titles for templates that share one structural payload (e.g. presentations).
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub localized_titles: BTreeMap<String, String>,
+  /// Localized display descriptions for templates that share one structural payload.
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub localized_descriptions: BTreeMap<String, String>,
+  /// Presentation-specific metadata present when `kind == Some("presentation")`.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub presentation: Option<PresentationTemplateManifest>,
+}
+
+/// Slide canvas dimensions in Edgeless world points.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationSlideSize {
+  pub width: f64,
+  pub height: f64,
+}
+
+/// Visual theme summary carried by a presentation template manifest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationThemeDescriptor {
+  pub primary_font: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub heading_font: Option<String>,
+  pub background: String,
+  pub foreground: String,
+  pub accent: String,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub palette: Vec<String>,
+}
+
+/// Descriptor for one slide layout included in a presentation template bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationLayoutDescriptor {
+  pub id: String,
+  pub role: String,
+  pub title: String,
+  pub preview_path: String,
+}
+
+/// Strict presentation template metadata embedded inside `manifest.json` when `kind == "presentation"`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationTemplateManifest {
+  pub aspect_ratio: String,
+  pub slide_size: PresentationSlideSize,
+  pub theme: PresentationThemeDescriptor,
+  pub layouts: Vec<PresentationLayoutDescriptor>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub cover_preview: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub default_transition: Option<yjs::edgeless::SlideTransition>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub master_potx_sha256: Option<String>,
+}
+
+impl PresentationTemplateManifest {
+  /// Effective relative archive path for the cover WebP preview.
+  pub fn cover_preview_path(&self) -> &str {
+    self
+      .cover_preview
+      .as_deref()
+      .unwrap_or(PRESENTATION_COVER_PREVIEW_ENTRY)
+  }
+}
+
+/// Maximum pixel dimension (width or height) accepted for presentation template WebP previews.
+pub const MAX_PREVIEW_WEBP_DIMENSION: u32 = 4096;
+
+fn parse_vp8_keyframe_dims(payload: &[u8]) -> Option<(u32, u32)> {
+  if payload.len() < 10 || (payload[0] & 0x01) != 0 || payload[3..6] != [0x9D, 0x01, 0x2A] {
+    return None;
+  }
+  let width = u32::from(u16::from_le_bytes([payload[6], payload[7]]) & 0x3FFF);
+  let height = u32::from(u16::from_le_bytes([payload[8], payload[9]]) & 0x3FFF);
+  if (1..=MAX_PREVIEW_WEBP_DIMENSION).contains(&width) && (1..=MAX_PREVIEW_WEBP_DIMENSION).contains(&height) {
+    Some((width, height))
+  } else {
+    None
+  }
+}
+
+fn parse_vp8l_dims(payload: &[u8]) -> Option<(u32, u32)> {
+  if payload.len() < 5 || payload[0] != 0x2F {
+    return None;
+  }
+  let bits = u32::from_le_bytes([payload[1], payload[2], payload[3], payload[4]]);
+  let width = (bits & 0x3FFF) + 1;
+  let height = ((bits >> 14) & 0x3FFF) + 1;
+  if (1..=MAX_PREVIEW_WEBP_DIMENSION).contains(&width) && (1..=MAX_PREVIEW_WEBP_DIMENSION).contains(&height) {
+    Some((width, height))
+  } else {
+    None
+  }
+}
+
+/// Parses and structurally validates a RIFF/WEBP container (`VP8 `, `VP8L`, or `VP8X` + sub-chunks),
+/// ensuring RIFF/chunk bounds are consistent, an image bitstream chunk exists, and every canvas/frame
+/// dimension stays within `1..=MAX_PREVIEW_WEBP_DIMENSION`.
+pub fn webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+  if bytes.len() < 20 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+    return None;
+  }
+  let riff_size = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+  if riff_size < 12 {
+    return None;
+  }
+  let riff_end = 8usize.checked_add(riff_size)?;
+  if riff_end > bytes.len() || bytes.len() - riff_end > 1 {
+    return None;
+  }
+
+  let mut pos = 12usize;
+  let mut is_extended = false;
+  let mut canvas_dims: Option<(u32, u32)> = None;
+  let mut has_image_chunk = false;
+  let mut has_anim = false;
+  let mut has_anmf = false;
+  let mut chunks_seen = 0usize;
+
+  while pos < riff_end {
+    if riff_end - pos < 8 || chunks_seen >= 256 {
+      return None;
+    }
+    let fourcc = &bytes[pos..pos + 4];
+    let chunk_size = u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]) as usize;
+    let payload_start = pos + 8;
+    let payload_end = payload_start.checked_add(chunk_size)?;
+    if payload_end > riff_end {
+      return None;
+    }
+    let payload = &bytes[payload_start..payload_end];
+
+    if chunks_seen == 0 {
+      match fourcc {
+        b"VP8 " => {
+          canvas_dims = Some(parse_vp8_keyframe_dims(payload)?);
+          has_image_chunk = true;
+        }
+        b"VP8L" => {
+          canvas_dims = Some(parse_vp8l_dims(payload)?);
+          has_image_chunk = true;
+        }
+        b"VP8X" => {
+          if chunk_size != 10 {
+            return None;
+          }
+          let width = 1 + (u32::from(payload[4]) | (u32::from(payload[5]) << 8) | (u32::from(payload[6]) << 16));
+          let height = 1 + (u32::from(payload[7]) | (u32::from(payload[8]) << 8) | (u32::from(payload[9]) << 16));
+          if !(1..=MAX_PREVIEW_WEBP_DIMENSION).contains(&width) || !(1..=MAX_PREVIEW_WEBP_DIMENSION).contains(&height) {
+            return None;
+          }
+          canvas_dims = Some((width, height));
+          is_extended = true;
+        }
+        _ => return None,
+      }
+    } else {
+      if !is_extended {
+        // Simple VP8/VP8L WebP containers must contain only the single bitstream chunk.
+        return None;
+      }
+      let (canvas_w, canvas_h) = canvas_dims?;
+      match fourcc {
+        b"VP8 " => {
+          let (w, h) = parse_vp8_keyframe_dims(payload)?;
+          if w > canvas_w || h > canvas_h {
+            return None;
+          }
+          has_image_chunk = true;
+        }
+        b"VP8L" => {
+          let (w, h) = parse_vp8l_dims(payload)?;
+          if w > canvas_w || h > canvas_h {
+            return None;
+          }
+          has_image_chunk = true;
+        }
+        b"ANIM" => {
+          if chunk_size < 6 {
+            return None;
+          }
+          has_anim = true;
+        }
+        b"ANMF" => {
+          if chunk_size < 16 {
+            return None;
+          }
+          let frame_w = 1 + (u32::from(payload[6]) | (u32::from(payload[7]) << 8) | (u32::from(payload[8]) << 16));
+          let frame_h = 1 + (u32::from(payload[9]) | (u32::from(payload[10]) << 8) | (u32::from(payload[11]) << 16));
+          if frame_w > canvas_w || frame_h > canvas_h {
+            return None;
+          }
+          // Validate nested bitstream chunks inside the animation frame payload.
+          let mut fpos = 16usize;
+          let mut frame_has_bitstream = false;
+          while fpos < payload.len() {
+            if payload.len() - fpos < 8 {
+              return None;
+            }
+            let ffourcc = &payload[fpos..fpos + 4];
+            let fsize = u32::from_le_bytes([
+              payload[fpos + 4],
+              payload[fpos + 5],
+              payload[fpos + 6],
+              payload[fpos + 7],
+            ]) as usize;
+            let fstart = fpos + 8;
+            let fend = fstart.checked_add(fsize)?;
+            if fend > payload.len() {
+              return None;
+            }
+            let fdata = &payload[fstart..fend];
+            match ffourcc {
+              b"VP8 " => {
+                let (w, h) = parse_vp8_keyframe_dims(fdata)?;
+                if w > canvas_w || h > canvas_h {
+                  return None;
+                }
+                frame_has_bitstream = true;
+              }
+              b"VP8L" => {
+                let (w, h) = parse_vp8l_dims(fdata)?;
+                if w > canvas_w || h > canvas_h {
+                  return None;
+                }
+                frame_has_bitstream = true;
+              }
+              _ => {}
+            }
+            fpos = fend.checked_add(fsize & 1)?;
+            if fpos > payload.len() && fpos != payload.len() + 1 {
+              return None;
+            }
+          }
+          if !frame_has_bitstream {
+            return None;
+          }
+          has_anmf = true;
+        }
+        _ => {}
+      }
+    }
+
+    chunks_seen += 1;
+    let next_pos = payload_end.checked_add(chunk_size & 1)?;
+    if next_pos > riff_end {
+      // Allow the final odd-sized chunk's pad byte to sit at `riff_end` if present.
+      if next_pos == riff_end + 1 && next_pos <= bytes.len() {
+        pos = riff_end;
+      } else {
+        return None;
+      }
+    } else {
+      pos = next_pos;
+    }
+  }
+
+  let (w, h) = canvas_dims?;
+  if !has_image_chunk && !(has_anim && has_anmf) {
+    return None;
+  }
+  Some((w, h))
+}
+
+/// Validates RIFF/WEBP magic, bitstream header (`VP8 `, `VP8L`, `VP8X`), and bounded dimensions (`<= 4096x4096`).
+pub fn is_valid_webp(bytes: &[u8]) -> bool {
+  webp_dimensions(bytes).is_some_and(|(w, h)| {
+    (1..=MAX_PREVIEW_WEBP_DIMENSION).contains(&w) && (1..=MAX_PREVIEW_WEBP_DIMENSION).contains(&h)
+  })
+}
+
+/// Validates that a preview archive entry path stays strictly under `previews/*.webp` with no traversal.
+pub fn is_safe_preview_webp_path(path: &str) -> bool {
+  if path.is_empty()
+    || path.len() > 256
+    || path.contains('\\')
+    || path.contains(':')
+    || !path.starts_with("previews/")
+    || !path.ends_with(".webp")
+  {
+    return false;
+  }
+  let mut segments = path.split('/');
+  let Some("previews") = segments.next() else {
+    return false;
+  };
+  let Some(file) = segments.next() else {
+    return false;
+  };
+  if segments.next().is_some() || file.len() <= 5 {
+    return false;
+  }
+  let stem = &file[..file.len() - 5];
+  is_valid_slug(stem)
+}
+
+/// Derives the deterministic blob storage key for a presentation layout preview from its stored cover key.
+pub fn presentation_layout_preview_blob_key(cover_preview_blob_id: &str, layout_id: &str) -> Option<String> {
+  if !is_valid_slug(layout_id) {
+    return None;
+  }
+  let prefix = cover_preview_blob_id.strip_suffix("/cover.webp")?;
+  Some(format!("{prefix}/layouts/{layout_id}.webp"))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,6 +435,8 @@ pub enum TemplatePurpose {
 pub enum TemplateInputFormat {
   /// `manifest.json` + `content.template.zip`
   TemplateBundle,
+  /// `manifest.json` + `layouts.template.zip` + `previews/*.webp` (+ optional `master.potx`)
+  PresentationTemplateBundle,
   /// `manifest.json` + legacy `content.affine.zip`
   LegacyTemplateBundle,
   /// Raw workspace export ZIP
@@ -136,6 +449,7 @@ impl TemplateInputFormat {
   pub fn as_str(self) -> &'static str {
     match self {
       Self::TemplateBundle => "myoxus_bundle",
+      Self::PresentationTemplateBundle => "presentation_template_bundle",
       Self::LegacyTemplateBundle => "legacy_myoxus_bundle",
       Self::RawWorkspaceZip => "raw_workspace_zip",
       Self::UpstreamSnapshotZip => "upstream_snapshot_zip",
@@ -151,12 +465,16 @@ pub type BundleFormat = TemplateInputFormat;
 pub struct TemplateNormalizationResult {
   /// Parsed manifest metadata after normalization.
   pub manifest: Manifest,
-  /// Raw bytes of `content.template.zip` or the raw workspace export payload.
+  /// Raw bytes of `content.template.zip`, `layouts.template.zip`, or raw workspace export payload.
   pub content_bytes: Vec<u8>,
   /// Locale-keyed payload bytes; every declared checksum is verified before use.
   pub localized_contents: BTreeMap<String, Vec<u8>>,
-  /// Raw bytes of `preview.svg` (if present in the bundle).
+  /// Raw bytes of `preview.svg` or `previews/cover.webp` (if present in the bundle).
   pub preview_bytes: Option<Vec<u8>>,
+  /// Raw bytes of each declared `previews/<layout-id>.webp` keyed by layout ID.
+  pub layout_previews: BTreeMap<String, Vec<u8>>,
+  /// Optional raw bytes of `master.potx` for presentation bundles.
+  pub master_potx_bytes: Option<Vec<u8>>,
   /// Detected input format.
   pub format: TemplateInputFormat,
   /// Ignored archive entries such as macOS metadata noise.
@@ -179,19 +497,23 @@ pub struct TemplateNormalizationTimings {
 pub struct ParsedBundle {
   /// Parsed manifest metadata.
   pub manifest: Manifest,
-  /// Raw bytes of `content.template.zip`.
+  /// Raw bytes of `content.template.zip` or `layouts.template.zip`.
   pub content_bytes: Vec<u8>,
   /// Locale-keyed payload bytes; every declared checksum is verified before use.
   pub localized_contents: BTreeMap<String, Vec<u8>>,
-  /// Raw bytes of `preview.svg` (if present in the bundle).
+  /// Raw bytes of `preview.svg` or `previews/cover.webp` (if present in the bundle).
   pub preview_bytes: Option<Vec<u8>>,
+  /// Raw bytes of each declared `previews/<layout-id>.webp` keyed by layout ID.
+  pub layout_previews: BTreeMap<String, Vec<u8>>,
+  /// Optional raw bytes of `master.potx` for presentation bundles.
+  pub master_potx_bytes: Option<Vec<u8>>,
   /// Detected bundle format.
   pub format: TemplateInputFormat,
   /// Ignored archive entries such as macOS metadata noise.
   pub ignored_entries: Vec<String>,
   /// SHA-256 hex digest of the entire bundle.
   pub bundle_checksum: String,
-  /// SHA-256 hex digest of `content.template.zip`.
+  /// SHA-256 hex digest of `content.template.zip` (or `layouts.template.zip`).
   pub content_checksum: String,
   /// Timing breakdown for the parse pipeline.
   pub parse_timings: ParseTimings,
@@ -434,8 +756,15 @@ pub fn parse_bundle_with_filename_and_limits(
     detect_duration,
   } = detected;
 
-  let normalized =
-    normalize_template_input_from_archive(data, filename, &mut archive, &entry_names, format, ignored_entries)?;
+  let normalized = normalize_template_input_from_archive(
+    data,
+    filename,
+    &mut archive,
+    &entry_names,
+    format,
+    ignored_entries,
+    limits,
+  )?;
 
   // Compute content checksum
   let mut content_hasher = Sha256::new();
@@ -457,6 +786,8 @@ pub fn parse_bundle_with_filename_and_limits(
     content_bytes: normalized.content_bytes,
     localized_contents: normalized.localized_contents,
     preview_bytes: normalized.preview_bytes,
+    layout_previews: normalized.layout_previews,
+    master_potx_bytes: normalized.master_potx_bytes,
     format: normalized.format,
     ignored_entries: normalized.ignored_entries,
     bundle_checksum,
@@ -564,17 +895,231 @@ fn looks_like_template_json(data: &[u8]) -> bool {
   object.contains_key("name") && object.contains_key("type") && object.contains_key("content")
 }
 
-/// Extract an optional file from the ZIP archive.  Returns `None` if not found.
-fn extract_file_optional(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
-  let mut file = archive.by_name(name).ok()?;
-  let mut buf = Vec::with_capacity(file.size() as usize);
-  file.read_to_end(&mut buf).ok()?;
-  Some(buf)
+/// Extract an optional file from the ZIP archive under strict per-entry and cumulative uncompressed byte caps.
+///
+/// Guards against ZIP entries with forged central-directory sizes by bounding actual `Read` bytes via `.take()`
+/// and verifying exact agreement with `file.size()`.
+fn extract_file_bounded(
+  archive: &mut ZipArchive<Cursor<&[u8]>>,
+  name: &str,
+  limits: TemplateBundleZipLimits,
+  total_extracted: &mut u64,
+) -> Result<Option<Vec<u8>>, AuthError> {
+  let file = match archive.by_name(name) {
+    Ok(file) => file,
+    Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+    Err(err) => {
+      return Err(template_input_error(
+        "ZIP_ENTRY_INVALID",
+        format!("failed to open archive entry '{name}': {err}"),
+      ));
+    }
+  };
+  let declared_size = file.size();
+  if declared_size > limits.max_single_file_size {
+    return Err(template_input_error(
+      "ZIP_ENTRY_TOO_LARGE",
+      format!("archive entry '{name}' exceeds single-file uncompressed limit"),
+    ));
+  }
+  let remaining_total = limits
+    .max_total_uncompressed_size
+    .checked_sub(*total_extracted)
+    .ok_or_else(|| template_input_error("ZIP_TOTAL_TOO_LARGE", "archive uncompressed size budget exceeded"))?;
+  let read_cap = limits.max_single_file_size.min(remaining_total);
+  if declared_size > read_cap {
+    return Err(template_input_error(
+      "ZIP_TOTAL_TOO_LARGE",
+      format!("archive entry '{name}' exceeds cumulative uncompressed limit"),
+    ));
+  }
+
+  let initial_cap = usize::try_from(declared_size.min(1024 * 1024)).unwrap_or(0);
+  let mut buf = Vec::with_capacity(initial_cap);
+  file
+    .take(read_cap.saturating_add(1))
+    .read_to_end(&mut buf)
+    .map_err(|err| {
+      template_input_error(
+        "ZIP_ENTRY_INVALID",
+        format!("failed to read archive entry '{name}': {err}"),
+      )
+    })?;
+  let actual_len = buf.len() as u64;
+  if actual_len > read_cap || actual_len != declared_size {
+    return Err(template_input_error(
+      "ZIP_ENTRY_SIZE_MISMATCH",
+      format!("archive entry '{name}' uncompressed length violated declared size or limit"),
+    ));
+  }
+  *total_extracted = total_extracted
+    .checked_add(actual_len)
+    .ok_or_else(|| template_input_error("ZIP_TOTAL_TOO_LARGE", "archive uncompressed size overflow"))?;
+  Ok(Some(buf))
+}
+
+/// Extracts only `manifest.json` and `layouts.template.zip` from a presentation bundle without inflating
+/// `master.potx` or WebP previews.
+pub fn extract_presentation_layouts_payload_from_bundle(
+  data: &[u8],
+  limits: TemplateBundleZipLimits,
+) -> Result<(Manifest, Vec<u8>), AuthError> {
+  let (mut archive, detected) = open_template_input(data, limits)?;
+  if detected.format != TemplateInputFormat::PresentationTemplateBundle {
+    return Err(template_input_error(
+      "INVALID_PRESENTATION_KIND",
+      "bundle is not a presentation template bundle",
+    ));
+  }
+  let mut total_extracted = 0u64;
+  let manifest_bytes =
+    extract_file_bounded(&mut archive, MANIFEST_ENTRY, limits, &mut total_extracted)?.ok_or_else(|| {
+      template_input_error(
+        "MANIFEST_MISSING",
+        "presentation template bundle requires manifest.json",
+      )
+    })?;
+  let manifest: Manifest = serde_json::from_slice(&manifest_bytes)
+    .map_err(|_| template_input_error("MANIFEST_INVALID", "supplied manifest.json is malformed"))?;
+  if manifest.kind.as_deref() != Some("presentation") || manifest.presentation.is_none() {
+    return Err(template_input_error(
+      "INVALID_PRESENTATION_KIND",
+      "presentation template bundle manifest must declare kind \"presentation\" and presentation metadata",
+    ));
+  }
+  let layouts_bytes = extract_file_bounded(&mut archive, PRESENTATION_LAYOUTS_ENTRY, limits, &mut total_extracted)?
+    .ok_or_else(|| {
+      template_input_error(
+        "MISSING_LAYOUTS_ARCHIVE",
+        format!("failed to extract {PRESENTATION_LAYOUTS_ENTRY} from presentation bundle"),
+      )
+    })?;
+  Ok((manifest, layouts_bytes))
+}
+
+/// Extracts a single cover or layout preview image from a stored template bundle without inflating
+/// unrelated entries such as `layouts.template.zip` or `master.potx`.
+pub fn extract_bundle_preview_entry(
+  data: &[u8],
+  layout_id: Option<&str>,
+  limits: TemplateBundleZipLimits,
+) -> Result<Option<Vec<u8>>, AuthError> {
+  let (mut archive, detected) = open_template_input(data, limits)?;
+  let mut total_extracted = 0u64;
+  if let Some(lid) = layout_id {
+    if detected.format != TemplateInputFormat::PresentationTemplateBundle {
+      return Ok(None);
+    }
+    let Some(manifest_bytes) = extract_file_bounded(&mut archive, MANIFEST_ENTRY, limits, &mut total_extracted)? else {
+      return Ok(None);
+    };
+    let manifest: Manifest = serde_json::from_slice(&manifest_bytes)
+      .map_err(|_| template_input_error("MANIFEST_INVALID", "supplied manifest.json is malformed"))?;
+    let Some(pres) = manifest.presentation.as_ref() else {
+      return Ok(None);
+    };
+    let Some(layout) = pres.layouts.iter().find(|entry| entry.id == lid) else {
+      return Ok(None);
+    };
+    let preview_path = layout.preview_path.trim();
+    if !is_safe_preview_webp_path(preview_path) {
+      return Err(template_input_error(
+        "INVALID_PREVIEW_PATH",
+        format!("invalid layout preview path '{preview_path}'"),
+      ));
+    }
+    return extract_file_bounded(&mut archive, preview_path, limits, &mut total_extracted);
+  }
+  if detected.format == TemplateInputFormat::PresentationTemplateBundle {
+    let manifest_bytes = extract_file_bounded(&mut archive, MANIFEST_ENTRY, limits, &mut total_extracted)?;
+    let cover_path = manifest_bytes
+      .as_deref()
+      .and_then(|bytes| serde_json::from_slice::<Manifest>(bytes).ok())
+      .and_then(|manifest| manifest.presentation)
+      .map(|pres| pres.cover_preview_path().to_string())
+      .unwrap_or_else(|| PRESENTATION_COVER_PREVIEW_ENTRY.to_string());
+    if !is_safe_preview_webp_path(&cover_path) {
+      return Err(template_input_error(
+        "INVALID_PREVIEW_PATH",
+        format!("invalid cover preview path '{cover_path}'"),
+      ));
+    }
+    return extract_file_bounded(&mut archive, &cover_path, limits, &mut total_extracted);
+  }
+  extract_file_bounded(&mut archive, PREVIEW_ENTRY, limits, &mut total_extracted)
+}
+
+/// Extracts and verifies only `master.potx` (plus `manifest.json` metadata/checksum) from a presentation bundle
+/// without inflating `layouts.template.zip` or WebP previews.
+pub fn extract_presentation_master_potx_entry(
+  data: &[u8],
+  limits: TemplateBundleZipLimits,
+) -> Result<Option<Vec<u8>>, AuthError> {
+  let (mut archive, detected) = open_template_input(data, limits)?;
+  if detected.format != TemplateInputFormat::PresentationTemplateBundle {
+    return Err(template_input_error(
+      "INVALID_PRESENTATION_KIND",
+      "template revision is not a presentation template bundle",
+    ));
+  }
+  let mut total_extracted = 0u64;
+  let manifest_bytes =
+    extract_file_bounded(&mut archive, MANIFEST_ENTRY, limits, &mut total_extracted)?.ok_or_else(|| {
+      template_input_error(
+        "MANIFEST_MISSING",
+        "presentation template bundle requires manifest.json",
+      )
+    })?;
+  let manifest: Manifest = serde_json::from_slice(&manifest_bytes)
+    .map_err(|_| template_input_error("MANIFEST_INVALID", "supplied manifest.json is malformed"))?;
+  let pres_meta = manifest.presentation.as_ref().ok_or_else(|| {
+    template_input_error(
+      "MISSING_PRESENTATION_METADATA",
+      "presentation template bundle manifest is missing presentation metadata",
+    )
+  })?;
+  let master_bytes = extract_file_bounded(
+    &mut archive,
+    PRESENTATION_MASTER_POTX_ENTRY,
+    limits,
+    &mut total_extracted,
+  )?;
+  match (&master_bytes, pres_meta.master_potx_sha256.as_deref()) {
+    (None, Some(_)) => Err(template_input_error(
+      "MISSING_MASTER_POTX",
+      "manifest declares masterPotxSha256 but master.potx is absent",
+    )),
+    (Some(bytes), declared_sha) => {
+      if deckcraft_pptx::is_encrypted(bytes) || !deckcraft_pptx::sniff(bytes) {
+        return Err(template_input_error(
+          "INVALID_MASTER_POTX",
+          "master.potx is not a valid PowerPoint OpenXML package",
+        ));
+      }
+      let mut master_limits = ArchiveLimits::from(limits);
+      master_limits.max_entries = master_limits.max_entries.max(4096);
+      open_inspected_zip(bytes, master_limits)
+        .map_err(|err| template_input_error("INVALID_MASTER_POTX", format!("master.potx ZIP rejected: {err}")))?;
+      let actual_sha = hex::encode(Sha256::digest(bytes));
+      if let Some(expected_sha) = declared_sha
+        && actual_sha != expected_sha
+      {
+        return Err(template_input_error(
+          "CHECKSUM_MISMATCH",
+          "master.potx checksum does not match manifest masterPotxSha256",
+        ));
+      }
+      Ok(master_bytes)
+    }
+    (None, None) => Ok(None),
+  }
 }
 
 pub fn detect_template_input_format(entry_names: &[String]) -> Result<TemplateInputFormat, AuthError> {
+  let manifest_present = entry_names.iter().any(|entry| entry == MANIFEST_ENTRY);
   let canonical_content_present = entry_names.iter().any(|entry| entry == CANONICAL_CONTENT_ENTRY);
   let legacy_content_present = entry_names.iter().any(|entry| entry == LEGACY_CONTENT_ENTRY);
+  let presentation_layouts_present = entry_names.iter().any(|entry| entry == PRESENTATION_LAYOUTS_ENTRY);
   let has_snapshot_entries = entry_names.iter().any(|entry| {
     if is_ignored_archive_entry(entry) {
       return false;
@@ -583,6 +1128,16 @@ pub fn detect_template_input_format(entry_names: &[String]) -> Result<TemplateIn
     let lower = entry.to_ascii_lowercase();
     myoxus_workspace_import::is_snapshot_json_path(&lower)
   });
+
+  if presentation_layouts_present && !canonical_content_present && !legacy_content_present {
+    if !manifest_present {
+      return Err(template_input_error(
+        "MANIFEST_MISSING",
+        "presentation template bundle requires manifest.json",
+      ));
+    }
+    return Ok(TemplateInputFormat::PresentationTemplateBundle);
+  }
 
   if canonical_content_present {
     return Ok(TemplateInputFormat::TemplateBundle);
@@ -628,8 +1183,17 @@ pub fn normalize_template_input(
   format: TemplateInputFormat,
   ignored_entries: Vec<String>,
 ) -> Result<TemplateNormalizationResult, AuthError> {
+  let limits = TemplateBundleZipLimits::default();
   let mut archive = open_zip_archive(data)?;
-  normalize_template_input_from_archive(data, filename, &mut archive, entry_names, format, ignored_entries)
+  normalize_template_input_from_archive(
+    data,
+    filename,
+    &mut archive,
+    entry_names,
+    format,
+    ignored_entries,
+    limits,
+  )
 }
 
 fn normalize_template_input_from_archive(
@@ -639,14 +1203,16 @@ fn normalize_template_input_from_archive(
   entry_names: &[String],
   format: TemplateInputFormat,
   ignored_entries: Vec<String>,
+  limits: TemplateBundleZipLimits,
 ) -> Result<TemplateNormalizationResult, AuthError> {
   let unpack_started = Instant::now();
+  let mut total_extracted = 0u64;
   let manifest_present = entry_names.iter().any(|entry| entry == MANIFEST_ENTRY);
   let canonical_content_present = entry_names.iter().any(|entry| entry == CANONICAL_CONTENT_ENTRY);
   let legacy_content_present = entry_names.iter().any(|entry| entry == LEGACY_CONTENT_ENTRY);
 
-  let manifest_parsed = if manifest_present {
-    let manifest_bytes = extract_file_optional(archive, MANIFEST_ENTRY)
+  let manifest_parsed: Option<Manifest> = if manifest_present {
+    let manifest_bytes = extract_file_bounded(archive, MANIFEST_ENTRY, limits, &mut total_extracted)?
       .ok_or_else(|| AuthError::InvalidInput("failed to extract manifest.json from ZIP archive".to_string()))?;
     Some(serde_json::from_slice(&manifest_bytes).map_err(|error| {
       warn!(%error, "failed to parse supplied manifest.json");
@@ -656,17 +1222,203 @@ fn normalize_template_input_from_archive(
     None
   };
 
+  if format == TemplateInputFormat::PresentationTemplateBundle {
+    let manifest = manifest_parsed.ok_or_else(|| {
+      template_input_error(
+        "MANIFEST_MISSING",
+        "presentation template bundle requires manifest.json",
+      )
+    })?;
+    if manifest.kind.as_deref() != Some("presentation") {
+      return Err(template_input_error(
+        "INVALID_PRESENTATION_KIND",
+        "presentation template bundle manifest must declare kind \"presentation\"",
+      ));
+    }
+    let pres_meta = manifest.presentation.as_ref().ok_or_else(|| {
+      template_input_error(
+        "MISSING_PRESENTATION_METADATA",
+        "presentation template bundle manifest is missing presentation metadata",
+      )
+    })?;
+    if !manifest.localized_contents.is_empty() {
+      return Err(template_input_error(
+        "UNSUPPORTED_LOCALIZED_CONTENTS",
+        "presentation template bundles do not support localized_contents archives",
+      ));
+    }
+    let content_bytes = extract_file_bounded(archive, PRESENTATION_LAYOUTS_ENTRY, limits, &mut total_extracted)?
+      .ok_or_else(|| {
+        template_input_error(
+          "MISSING_LAYOUTS_ARCHIVE",
+          format!("failed to extract {PRESENTATION_LAYOUTS_ENTRY} from presentation bundle"),
+        )
+      })?;
+
+    let cover_path = pres_meta.cover_preview_path();
+    if !is_safe_preview_webp_path(cover_path) {
+      return Err(template_input_error(
+        "INVALID_PREVIEW_PATH",
+        format!("invalid cover preview path '{cover_path}'"),
+      ));
+    }
+    let cover_bytes = extract_file_bounded(archive, cover_path, limits, &mut total_extracted)?.ok_or_else(|| {
+      template_input_error(
+        "MISSING_COVER_PREVIEW",
+        format!("presentation bundle is missing declared cover preview '{cover_path}'"),
+      )
+    })?;
+    if !is_valid_webp(&cover_bytes) {
+      return Err(template_input_error(
+        "INVALID_PREVIEW_MIME",
+        format!("cover preview '{cover_path}' is not a valid WebP image"),
+      ));
+    }
+
+    let mut allowed_entries = std::collections::HashSet::from([
+      MANIFEST_ENTRY.to_string(),
+      PRESENTATION_LAYOUTS_ENTRY.to_string(),
+      cover_path.to_string(),
+    ]);
+
+    if pres_meta.layouts.is_empty() || pres_meta.layouts.len() > MAX_PRESENTATION_LAYOUTS {
+      return Err(template_input_error(
+        "INVALID_PRESENTATION_LAYOUTS",
+        "presentation bundle must declare between 1 and 64 slide layouts",
+      ));
+    }
+
+    let mut layout_previews = BTreeMap::new();
+    let mut seen_layout_ids = std::collections::HashSet::new();
+    for layout in &pres_meta.layouts {
+      if !is_valid_slug(&layout.id) || !seen_layout_ids.insert(layout.id.as_str()) {
+        return Err(template_input_error(
+          "INVALID_LAYOUT_ID",
+          format!("invalid or duplicate presentation layout id '{}'", layout.id),
+        ));
+      }
+      if !is_safe_preview_webp_path(&layout.preview_path) {
+        return Err(template_input_error(
+          "INVALID_PREVIEW_PATH",
+          format!("invalid layout preview path '{}'", layout.preview_path),
+        ));
+      }
+      let preview_bytes = extract_file_bounded(archive, &layout.preview_path, limits, &mut total_extracted)?
+        .ok_or_else(|| {
+          template_input_error(
+            "MISSING_LAYOUT_PREVIEW",
+            format!(
+              "presentation bundle is missing layout preview '{}'",
+              layout.preview_path
+            ),
+          )
+        })?;
+      if !is_valid_webp(&preview_bytes) {
+        return Err(template_input_error(
+          "INVALID_PREVIEW_MIME",
+          format!("layout preview '{}' is not a valid WebP image", layout.preview_path),
+        ));
+      }
+      allowed_entries.insert(layout.preview_path.clone());
+      layout_previews.insert(layout.id.clone(), preview_bytes);
+    }
+
+    let master_potx_bytes =
+      extract_file_bounded(archive, PRESENTATION_MASTER_POTX_ENTRY, limits, &mut total_extracted)?;
+    match (&master_potx_bytes, pres_meta.master_potx_sha256.as_deref()) {
+      (None, Some(_)) => {
+        return Err(template_input_error(
+          "MISSING_MASTER_POTX",
+          "manifest declares masterPotxSha256 but master.potx is absent",
+        ));
+      }
+      (Some(bytes), declared_sha) => {
+        if deckcraft_pptx::is_encrypted(bytes) || !deckcraft_pptx::sniff(bytes) {
+          return Err(template_input_error(
+            "INVALID_MASTER_POTX",
+            "master.potx is not a valid PowerPoint OpenXML package",
+          ));
+        }
+        let mut master_limits = ArchiveLimits::from(limits);
+        master_limits.max_entries = master_limits.max_entries.max(4096);
+        open_inspected_zip(bytes, master_limits)
+          .map_err(|err| template_input_error("INVALID_MASTER_POTX", format!("master.potx archive rejected: {err}")))?;
+        let actual_sha = hex::encode(Sha256::digest(bytes));
+        if let Some(expected_sha) = declared_sha
+          && actual_sha != expected_sha
+        {
+          return Err(template_input_error(
+            "CHECKSUM_MISMATCH",
+            "master.potx checksum does not match manifest masterPotxSha256",
+          ));
+        }
+        allowed_entries.insert(PRESENTATION_MASTER_POTX_ENTRY.to_string());
+      }
+      (None, None) => {}
+    }
+
+    let unpack_duration = unpack_started.elapsed();
+    let normalize_started = Instant::now();
+
+    let archive_names = archive
+      .file_names()
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(|_| template_input_error("ZIP_ENTRY_INVALID", "ZIP entry name cannot be decoded"))?;
+    let directories: std::collections::HashSet<String> = archive_names
+      .iter()
+      .filter(|name| name.ends_with('/'))
+      .map(|name| {
+        std::path::Path::new(name.as_ref())
+          .components()
+          .filter_map(|part| {
+            if let std::path::Component::Normal(segment) = part {
+              Some(segment.to_string_lossy().into_owned())
+            } else {
+              None
+            }
+          })
+          .collect::<Vec<_>>()
+          .join("/")
+      })
+      .collect();
+    if entry_names
+      .iter()
+      .any(|name| !directories.contains(name) && !is_ignored_archive_entry(name) && !allowed_entries.contains(name))
+    {
+      return Err(template_input_error(
+        "UNDECLARED_CONTENT",
+        "presentation bundle contains undeclared payloads",
+      ));
+    }
+
+    let normalize_duration = normalize_started.elapsed();
+    return Ok(TemplateNormalizationResult {
+      manifest,
+      content_bytes,
+      localized_contents: BTreeMap::new(),
+      preview_bytes: Some(cover_bytes),
+      layout_previews,
+      master_potx_bytes,
+      format,
+      ignored_entries,
+      timings: TemplateNormalizationTimings {
+        unpack: unpack_duration,
+        normalize: normalize_duration,
+      },
+    });
+  }
+
   let content_bytes = if canonical_content_present {
-    extract_file_optional(archive, CANONICAL_CONTENT_ENTRY)
+    extract_file_bounded(archive, CANONICAL_CONTENT_ENTRY, limits, &mut total_extracted)?
       .ok_or_else(|| AuthError::InvalidInput(format!("failed to extract {CANONICAL_CONTENT_ENTRY} from ZIP archive")))?
   } else if legacy_content_present {
-    extract_file_optional(archive, LEGACY_CONTENT_ENTRY)
+    extract_file_bounded(archive, LEGACY_CONTENT_ENTRY, limits, &mut total_extracted)?
       .ok_or_else(|| AuthError::InvalidInput(format!("failed to extract {LEGACY_CONTENT_ENTRY} from ZIP archive")))?
   } else {
     data.to_vec()
   };
 
-  let preview_bytes = extract_file_optional(archive, PREVIEW_ENTRY);
+  let preview_bytes = extract_file_bounded(archive, PREVIEW_ENTRY, limits, &mut total_extracted)?;
   let unpack_duration = unpack_started.elapsed();
 
   let normalize_started = Instant::now();
@@ -687,8 +1439,17 @@ fn normalize_template_input_from_archive(
       localized_contents: BTreeMap::new(),
       title_policy: None,
       purpose: None,
+      localized_titles: BTreeMap::new(),
+      localized_descriptions: BTreeMap::new(),
+      presentation: None,
     }
   });
+  if manifest.kind.as_deref() == Some("presentation") {
+    return Err(template_input_error(
+      "INVALID_PRESENTATION_KIND",
+      "presentation templates must use layouts.template.zip and previews/*.webp",
+    ));
+  }
   let mut localized_contents = BTreeMap::new();
   let mut declared_paths = std::collections::HashSet::new();
   let mut declared_locales = std::collections::HashSet::new();
@@ -725,7 +1486,7 @@ fn normalize_template_input_from_archive(
         "invalid or duplicate localized content path/title",
       ));
     }
-    let bytes = extract_file_optional(archive, &variant.path)
+    let bytes = extract_file_bounded(archive, &variant.path, limits, &mut total_extracted)?
       .ok_or_else(|| template_input_error("LOCALIZED_CONTENT_MISSING", "declared localized payload is missing"))?;
     if hex::encode(Sha256::digest(&bytes)) != variant.sha256 {
       return Err(template_input_error(
@@ -794,6 +1555,8 @@ fn normalize_template_input_from_archive(
     content_bytes,
     localized_contents,
     preview_bytes,
+    layout_previews: BTreeMap::new(),
+    master_potx_bytes: None,
     format,
     ignored_entries,
     timings: TemplateNormalizationTimings {
@@ -888,7 +1651,7 @@ pub fn validate_manifest(manifest: &Manifest) -> Vec<ValidationError> {
   }
 
   if let Some(kind) = manifest.kind.as_deref()
-    && !matches!(kind, "page" | "edgeless")
+    && !matches!(kind, "page" | "edgeless" | "presentation")
   {
     errors.push(ValidationError {
       code: "UNSUPPORTED_DOCUMENT_KIND".to_string(),
@@ -897,6 +1660,124 @@ pub fn validate_manifest(manifest: &Manifest) -> Vec<ValidationError> {
       path: Some(manifest_path("kind")),
       severity: ValidationSeverity::Error,
     });
+  }
+
+  match (manifest.kind.as_deref(), manifest.presentation.as_ref()) {
+    (Some("presentation"), None) => {
+      errors.push(ValidationError {
+        code: "MISSING_FIELD".to_string(),
+        message: "presentation metadata is required when kind is 'presentation'".to_string(),
+        field: Some("presentation".to_string()),
+        path: Some(manifest_path("presentation")),
+        severity: ValidationSeverity::Error,
+      });
+    }
+    (Some("presentation"), Some(pres)) => {
+      if pres.aspect_ratio.trim().is_empty() {
+        errors.push(ValidationError {
+          code: "INVALID_PRESENTATION_METADATA".to_string(),
+          message: "presentation.aspectRatio must not be empty".to_string(),
+          field: Some("presentation.aspectRatio".to_string()),
+          path: Some(manifest_path("presentation/aspectRatio")),
+          severity: ValidationSeverity::Error,
+        });
+      }
+      if !pres.slide_size.width.is_finite()
+        || !pres.slide_size.height.is_finite()
+        || !(100.0..=10_000.0).contains(&pres.slide_size.width)
+        || !(100.0..=10_000.0).contains(&pres.slide_size.height)
+      {
+        errors.push(ValidationError {
+          code: "INVALID_PRESENTATION_METADATA".to_string(),
+          message: "presentation.slideSize dimensions must be finite values between 100 and 10000".to_string(),
+          field: Some("presentation.slideSize".to_string()),
+          path: Some(manifest_path("presentation/slideSize")),
+          severity: ValidationSeverity::Error,
+        });
+      }
+      if pres.theme.primary_font.trim().is_empty() {
+        errors.push(ValidationError {
+          code: "INVALID_PRESENTATION_METADATA".to_string(),
+          message: "presentation.theme.primaryFont is required".to_string(),
+          field: Some("presentation.theme.primaryFont".to_string()),
+          path: Some(manifest_path("presentation/theme/primaryFont")),
+          severity: ValidationSeverity::Error,
+        });
+      }
+      if !is_safe_preview_webp_path(pres.cover_preview_path()) {
+        errors.push(ValidationError {
+          code: "INVALID_PREVIEW_PATH".to_string(),
+          message: format!("invalid presentation coverPreview path '{}'", pres.cover_preview_path()),
+          field: Some("presentation.coverPreview".to_string()),
+          path: Some(manifest_path("presentation/coverPreview")),
+          severity: ValidationSeverity::Error,
+        });
+      }
+      if let Some(sha) = pres.master_potx_sha256.as_deref()
+        && (sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+      {
+        errors.push(ValidationError {
+          code: "INVALID_PRESENTATION_METADATA".to_string(),
+          message: "presentation.masterPotxSha256 must be a 64-character lowercase SHA-256 hex digest".to_string(),
+          field: Some("presentation.masterPotxSha256".to_string()),
+          path: Some(manifest_path("presentation/masterPotxSha256")),
+          severity: ValidationSeverity::Error,
+        });
+      }
+      if pres.layouts.is_empty() || pres.layouts.len() > MAX_PRESENTATION_LAYOUTS {
+        errors.push(ValidationError {
+          code: "INVALID_PRESENTATION_LAYOUTS".to_string(),
+          message: "presentation.layouts must contain between 1 and 64 layouts".to_string(),
+          field: Some("presentation.layouts".to_string()),
+          path: Some(manifest_path("presentation/layouts")),
+          severity: ValidationSeverity::Error,
+        });
+      } else {
+        let mut seen_ids = std::collections::HashSet::new();
+        for (idx, layout) in pres.layouts.iter().enumerate() {
+          if !is_valid_slug(&layout.id) || !seen_ids.insert(layout.id.as_str()) {
+            errors.push(ValidationError {
+              code: "INVALID_LAYOUT_ID".to_string(),
+              message: format!("layout[{idx}] id '{}' must be a unique valid slug", layout.id),
+              field: Some("presentation.layouts".to_string()),
+              path: Some(format!("/manifest/presentation/layouts/{idx}/id")),
+              severity: ValidationSeverity::Error,
+            });
+          }
+          if layout.role.trim().is_empty() || layout.title.trim().is_empty() {
+            errors.push(ValidationError {
+              code: "INVALID_PRESENTATION_LAYOUTS".to_string(),
+              message: format!("layout[{idx}] requires non-empty role and title"),
+              field: Some("presentation.layouts".to_string()),
+              path: Some(format!("/manifest/presentation/layouts/{idx}")),
+              severity: ValidationSeverity::Error,
+            });
+          }
+          if !is_safe_preview_webp_path(&layout.preview_path) {
+            errors.push(ValidationError {
+              code: "INVALID_PREVIEW_PATH".to_string(),
+              message: format!(
+                "layout[{idx}] previewPath '{}' must be a safe previews/*.webp path",
+                layout.preview_path
+              ),
+              field: Some("presentation.layouts".to_string()),
+              path: Some(format!("/manifest/presentation/layouts/{idx}/previewPath")),
+              severity: ValidationSeverity::Error,
+            });
+          }
+        }
+      }
+    }
+    (_, Some(_)) => {
+      errors.push(ValidationError {
+        code: "INVALID_PRESENTATION_METADATA".to_string(),
+        message: "presentation metadata is only allowed when kind is 'presentation'".to_string(),
+        field: Some("presentation".to_string()),
+        path: Some(manifest_path("presentation")),
+        severity: ValidationSeverity::Error,
+      });
+    }
+    (_, None) => {}
   }
 
   if let Some(minimum) = manifest.min_server_version.as_deref() {
@@ -974,7 +1855,9 @@ pub fn create_export_bundle(
   {
     let cursor = Cursor::new(&mut buf);
     let mut writer = zip::ZipWriter::new(cursor);
-    let options = zip::write::FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated);
+    let options = zip::write::FileOptions::<()>::default()
+      .compression_method(zip::CompressionMethod::Deflated)
+      .last_modified_time(zip::DateTime::default());
 
     // Write manifest.json
     let manifest_json = serde_json::to_vec_pretty(manifest)
@@ -1042,6 +1925,157 @@ pub fn create_export_bundle(
   Ok(buf)
 }
 
+/// Creates a canonical presentation template ZIP bundle preserving `manifest.json`,
+/// `layouts.template.zip`, `previews/cover.webp`, every declared `previews/<layout-id>.webp`,
+/// and optional `master.potx`.
+pub fn create_presentation_export_bundle(
+  manifest: &Manifest,
+  layouts_bytes: &[u8],
+  cover_preview_bytes: &[u8],
+  layout_previews: &BTreeMap<String, Vec<u8>>,
+  master_potx_bytes: Option<&[u8]>,
+) -> Result<Vec<u8>, AuthError> {
+  if manifest.kind.as_deref() != Some("presentation") {
+    return Err(template_input_error(
+      "INVALID_PRESENTATION_KIND",
+      "presentation export requires manifest kind 'presentation'",
+    ));
+  }
+  let pres = manifest.presentation.as_ref().ok_or_else(|| {
+    template_input_error(
+      "MISSING_PRESENTATION_METADATA",
+      "presentation export requires presentation manifest metadata",
+    )
+  })?;
+  let cover_path = pres.cover_preview_path();
+  if !is_safe_preview_webp_path(cover_path) || !is_valid_webp(cover_preview_bytes) {
+    return Err(template_input_error(
+      "INVALID_PREVIEW_MIME",
+      "presentation export requires a valid WebP cover preview",
+    ));
+  }
+  if let Some(expected_sha) = pres.master_potx_sha256.as_deref() {
+    let Some(master) = master_potx_bytes else {
+      return Err(template_input_error(
+        "MISSING_MASTER_POTX",
+        "presentation export requires master.potx when masterPotxSha256 is declared",
+      ));
+    };
+    if hex::encode(Sha256::digest(master)) != expected_sha {
+      return Err(template_input_error(
+        "CHECKSUM_MISMATCH",
+        "presentation export master.potx checksum does not match manifest",
+      ));
+    }
+  }
+
+  let mut buf = Vec::new();
+  {
+    let cursor = Cursor::new(&mut buf);
+    let mut writer = zip::ZipWriter::new(cursor);
+    let options = zip::write::FileOptions::<()>::default()
+      .compression_method(zip::CompressionMethod::Deflated)
+      .last_modified_time(zip::DateTime::default());
+
+    let manifest_json = serde_json::to_vec_pretty(manifest)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to serialize manifest: {e}")))?;
+    writer
+      .start_file(MANIFEST_ENTRY, options)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to write manifest.json: {e}")))?;
+    std::io::Write::write_all(&mut writer, &manifest_json)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to write manifest.json: {e}")))?;
+
+    writer
+      .start_file(PRESENTATION_LAYOUTS_ENTRY, options)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to write {PRESENTATION_LAYOUTS_ENTRY}: {e}")))?;
+    std::io::Write::write_all(&mut writer, layouts_bytes)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to write {PRESENTATION_LAYOUTS_ENTRY}: {e}")))?;
+
+    if let Some(master) = master_potx_bytes {
+      if !deckcraft_pptx::sniff(master) {
+        return Err(template_input_error(
+          "INVALID_MASTER_POTX",
+          "master.potx is not a valid PowerPoint package",
+        ));
+      }
+      writer
+        .start_file(PRESENTATION_MASTER_POTX_ENTRY, options)
+        .map_err(|e| AuthError::InvalidInput(format!("failed to write {PRESENTATION_MASTER_POTX_ENTRY}: {e}")))?;
+      std::io::Write::write_all(&mut writer, master)
+        .map_err(|e| AuthError::InvalidInput(format!("failed to write {PRESENTATION_MASTER_POTX_ENTRY}: {e}")))?;
+    }
+
+    writer
+      .start_file(cover_path, options)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to write {cover_path}: {e}")))?;
+    std::io::Write::write_all(&mut writer, cover_preview_bytes)
+      .map_err(|e| AuthError::InvalidInput(format!("failed to write {cover_path}: {e}")))?;
+
+    let mut written_paths = std::collections::HashSet::from([cover_path.to_string()]);
+    for layout in &pres.layouts {
+      if !is_safe_preview_webp_path(&layout.preview_path) {
+        return Err(template_input_error(
+          "INVALID_PREVIEW_PATH",
+          format!("invalid layout preview path '{}'", layout.preview_path),
+        ));
+      }
+      let preview = layout_previews.get(&layout.id).ok_or_else(|| {
+        template_input_error(
+          "MISSING_LAYOUT_PREVIEW",
+          format!("presentation export missing layout preview '{}'", layout.id),
+        )
+      })?;
+      if !is_valid_webp(preview) {
+        return Err(template_input_error(
+          "INVALID_PREVIEW_MIME",
+          format!("layout preview '{}' is not a valid WebP image", layout.id),
+        ));
+      }
+      if written_paths.insert(layout.preview_path.clone()) {
+        writer
+          .start_file(layout.preview_path.as_str(), options)
+          .map_err(|e| AuthError::InvalidInput(format!("failed to write {}: {e}", layout.preview_path)))?;
+        std::io::Write::write_all(&mut writer, preview)
+          .map_err(|e| AuthError::InvalidInput(format!("failed to write {}: {e}", layout.preview_path)))?;
+      }
+    }
+
+    writer
+      .finish()
+      .map_err(|e| AuthError::InvalidInput(format!("failed to finalize presentation export bundle: {e}")))?;
+  }
+
+  Ok(buf)
+}
+
+/// Serializes any parsed template bundle (document or presentation) back to its canonical ZIP archive.
+pub fn create_export_bundle_from_parsed(parsed: &ParsedBundle) -> Result<Vec<u8>, AuthError> {
+  if parsed.format == TemplateInputFormat::PresentationTemplateBundle
+    || parsed.manifest.kind.as_deref() == Some("presentation")
+  {
+    let cover = parsed.preview_bytes.as_deref().ok_or_else(|| {
+      template_input_error(
+        "MISSING_COVER_PREVIEW",
+        "presentation bundle is missing its WebP cover preview",
+      )
+    })?;
+    create_presentation_export_bundle(
+      &parsed.manifest,
+      &parsed.content_bytes,
+      cover,
+      &parsed.layout_previews,
+      parsed.master_potx_bytes.as_deref(),
+    )
+  } else {
+    create_export_bundle(
+      &parsed.manifest,
+      &parsed.content_bytes,
+      parsed.preview_bytes.as_deref(),
+      &parsed.localized_contents,
+    )
+  }
+}
+
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -1066,6 +2100,9 @@ mod tests {
       localized_contents: BTreeMap::new(),
       title_policy: None,
       purpose: None,
+      localized_titles: BTreeMap::new(),
+      localized_descriptions: BTreeMap::new(),
+      presentation: None,
     }
   }
 
@@ -2177,8 +3214,229 @@ mod tests {
   #[test]
   fn bundle_format_string_contract_is_stable() {
     assert_eq!(BundleFormat::TemplateBundle.as_str(), "myoxus_bundle");
+    assert_eq!(
+      BundleFormat::PresentationTemplateBundle.as_str(),
+      "presentation_template_bundle"
+    );
     assert_eq!(BundleFormat::LegacyTemplateBundle.as_str(), "legacy_myoxus_bundle");
     assert_eq!(BundleFormat::UpstreamSnapshotZip.as_str(), "upstream_snapshot_zip");
     assert_eq!(BundleFormat::RawWorkspaceZip.as_str(), "raw_workspace_zip");
+  }
+
+  fn sample_webp() -> Vec<u8> {
+    // Valid 28-byte RIFF/WEBP lossless VP8L container (riff_size=20, VP8L payload=8, 1x1 pixels).
+    b"RIFF\x14\x00\x00\x00WEBPVP8L\x08\x00\x00\x00\x2f\x00\x00\x00\x00\x00\x00\x00".to_vec()
+  }
+
+  fn make_valid_presentation_manifest(layouts_bytes: &[u8], master_sha: Option<String>) -> Manifest {
+    Manifest {
+      template_id: "myoxus-clean-16x9".to_string(),
+      version: "1.0.0".to_string(),
+      title: "Myoxus Clean 16:9".to_string(),
+      description: Some("Clean corporate presentation template".to_string()),
+      category: Some("presentations".to_string()),
+      tags: vec!["presentation".to_string(), "clean".to_string()],
+      locale: Some("en".to_string()),
+      kind: Some("presentation".to_string()),
+      min_server_version: None,
+      checksum: Some(sha256_hex(layouts_bytes)),
+      localized_contents: BTreeMap::new(),
+      title_policy: None,
+      purpose: None,
+      localized_titles: BTreeMap::new(),
+      localized_descriptions: BTreeMap::new(),
+      presentation: Some(PresentationTemplateManifest {
+        aspect_ratio: "16:9".to_string(),
+        slide_size: PresentationSlideSize {
+          width: 960.0,
+          height: 540.0,
+        },
+        theme: PresentationThemeDescriptor {
+          primary_font: "Inter".to_string(),
+          heading_font: Some("Inter".to_string()),
+          background: "#ffffff".to_string(),
+          foreground: "#111827".to_string(),
+          accent: "#2563eb".to_string(),
+          palette: vec!["#2563eb".to_string()],
+        },
+        layouts: vec![
+          PresentationLayoutDescriptor {
+            id: "title".to_string(),
+            role: "title".to_string(),
+            title: "Title Slide".to_string(),
+            preview_path: "previews/title.webp".to_string(),
+          },
+          PresentationLayoutDescriptor {
+            id: "content".to_string(),
+            role: "content".to_string(),
+            title: "Title & Content".to_string(),
+            preview_path: "previews/content.webp".to_string(),
+          },
+        ],
+        cover_preview: Some(PRESENTATION_COVER_PREVIEW_ENTRY.to_string()),
+        default_transition: None,
+        master_potx_sha256: master_sha,
+      }),
+    }
+  }
+
+  #[test]
+  fn presentation_bundle_parses_validates_and_roundtrips_with_webp_previews_and_master_potx() {
+    let layouts_bytes = b"layouts-archive-placeholder";
+    let master =
+      deckcraft_pptx::export_as(&deckcraft_model::Presentation::default(), "potx").expect("encode sample master");
+    let manifest = make_valid_presentation_manifest(layouts_bytes, Some(sha256_hex(&master)));
+    let webp = sample_webp();
+    let layout_previews = BTreeMap::from([
+      ("title".to_string(), webp.clone()),
+      ("content".to_string(), webp.clone()),
+    ]);
+
+    let zip_bytes = create_presentation_export_bundle(&manifest, layouts_bytes, &webp, &layout_previews, Some(&master))
+      .expect("build presentation bundle");
+
+    let parsed = parse_bundle(&zip_bytes).expect("parse presentation bundle");
+    assert_eq!(parsed.format, TemplateInputFormat::PresentationTemplateBundle);
+    assert_eq!(parsed.manifest.kind.as_deref(), Some("presentation"));
+    assert_eq!(parsed.preview_bytes.as_deref(), Some(webp.as_slice()));
+    assert_eq!(parsed.layout_previews.len(), 2);
+    assert_eq!(parsed.master_potx_bytes.as_deref(), Some(master.as_slice()));
+    assert!(
+      validate_manifest(&parsed.manifest)
+        .iter()
+        .all(|finding| finding.severity != ValidationSeverity::Error)
+    );
+    assert!(validate_content_checksum(&parsed.manifest, &parsed.content_checksum).is_ok());
+
+    let reexported = create_export_bundle_from_parsed(&parsed).expect("re-export preserves presentation bundle");
+    let reparsed = parse_bundle(&reexported).expect("re-parse re-exported presentation bundle");
+    assert_eq!(reparsed.master_potx_bytes.as_deref(), Some(master.as_slice()));
+    assert_eq!(reparsed.layout_previews, parsed.layout_previews);
+    assert_eq!(
+      presentation_layout_preview_blob_key("template-registry/previews/slug/1.0.0/abc/cover.webp", "two-column")
+        .as_deref(),
+      Some("template-registry/previews/slug/1.0.0/abc/layouts/two-column.webp")
+    );
+    assert!(
+      presentation_layout_preview_blob_key("template-registry/previews/slug/1.0.0/abc/cover.webp", "../etc").is_none()
+    );
+  }
+
+  #[test]
+  fn presentation_bundle_rejects_path_traversal_and_non_webp_mime_spoofing() {
+    let layouts_bytes = b"layouts-archive-placeholder";
+    let mut bad_path_manifest = make_valid_presentation_manifest(layouts_bytes, None);
+    bad_path_manifest.presentation.as_mut().unwrap().layouts[0].preview_path = "../evil.webp".to_string();
+    assert!(
+      validate_manifest(&bad_path_manifest)
+        .iter()
+        .any(|f| f.code == "INVALID_PREVIEW_PATH" && f.severity == ValidationSeverity::Error)
+    );
+
+    // Manually build a ZIP with an SVG disguised as previews/cover.webp to verify magic-byte rejection.
+    let manifest = make_valid_presentation_manifest(layouts_bytes, None);
+    let mut bad_zip = Vec::new();
+    {
+      let mut writer = zip::ZipWriter::new(Cursor::new(&mut bad_zip));
+      let options = zip::write::FileOptions::<()>::default();
+      writer.start_file(MANIFEST_ENTRY, options).unwrap();
+      std::io::Write::write_all(&mut writer, &serde_json::to_vec(&manifest).unwrap()).unwrap();
+      writer.start_file(PRESENTATION_LAYOUTS_ENTRY, options).unwrap();
+      std::io::Write::write_all(&mut writer, layouts_bytes).unwrap();
+      writer.start_file("previews/cover.webp", options).unwrap();
+      std::io::Write::write_all(&mut writer, b"<svg>not webp</svg>").unwrap();
+      writer.start_file("previews/title.webp", options).unwrap();
+      std::io::Write::write_all(&mut writer, &sample_webp()).unwrap();
+      writer.start_file("previews/content.webp", options).unwrap();
+      std::io::Write::write_all(&mut writer, &sample_webp()).unwrap();
+      writer.finish().unwrap();
+    }
+    let err = parse_bundle(&bad_zip).expect_err("non-WebP cover preview must be rejected");
+    assert!(
+      err.to_string().contains("INVALID_PREVIEW_MIME"),
+      "unexpected error: {err}"
+    );
+  }
+
+  #[test]
+  fn webp_validation_rejects_oversized_pixel_bombs_and_selective_extractors_work() {
+    // VP8X chunk claiming 8192x8192 canvas dimensions (> 4096 cap) must be rejected.
+    let mut bomb = Vec::new();
+    bomb.extend_from_slice(b"RIFF");
+    bomb.extend_from_slice(&22u32.to_le_bytes());
+    bomb.extend_from_slice(b"WEBPVP8X");
+    bomb.extend_from_slice(&10u32.to_le_bytes());
+    bomb.extend_from_slice(&[0u8; 4]); // flags
+    let dim_minus_1 = 8191u32;
+    bomb.extend_from_slice(&[
+      (dim_minus_1 & 0xFF) as u8,
+      ((dim_minus_1 >> 8) & 0xFF) as u8,
+      ((dim_minus_1 >> 16) & 0xFF) as u8,
+    ]);
+    bomb.extend_from_slice(&[
+      (dim_minus_1 & 0xFF) as u8,
+      ((dim_minus_1 >> 8) & 0xFF) as u8,
+      ((dim_minus_1 >> 16) & 0xFF) as u8,
+    ]);
+    assert_eq!(
+      webp_dimensions(&bomb),
+      None,
+      "VP8X without image chunk or > 4096px must be rejected"
+    );
+    assert!(!is_valid_webp(&bomb), "WebP > 4096px must fail closed");
+
+    // VP8X claiming 16x16 canvas while wrapping a 16384x16384 VP8L bitstream must fail closed.
+    let mut mismatch_bomb = Vec::new();
+    let vp8l_payload_size: u32 = 8;
+    let riff_size: u32 = 4 + (8 + 10) + (8 + vp8l_payload_size);
+    mismatch_bomb.extend_from_slice(b"RIFF");
+    mismatch_bomb.extend_from_slice(&riff_size.to_le_bytes());
+    mismatch_bomb.extend_from_slice(b"WEBPVP8X");
+    mismatch_bomb.extend_from_slice(&10u32.to_le_bytes());
+    mismatch_bomb.extend_from_slice(&[0u8; 4]); // flags
+    mismatch_bomb.extend_from_slice(&[15, 0, 0, 15, 0, 0]); // 16x16 canvas
+    mismatch_bomb.extend_from_slice(b"VP8L");
+    mismatch_bomb.extend_from_slice(&vp8l_payload_size.to_le_bytes());
+    let huge_bits: u32 = 0x3FFF | (0x3FFF << 14); // 16384x16384
+    mismatch_bomb.push(0x2F);
+    mismatch_bomb.extend_from_slice(&huge_bits.to_le_bytes());
+    mismatch_bomb.extend_from_slice(&[0u8; 3]);
+    assert!(
+      !is_valid_webp(&mismatch_bomb),
+      "VP8X wrapping oversized VP8L sub-chunk must fail closed"
+    );
+
+    // Selective extractors read only requested entries from presentation bundles.
+    let layouts_bytes = b"layouts-archive-placeholder";
+    let master =
+      deckcraft_pptx::export_as(&deckcraft_model::Presentation::default(), "potx").expect("encode sample master");
+    let manifest = make_valid_presentation_manifest(layouts_bytes, Some(sha256_hex(&master)));
+    let webp = sample_webp();
+    let layout_previews = BTreeMap::from([
+      ("title".to_string(), webp.clone()),
+      ("content".to_string(), webp.clone()),
+    ]);
+    let zip_bytes = create_presentation_export_bundle(&manifest, layouts_bytes, &webp, &layout_previews, Some(&master))
+      .expect("build presentation bundle");
+    let limits = TemplateBundleZipLimits::default();
+    let (m, l) = extract_presentation_layouts_payload_from_bundle(&zip_bytes, limits).expect("selective layouts");
+    assert_eq!(m.template_id, manifest.template_id);
+    assert_eq!(l, layouts_bytes);
+    assert_eq!(
+      extract_bundle_preview_entry(&zip_bytes, None, limits).expect("selective cover"),
+      Some(webp.clone())
+    );
+    assert_eq!(
+      extract_bundle_preview_entry(&zip_bytes, Some("title"), limits).expect("selective layout"),
+      Some(webp)
+    );
+    assert_eq!(
+      extract_bundle_preview_entry(&zip_bytes, Some("cover"), limits).expect("undeclared layout returns None"),
+      None
+    );
+    assert_eq!(
+      extract_presentation_master_potx_entry(&zip_bytes, limits).expect("selective master"),
+      Some(master)
+    );
   }
 }

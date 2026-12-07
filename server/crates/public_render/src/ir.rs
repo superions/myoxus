@@ -1977,13 +1977,30 @@ fn extract_flat_table_rows(
     }
   }
 
+  const MAX_FLAT_TABLE_ROWS: usize = 2_000;
+  const MAX_FLAT_TABLE_COLS: usize = 100;
+  const MAX_FLAT_TABLE_CELLS: usize = 50_000;
   let mut rows: Vec<_> = rows.into_values().collect();
   let mut columns: Vec<_> = columns.into_values().collect();
   rows.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
   columns.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
+  let mut truncated = false;
+  if columns.len() > MAX_FLAT_TABLE_COLS {
+    columns.truncate(MAX_FLAT_TABLE_COLS);
+    truncated = true;
+  }
+  let max_rows_for_budget = if columns.is_empty() {
+    MAX_FLAT_TABLE_ROWS
+  } else {
+    (MAX_FLAT_TABLE_CELLS / columns.len()).clamp(1, MAX_FLAT_TABLE_ROWS)
+  };
+  if rows.len() > max_rows_for_budget {
+    rows.truncate(max_rows_for_budget);
+    truncated = true;
+  }
 
   // Advertise only declared, unambiguous native identities. Legacy malformed
-  // tables retain their reading output without pretending to be editable.
+  // or truncated tables retain their reading output without pretending to be editable.
   let declared = |entries: &[OrderedTableEntry], prefix: &str, field: &str| {
     let unique = entries
       .iter()
@@ -1995,9 +2012,11 @@ fn extract_flat_table_rows(
     })
   };
   let identity =
-    (declared(&rows, "rows", "rowId") && declared(&columns, "columns", "columnId")).then(|| NativeTableIdentity {
-      row_ids: rows.iter().map(|row| row.id.clone()).collect(),
-      column_ids: columns.iter().map(|column| column.id.clone()).collect(),
+    (!truncated && declared(&rows, "rows", "rowId") && declared(&columns, "columns", "columnId")).then(|| {
+      NativeTableIdentity {
+        row_ids: rows.iter().map(|row| row.id.clone()).collect(),
+        column_ids: columns.iter().map(|column| column.id.clone()).collect(),
+      }
     });
   if rows.is_empty() || columns.is_empty() {
     // A zero axis is a valid flat-table edit state only for an actual leaf

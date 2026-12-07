@@ -90,6 +90,7 @@ function createStubController(selectedText = ""): PageInteraction {
     ensureContextBlock: vi.fn(),
     selectAllBody: vi.fn(() => true),
     copyContext: vi.fn(async () => true),
+    copyContextAsMarkdown: vi.fn(async () => true),
     cutContext: vi.fn(async () => true),
     pastePlainText: vi.fn(() => true),
     duplicateBlockOrSelection: vi.fn(() => true),

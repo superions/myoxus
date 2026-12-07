@@ -38,7 +38,36 @@ export const edgelessTextCss = `
     font-weight: var(--edgeless-text-font-weight);
     text-align: var(--edgeless-text-text-align);
   }
+
+  .edgeless-text-block-container myoxus-table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
 `;
+
+const suppressedInlineResetStores = new WeakSet<object>();
+
+/**
+ * Runs `fn` while suppressing `EdgelessTextController`'s post-update clearing
+ * of child inline formatting (used by batch operations like atomic template
+ * design switches that explicitly manage child text formatting).
+ */
+export function withoutEdgelessTextInlineReset<T>(
+  store: object,
+  fn: () => T,
+): T {
+  const alreadySuppressed = suppressedInlineResetStores.has(store);
+  suppressedInlineResetStores.add(store);
+  try {
+    return fn();
+  } finally {
+    if (!alreadySuppressed) {
+      suppressedInlineResetStores.delete(store);
+    }
+  }
+}
 
 export class EdgelessTextController {
   constructor(private readonly view: EdgelessTextBlockComponent) {}
@@ -105,10 +134,45 @@ export class EdgelessTextController {
 
   connect() {
     this.view.disposables.add(
-      this.view.model.propsUpdated.subscribe(({ key }) => {
+      this.view.store.slots.blockUpdated.subscribe((payload) => {
+        if (
+          payload.type !== "update" ||
+          payload.id !== this.view.model.id ||
+          !payload.isLocal
+        ) {
+          return;
+        }
+        const key = payload.props.key;
+        if (key !== "fontStyle" && key !== "color" && key !== "fontWeight") {
+          return;
+        }
+        if (
+          suppressedInlineResetStores.has(this.view.store) ||
+          this.view.store.readonly ||
+          !this.view.gfx.selection.has(this.view.model.id)
+        ) {
+          return;
+        }
+        const undoManager = (
+          this.view.store as unknown as {
+            history?: {
+              undoManager?: { undoing?: boolean; redoing?: boolean };
+            };
+          }
+        ).history?.undoManager;
+        if (undoManager?.undoing === true || undoManager?.redoing === true) {
+          return;
+        }
+
         this.view.updateComplete
           .then(() => {
             if (!this.view.isConnected || this.view.store.readonly) return;
+            if (
+              undoManager?.undoing === true ||
+              undoManager?.redoing === true
+            ) {
+              return;
+            }
             const command = this.view.std.command;
             const blockSelections = this.view.model.children.map((child) =>
               this.view.std.selection.create(BlockSelection, {
@@ -170,6 +234,9 @@ export class EdgelessTextController {
 
     disposables.addFromEvent(this.view.textContainer, "click", (e) => {
       if (!this.view.editing.value) return;
+      if (e.target instanceof Element && e.target.closest("myoxus-table")) {
+        return;
+      }
 
       const containerRect = this.view.textContainer.getBoundingClientRect();
       const isTop = e.clientY < containerRect.top + containerRect.height / 2;
@@ -216,8 +283,37 @@ export class EdgelessTextController {
       }
     });
 
-    disposables.addFromEvent(this.view.textContainer, "focusout", () => {
+    disposables.addFromEvent(this.view.textContainer, "focusout", (e) => {
       if (!this.view.editing.value) return;
+      if (
+        e.relatedTarget instanceof Node &&
+        this.view.contains(e.relatedTarget)
+      ) {
+        return;
+      }
+      if (
+        e.relatedTarget instanceof Element &&
+        e.relatedTarget.closest(
+          '[data-portal], [role="menu"], [role="dialog"], [role="listbox"], .mantine-Popover-dropdown, .mantine-Menu-dropdown',
+        )
+      ) {
+        return;
+      }
+      if (e.relatedTarget === null) {
+        const childTableIds = new Set(
+          this.view.model.children
+            .filter((child) => child.flavour === "myoxus:table")
+            .map((child) => child.id),
+        );
+        if (
+          childTableIds.size > 0 &&
+          this.view.std.selection.value.some(
+            (sel) => sel.type === "table" && childTableIds.has(sel.blockId),
+          )
+        ) {
+          return;
+        }
+      }
 
       this.view.std.selection.clear();
     });

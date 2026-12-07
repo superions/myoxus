@@ -60,8 +60,14 @@ pub enum ChunkType {
 pub enum DocumentFormat {
   /// PDF document.
   Pdf,
-  /// Microsoft Word / OpenOffice DOCX.
+  /// Microsoft Word OOXML (`.docx`).
   Docx,
+  /// Legacy Microsoft Word binary (`.doc`).
+  Doc,
+  /// OpenDocument Text (`.odt` / `.fodt`).
+  Odt,
+  /// Rich Text Format (`.rtf`).
+  Rtf,
   /// HTML page.
   Html,
   /// Source code file; the `String` carries the language identifier
@@ -80,6 +86,9 @@ impl fmt::Display for DocumentFormat {
     match self {
       Self::Pdf => write!(f, "pdf"),
       Self::Docx => write!(f, "docx"),
+      Self::Doc => write!(f, "doc"),
+      Self::Odt => write!(f, "odt"),
+      Self::Rtf => write!(f, "rtf"),
       Self::Html => write!(f, "html"),
       Self::SourceCode(lang) => write!(f, "code:{lang}"),
       Self::PlainText => write!(f, "plaintext"),

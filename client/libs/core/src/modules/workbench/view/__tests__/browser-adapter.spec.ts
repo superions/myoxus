@@ -396,4 +396,62 @@ describe("decideBrowserLocationSync", () => {
       ),
     ).toEqual({ kind: "go", delta: -1 });
   });
+
+  it("synchronizes in-pane Back/Forward POP to the browser URL without disturbing sibling split panes", async () => {
+    const framework = new Framework();
+    framework
+      .impl(GlobalState, new MemoryMemento())
+      .impl(WorkbenchDefaultState, {
+        activeViewIndex: 0,
+        basename: "/workspace/workspace-a",
+        views: [{ id: "left", path: { pathname: "/doc-a" } }],
+      })
+      .impl(WorkbenchNewTabHandler, { handle: vi.fn() })
+      .entity(View)
+      .entity(Workbench, [
+        WorkbenchDefaultState,
+        WorkbenchNewTabHandler,
+        GlobalState,
+      ])
+      .scope(ViewScope)
+      .entity(ContextSurface);
+    const workbench = framework.provider().get(Workbench);
+    const left = workbench.activeView$.value;
+    const wrapper = dataRouterWrapper(["/workspace/workspace-a/doc-a"]);
+    const hook = renderHook(
+      () => {
+        useBindWorkbenchToBrowserRouter(workbench, "/workspace/workspace-a");
+        return { location: useLocation() };
+      },
+      { wrapper },
+    );
+    try {
+      await act(async () => workbench.open("/doc-b", { at: "beside" }));
+      const right = workbench.activeView$.value;
+      expect(workbench.views$.value).toHaveLength(2);
+      expect(right).not.toBe(left);
+
+      await act(async () => workbench.open("/doc-c", { at: "active" }));
+      expect(right.history.location.pathname).toBe("/doc-c");
+      expect(hook.result.current.location.pathname).toBe(
+        "/workspace/workspace-a/doc-c",
+      );
+
+      await act(async () => right.history.back());
+      expect(right.history.location.pathname).toBe("/doc-b");
+      expect(left.history.location.pathname).toBe("/doc-a");
+      expect(hook.result.current.location.pathname).toBe(
+        "/workspace/workspace-a/doc-b",
+      );
+
+      await act(async () => right.history.forward());
+      expect(right.history.location.pathname).toBe("/doc-c");
+      expect(hook.result.current.location.pathname).toBe(
+        "/workspace/workspace-a/doc-c",
+      );
+    } finally {
+      hook.unmount();
+      cleanup();
+    }
+  });
 });

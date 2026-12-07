@@ -40,6 +40,27 @@ export const tableContainer = css({
     backgroundColor: "var(--myoxus-hover-color)",
     height: "8px",
   },
+  "&[data-table-appearance='ruled'] table": {
+    borderLeft: "0",
+    borderRadius: "0",
+  },
+  "&[data-table-appearance='plain'] table": {
+    border: "0",
+  },
+  "& thead th": {
+    fontWeight: "600",
+  },
+  "& thead tr:last-child th": {
+    borderBottom: "2px solid var(--myoxus-border-color)",
+  },
+  "& th[data-header-column='true']": {
+    fontWeight: "600",
+  },
+  "&[data-table-striped='true'] tbody tr:nth-child(even) td:not([data-custom-bg='true'])":
+    {
+      backgroundColor:
+        "color-mix(in srgb, var(--myoxus-background-secondary-color) 48%, transparent)",
+    },
 });
 
 export const tableWrapper = css({

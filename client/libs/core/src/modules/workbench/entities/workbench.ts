@@ -56,9 +56,43 @@ export class Workbench extends Entity {
   });
   /** Rail visibility is transient Workbench state, never an account/device preference. */
   contextPanelOpen$ = new LiveData(false);
+  /** Transient distraction-free focus mode collapsing both sidebars and restoring them on exit. */
+  readonly focusMode$ = new LiveData(false);
+  private savedPanelsBeforeFocus: {
+    leftOpen: boolean;
+    rightOpen: boolean;
+  } | null = null;
+
   setContextPanelOpen(open: boolean) {
+    if (open && this.focusMode$.value) {
+      this.focusMode$.next(false);
+      this.savedPanelsBeforeFocus = null;
+    }
     if (this.contextPanelOpen$.value === open) return;
     this.contextPanelOpen$.next(open);
+  }
+
+  toggleFocusMode(sidebar?: {
+    open$: { value: boolean };
+    setOpen: (open: boolean) => void;
+  }) {
+    if (this.focusMode$.value) {
+      const saved = this.savedPanelsBeforeFocus;
+      this.savedPanelsBeforeFocus = null;
+      this.focusMode$.next(false);
+      if (saved) {
+        sidebar?.setOpen(saved.leftOpen);
+        this.setContextPanelOpen(saved.rightOpen);
+      }
+      return;
+    }
+    this.savedPanelsBeforeFocus = {
+      leftOpen: sidebar ? Boolean(sidebar.open$.value) : false,
+      rightOpen: Boolean(this.contextPanelOpen$.value),
+    };
+    sidebar?.setOpen(false);
+    this.contextPanelOpen$.next(false);
+    this.focusMode$.next(true);
   }
 
   workspaceSelectorOpen$ = LiveData.from(

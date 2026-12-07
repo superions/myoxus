@@ -8,6 +8,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 vi.mock("@myoxus/i18n", () => ({
   useI18n: () => ({
     language: "en",
+    t: (key: string) => key,
     "com.myoxus.conversion.limited": () => "Completed with limitations",
     "com.myoxus.conversion.best-effort": () =>
       "Unsupported Word content may be omitted.",
@@ -21,6 +22,16 @@ vi.mock("@myoxus/i18n", () => ({
     "com.myoxus.conversion.omitted": ({ count }: { count: string }) =>
       `${count} recognized omissions`,
     "com.myoxus.database.document_link.open": () => "Open document",
+    "com.myoxus.import.office": () => "Word & Office (.docx, .doc, .odt, .rtf)",
+    "com.myoxus.import.word.password-required": () =>
+      "This document is password-protected.",
+    "com.myoxus.import.word.invalid-password": () =>
+      "The password is incorrect.",
+    "com.myoxus.office.password.title": () => "Password required",
+    "com.myoxus.office.password.placeholder": () => "Document password",
+    "com.myoxus.office.password.unlock": () => "Unlock & import",
+    "com.myoxus.workspace-import.choose-file": () => "Choose file",
+    "com.myoxus.import.status.failed.title": () => "Import failed",
     "com.myoxus.import.word.unknown-title": () => "Import outcome unknown",
     "com.myoxus.import.word.unknown": () =>
       "The document may already exist. Check workspace contents before importing again.",
@@ -75,6 +86,8 @@ test("Word completion exposes grouped observed loss, while unknown creation offe
           warnings: [
             { code: "merged_cells_normalized", count: 2 },
             { code: "missing_image_omitted", count: 1 },
+            { code: "metafile_raster_unwrapped_normalized", count: 2 },
+            { code: "vector_image_partially_normalized", count: 1 },
             { code: "note_numbering_normalized", count: 3 },
             { code: "media_reference_normalized", count: 4 },
             { code: "external_widget_omitted", count: 5 },
@@ -99,8 +112,11 @@ test("Word completion exposes grouped observed loss, while unknown creation offe
   expect(screen.getByText("1 recognized omissions").textContent).toBe(
     "1 recognized omissions",
   );
+  const images = screen.getByText("Images and diagrams").parentElement;
+  expect(images?.textContent).toContain("3 recognized normalizations");
+  expect(images?.textContent).toContain("1 recognized omissions");
   expect(screen.getByText("Notes").textContent).toBe("Notes");
-  expect(screen.getByText("3 recognized normalizations").textContent).toBe(
+  expect(screen.getByText("Notes").parentElement?.textContent).toContain(
     "3 recognized normalizations",
   );
   fireEvent.click(screen.getByRole("button", { name: "Open document" }));
@@ -125,6 +141,61 @@ test("Word completion exposes grouped observed loss, while unknown creation offe
   fireEvent.click(screen.getByRole("button", { name: "All content" }));
   expect(inspect).toHaveBeenCalledTimes(1);
   expect(select).not.toHaveBeenCalled();
+});
+
+test("DocxImportStatus renders inline password unlock and clears input on submit", () => {
+  const unlock = vi.fn();
+  const context = {
+    attemptId: "pw-attempt-1",
+    workspaceId: "origin",
+    workspaceName: "Origin workspace",
+    origin: "/origin",
+    filename: "locked.odt",
+  };
+  const view = render(
+    <MyoxusUIProvider>
+      <DocxImportStatus
+        attempt={{
+          ...context,
+          status: "error",
+          reason: "password_required",
+          canRetryWithPassword: true,
+        }}
+        onOpen={vi.fn()}
+        onInspect={vi.fn()}
+        onSelect={vi.fn()}
+        onUnlock={unlock}
+      />
+    </MyoxusUIProvider>,
+  );
+
+  expect(screen.getByText("ODT")).toBeTruthy();
+  expect(screen.getByText("Password required")).toBeTruthy();
+  const input = screen.getByTestId(
+    "office-import-password-input",
+  ) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "secret123" } });
+  fireEvent.click(screen.getByTestId("office-import-password-submit"));
+  expect(unlock).toHaveBeenCalledWith("secret123");
+  expect(input.value).toBe("");
+
+  view.rerender(
+    <MyoxusUIProvider>
+      <DocxImportStatus
+        attempt={{
+          ...context,
+          attemptId: "pw-attempt-2",
+          status: "error",
+          reason: "invalid_password",
+          canRetryWithPassword: true,
+        }}
+        onOpen={vi.fn()}
+        onInspect={vi.fn()}
+        onUnlock={unlock}
+      />
+    </MyoxusUIProvider>,
+  );
+  expect(screen.getByText("The password is incorrect.")).toBeTruthy();
 });
 
 describe("Markdown import result diagnostics", () => {

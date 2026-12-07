@@ -213,15 +213,15 @@ See [PDF templates and fonts](../ops/data/pdf-export-templates.md) and
 
 ## Import and export: bring your knowledge along
 
-| Source or destination            | Myoxus route                                           | What to inspect                                     |
-| -------------------------------- | ------------------------------------------------------ | --------------------------------------------------- |
-| Markdown                         | Document files and supported ZIP collections           | Links, assets and syntax-specific conversions       |
-| HTML / DOCX                      | Document import; HTML reading export                   | Structural and formatting differences               |
-| Obsidian vault                   | Explicit vault ZIP import; compatible vault ZIP export | Preview diagnostics and `myoxus-export-report.json` |
-| Notion database export           | Supported CSV/HTML/ZIP database imports                | Field mapping, relations and unsupported content    |
-| Existing AFFiNE workspace export | Supported legacy SQLite / snapshot ZIP importer        | Accepted format and conversion diagnostics          |
-| Tabular data                     | CSV and Myoxus database JSON                           | CSV losses versus structured snapshot content       |
-| Mermaid source                   | `.mmd` diagram import                                  | Family-specific maturity and destination rendering  |
+| Source or destination                                           | Myoxus route                                                                                                                                                                | What to inspect                                     |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Markdown                                                        | Document files and supported ZIP collections                                                                                                                                | Links, assets and syntax-specific conversions       |
+| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`) | Document import (including ephemeral password unlock and vector-preserving figures); Page export to Word (`.docx`) and OpenDocument Text (`.odt`), plus HTML reading export | Structural and formatting differences               |
+| Obsidian vault                                                  | Explicit vault ZIP import; compatible vault ZIP export                                                                                                                      | Preview diagnostics and `myoxus-export-report.json` |
+| Notion database export                                          | Supported CSV/HTML/ZIP database imports                                                                                                                                     | Field mapping, relations and unsupported content    |
+| Existing AFFiNE workspace export                                | Supported legacy SQLite / snapshot ZIP importer                                                                                                                             | Accepted format and conversion diagnostics          |
+| Tabular data                                                    | CSV and Myoxus database JSON                                                                                                                                                | CSV losses versus structured snapshot content       |
+| Mermaid source                                                  | `.mmd` diagram import                                                                                                                                                       | Family-specific maturity and destination rendering  |
 
 ### Obsidian-compatible vault interchange
 

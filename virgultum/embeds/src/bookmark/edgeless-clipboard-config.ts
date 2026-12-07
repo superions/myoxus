@@ -7,8 +7,18 @@ export class EdgelessClipboardBookmarkConfig extends EdgelessClipboardConfig {
   override createBlock(bookmark: BlockSnapshot): string | null {
     if (!this.surface) return null;
 
-    const { xywh, style, url, caption, description, icon, image, title } =
-      bookmark.props;
+    const {
+      xywh,
+      style,
+      url,
+      caption,
+      description,
+      icon,
+      image,
+      title,
+      deckRole,
+      morphKey,
+    } = bookmark.props;
 
     const bookmarkId = this.crud.addBlock(
       "myoxus:bookmark",
@@ -21,6 +31,8 @@ export class EdgelessClipboardBookmarkConfig extends EdgelessClipboardConfig {
         icon,
         image,
         title,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

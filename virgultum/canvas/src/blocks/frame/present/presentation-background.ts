@@ -3,6 +3,7 @@
 
 import { effect } from "@preact/signals-core";
 import { EdgelessLegacySlotIdentifier } from "@virgultum/canvas-runtime/surface";
+import { isPresentationToolOption } from "@virgultum/canvas-runtime/tools";
 import type { FrameBlockModel } from "@virgultum/core/models";
 import { DisposableGroup } from "@virgultum/core/primitives/disposable";
 import type { BlockStdScope } from "@virgultum/core/runtime";
@@ -10,7 +11,6 @@ import { GfxControllerIdentifier } from "@virgultum/core/runtime/gfx";
 import { EditPropsStore } from "@virgultum/core/services";
 
 import { EdgelessFrameManagerIdentifier } from "../frame-manager";
-import { PresentTool } from "../present-tool";
 
 export function mountPresentationBackground(
   anchor: HTMLElement,
@@ -63,7 +63,7 @@ export function mountPresentationBackground(
   disposables.add(viewport.viewportUpdated.subscribe(paint));
   disposables.add(
     effect(() => {
-      presenting = tool.currentToolName$.value === PresentTool.toolName;
+      presenting = isPresentationToolOption(tool.currentToolOption$.value);
       paint();
     }),
   );

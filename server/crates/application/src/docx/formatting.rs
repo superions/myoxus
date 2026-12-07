@@ -240,11 +240,15 @@ impl Encoder {
       });
     // Both complete assets are generated at icon-build time. Export only selects
     // the authored palette or neutral pair; it never rasterizes or recolours an icon.
-    let png = asset.png_bytes();
     let svg = asset.svg;
-    let media = self.document.add_media(png, "png");
-    let vector = self.document.add_media(svg.as_bytes().to_vec(), "svg");
-    let media = self.document.pair_svg(media, vector);
+    let media = if self.target == super::OfficeExportFormat::Odt {
+      self.document.add_media(svg.as_bytes().to_vec(), "svg")
+    } else {
+      let png = asset.png_bytes();
+      let media = self.document.add_media(png, "png");
+      let vector = self.document.add_media(svg.as_bytes().to_vec(), "svg");
+      self.document.pair_svg(media, vector)
+    };
     let text_size = self.document.styles.default_chr.size.unwrap_or(11.0);
     let size = text_size + 1.0;
     let text = paragraph.final_text();
@@ -397,6 +401,7 @@ impl Encoder {
       Some(wordcraft_doc::Block::Table(_))
     ) {
       let mut gap = Paragraph::new();
+      gap.props.indent_left = (indent > 0.0).then_some(indent);
       gap.props.space_before = Some(0.0);
       gap.props.space_after = Some(0.0);
       gap.props.line_spacing = Some(LineSpacing::Exactly(
@@ -417,6 +422,7 @@ impl Encoder {
       .is_some_and(|b| matches!(&**b, wordcraft_doc::Block::Para(p) if p.props.style.as_deref() == Some("MyoxusCode")))
     {
       let mut gap = Paragraph::new();
+      gap.props.indent_left = paragraph.props.indent_left;
       gap.props.space_before = Some(0.0);
       gap.props.space_after = Some(0.0);
       gap.props.line_spacing = Some(LineSpacing::Exactly(4.0));

@@ -44,7 +44,10 @@ fn document_sources<'a>(
     validate_feature_references(bundle, captured)?;
     let is_active = active.iter().any(|pin| *pin == bundle.pin());
     for component in &bundle.manifest.components {
-      if component.kind != FeatureComponentKind::DocumentTemplate {
+      if !matches!(
+        component.kind,
+        FeatureComponentKind::DocumentTemplate | FeatureComponentKind::PresentationTemplate
+      ) {
         continue;
       }
       let identity = component

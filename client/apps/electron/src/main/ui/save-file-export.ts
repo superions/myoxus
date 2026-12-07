@@ -20,13 +20,29 @@ export function exportSaveWindow(
   );
 }
 
+const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
+const MAX_FILENAME_INPUT_CHARS = 1024;
+
 export function nativeExportFilename(
   filename: string,
   format: ExportFileFormat,
 ): string {
-  const base = filename
-    .replace(format === "pdf" ? /\.pdf$/i : /\.docx$/i, "")
-    .replace(/[\p{Cc}/\\?%*:|"<>]/gu, "-")
+  const input =
+    typeof filename === "string"
+      ? filename.slice(0, MAX_FILENAME_INPUT_CHARS)
+      : "";
+  const base = input
+    .replace(
+      format === "pdf"
+        ? /\.pdf$/i
+        : format === "pptx"
+          ? /\.pptx$/i
+          : format === "odt"
+            ? /\.odt$/i
+            : /\.docx$/i,
+      "",
+    )
+    .replace(/[\p{Cc}\p{Cf}/\\?%*:|"<>]/gu, "-")
     .replace(/[. ]+$/g, "");
   const safe = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(base)
     ? `_${base}`
@@ -55,13 +71,16 @@ export async function publishExport(
     file = undefined;
     if (!isAlive()) throw new Error("File save window closed");
     await rename(temporary, path);
+  } catch (error) {
+    if (error instanceof Error && error.message === "File save window closed") {
+      throw error;
+    }
+    throw new Error("Could not save exported file");
   } finally {
     try {
-      await file?.close();
+      await file?.close().catch(() => undefined);
     } finally {
-      await unlink(temporary).catch((error) => {
-        if (error.code !== "ENOENT") throw error;
-      });
+      await unlink(temporary).catch(() => undefined);
     }
   }
 }
@@ -72,20 +91,34 @@ export async function saveExportFile(
   filename: string,
   bytes: ArrayBuffer,
 ): Promise<{ status: "saved" } | { status: "cancelled" }> {
-  if (format !== "pdf" && format !== "docx")
+  if (
+    format !== "pdf" &&
+    format !== "docx" &&
+    format !== "odt" &&
+    format !== "pptx"
+  )
     throw new Error("Unsupported file export format");
+  if (typeof filename !== "string") throw new Error("Invalid export filename");
   const window = exportSaveWindow(sender);
   if (!window || sender.isDestroyed())
     throw new Error("File save window unavailable");
   if (!(bytes instanceof ArrayBuffer)) throw new Error("Invalid file download");
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_EXPORT_BYTES)
+    throw new Error("Export file exceeds size limit");
   const buffer = Buffer.from(bytes);
   if (format === "pdf" && !buffer.subarray(0, 5).equals(Buffer.from("%PDF-")))
     throw new Error("Invalid PDF download");
   if (
-    format === "docx" &&
+    (format === "docx" || format === "odt" || format === "pptx") &&
     !buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
   )
-    throw new Error("Invalid DOCX download");
+    throw new Error(
+      format === "pptx"
+        ? "Invalid PPTX download"
+        : format === "odt"
+          ? "Invalid ODT download"
+          : "Invalid DOCX download",
+    );
   const isAlive = () =>
     !sender.isDestroyed() &&
     !window.isDestroyed() &&
@@ -96,7 +129,17 @@ export async function saveExportFile(
       nativeExportFilename(filename, format),
     ),
     filters: [
-      { name: format === "pdf" ? "PDF" : "Word (.docx)", extensions: [format] },
+      {
+        name:
+          format === "pdf"
+            ? "PDF"
+            : format === "pptx"
+              ? "PowerPoint (.pptx)"
+              : format === "odt"
+                ? "OpenDocument (.odt)"
+                : "Word (.docx)",
+        extensions: [format],
+      },
     ],
   });
   if (result.canceled) return { status: "cancelled" };

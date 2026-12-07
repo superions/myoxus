@@ -1,0 +1,36 @@
+query workspacePresentationTemplates($workspaceId: String!, $locale: String) {
+  workspace(id: $workspaceId) {
+    presentationTemplates(locale: $locale) {
+      templateId
+      slug
+      revisionId
+      version
+      title
+      description
+      category
+      tags
+      aspectRatio
+      slideSize {
+        width
+        height
+      }
+      theme {
+        primaryFont
+        headingFont
+        background
+        foreground
+        accent
+        palette
+      }
+      coverUrl
+      layoutsUrl
+      layouts {
+        id
+        role
+        title
+        previewUrl
+      }
+      updatedAt
+    }
+  }
+}

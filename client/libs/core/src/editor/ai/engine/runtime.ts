@@ -3,6 +3,8 @@
 
 import type { GlobalDialogService } from "@myoxus/core/modules/dialogs";
 import type { AuthAccountInfo, AuthService } from "@myoxus/core/modules/server";
+import type { TemplateDocService } from "@myoxus/core/modules/template-doc";
+import { extractPresentationTemplateApplyPayload } from "@myoxus/core/modules/template-doc/services/presentation-template-materializer";
 import type { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { ContextEmbedStatus } from "@myoxus/graphql";
 import { captureException } from "@sentry/react";
@@ -11,6 +13,7 @@ import { BehaviorSubject, Subject } from "rxjs";
 import { persistAttachmentWithBlobSync } from "../provider/request-attachments";
 import {
   parseSlideDeckOutline,
+  type PresentationTemplateResolver,
   serializeSlideDeckOutline,
 } from "../slides/slide-builder";
 import {
@@ -132,6 +135,7 @@ type ServiceSlotMap = {
     opts: VirgultumPresets.AIForkChatSessionOptions,
   ) => string | Promise<string>;
   userInfo: () => AIUserInfo | Promise<AIUserInfo | null> | null;
+  presentationTemplate: PresentationTemplateResolver | undefined;
 };
 
 type ActionImpl<K extends keyof VirgultumPresets.AIActions> = (
@@ -267,7 +271,8 @@ function provideRuntime(key: string, value: unknown): void {
     key === "photoEngine" ||
     key === "embedding" ||
     key === "forkChat" ||
-    key === "userInfo"
+    key === "userInfo" ||
+    key === "presentationTemplate"
   ) {
     (state.services as Record<string, unknown>)[key] = value;
   } else {
@@ -319,6 +324,9 @@ export const AIProvider = {
   get forkChat() {
     return state.services.forkChat;
   },
+  get presentationTemplate() {
+    return state.services.presentationTemplate;
+  },
   provide: provideRuntime,
 };
 
@@ -336,6 +344,7 @@ export function setupAIProvider(
   dialogs: GlobalDialogService,
   auth: AuthService,
   workspace: WorkspaceService,
+  templateDoc?: TemplateDocService | null,
 ): () => void {
   const makeAttachmentPersister = (signal?: AbortSignal) => {
     const blobSync = workspace?.workspace?.docCollection?.blobSync;
@@ -370,6 +379,53 @@ export function setupAIProvider(
     getEmbeddingStatus: (workspaceId) => client.getEmbeddingStatus(workspaceId),
   });
   AIProvider.provide("forkChat", (opts) => client.forkSession(opts));
+  const presentationTemplateResolver: PresentationTemplateResolver | undefined =
+    templateDoc
+      ? async (boundTemplateId) => {
+          if (workspace?.workspace?.flavour === "local") {
+            return null;
+          }
+          try {
+            const templates = await templateDoc.listPresentationTemplates();
+            if (!templates.length) return null;
+            const descriptor =
+              (boundTemplateId
+                ? templates.find(
+                    (entry) =>
+                      entry.slug === boundTemplateId ||
+                      entry.templateId === boundTemplateId,
+                  )
+                : undefined) ?? templates[0];
+            if (!descriptor) return null;
+            const rawPayload =
+              await templateDoc.fetchPresentationLayoutsPayload(
+                descriptor.layoutsUrl,
+              );
+            const extracted = extractPresentationTemplateApplyPayload(
+              rawPayload,
+              descriptor,
+            );
+            const blobSync = workspace?.workspace?.docCollection?.blobSync;
+            if (extracted.assets.length > 0 && blobSync) {
+              for (const asset of extracted.assets) {
+                await blobSync.set(asset.key, asset.blob);
+                const uploaded = await Promise.resolve(
+                  blobSync.upload(asset.key),
+                );
+                if (uploaded !== true) {
+                  throw new Error(
+                    `Failed to upload presentation template asset ${asset.key}`,
+                  );
+                }
+              }
+            }
+            return extracted;
+          } catch {
+            return null;
+          }
+        }
+      : undefined;
+  AIProvider.provide("presentationTemplate", presentationTemplateResolver);
 
   AIProvider.provide("histories", {
     chats: (ws, doc, opts) => client.getSessions(ws, {}, doc, opts),
@@ -687,6 +743,9 @@ export function setupAIProvider(
   ];
 
   return () => {
+    if (state.services.presentationTemplate === presentationTemplateResolver) {
+      state.services.presentationTemplate = undefined;
+    }
     for (const sub of subs) sub.unsubscribe();
   };
 }

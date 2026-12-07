@@ -11,7 +11,7 @@ import {
 import { Scrollable } from "./scrollable";
 import { joinClassName } from "./helpers/class-name";
 import { type RoleBoxProps } from "./helpers/ui-role";
-import { Box, Stack } from "@mantine/core";
+import { Box, Divider, Paper, Stack } from "@mantine/core";
 import { type InlineEditProps, InlineEdit } from "./inline-edit";
 import { Badge } from "./badge";
 import { cssVar } from "@myoxus/theme";
@@ -56,20 +56,21 @@ export function DetailPageMainFrame({
 }) {
   const edgeless = editorMode === "edgeless";
   return (
-    <Box
+    <Stack
       {...props}
       className={joinClassName("myoxus-detail-page-main-frame", className)}
       data-dynamic-top-border={dynamicTopBorder}
       data-editor-mode={editorMode}
       data-has-scroll-top={hasScrollTop}
       data-myoxus-ui-role="detail-page-main-frame"
-      flex={edgeless ? "1 1 auto" : undefined}
-      mih={edgeless ? 0 : undefined}
+      flex="1 1 auto"
+      gap={0}
+      mih={edgeless ? 0 : "100%"}
       style={style}
       w="100%"
     >
       {children}
-    </Box>
+    </Stack>
   );
 }
 
@@ -86,13 +87,41 @@ export function DetailPageEditorFrame({
       {...props}
       className={joinClassName("myoxus-detail-page-editor-frame", className)}
       data-myoxus-ui-role="detail-page-editor-frame"
-      flex={edgeless ? "1 1 auto" : undefined}
+      flex={edgeless ? "1 1 auto" : "1 0 auto"}
       mih={edgeless ? 0 : undefined}
       style={style}
       w="100%"
     >
       {children}
     </Box>
+  );
+}
+
+/**
+ * Sticky bottom status bar surface pinned to the bottom edge of the document
+ * pane on both short and long scrolling documents.
+ */
+export function DocumentStatusBarSurface({
+  children,
+  className,
+  ...props
+}: RoleBoxProps) {
+  return (
+    <Paper
+      {...props}
+      component="footer"
+      bottom={0}
+      className={className}
+      data-myoxus-ui-role="document-status-bar"
+      pos="sticky"
+      px="md"
+      pb="2xs"
+      radius={0}
+      w="100%"
+    >
+      <Divider mb="2xs" />
+      {children}
+    </Paper>
   );
 }
 

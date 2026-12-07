@@ -436,7 +436,9 @@ fn selection_roots(
       if organizer.workspace_id != source_workspace_id {
         return Err(WorkspaceContentGraphError::InvalidWorkspaceBoundary);
       }
-      let node = organizer.folder(folder_id).ok_or(WorkspaceContentGraphError::FolderNotFound)?;
+      let node = organizer
+        .folder(folder_id)
+        .ok_or(WorkspaceContentGraphError::FolderNotFound)?;
       let mut roots = Vec::new();
       collect_organizer_roots(node, source_workspace_id, &mut roots)?;
       Ok(roots)

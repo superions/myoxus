@@ -23,9 +23,9 @@ export function notifyImportResult(
   t: ReturnType<typeof useI18n>,
   result: ImportResult,
 ) {
-  // DOCX owns one persistent, live result surface; never add generic success
-  // feedback or turn an uncertain creation into a second completion channel.
-  if (result.docx) return;
+  // DOCX and PPTX own one persistent, live result surface; never add generic
+  // success feedback or turn an uncertain creation into a second completion channel.
+  if (result.docx || result.pptx) return;
   if (
     result.markdownDiagnostics &&
     hasMarkdownImportDiagnostics(result.markdownDiagnostics)
@@ -104,12 +104,9 @@ export const Import = ({
       notifyImportResult(t, result);
     },
     onError: (message) => {
-      if (!message) {
-        return;
-      }
       notify.error({
         title: t["com.myoxus.import.status.failed.title"](),
-        message,
+        message: message || t["com.myoxus.import.status.failed.message"](),
       });
     },
   });

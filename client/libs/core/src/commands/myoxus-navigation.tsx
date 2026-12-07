@@ -1,5 +1,9 @@
 import type { useI18n } from "@myoxus/i18n";
-import { DisclosureTriangleIcon } from "@myoxus/icons/react";
+import {
+  DisclosureTriangleIcon,
+  NetworkIcon,
+  SearchIcon,
+} from "@myoxus/icons/react";
 import { track } from "@myoxus/track";
 import type { Workspace } from "@virgultum/editor/store";
 
@@ -130,6 +134,39 @@ export function registerMyoxusNavigationCommands({
         });
 
         navigationHelper.jumpToPage(docCollection.id, "trash");
+      },
+    }),
+  );
+
+  unsubs.push(
+    registerMyoxusCommand({
+      id: "myoxus:goto-graph",
+      category: "myoxus:navigation",
+      icon: <NetworkIcon />,
+      label: t["com.myoxus.cmdk.navigation.goto-graph"](),
+      run() {
+        if (workbenchService) {
+          workbenchService.workbench.open("/all?view=graph", { at: "active" });
+        } else {
+          navigationHelper.jumpToPage(docCollection.id, "all");
+        }
+      },
+    }),
+  );
+
+  unsubs.push(
+    registerMyoxusCommand({
+      id: "myoxus:global-search",
+      category: "myoxus:navigation",
+      icon: <SearchIcon />,
+      label: t["com.myoxus.cmdk.navigation.global-search"](),
+      keyBinding: "$mod+Shift+F",
+      run() {
+        if (workbenchService) {
+          workbenchService.workbench.open("/search/results", { at: "active" });
+        } else {
+          navigationHelper.jumpToPage(docCollection.id, "all");
+        }
       },
     }),
   );

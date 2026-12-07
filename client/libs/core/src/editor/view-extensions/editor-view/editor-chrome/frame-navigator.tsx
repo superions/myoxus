@@ -2,7 +2,13 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
 import { useI18n } from "@myoxus/i18n";
-import { PlusIcon, PresentationIcon } from "@myoxus/icons/react";
+import {
+  EyeIcon,
+  EyeOffIcon,
+  PlusIcon,
+  PresentationIcon,
+  SparklesIcon,
+} from "@myoxus/icons/react";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Badge,
@@ -12,19 +18,30 @@ import {
   EmptyState,
   Group,
   IconButton,
+  MyoxusSegmentedControl,
   MyoxusText,
   Paper,
+  Popover,
+  PopoverContent,
+  PopoverTarget,
   ReferenceCard,
   RowInput,
+  Select,
   Stack,
 } from "@myoxus/ui-facade";
 import type {
   FrameNavigatorController,
   FrameNavigatorItem,
 } from "@virgultum/editor/fragments/frame-panel";
+import type {
+  SlideTransition,
+  SlideTransitionDirection,
+  SlideTransitionType,
+} from "@virgultum/editor/std/gfx";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -32,6 +49,34 @@ import {
 } from "react";
 
 const DRAG_THRESHOLD_PX = 5;
+const TRANSITION_DURATION_OPTIONS = [
+  { value: "300", label: "300 ms" },
+  { value: "500", label: "500 ms" },
+  { value: "800", label: "800 ms" },
+];
+
+function transitionTypeLabel(
+  t: ReturnType<typeof useI18n>,
+  type: SlideTransitionType,
+): string {
+  switch (type) {
+    case "fade":
+      return t["com.myoxus.sidebar.frame.transition.type.fade"]();
+    case "push":
+      return t["com.myoxus.sidebar.frame.transition.type.push"]();
+    case "wipe":
+      return t["com.myoxus.sidebar.frame.transition.type.wipe"]();
+    case "zoom":
+      return t["com.myoxus.sidebar.frame.transition.type.zoom"]();
+    case "pan":
+      return t["com.myoxus.sidebar.frame.transition.type.pan"]();
+    case "morph":
+      return t["com.myoxus.sidebar.frame.transition.type.morph"]();
+    case "none":
+    default:
+      return t["com.myoxus.sidebar.frame.transition.type.none"]();
+  }
+}
 
 function FramePreviewSlot({
   controller,
@@ -59,6 +104,9 @@ function FrameNavigatorCard({
   dropEdge,
   metadataLabel,
   presentLabel,
+  hideSlideLabel,
+  showSlideLabel,
+  hiddenBadgeLabel,
   shouldSuppressClick,
   onStartDrag,
 }: {
@@ -69,16 +117,84 @@ function FrameNavigatorCard({
   dropEdge: "top" | "bottom" | null;
   metadataLabel: string;
   presentLabel: string;
+  hideSlideLabel: string;
+  showSlideLabel: string;
+  hiddenBadgeLabel: string;
   shouldSuppressClick: () => boolean;
   onStartDrag: (
     event: ReactMouseEvent<HTMLDivElement>,
     frameId: string,
   ) => void;
 }) {
+  const t = useI18n();
   const [editing, setEditing] = useState(false);
+  const [transitionOpen, setTransitionOpen] = useState(false);
+  const [typeDropdownOpen, setTypeDropdownOpen] = useState(false);
+  const [directionDropdownOpen, setDirectionDropdownOpen] = useState(false);
+  const handleTransitionOpenChange = useCallback((opened: boolean) => {
+    setTransitionOpen(opened);
+    if (!opened) {
+      setTypeDropdownOpen(false);
+      setDirectionDropdownOpen(false);
+    }
+  }, []);
   const [draft, setDraft] = useState(item.title);
   const inputRef = useRef<HTMLInputElement>(null);
   const isComposingRef = useRef(false);
+
+  const currentType: SlideTransitionType = item.transition?.type ?? "none";
+  const currentDirection: SlideTransitionDirection =
+    item.transition?.direction ?? "left";
+  const currentDurationMs = item.transition?.durationMs ?? 500;
+  const currentDuration = String(currentDurationMs);
+  const needsDirection = currentType === "push" || currentType === "wipe";
+
+  useEffect(() => {
+    if (!needsDirection) {
+      setDirectionDropdownOpen(false);
+    }
+  }, [needsDirection]);
+
+  useEffect(() => {
+    if (!transitionOpen || readonly) {
+      if (readonly) setTransitionOpen(false);
+      setTypeDropdownOpen(false);
+      setDirectionDropdownOpen(false);
+    }
+  }, [transitionOpen, readonly]);
+  const durationOptions = useMemo(() => {
+    if (
+      TRANSITION_DURATION_OPTIONS.some((opt) => opt.value === currentDuration)
+    ) {
+      return TRANSITION_DURATION_OPTIONS;
+    }
+    return [
+      ...TRANSITION_DURATION_OPTIONS,
+      { value: currentDuration, label: `${currentDurationMs} ms` },
+    ].sort((a, b) => Number(a.value) - Number(b.value));
+  }, [currentDuration, currentDurationMs]);
+
+  const updateTransition = useCallback(
+    (patch: Partial<SlideTransition>) => {
+      const nextType = patch.type ?? currentType;
+      if (nextType === "none") {
+        controller.setTransition(item.id, undefined);
+        return;
+      }
+      const nextDuration =
+        patch.durationMs ?? item.transition?.durationMs ?? 500;
+      const nextDirection =
+        nextType === "push" || nextType === "wipe"
+          ? (patch.direction ?? currentDirection)
+          : undefined;
+      controller.setTransition(item.id, {
+        type: nextType,
+        durationMs: nextDuration,
+        ...(nextDirection ? { direction: nextDirection } : {}),
+      });
+    },
+    [controller, currentDirection, currentType, item.id, item.transition],
+  );
 
   useEffect(() => {
     if (!editing) setDraft(item.title);
@@ -109,21 +225,204 @@ function FrameNavigatorCard({
         data-testid="frame-navigator-card"
         metadata={metadataLabel}
         actions={
-          <IconButton
-            size="small"
-            variant="plain"
-            aria-label={presentLabel}
-            tooltip={presentLabel}
-            tooltipOptions={{ side: "bottom" }}
-            data-testid="frame-navigator-present-slide"
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              controller.enterPresentationMode(item.id);
-            }}
-          >
-            <PresentationIcon />
-          </IconButton>
+          <Group wrap="nowrap">
+            {!readonly ? (
+              <Popover
+                opened={transitionOpen}
+                onChange={handleTransitionOpenChange}
+                closeOnEscape={
+                  !typeDropdownOpen &&
+                  !(needsDirection && directionDropdownOpen)
+                }
+                position="bottom-end"
+              >
+                <PopoverTarget>
+                  <IconButton
+                    size="small"
+                    variant="plain"
+                    aria-label={t["com.myoxus.sidebar.frame.transition"]()}
+                    tooltip={
+                      transitionOpen
+                        ? undefined
+                        : t["com.myoxus.sidebar.frame.transition"]()
+                    }
+                    tooltipOptions={{ side: "bottom" }}
+                    data-testid="frame-navigator-transition-trigger"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleTransitionOpenChange(!transitionOpen);
+                    }}
+                  >
+                    <SparklesIcon />
+                  </IconButton>
+                </PopoverTarget>
+                <PopoverContent onClick={(event) => event.stopPropagation()}>
+                  <Stack data-testid="frame-navigator-transition-popover">
+                    <Select
+                      label={t["com.myoxus.sidebar.frame.transition.type"]()}
+                      aria-label={t[
+                        "com.myoxus.sidebar.frame.transition.type"
+                      ]()}
+                      comboboxProps={{ withinPortal: false }}
+                      onDropdownOpen={() => setTypeDropdownOpen(true)}
+                      onDropdownClose={() => setTypeDropdownOpen(false)}
+                      value={currentType}
+                      data={[
+                        {
+                          value: "none",
+                          label: transitionTypeLabel(t, "none"),
+                        },
+                        {
+                          value: "fade",
+                          label: transitionTypeLabel(t, "fade"),
+                        },
+                        {
+                          value: "push",
+                          label: transitionTypeLabel(t, "push"),
+                        },
+                        {
+                          value: "wipe",
+                          label: transitionTypeLabel(t, "wipe"),
+                        },
+                        {
+                          value: "zoom",
+                          label: transitionTypeLabel(t, "zoom"),
+                        },
+                        {
+                          value: "pan",
+                          label: transitionTypeLabel(t, "pan"),
+                        },
+                        {
+                          value: "morph",
+                          label: transitionTypeLabel(t, "morph"),
+                        },
+                      ]}
+                      onChange={(value) => {
+                        if (value) {
+                          updateTransition({
+                            type: value as SlideTransitionType,
+                          });
+                        }
+                      }}
+                    />
+                    {needsDirection ? (
+                      <Select
+                        label={t[
+                          "com.myoxus.sidebar.frame.transition.direction"
+                        ]()}
+                        aria-label={t[
+                          "com.myoxus.sidebar.frame.transition.direction"
+                        ]()}
+                        comboboxProps={{ withinPortal: false }}
+                        onDropdownOpen={() => setDirectionDropdownOpen(true)}
+                        onDropdownClose={() => setDirectionDropdownOpen(false)}
+                        value={currentDirection}
+                        data={[
+                          {
+                            value: "left",
+                            label:
+                              t[
+                                "com.myoxus.sidebar.frame.transition.direction.left"
+                              ](),
+                          },
+                          {
+                            value: "right",
+                            label:
+                              t[
+                                "com.myoxus.sidebar.frame.transition.direction.right"
+                              ](),
+                          },
+                          {
+                            value: "up",
+                            label:
+                              t[
+                                "com.myoxus.sidebar.frame.transition.direction.up"
+                              ](),
+                          },
+                          {
+                            value: "down",
+                            label:
+                              t[
+                                "com.myoxus.sidebar.frame.transition.direction.down"
+                              ](),
+                          },
+                        ]}
+                        onChange={(value) => {
+                          if (value) {
+                            updateTransition({
+                              direction: value as SlideTransitionDirection,
+                            });
+                          }
+                        }}
+                      />
+                    ) : null}
+                    {currentType !== "none" ? (
+                      <Stack>
+                        <MyoxusText
+                          component="span"
+                          tone="secondary"
+                          typographySlot="caption"
+                        >
+                          {t["com.myoxus.sidebar.frame.transition.duration"]()}
+                        </MyoxusText>
+                        <MyoxusSegmentedControl
+                          layout="inline"
+                          aria-label={t[
+                            "com.myoxus.sidebar.frame.transition.duration"
+                          ]()}
+                          value={currentDuration}
+                          data={durationOptions}
+                          onChange={(value) =>
+                            updateTransition({ durationMs: Number(value) })
+                          }
+                        />
+                      </Stack>
+                    ) : null}
+                    <Button
+                      variant="secondary"
+                      data-testid="frame-transition-apply-all"
+                      onClick={() => {
+                        controller.applyTransitionToAll(item.transition);
+                        handleTransitionOpenChange(false);
+                      }}
+                    >
+                      {t["com.myoxus.sidebar.frame.transition.apply-all"]()}
+                    </Button>
+                  </Stack>
+                </PopoverContent>
+              </Popover>
+            ) : null}
+            {!readonly ? (
+              <IconButton
+                size="small"
+                variant="plain"
+                aria-label={item.hidden ? showSlideLabel : hideSlideLabel}
+                tooltip={item.hidden ? showSlideLabel : hideSlideLabel}
+                tooltipOptions={{ side: "bottom" }}
+                data-testid="frame-navigator-toggle-hidden"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  controller.toggleHidden(item.id);
+                }}
+              >
+                {item.hidden ? <EyeIcon /> : <EyeOffIcon />}
+              </IconButton>
+            ) : null}
+            <IconButton
+              size="small"
+              variant="plain"
+              aria-label={presentLabel}
+              tooltip={presentLabel}
+              tooltipOptions={{ side: "bottom" }}
+              data-testid="frame-navigator-present-slide"
+              onClick={(event) => {
+                event.stopPropagation();
+                controller.enterPresentationMode(item.id);
+              }}
+            >
+              <PresentationIcon />
+            </IconButton>
+          </Group>
         }
         title={
           <Group
@@ -182,12 +481,23 @@ function FrameNavigatorCard({
                 <MyoxusText
                   component="span"
                   truncate
+                  tone={item.hidden ? "secondary" : undefined}
                   typographySlot="body-small"
                 >
                   {item.title}
                 </MyoxusText>
               </Box>
             )}
+            {item.transition && item.transition.type !== "none" ? (
+              <Badge tone="info" data-testid="frame-navigator-transition-badge">
+                {transitionTypeLabel(t, item.transition.type)}
+              </Badge>
+            ) : null}
+            {item.hidden ? (
+              <Badge tone="neutral" data-testid="frame-navigator-hidden-badge">
+                {hiddenBadgeLabel}
+              </Badge>
+            ) : null}
           </Group>
         }
       >
@@ -243,6 +553,17 @@ export function EditorFrameNavigator({
     readonly count: number;
   } | null>(null);
 
+  const mountedRef = useRef(true);
+  const activeDragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
+    };
+  }, []);
+
   const shouldSuppressClick = useCallback(() => {
     if (!justDraggedRef.current) return false;
     justDraggedRef.current = false;
@@ -253,6 +574,8 @@ export function EditorFrameNavigator({
     (event: ReactMouseEvent<HTMLDivElement>, frameId: string) => {
       if (event.button !== 0 || state.readonly) return;
       event.preventDefault();
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
 
       const ownerDoc = event.currentTarget.ownerDocument;
       const startX = event.clientX;
@@ -329,9 +652,30 @@ export function EditorFrameNavigator({
         setDropTarget(nextDropTarget);
       };
 
-      const onMouseUp = () => {
+      const ownerWin = ownerDoc.defaultView;
+
+      const detachListeners = () => {
         ownerDoc.removeEventListener("mousemove", onMouseMove);
         ownerDoc.removeEventListener("mouseup", onMouseUp);
+        ownerWin?.removeEventListener("blur", cancelDrag);
+        if (activeDragCleanupRef.current === cancelDrag) {
+          activeDragCleanupRef.current = null;
+        }
+      };
+
+      const cancelDrag = () => {
+        detachListeners();
+        if (active && mountedRef.current) {
+          active = false;
+          dropIndex = undefined;
+          setDragging(false);
+          setDropTarget(null);
+          setDragGhost(null);
+        }
+      };
+
+      const onMouseUp = () => {
+        detachListeners();
         if (active) {
           justDraggedRef.current = true;
           queueMicrotask(() => {
@@ -349,8 +693,10 @@ export function EditorFrameNavigator({
         }
       };
 
+      activeDragCleanupRef.current = cancelDrag;
       ownerDoc.addEventListener("mousemove", onMouseMove);
       ownerDoc.addEventListener("mouseup", onMouseUp);
+      ownerWin?.addEventListener("blur", cancelDrag);
     },
     [controller, state.readonly],
   );
@@ -388,6 +734,9 @@ export function EditorFrameNavigator({
   const presentFromSlideLabel =
     t["com.myoxus.sidebar.frame.present-from-slide"]();
   const emptySlideLabel = t["com.myoxus.sidebar.frame.empty-slide"]();
+  const hideSlideLabel = t["com.myoxus.sidebar.frame.hide-slide"]();
+  const showSlideLabel = t["com.myoxus.sidebar.frame.show-slide"]();
+  const hiddenBadgeLabel = t["com.myoxus.sidebar.frame.hidden-badge"]();
 
   return (
     <Stack
@@ -423,6 +772,9 @@ export function EditorFrameNavigator({
             dropEdge={dropTarget?.frameId === item.id ? dropTarget.edge : null}
             metadataLabel={metadataLabel}
             presentLabel={presentFromSlideLabel}
+            hideSlideLabel={hideSlideLabel}
+            showSlideLabel={showSlideLabel}
+            hiddenBadgeLabel={hiddenBadgeLabel}
             shouldSuppressClick={shouldSuppressClick}
             onStartDrag={handleStartDrag}
           />

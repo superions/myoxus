@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
+import { EyeOffIcon } from "@myoxus/icons/react";
 import {
   Box,
   DragHandle,
@@ -73,6 +74,14 @@ export function EditorFrameOrder({
                 label={item.title}
                 title={item.title}
                 leftSection={c.readonly ? undefined : <DragHandle />}
+                rightSection={
+                  item.hidden ? (
+                    <EyeOffIcon
+                      aria-hidden="true"
+                      data-testid="frame-order-hidden-icon"
+                    />
+                  ) : undefined
+                }
                 draggable={!c.readonly}
                 data-frame-order-id={item.id}
                 onClick={() => c.select?.(item.id)}

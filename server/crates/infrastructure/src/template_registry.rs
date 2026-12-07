@@ -4,8 +4,13 @@
 //! [`TemplateRegistryStore`]
 //! against PostgreSQL via the `sqlx` crate.
 
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use async_trait::async_trait;
-use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction, types::Json};
+use chrono::{DateTime, Utc};
+use sqlx::{Connection, PgConnection, PgPool, Postgres, QueryBuilder, Row, Transaction, types::Json};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::{debug, error, instrument, trace};
 use uuid::Uuid;
 
@@ -14,8 +19,9 @@ mod library;
 
 use myoxus_application::auth::{AuthError, AuthResult};
 use myoxus_application::template_registry::{
-  ReleasedBuiltinInstance, RetiringTemplateSource, ShippedTemplateSelection, ShippedTemplateSelectionReport,
-  TemplateRegistryAuditEventFilter, TemplateRegistryStore, shipped_default_provisioning_mode,
+  CatalogEntryWithKind, ReleasedBuiltinInstance, RetiringTemplateSource, ShippedTemplateSelection,
+  ShippedTemplateSelectionReport, TemplateImportLockGuard, TemplateRegistryAuditEventFilter, TemplateRegistryStore,
+  shipped_default_provisioning_mode,
 };
 use myoxus_domain::entities::DocumentMetadataPatch;
 use myoxus_domain::ids::{DocId, UserId, WorkspaceId};
@@ -186,9 +192,53 @@ db_enum_mapping!(
 
 // ─── Store ───────────────────────────────────────────────────────────────────
 
+/// Upper bound on concurrent template-import advisory lock sessions opened by
+/// one store instance. Keeps lock traffic decoupled from `self.pool` without
+/// risking PostgreSQL connection exhaustion under import bursts.
+const MAX_CONCURRENT_IMPORT_LOCKS: usize = 4;
+/// Maximum wall-clock wait when another import holds the same `(slug, version)`
+/// advisory lock.
+const IMPORT_LOCK_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// PostgreSQL session-level advisory lock guard serializing concurrent bundle
+/// imports for the same `(slug, version)`. Uses a dedicated [`PgConnection`]
+/// outside the shared [`PgPool`] so holding the lock across pool queries and
+/// blob uploads can never self-deadlock or starve application requests. Dropping
+/// without calling `release()` closes the dedicated socket and releases the
+/// session-level advisory lock automatically.
+struct PgTemplateImportLockGuard {
+  connection: Option<PgConnection>,
+  key: String,
+  _permit: OwnedSemaphorePermit,
+}
+
+#[async_trait]
+impl TemplateImportLockGuard for PgTemplateImportLockGuard {
+  async fn release(mut self: Box<Self>) -> AuthResult<()> {
+    let mut connection = self
+      .connection
+      .take()
+      .ok_or_else(|| AuthError::Storage("template import lock already released".into()))?;
+    let unlock_result: Result<bool, sqlx::Error> =
+      sqlx::query_scalar("SELECT pg_advisory_unlock(hashtextextended($1, 0))")
+        .bind(&self.key)
+        .fetch_one(&mut connection)
+        .await;
+    let _ = connection.close().await;
+    let unlocked = unlock_result.map_err(SqlxTemplateRegistryStore::map_db_err)?;
+    if !unlocked {
+      return Err(AuthError::Storage(
+        "template import advisory lock was not held by its connection".into(),
+      ));
+    }
+    Ok(())
+  }
+}
+
 /// PostgreSQL-backed implementation of [`TemplateRegistryStore`].
 pub struct SqlxTemplateRegistryStore {
   pool: PgPool,
+  import_lock_permits: Arc<Semaphore>,
 }
 
 /// Lock and reject an ordinary destructive write against a currently managed
@@ -367,7 +417,10 @@ impl SqlxTemplateRegistryStore {
 
   /// Construct a `SqlxTemplateRegistryStore` from an existing connection pool.
   pub fn new(pool: PgPool) -> Self {
-    Self { pool }
+    Self {
+      pool,
+      import_lock_permits: Arc::new(Semaphore::new(MAX_CONCURRENT_IMPORT_LOCKS)),
+    }
   }
 
   fn map_db_err(err: sqlx::Error) -> AuthError {
@@ -1033,7 +1086,8 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
   ) -> AuthResult<Vec<WorkspaceId>> {
     sqlx::query_scalar(r#"
       WITH current_release AS (
-        SELECT r.template_id,r.id FROM template_revisions r JOIN template_catalog_entries c ON c.id=r.template_id
+        SELECT r.template_id,r.id,LOWER(COALESCE(r.manifest_json->>'kind','page')) AS kind
+        FROM template_revisions r JOIN template_catalog_entries c ON c.id=r.template_id
         WHERE r.state='published' AND r.release_managed_publication AND c.source='bundle' AND c.status='active'
       ), withdrawn AS (
         SELECT c.id FROM template_catalog_entries c WHERE c.source='bundle' AND c.status='active'
@@ -1045,6 +1099,7 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
         LEFT JOIN workspace_template_instances i ON i.workspace_id=p.workspace_id AND i.template_id=p.template_id
         LEFT JOIN docs d ON d.id=i.workspace_doc_id AND d.workspace_id=i.workspace_id
         WHERE p.is_enabled AND p.selection_mode='published' AND p.selected_revision_id IS NULL
+          AND r.kind <> 'presentation'
           AND p.provisioning_mode='managed_until_local_edit' AND COALESCE(i.state,'ok') NOT IN ('detached','retired')
           AND (i.id IS NULL OR i.revision_id IS DISTINCT FROM r.id OR d.id IS NULL OR d.deleted_at IS NOT NULL)
         UNION
@@ -1284,6 +1339,97 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
     Ok(count)
   }
 
+  #[instrument(skip(self))]
+  async fn list_catalog_entries_with_kind(
+    &self,
+    status_filter: Option<TemplateStatus>,
+    kind_filter: Option<&str>,
+    skip: i64,
+    take: i64,
+  ) -> AuthResult<Vec<CatalogEntryWithKind>> {
+    const KIND_SUBQUERY: &str = "(SELECT r.manifest_json->>'kind' FROM template_revisions r WHERE r.template_id = c.id ORDER BY (r.state = 'published') DESC, r.created_at DESC LIMIT 1)";
+    let mut qb = QueryBuilder::<Postgres>::new(
+      "SELECT c.id, c.slug, c.title, c.description, c.category, c.tags, c.status, \
+       c.source, c.builder_version, c.min_client_version, \
+       c.created_at, c.updated_at, c.archived_at, ",
+    );
+    qb.push(KIND_SUBQUERY);
+    qb.push(" AS resolved_kind FROM template_catalog_entries c WHERE TRUE");
+    if let Some(status) = status_filter {
+      qb.push(" AND c.status = ");
+      qb.push_bind(template_status_to_db(status));
+    }
+    if let Some(kind) = kind_filter.map(str::trim).filter(|s| !s.is_empty()) {
+      let lower = kind.to_ascii_lowercase();
+      if lower == "presentation" || lower == "presentations" {
+        qb.push(" AND LOWER(COALESCE(");
+        qb.push(KIND_SUBQUERY);
+        qb.push(", 'page')) = 'presentation'");
+      } else if lower == "document" || lower == "documents" {
+        qb.push(" AND LOWER(COALESCE(");
+        qb.push(KIND_SUBQUERY);
+        qb.push(", 'page')) <> 'presentation'");
+      } else if lower != "all" {
+        qb.push(" AND LOWER(COALESCE(");
+        qb.push(KIND_SUBQUERY);
+        qb.push(", 'page')) = ");
+        qb.push_bind(lower);
+      }
+    }
+    qb.push(" ORDER BY c.created_at DESC OFFSET ");
+    qb.push_bind(skip.max(0));
+    qb.push(" LIMIT ");
+    qb.push_bind(take.clamp(1, 500));
+
+    let rows = qb.build().fetch_all(&self.pool).await.map_err(Self::map_db_err)?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+      let kind: Option<String> = row.try_get("resolved_kind").unwrap_or(None);
+      let entry = Self::map_catalog_entry_row(row)?;
+      out.push(CatalogEntryWithKind { entry, kind });
+    }
+    trace!(count = out.len(), "catalog entries with kind listed");
+    Ok(out)
+  }
+
+  #[instrument(skip(self))]
+  async fn count_catalog_entries_with_kind(
+    &self,
+    status_filter: Option<TemplateStatus>,
+    kind_filter: Option<&str>,
+  ) -> AuthResult<i64> {
+    const KIND_SUBQUERY: &str = "(SELECT r.manifest_json->>'kind' FROM template_revisions r WHERE r.template_id = c.id ORDER BY (r.state = 'published') DESC, r.created_at DESC LIMIT 1)";
+    let mut qb = QueryBuilder::<Postgres>::new("SELECT COUNT(*) FROM template_catalog_entries c WHERE TRUE");
+    if let Some(status) = status_filter {
+      qb.push(" AND c.status = ");
+      qb.push_bind(template_status_to_db(status));
+    }
+    if let Some(kind) = kind_filter.map(str::trim).filter(|s| !s.is_empty()) {
+      let lower = kind.to_ascii_lowercase();
+      if lower == "presentation" || lower == "presentations" {
+        qb.push(" AND LOWER(COALESCE(");
+        qb.push(KIND_SUBQUERY);
+        qb.push(", 'page')) = 'presentation'");
+      } else if lower == "document" || lower == "documents" {
+        qb.push(" AND LOWER(COALESCE(");
+        qb.push(KIND_SUBQUERY);
+        qb.push(", 'page')) <> 'presentation'");
+      } else if lower != "all" {
+        qb.push(" AND LOWER(COALESCE(");
+        qb.push(KIND_SUBQUERY);
+        qb.push(", 'page')) = ");
+        qb.push_bind(lower);
+      }
+    }
+    let count: i64 = qb
+      .build_query_scalar()
+      .fetch_one(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?;
+    trace!(count, "catalog entries with kind counted");
+    Ok(count)
+  }
+
   #[instrument(skip_all, fields(template_id = %id, status = ?status))]
   async fn commit_catalog_transition(
     &self,
@@ -1360,6 +1506,163 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
 
     debug!(entry_id = %entry.id, "template catalog entry updated");
     Ok(())
+  }
+
+  #[instrument(skip(self, tags), fields(entry_id = %id))]
+  async fn update_builtin_catalog_metadata(
+    &self,
+    id: TemplateCatalogEntryId,
+    category: Option<&str>,
+    tags: Option<&[String]>,
+    updated_at: DateTime<Utc>,
+  ) -> AuthResult<TemplateCatalogEntry> {
+    let row = sqlx::query(
+      r#"
+      UPDATE template_catalog_entries
+      SET category = COALESCE($2, category),
+          tags = COALESCE($3, tags),
+          updated_at = $4
+      WHERE id = $1 AND source = 'builtin'
+      RETURNING id, slug, title, description, category, tags, status, source,
+                builder_version, min_client_version, created_at, updated_at, archived_at
+      "#,
+    )
+    .bind(id)
+    .bind(category)
+    .bind(tags)
+    .bind(updated_at)
+    .fetch_optional(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    if let Some(row) = row {
+      let updated = Self::map_catalog_entry_row(row)?;
+      debug!(entry_id = %updated.id, "builtin template catalog metadata updated");
+      return Ok(updated);
+    }
+
+    match self.get_catalog_entry(id).await? {
+      None => Err(AuthError::InvalidInput(format!("template not found: {id}"))),
+      Some(_) => Err(AuthError::InvalidInput(
+        "updateBuiltinTemplateMetadata can only be called on builtin templates".to_string(),
+      )),
+    }
+  }
+
+  #[instrument(skip(self), fields(slug, version))]
+  async fn acquire_import_lock(&self, slug: &str, version: &str) -> AuthResult<Box<dyn TemplateImportLockGuard>> {
+    // Length-prefixed key guarantees injectivity without embedding NUL bytes
+    // (which PostgreSQL rejects in UTF-8 text parameters).
+    let safe_slug = slug.replace('\0', "");
+    let safe_version = version.replace('\0', "");
+    let key = format!(
+      "template-registry-import:{}:{}:{}",
+      safe_slug.len(),
+      safe_slug,
+      safe_version
+    );
+    let connect_options = self.pool.connect_options();
+    let deadline = Instant::now() + IMPORT_LOCK_ACQUIRE_TIMEOUT;
+    let mut attempt: u32 = 0;
+
+    loop {
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() {
+        return Err(AuthError::Storage(format!(
+          "timed out waiting for template import lock for '{safe_slug}'@{safe_version}"
+        )));
+      }
+
+      let permit = tokio::time::timeout(remaining, self.import_lock_permits.clone().acquire_owned())
+        .await
+        .map_err(|_| {
+          AuthError::Storage(format!(
+            "timed out waiting for template import slot for '{safe_slug}'@{safe_version}"
+          ))
+        })?
+        .map_err(|_| AuthError::Storage("template import lock semaphore closed".into()))?;
+
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() {
+        drop(permit);
+        return Err(AuthError::Storage(format!(
+          "timed out waiting for template import lock for '{safe_slug}'@{safe_version}"
+        )));
+      }
+
+      let mut connection = tokio::time::timeout(remaining, PgConnection::connect_with(connect_options.as_ref()))
+        .await
+        .map_err(|_| {
+          AuthError::Storage(format!(
+            "timed out opening template import lock connection for '{safe_slug}'@{safe_version}"
+          ))
+        })?
+        .map_err(Self::map_db_err)?;
+
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() {
+        let _ = connection.close().await;
+        drop(permit);
+        return Err(AuthError::Storage(format!(
+          "timed out waiting for template import lock for '{safe_slug}'@{safe_version}"
+        )));
+      }
+
+      let acquired: bool = match tokio::time::timeout(
+        remaining,
+        sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtextextended($1, 0))")
+          .bind(&key)
+          .fetch_one(&mut connection),
+      )
+      .await
+      {
+        Ok(Ok(val)) => val,
+        Ok(Err(err)) => {
+          let _ = connection.close().await;
+          return Err(Self::map_db_err(err));
+        }
+        Err(_) => {
+          let _ = connection.close().await;
+          return Err(AuthError::Storage(format!(
+            "timed out acquiring template import lock for '{safe_slug}'@{safe_version}"
+          )));
+        }
+      };
+
+      if acquired {
+        return Ok(Box::new(PgTemplateImportLockGuard {
+          connection: Some(connection),
+          key,
+          _permit: permit,
+        }));
+      }
+
+      // Close the dedicated connection and release the concurrency permit BEFORE
+      // backing off so waiting importers hold zero DB sessions or pool slots.
+      let _ = connection.close().await;
+      drop(permit);
+
+      let remaining = deadline.saturating_duration_since(Instant::now());
+      if remaining.is_zero() {
+        return Err(AuthError::Storage(format!(
+          "timed out waiting for template import lock for '{safe_slug}'@{safe_version}"
+        )));
+      }
+      let base_ms = 25u64.saturating_mul(1u64 << attempt.min(3)).min(200);
+      let jitter_ms = u64::from(attempt.wrapping_mul(17) % 31);
+      let delay = Duration::from_millis(base_ms + jitter_ms).min(remaining);
+      tokio::time::sleep(delay).await;
+      attempt = attempt.saturating_add(1);
+    }
+  }
+
+  #[instrument(skip(self))]
+  async fn is_bundle_blob_referenced(&self, bundle_blob_id: &str) -> AuthResult<bool> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM template_revisions WHERE bundle_blob_id = $1)")
+      .bind(bundle_blob_id)
+      .fetch_one(&self.pool)
+      .await
+      .map_err(Self::map_db_err)
   }
 
   // ── Audit Events ────────────────────────────────────────────────────
@@ -1674,6 +1977,53 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
     revision_id: Option<TemplateRevisionId>,
   ) -> AuthResult<()> {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+
+    // Acquire catalog entry FOR SHARE first (matching `commit_catalog_transition` lock
+    // order: catalog_entries -> workspace_template_policies) so a concurrent archive or
+    // disable transition cannot race past the `can_assign()` check.
+    let catalog_status: Option<String> = sqlx::query_scalar(
+      r#"
+      SELECT status
+      FROM template_catalog_entries
+      WHERE id = $1
+      FOR SHARE
+      "#,
+    )
+    .bind(policy.template_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    if catalog_status.as_deref() != Some("active") {
+      return Err(AuthError::InvalidInput(
+        "cannot assign a non-active template".to_string(),
+      ));
+    }
+    if policy.selection_mode == SelectionMode::PinnedRevision {
+      let Some(pinned_id) = policy.selected_revision_id else {
+        return Err(AuthError::InvalidInput(
+          "pinned revision selection mode requires a selected revision".to_string(),
+        ));
+      };
+      let rev_state: Option<String> = sqlx::query_scalar(
+        r#"
+        SELECT state
+        FROM template_revisions
+        WHERE id = $1 AND template_id = $2
+        FOR SHARE
+        "#,
+      )
+      .bind(pinned_id)
+      .bind(policy.template_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+      if !matches!(rev_state.as_deref(), Some("published" | "deprecated")) {
+        return Err(AuthError::InvalidInput(
+          "pinned revision must be published or deprecated".to_string(),
+        ));
+      }
+    }
+
     let historical: Option<(String, bool, bool)> = sqlx::query_as(
       r#"
       SELECT i.state,
@@ -1823,6 +2173,48 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
 
   #[instrument(skip(self, policy), fields(policy_id = %policy.id))]
   async fn update_policy(&self, policy: &WorkspaceTemplatePolicy) -> AuthResult<()> {
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+
+    // Lock `template_catalog_entries` FOR SHARE *before* locking
+    // `workspace_template_policies` FOR UPDATE so lock order matches
+    // `commit_catalog_transition` (preventing 40P01 deadlocks) while closing
+    // any archive/disable TOCTOU race on re-enable.
+    let catalog_status: Option<String> = if policy.is_enabled {
+      sqlx::query_scalar(
+        r#"
+        SELECT status
+        FROM template_catalog_entries
+        WHERE id = $1
+        FOR SHARE
+        "#,
+      )
+      .bind(policy.template_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?
+    } else {
+      None
+    };
+
+    let previous_enabled: Option<bool> = sqlx::query_scalar(
+      r#"
+      SELECT is_enabled
+      FROM workspace_template_policies
+      WHERE id = $1
+      FOR UPDATE
+      "#,
+    )
+    .bind(policy.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    if policy.is_enabled && previous_enabled == Some(false) && catalog_status.as_deref() != Some("active") {
+      return Err(AuthError::InvalidInput(
+        "cannot enable policy for a non-active template".to_string(),
+      ));
+    }
+
     sqlx::query(
       r#"
             UPDATE workspace_template_policies
@@ -1840,10 +2232,11 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
     .bind(provisioning_mode_to_db(policy.provisioning_mode))
     .bind(policy.is_enabled)
     .bind(policy.updated_at)
-    .execute(&self.pool)
+    .execute(&mut *tx)
     .await
     .map_err(Self::map_db_err)?;
 
+    tx.commit().await.map_err(Self::map_db_err)?;
     debug!(policy_id = %policy.id, "workspace template policy updated");
     Ok(())
   }
@@ -2660,6 +3053,30 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
   /// Both published bundle and builtin catalog defaults use this owner.
   #[instrument(skip(self), fields(%workspace_id))]
   async fn apply_default_policies_to_new_workspace(&self, workspace_id: WorkspaceId) -> AuthResult<usize> {
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+
+    // Lock eligible active catalog entries FOR SHARE in deterministic `id` order
+    // (matching `commit_catalog_transition`) so a concurrent archive cannot commit
+    // while READ COMMITTED inserts an enabled policy for the archived template.
+    let active_default_ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+      r#"
+      SELECT dp.id
+      FROM template_catalog_entries dp
+      WHERE dp.apply_to_new_workspaces = TRUE
+        AND dp.status = 'active'
+      ORDER BY dp.id ASC
+      FOR SHARE OF dp
+      "#,
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    if active_default_ids.is_empty() {
+      tx.commit().await.map_err(Self::map_db_err)?;
+      return Ok(0);
+    }
+
     let result = sqlx::query(
       r#"
             INSERT INTO workspace_template_policies
@@ -2679,7 +3096,8 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
               FROM template_revisions revision WHERE revision.template_id=dp.id AND revision.state='published'
               ORDER BY revision.published_at DESC NULLS LAST,revision.id LIMIT 1
             ) published ON dp.source='bundle'
-            WHERE dp.apply_to_new_workspaces = TRUE
+            WHERE dp.id = ANY($2)
+              AND dp.apply_to_new_workspaces = TRUE
               AND EXISTS(SELECT 1 FROM workspaces WHERE id=$1 AND initial_content_policy='legacy_defaults' AND deleted_at IS NULL AND lifecycle_state='active')
               AND dp.status = 'active'
               AND (dp.source = 'builtin' OR published.id IS NOT NULL)
@@ -2687,9 +3105,12 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
             "#,
     )
     .bind(workspace_id)
-    .execute(&self.pool)
+    .bind(&active_default_ids)
+    .execute(&mut *tx)
     .await
     .map_err(Self::map_db_err)?;
+
+    tx.commit().await.map_err(Self::map_db_err)?;
 
     let seeded = result.rows_affected() as usize;
     debug!(%workspace_id, seeded, "default policies applied to new workspace");

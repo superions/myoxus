@@ -21,8 +21,8 @@ use super::super::{
 };
 use super::helpers::{
   assistance_mode_patch, assistance_scope_id, check_email_rate_limit, optional_bool_patch,
-  optional_document_metadata_visibility_patch, optional_i32_patch, optional_string_patch,
-  optional_template_catalog_views_patch, optional_workbench_tool_layouts_patch,
+  optional_document_metadata_visibility_patch, optional_hotkey_overrides_patch, optional_i32_patch,
+  optional_string_patch, optional_template_catalog_views_patch, optional_workbench_tool_layouts_patch,
   optional_workspace_dashboard_layouts_patch, scoped_assistance_mode, send_password_email, validate_callback_url,
 };
 
@@ -349,6 +349,8 @@ pub(super) async fn update_preferences(
         workbench_tool_layouts: optional_workbench_tool_layouts_patch(input.workbench_tool_layouts)?,
         workspace_dashboard_layouts: optional_workspace_dashboard_layouts_patch(input.workspace_dashboard_layouts)?,
         template_catalog_views: optional_template_catalog_views_patch(input.template_catalog_views)?,
+        keymap_preset: optional_string_patch(input.keymap_preset),
+        hotkey_overrides: optional_hotkey_overrides_patch(input.hotkey_overrides)?,
       },
     )
     .await

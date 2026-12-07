@@ -301,6 +301,9 @@ pub fn snapshot_blocks_to_yjs(source_blocks: &[PortableSnapshotBlock]) -> Result
           // Keep valid binder markers and malformed/empty privacy sentinels.
           block.insert(&mut txn, target_key, json_to_yjs_any(value)?);
         } else if snapshot_property_is_rich_text(flavour, key) {
+          if flavour == "myoxus:frame" && key == "notes" && value.is_null() {
+            continue;
+          }
           insert_snapshot_text(&block, &mut txn, target_key, value)?;
         } else if flavour == "myoxus:surface" && key == "elements" {
           insert_surface_elements(&block, &mut txn, target_key, value)?;
@@ -335,6 +338,7 @@ pub(crate) fn snapshot_property_is_rich_text(flavour: &str, property: &str) -> b
       | ("myoxus:code", "text")
       | ("myoxus:callout", "text")
       | ("myoxus:frame", "title")
+      | ("myoxus:frame", "notes")
       | ("myoxus:database", "title")
       | ("myoxus:bpmn", "title")
       | ("myoxus:mermaid", "source")

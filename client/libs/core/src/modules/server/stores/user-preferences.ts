@@ -40,9 +40,11 @@ export type WorkbenchViewFamily =
 
 export type WorkbenchToolId =
   | "outline"
+  | "links"
   | "tags"
   | "frame"
   | "document-info"
+  | "local-graph"
   | "calendar"
   | "agenda"
   | "activity"
@@ -130,9 +132,11 @@ const viewFamilyToGraphQL: Record<
 
 const toolIdFromGraphQL: Record<GraphQLWorkbenchToolId, WorkbenchToolId> = {
   Outline: "outline",
+  Links: "links",
   Tags: "tags",
   Frame: "frame",
   DocumentInfo: "document-info",
+  LocalGraph: "local-graph",
   Calendar: "calendar",
   Agenda: "agenda",
   Activity: "activity",
@@ -149,9 +153,11 @@ const toolIdFromGraphQL: Record<GraphQLWorkbenchToolId, WorkbenchToolId> = {
 
 const toolIdToGraphQL: Record<WorkbenchToolId, GraphQLWorkbenchToolId> = {
   outline: graphQLToolId("Outline"),
+  links: graphQLToolId("Links"),
   tags: graphQLToolId("Tags"),
   frame: graphQLToolId("Frame"),
   "document-info": graphQLToolId("DocumentInfo"),
+  "local-graph": graphQLToolId("LocalGraph"),
   calendar: graphQLToolId("Calendar"),
   agenda: graphQLToolId("Agenda"),
   activity: graphQLToolId("Activity"),

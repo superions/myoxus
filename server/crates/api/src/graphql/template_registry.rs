@@ -158,6 +158,8 @@ pub struct TemplateCatalogEntryType {
   pub description: Option<String>,
   pub category: Option<String>,
   pub tags: Vec<String>,
+  /// Authoritative template kind resolved from the active/latest revision manifest (`"page"`, `"edgeless"`, `"presentation"`).
+  pub kind: Option<String>,
   pub status: TemplateStatusType,
   pub source: TemplateSourceType,
   pub builder_version: Option<i32>,
@@ -176,6 +178,7 @@ impl From<myoxus_domain::template_registry::TemplateCatalogEntry> for TemplateCa
       description: e.description,
       category: e.category,
       tags: e.tags,
+      kind: None,
       status: e.status.into(),
       source: e.source.into(),
       builder_version: e.builder_version.map(|v| v as i32),
@@ -184,6 +187,14 @@ impl From<myoxus_domain::template_registry::TemplateCatalogEntry> for TemplateCa
       updated_at: e.updated_at,
       archived_at: e.archived_at,
     }
+  }
+}
+
+impl From<myoxus_application::template_registry::CatalogEntryWithKind> for TemplateCatalogEntryType {
+  fn from(item: myoxus_application::template_registry::CatalogEntryWithKind) -> Self {
+    let mut out = Self::from(item.entry);
+    out.kind = item.kind;
+    out
   }
 }
 
@@ -197,6 +208,10 @@ pub struct TemplateRevisionType {
   pub checksum: Option<String>,
   /// File-owned locale, title and purpose metadata of this immutable revision.
   pub manifest: Option<async_graphql::Json<serde_json::Value>>,
+  /// Template kind declared in the revision manifest (`"page"`, `"edgeless"`, `"presentation"`).
+  pub kind: Option<String>,
+  /// Authenticated preview image route when this revision stores a preview (`cover.webp` or `preview.svg`).
+  pub cover_url: Option<String>,
   pub release_notes: Option<String>,
   pub created_by: Option<String>,
   pub created_at: DateTime<Utc>,
@@ -205,6 +220,17 @@ pub struct TemplateRevisionType {
 
 impl From<myoxus_domain::template_registry::TemplateRevision> for TemplateRevisionType {
   fn from(r: myoxus_domain::template_registry::TemplateRevision) -> Self {
+    let kind = r
+      .manifest
+      .as_ref()
+      .and_then(|m| m.get("kind"))
+      .and_then(serde_json::Value::as_str)
+      .map(str::to_string);
+    let cover_url = if r.preview_blob_id.is_some() || kind.as_deref() == Some("presentation") {
+      Some(format!("/api/templates/revisions/{}/preview", r.id))
+    } else {
+      None
+    };
     Self {
       id: ID::from(r.id),
       template_id: ID::from(r.template_id),
@@ -212,12 +238,61 @@ impl From<myoxus_domain::template_registry::TemplateRevision> for TemplateRevisi
       state: r.state.into(),
       checksum: r.checksum,
       manifest: r.manifest.map(async_graphql::Json),
+      kind,
+      cover_url,
       release_notes: r.release_notes,
       created_by: r.created_by.map(|u| u.to_string()),
       created_at: r.created_at,
       published_at: r.published_at,
     }
   }
+}
+
+/// Presentation slide canvas dimensions in Edgeless world points.
+#[derive(SimpleObject, Clone)]
+pub struct PresentationSlideSizeType {
+  pub width: f64,
+  pub height: f64,
+}
+
+/// Visual theme summary for a workspace-assigned presentation template.
+#[derive(SimpleObject, Clone)]
+pub struct PresentationThemeType {
+  pub primary_font: String,
+  pub heading_font: Option<String>,
+  pub background: String,
+  pub foreground: String,
+  pub accent: String,
+  pub palette: Vec<String>,
+}
+
+/// One slide layout descriptor exposed for a workspace-authorized presentation template.
+#[derive(SimpleObject, Clone)]
+pub struct PresentationLayoutDescriptorType {
+  pub id: String,
+  pub role: String,
+  pub title: String,
+  pub preview_url: String,
+}
+
+/// Workspace-authorized external presentation template descriptor.
+#[derive(SimpleObject, Clone)]
+pub struct WorkspacePresentationTemplateType {
+  pub template_id: ID,
+  pub slug: String,
+  pub revision_id: ID,
+  pub version: String,
+  pub title: String,
+  pub description: Option<String>,
+  pub category: Option<String>,
+  pub tags: Vec<String>,
+  pub aspect_ratio: String,
+  pub slide_size: PresentationSlideSizeType,
+  pub theme: PresentationThemeType,
+  pub cover_url: String,
+  pub layouts_url: String,
+  pub layouts: Vec<PresentationLayoutDescriptorType>,
+  pub updated_at: DateTime<Utc>,
 }
 
 /// A validation error/warning from bundle import.

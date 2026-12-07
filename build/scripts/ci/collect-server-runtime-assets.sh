@@ -36,7 +36,7 @@ mkdir -p "$bundle_dir/templates"
 # Native authoring sources have one delivery owner: the compiled Feature Bundle.
 for family in "$server_dir/templates/"*; do
   case "$(basename "$family")" in
-    databases|assistants|documents|features|workflows) continue ;;
+    databases|assistants|documents|presentations|features|workflows) continue ;;
   esac
   cp -a "$family" "$bundle_dir/templates/"
 done

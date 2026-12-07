@@ -8,6 +8,8 @@ import {
   ExportToMarkdownIcon,
   ExportToPngIcon,
   FileIconDocxIcon,
+  FileIconPptxIcon,
+  FileTextIcon,
   InformationIcon,
   PageIcon,
   PrinterIcon,
@@ -15,11 +17,13 @@ import {
 } from "@myoxus/icons/react";
 import { track } from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, Fragment, type ReactNode } from "react";
 
 export type ExportFormatType =
   | "pdf"
   | "docx"
+  | "odt"
+  | "pptx"
   | "html"
   | "png"
   | "markdown"
@@ -43,7 +47,9 @@ export type ExportMenuItemProps<T> = {
 
 export type ExportProps = {
   className?: string;
-  docxUnavailableReason?: string;
+  officeUnavailableReason?: string;
+  pptxUnavailableReason?: string;
+  hasFrames?: boolean;
   exportHandler: (format: ExportFormatType) => void;
   isMermaidDiagram?: boolean;
   pageMode?: "edgeless" | "page";
@@ -51,36 +57,84 @@ export type ExportProps = {
 
 type FormatTuple = [ExportFormatType, ComponentType, string, string?];
 
-function collectFormats(
+interface ExportFormatSection {
+  readonly id: string;
+  readonly label: string;
+  readonly items: readonly FormatTuple[];
+}
+
+function collectFormatSections(
   t: ReturnType<typeof useI18n>,
   edgeless: boolean,
   mermaid: boolean,
-  docxHint?: string,
-): FormatTuple[] {
-  const rows: FormatTuple[] = [
-    ["html", ExportToHtmlIcon, t["Export to HTML"]()],
-  ];
-  if (!edgeless) rows.push(["png", ExportToPngIcon, t["Export to PNG"]()]);
-  rows.push(["markdown", ExportToMarkdownIcon, t["Export to Markdown"]()]);
-  if (mermaid) {
-    rows.push(
-      ["mermaid-source", WorkflowIcon, "Mermaid (.mmd)"],
-      ["mermaid-markdown", ExportToMarkdownIcon, "Mermaid Markdown"],
-      ["mermaid-svg", WorkflowIcon, "Mermaid SVG"],
-      ["mermaid-png", ExportToPngIcon, "Mermaid PNG"],
-    );
-  }
-  rows.push(
+  officeHint?: string,
+  pptxHint?: string,
+  hasFrames?: boolean,
+): ExportFormatSection[] {
+  const pptxReason = !edgeless
+    ? t["com.myoxus.export.pptx.mode"]()
+    : hasFrames === false
+      ? t["com.myoxus.export.pptx.empty"]()
+      : pptxHint;
+
+  const documents: FormatTuple[] = [
     ["pdf-export", PrinterIcon, t["com.myoxus.export.pdf.menu-label"]()],
     [
       "docx",
       FileIconDocxIcon,
       t["com.myoxus.import.docx"](),
-      edgeless ? t["com.myoxus.export.word.mode"]() : docxHint,
+      edgeless ? t["com.myoxus.export.word.mode"]() : officeHint,
     ],
-    ["snapshot", PageIcon, t["Export to Snapshot"]()],
-  );
-  return rows;
+    [
+      "odt",
+      FileTextIcon,
+      t["com.myoxus.export.odt"](),
+      edgeless ? t["com.myoxus.export.odt.mode"]() : officeHint,
+    ],
+    ["pptx", FileIconPptxIcon, t["com.myoxus.import.pptx"](), pptxReason],
+  ];
+
+  const webAndText: FormatTuple[] = [
+    ["html", ExportToHtmlIcon, t["Export to HTML"]()],
+    ["markdown", ExportToMarkdownIcon, t["Export to Markdown"]()],
+    ...(!edgeless
+      ? [["png", ExportToPngIcon, t["Export to PNG"]()] as FormatTuple]
+      : []),
+  ];
+
+  const sections: ExportFormatSection[] = [
+    {
+      id: "documents",
+      label: t.Documents(),
+      items: documents,
+    },
+    {
+      id: "web-text",
+      label: t["com.myoxus.export.section.web-text"](),
+      items: webAndText,
+    },
+  ];
+
+  if (mermaid) {
+    sections.push({
+      id: "diagrams",
+      label: t["com.myoxus.export.section.diagrams"](),
+      items: [
+        ["mermaid-source", WorkflowIcon, "Mermaid (.mmd)"],
+        ["mermaid-markdown", ExportToMarkdownIcon, "Mermaid Markdown"],
+        ["mermaid-svg", WorkflowIcon, "Mermaid SVG"],
+        ["mermaid-png", ExportToPngIcon, "Mermaid PNG"],
+      ],
+    });
+  }
+
+  sections.push({
+    id: "archive",
+    label: t["com.myoxus.export.section.archive"](),
+    items: [["snapshot", PageIcon, t["Export to Snapshot"]()]],
+  });
+
+  return sections;
 }
 
 export function ExportMenuItem<T>(cfg: ExportMenuItemProps<T>) {
@@ -125,27 +179,37 @@ export const PrintMenuItems = (opts: ExportProps) => (
   />
 );
 
-/** Declarative document export format list for Page, Edgeless, and Mermaid diagrams. */
+/** Declarative, semantically grouped document export menu for Page, Edgeless, and Mermaid diagrams. */
 export function ExportMenuItems(opts: ExportProps) {
   const t = useI18n();
-  const entries = collectFormats(
+  const sections = collectFormatSections(
     t,
     opts.pageMode === "edgeless",
     Boolean(opts.isMermaidDiagram),
-    opts.docxUnavailableReason,
+    opts.officeUnavailableReason,
+    opts.pptxUnavailableReason,
+    opts.hasFrames,
   );
   return (
     <>
-      {entries.map(([format, IconComp, caption, hint]) => (
-        <ExportMenuItem
-          key={format}
-          className={opts.className}
-          icon={<IconComp />}
-          label={caption}
-          onSelect={() => opts.exportHandler(format)}
-          type={format}
-          unavailableReason={hint}
-        />
+      {sections.map((section, index) => (
+        <Fragment key={section.id}>
+          {index > 0 ? <UI.MenuSeparator /> : null}
+          <UI.MenuSectionLabel data-testid={`export-section-${section.id}`}>
+            {section.label}
+          </UI.MenuSectionLabel>
+          {section.items.map(([format, IconComp, caption, hint]) => (
+            <ExportMenuItem
+              key={format}
+              className={opts.className}
+              icon={<IconComp />}
+              label={caption}
+              onSelect={() => opts.exportHandler(format)}
+              type={format}
+              unavailableReason={hint}
+            />
+          ))}
+        </Fragment>
       ))}
     </>
   );

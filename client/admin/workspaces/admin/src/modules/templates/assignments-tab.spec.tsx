@@ -15,9 +15,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mockRevalidate = vi.fn().mockResolvedValue(undefined);
 const mockAssignTemplateToWorkspace = vi.fn().mockResolvedValue({});
+const mockSetWorkspaceTemplateOverride = vi.fn().mockResolvedValue({});
 const mockRemoveTemplateAssignment = vi.fn().mockResolvedValue({});
 const mockTriggerTemplateDriftScan = vi.fn().mockResolvedValue({});
 const mockApplyTemplateManualUpdate = vi.fn().mockResolvedValue({});
+const mockRetryMutate = vi.fn().mockResolvedValue(undefined);
 const notifyMock = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
@@ -29,6 +31,8 @@ const mockQueryData: Record<string, any> = {};
 vi.mock("./api", () => ({
   assignTemplateToWorkspace: (...args: any[]) =>
     mockAssignTemplateToWorkspace(...args),
+  setWorkspaceTemplateOverride: (...args: any[]) =>
+    mockSetWorkspaceTemplateOverride(...args),
   removeTemplateAssignment: (...args: any[]) =>
     mockRemoveTemplateAssignment(...args),
   triggerTemplateDriftScan: (...args: any[]) =>
@@ -42,6 +46,9 @@ vi.mock("./api", () => ({
       { id: "tpl-1", title: "Template One", slug: "tpl-one", source: "Bundle" },
       { id: "tpl-2", title: "Template Two", slug: "tpl-two", source: "Bundle" },
     ],
+    error: mockQueryData.catalogError ?? null,
+    isLoading: false,
+    mutate: mockRetryMutate,
   }),
   useTemplateAssignmentsQuery: () => ({
     assignments: mockQueryData.assignments ?? [
@@ -62,6 +69,9 @@ vi.mock("./api", () => ({
         updatedAt: "2026-01-10T00:00:00Z",
       },
     ],
+    error: mockQueryData.assignmentsError ?? null,
+    isLoading: false,
+    mutate: mockRetryMutate,
   }),
   useTemplateRevisionsQuery: () => ({
     revisions: mockQueryData.revisions ?? [
@@ -71,6 +81,9 @@ vi.mock("./api", () => ({
   }),
   useWorkspaceTemplateInstancesQuery: () => ({
     instances: mockQueryData.instances ?? [],
+    error: null,
+    isLoading: false,
+    mutate: mockRetryMutate,
   }),
   useTemplateRegistryRevalidate: () => ({
     revalidateAssignments: mockRevalidate,
@@ -169,15 +182,21 @@ describe("AssignmentsTab", () => {
     confirmDialogInstances = [];
     mockAssignTemplateToWorkspace.mockReset();
     mockAssignTemplateToWorkspace.mockResolvedValue({});
+    mockSetWorkspaceTemplateOverride.mockReset();
+    mockSetWorkspaceTemplateOverride.mockResolvedValue({});
     mockRemoveTemplateAssignment.mockReset();
     mockRemoveTemplateAssignment.mockResolvedValue({});
     mockTriggerTemplateDriftScan.mockReset();
     mockTriggerTemplateDriftScan.mockResolvedValue({});
     mockApplyTemplateManualUpdate.mockReset();
     mockApplyTemplateManualUpdate.mockResolvedValue({});
+    mockRetryMutate.mockReset();
+    mockRetryMutate.mockResolvedValue(undefined);
     mockRevalidate.mockReset();
     mockRevalidate.mockResolvedValue(undefined);
     delete mockQueryData.assignments;
+    delete mockQueryData.assignmentsError;
+    delete mockQueryData.catalogError;
     delete mockQueryData.instances;
     delete mockQueryData.revisions;
   });
@@ -313,5 +332,62 @@ describe("AssignmentsTab", () => {
         selectedRevisionId: "rev-a",
       });
     });
+  });
+
+  test("re-enables a disabled assignment via card Enable action and via Assign dialog override", async () => {
+    renderWithFacade(<AssignmentsTab />);
+    fireEvent.change(
+      screen.getByPlaceholderText("Search workspace by name, owner or ID..."),
+      { target: { value: "ws-123" } },
+    );
+    fireEvent.click(screen.getByText("Search"));
+
+    // Card-level Enable button on disabled assignment (tpl-2)
+    fireEvent.click(screen.getByRole("button", { name: "Enable" }));
+    await waitFor(() => {
+      expect(mockSetWorkspaceTemplateOverride).toHaveBeenCalledWith({
+        workspaceId: "ws-123",
+        templateId: "tpl-2",
+        isEnabled: true,
+      });
+    });
+
+    // Assign dialog routes disabled policy through setWorkspaceTemplateOverride
+    mockSetWorkspaceTemplateOverride.mockClear();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Assign to Workspace" })[0],
+    );
+    fireEvent.change(screen.getByLabelText("Template"), {
+      target: { value: "tpl-2" },
+    });
+    fireEvent.click(
+      screen.getByTestId("confirm-btn-assign-template-to-workspace"),
+    );
+
+    await waitFor(() => {
+      expect(mockSetWorkspaceTemplateOverride).toHaveBeenCalledWith({
+        workspaceId: "ws-123",
+        templateId: "tpl-2",
+        isEnabled: true,
+        provisioningMode: "ManagedUntilLocalEdit",
+      });
+    });
+    expect(mockAssignTemplateToWorkspace).not.toHaveBeenCalled();
+  });
+
+  test("renders inline error notice with retry instead of silent empty state on load error", async () => {
+    mockQueryData.assignments = [];
+    mockQueryData.assignmentsError = new Error("upstream unavailable");
+
+    renderWithFacade(<AssignmentsTab />);
+    fireEvent.change(
+      screen.getByPlaceholderText("Search workspace by name, owner or ID..."),
+      { target: { value: "ws-123" } },
+    );
+    fireEvent.click(screen.getByText("Search"));
+
+    expect(screen.getByText("upstream unavailable")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRetryMutate).toHaveBeenCalled();
   });
 });

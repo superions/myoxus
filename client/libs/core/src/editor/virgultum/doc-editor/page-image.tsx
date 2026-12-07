@@ -28,15 +28,45 @@ import {
   pasteAfterPageBlock,
 } from "./page-block-actions";
 import { usePageFloatingAnchor } from "./page-floating-anchor";
+import { isSupportedOfficeFile } from "./office-block-insert";
+
+export function imageDownloadFilename(
+  blockId: string,
+  caption: string | undefined,
+  mime: string | undefined,
+  sourceId?: string,
+): string {
+  if (caption) return caption;
+  const normalizedMime = mime?.split(";")[0]?.trim().toLowerCase();
+  const extFromMime =
+    normalizedMime === "image/svg+xml"
+      ? "svg"
+      : normalizedMime === "image/webp"
+        ? "webp"
+        : normalizedMime === "image/jpeg"
+          ? "jpg"
+          : normalizedMime === "image/gif"
+            ? "gif"
+            : normalizedMime === "image/png"
+              ? "png"
+              : undefined;
+  const extFromKey = sourceId
+    ?.toLowerCase()
+    .match(/\.(svg|webp|jpe?g|gif|png)$/)?.[1]
+    ?.replace("jpeg", "jpg");
+  return `image-${blockId}.${extFromMime ?? extFromKey ?? "png"}`;
+}
 
 export default function PageImage({
   model,
   readonly,
+  onSingleOfficeFile,
 }: {
   model: ImageBlockModel;
   readonly: boolean;
+  onSingleOfficeFile?: (file: File, anchorModel: ImageBlockModel) => boolean;
 }) {
-  const { resource, state } = usePageResource(model),
+  const { resource, state, refresh } = usePageResource(model),
     t = useI18n(),
     framework = useFramework(),
     peek = useServiceOptional(PeekViewService)?.peekView;
@@ -121,7 +151,17 @@ export default function PageImage({
         () => {
           const url = resource.blobUrl$.peek();
           if (!url || model.props.sourceId !== sourceId) return;
-          downloadBlobUrl(url, caption || `image-${model.id}.png`);
+          void (async () => {
+            const blob = sourceId
+              ? await model.store.blobSync.get(sourceId).catch(() => null)
+              : null;
+            const liveUrl = resource.blobUrl$.peek();
+            if (!liveUrl || model.props.sourceId !== sourceId) return;
+            downloadBlobUrl(
+              liveUrl,
+              imageDownloadFilename(model.id, caption, blob?.type, sourceId),
+            );
+          })();
         },
         { disabled: !state.url },
       ),
@@ -250,10 +290,18 @@ export default function PageImage({
       onPaste={(e) => {
         if (document.activeElement !== root.current || !writable()) return;
         e.preventDefault();
+        const files = e.clipboardData?.files;
+        if (
+          files?.length === 1 &&
+          isSupportedOfficeFile(files[0]) &&
+          onSingleOfficeFile?.(files[0], model)
+        ) {
+          return;
+        }
         void pasteAfterPageBlock(model, e.clipboardData).catch(console.error);
       }}
     >
-      {state.url ? (
+      {state.url && !state.error ? (
         <div
           data-image-pixels=""
           data-selected={selected || undefined}
@@ -341,20 +389,7 @@ export default function PageImage({
               ),
             )}
         </div>
-      ) : (
-        <EditorImageFallback
-          controls={{
-            inSurface: false,
-            loading: state.loading,
-            error: state.error,
-            description:
-              resource.state$.peek().errorMessage ||
-              formatSize(size ?? 0) ||
-              "",
-          }}
-        />
-      )}
-      {state.url && state.error && (
+      ) : state.error ? (
         <EditorAttachmentCard
           controls={{
             inSurface: false,
@@ -375,10 +410,24 @@ export default function PageImage({
               kind: state.needUpload ? "retry" : "reload",
               run: () => {
                 if (state.needUpload) {
-                  if (writable()) void resource.upload();
-                } else void resource.refreshUrlWith();
+                  if (writable()) {
+                    void resource.upload().catch(console.error);
+                  }
+                } else refresh();
               },
             },
+          }}
+        />
+      ) : (
+        <EditorImageFallback
+          controls={{
+            inSurface: false,
+            loading: state.loading,
+            error: state.error,
+            description:
+              resource.state$.peek().errorMessage ||
+              formatSize(size ?? 0) ||
+              "",
           }}
         />
       )}

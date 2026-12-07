@@ -49,6 +49,11 @@ import { EditorActionMenu } from "../../view-extensions/editor-view/editor-chrom
 import { EditorSelectionToolbar } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import { EditorTableControl } from "../../view-extensions/editor-view/editor-chrome/table-control";
 import { configureEditorI18n } from "../editor-i18n";
+import { isSupportedOfficeFile } from "./office-block-insert";
+import {
+  isPairedSpreadsheetPreviewPaste,
+  pasteAfterPageBlock,
+} from "./page-block-actions";
 import { usePageCaption } from "./page-caption";
 import { usePageFloatingAnchor } from "./page-floating-anchor";
 import {
@@ -82,6 +87,7 @@ export default function PageTable({
   detached = false,
   readCell,
   onOpenLink,
+  onSingleOfficeFile,
 }: {
   model: TableBlockModel;
   readonly: boolean;
@@ -91,6 +97,7 @@ export default function PageTable({
     text: Y.Text,
   ) => import("react").ReactNode;
   onOpenLink?: (url: string, button: number) => void;
+  onSingleOfficeFile?: (file: File, anchorModel: TableBlockModel) => boolean;
 }) {
   const t = useI18n(),
     store = model.store;
@@ -1412,6 +1419,7 @@ export default function PageTable({
                       readonly={readonly}
                       textProtection={cell.textProtection}
                       onOpenLink={onOpenLink}
+                      onSingleOfficeFile={onSingleOfficeFile}
                       onRichSelectionChange={setRichSelection}
                       onFocusCell={(rId, cId) => {
                         select({
@@ -1579,6 +1587,24 @@ export default function PageTable({
       onCopy={(e) => copyArea(e, false)}
       onCut={(e) => copyArea(e, true)}
       onPaste={(e) => {
+        const files = e.clipboardData?.files;
+        if (
+          editable() &&
+          files?.length &&
+          !isPairedSpreadsheetPreviewPaste(e.clipboardData)
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (
+            files.length === 1 &&
+            isSupportedOfficeFile(files[0]) &&
+            onSingleOfficeFile?.(files[0], model)
+          ) {
+            return;
+          }
+          void pasteAfterPageBlock(model, e.clipboardData).catch(console.error);
+          return;
+        }
         if (pasteArea(e.clipboardData)) e.preventDefault();
       }}
       onKeyDown={(e) => {
@@ -1747,12 +1773,13 @@ export default function PageTable({
         if (i < 0) return;
         e.preventDefault();
         const existingRow = rows[Math.floor(i / cols.length)]?.rowId;
-        let row = existingRow;
+        let row: string | undefined = existingRow;
         if (!row) {
           store.captureSync();
           row = manager.addRow(rows.length - 1);
           store.captureSync();
         }
+        if (!row) return;
         const column = cols[i % cols.length].columnId;
         const at = { row, column };
         select({ first: at, last: at });

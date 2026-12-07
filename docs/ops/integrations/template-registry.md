@@ -45,7 +45,7 @@ are inserted from an existing document, rather than used to create a whole page.
 
 - Myoxus server running and healthy
 - Admin account with the `admin` role
-- Template bundle: a ZIP archive containing template documents and a manifest
+- Template bundle (`.zip` archive containing template documents and a manifest) or PowerPoint presentation template (`.potx` / `.pptx`)
 
 ---
 
@@ -105,8 +105,8 @@ The same ZIP can enter the developer-owned mandatory Basis Feature through
 
 ```yaml
 template_registry:
-  enabled: true # default: true
-  import_max_bundle_size_mb: 50 # maximum ZIP upload size
+  enabled: false # default: false; set true to enable the template registry
+  import_max_bundle_size_mb: 50 # maximum ZIP/POTX upload size
   zip_limits:
     max_entries: 256 # max files inside ZIP
     max_total_uncompressed_size_mb: 200 # safety limit for ZIP bomb protection
@@ -141,17 +141,18 @@ MYOXUS__TEMPLATE_REGISTRY__DRIFT_SCAN_INTERVAL_SECONDS=7200
 ### Via Admin UI
 
 1. Navigate to **Admin → Templates → Import**.
-2. Upload a ZIP archive containing the template bundle.
-3. Review the import preview (file list, manifest validation).
+2. Upload a template bundle (`.zip`) or a PowerPoint presentation template (`.potx` / `.pptx`, normalized server-side into a canonical `kind: "presentation"` bundle with WebP cover/layout previews).
+3. Review the import preview (file list, manifest validation, and any presentation layout previews).
 4. Confirm the import. The response reports the catalog entry, imported
    revision, and validation warnings.
 5. Confirm the new entry in **Catalog** and its revision in **Versions**.
 
 For automation, use [Template Registry administration via API](../../api/server/template-registry.md#import-a-bundle).
 
-The trusted local `myoxus-cli templates import <bundle.zip>` command creates
-Registry metadata without a fabricated user actor, but it has no blob-storage
-port and is not the content-bearing Admin/startup import path.
+The trusted local `myoxus-cli templates import <bundle.zip>` and
+`myoxus-cli templates import-potx <template.potx>` commands create Registry
+metadata and persist bundle and WebP/SVG preview blobs via the CLI's configured
+blob/asset storage ports without fabricating a user actor.
 
 ### Expected outcome
 
@@ -288,9 +289,13 @@ Templates can be assigned to specific workspaces so users see them in the templa
 1. Navigate to **Admin → Templates → Assignments**.
 2. Select a workspace and assign one or more templates.
 
-For bundle-backed templates, a successful assignment also completes the
+For document template bundles, a successful assignment also completes the
 workspace source before it returns. If source creation fails, Admin reports the
 failure while retaining the assignment so **Trigger Reconcile** can retry it.
+Presentation template bundles (`kind: "presentation"`) intentionally skip
+workspace document source materialization; once assigned and published, they are
+served directly to the workspace through `workspace.presentationTemplates` and
+`GET /api/templates/revisions/{revision_id}/layouts`.
 Only unconverted native builtin assignments remain temporarily on the existing
 client builder path; converted entries use their genuine bundle revisions.
 

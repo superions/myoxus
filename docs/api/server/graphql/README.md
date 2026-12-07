@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 660 |
-| [Input objects](./inputs.md) | 326 |
-| [Enums](./enums.md) | 209 |
+| [Objects](./objects.md) | 669 |
+| [Input objects](./inputs.md) | 329 |
+| [Enums](./enums.md) | 210 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -602,6 +602,10 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DocumentComparisonBlockType](./objects.md#documentcomparisonblocktype) | Objects |
 | [DocumentComparisonNoticeKindType](./enums.md#documentcomparisonnoticekindtype) | Enums |
 | [DocumentComparisonNoticeType](./objects.md#documentcomparisonnoticetype) | Objects |
+| [DocumentCustomProperties](./objects.md#documentcustomproperties) | Objects |
+| [DocumentCustomProperty](./objects.md#documentcustomproperty) | Objects |
+| [DocumentCustomPropertyInput](./inputs.md#documentcustompropertyinput) | Input objects |
+| [DocumentCustomPropertyValueType](./enums.md#documentcustompropertyvaluetype) | Enums |
 | [DocumentFieldCatalogType](./objects.md#documentfieldcatalogtype) | Objects |
 | [DocumentFieldInputDescriptorType](./objects.md#documentfieldinputdescriptortype) | Objects |
 | [DocumentFieldMetadataDescriptorType](./objects.md#documentfieldmetadatadescriptortype) | Objects |
@@ -657,6 +661,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DocumentTextRunKindType](./enums.md#documenttextrunkindtype) | Enums |
 | [DocumentTextRunType](./objects.md#documenttextruntype) | Objects |
 | [DocumentTypeDefinitionType](./objects.md#documenttypedefinitiontype) | Objects |
+| [DocumentUnlinkedMention](./objects.md#documentunlinkedmention) | Objects |
 | [DocumentVersionBlockDiffKindType](./enums.md#documentversionblockdiffkindtype) | Enums |
 | [DocumentVersionBlockDiffType](./objects.md#documentversionblockdifftype) | Objects |
 | [DocumentVersionDiffType](./objects.md#documentversiondifftype) | Objects |
@@ -711,6 +716,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [GqlLoggingConfig](./objects.md#gqlloggingconfig) | Objects |
 | [GrantDocUserRolesInput](./inputs.md#grantdocuserrolesinput) | Input objects |
 | [GraphqlBadRequestDataType](./objects.md#graphqlbadrequestdatatype) | Objects |
+| [HotkeyOverrideInput](./inputs.md#hotkeyoverrideinput) | Input objects |
+| [HotkeyOverrideType](./objects.md#hotkeyoverridetype) | Objects |
 | [HttpRequestErrorDataType](./objects.md#httprequesterrordatatype) | Objects |
 | [ImportDatabaseCsvInput](./inputs.md#importdatabasecsvinput) | Input objects |
 | [ImportDatabaseJsonInput](./inputs.md#importdatabasejsoninput) | Input objects |
@@ -847,6 +854,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [PreparedTaskPreparation](./objects.md#preparedtaskpreparation) | Objects |
 | [PreparedWorkspaceAssistant](./objects.md#preparedworkspaceassistant) | Objects |
 | [PreparedWorkspaceSetup](./objects.md#preparedworkspacesetup) | Objects |
+| [PresentationLayoutDescriptorType](./objects.md#presentationlayoutdescriptortype) | Objects |
+| [PresentationSlideSizeType](./objects.md#presentationslidesizetype) | Objects |
+| [PresentationThemeType](./objects.md#presentationthemetype) | Objects |
 | [PreviewDatabaseCsvImportInput](./inputs.md#previewdatabasecsvimportinput) | Input objects |
 | [PreviewDatabaseJsonImportInput](./inputs.md#previewdatabasejsonimportinput) | Input objects |
 | [ProjectAssistanceOverrideInput](./inputs.md#projectassistanceoverrideinput) | Input objects |
@@ -1062,6 +1072,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [UpdateDatabaseViewInput](./inputs.md#updatedatabaseviewinput) | Input objects |
 | [UpdateDocDefaultRoleInput](./inputs.md#updatedocdefaultroleinput) | Input objects |
 | [UpdateDocUserRoleInput](./inputs.md#updatedocuserroleinput) | Input objects |
+| [UpdateDocumentCustomPropertiesInput](./inputs.md#updatedocumentcustompropertiesinput) | Input objects |
 | [UpdateEventTagInput](./inputs.md#updateeventtaginput) | Input objects |
 | [UpdateGitSyncProfileInput](./inputs.md#updategitsyncprofileinput) | Input objects |
 | [UpdateLogModuleLevelInput](./inputs.md#updatelogmodulelevelinput) | Input objects |
@@ -1162,6 +1173,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkspaceDashboardLayoutType](./objects.md#workspacedashboardlayouttype) | Objects |
 | [WorkspaceDocMeta](./objects.md#workspacedocmeta) | Objects |
 | [WorkspaceDocType](./objects.md#workspacedoctype) | Objects |
+| [WorkspaceDocumentAliases](./objects.md#workspacedocumentaliases) | Objects |
 | [WorkspaceDocumentMetadataVisibilityInput](./inputs.md#workspacedocumentmetadatavisibilityinput) | Input objects |
 | [WorkspaceDocumentMetadataVisibilityType](./objects.md#workspacedocumentmetadatavisibilitytype) | Objects |
 | [WorkspaceDocumentSettingsType](./objects.md#workspacedocumentsettingstype) | Objects |
@@ -1202,6 +1214,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkspaceOverviewSettingsType](./objects.md#workspaceoverviewsettingstype) | Objects |
 | [WorkspacePermissionNotFoundDataType](./objects.md#workspacepermissionnotfounddatatype) | Objects |
 | [WorkspacePermissions](./objects.md#workspacepermissions) | Objects |
+| [WorkspacePresentationTemplateType](./objects.md#workspacepresentationtemplatetype) | Objects |
 | [WorkspaceProjectSetupInput](./inputs.md#workspaceprojectsetupinput) | Input objects |
 | [WorkspaceQuotaDetailsType](./objects.md#workspacequotadetailstype) | Objects |
 | [WorkspaceQuotaSource](./enums.md#workspacequotasource) | Enums |

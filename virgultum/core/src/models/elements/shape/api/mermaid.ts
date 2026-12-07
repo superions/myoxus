@@ -18,7 +18,7 @@ import {
   DEFAULT_CENTRAL_AREA_RATIO,
   ShapeType,
 } from "../../../consts/index.js";
-import type { ShapeElementModel } from "../shape.js";
+import { resolveShapeContour, type ShapeElementModel } from "../shape.js";
 import { ellipse } from "./ellipse.js";
 
 /** One normalized technical contour serves Canvas, DOM SVG and polygon hits. */
@@ -315,6 +315,90 @@ function isEllipseLike(type: ShapeType) {
   );
 }
 
+export const contourShapeMethods = {
+  includesPoint(
+    this: ShapeElementModel,
+    x: number,
+    y: number,
+    options: PointTestOptions,
+  ) {
+    const point: IVec = [x, y];
+    const activeContour = resolveShapeContour(this);
+    const points = getPointsFromBoundWithRotation(this, (bound) =>
+      mermaidContourPoints(activeContour, bound),
+    );
+    if (points.length < 3) return false;
+
+    let hit = pointOnPolygonStoke(
+      point,
+      points,
+      (options?.hitThreshold ?? 1) / (options.zoom ?? 1),
+    );
+
+    if (!hit) {
+      if (!options.ignoreTransparent || this.filled) {
+        hit = pointInPolygon(point, points);
+      } else {
+        const text = this.text;
+        if (!text || !text.length) {
+          const centralBounds = getCenterAreaBounds(
+            this,
+            DEFAULT_CENTRAL_AREA_RATIO,
+          );
+          hit = pointInPolygon(
+            point,
+            getPointsFromBoundWithRotation(centralBounds, (bound) =>
+              mermaidContourPoints(activeContour, bound),
+            ),
+          );
+        } else if (this.textBound) {
+          hit = pointInPolygon(
+            point,
+            getPointsFromBoundWithRotation(
+              this,
+              () => Bound.from(this.textBound!).points,
+            ),
+          );
+        }
+      }
+    }
+
+    return hit;
+  },
+  containsBound(bounds: Bound, element: ShapeElementModel): boolean {
+    const activeContour = resolveShapeContour(element);
+    const points = getPointsFromBoundWithRotation(element, (bound) =>
+      mermaidContourPoints(activeContour, bound),
+    );
+    return points.some((point) => bounds.containsPoint(point));
+  },
+  getNearestPoint(point: IVec, element: ShapeElementModel): IVec {
+    const activeContour = resolveShapeContour(element);
+    const points = getPointsFromBoundWithRotation(element, (bound) =>
+      mermaidContourPoints(activeContour, bound),
+    );
+    return polygonNearestPoint(points, point);
+  },
+  getLineIntersections(start: IVec, end: IVec, element: ShapeElementModel) {
+    const activeContour = resolveShapeContour(element);
+    const points = getPointsFromBoundWithRotation(element, (bound) =>
+      mermaidContourPoints(activeContour, bound),
+    );
+    return linePolygonIntersects(start, end, points);
+  },
+  getRelativePointLocation(position: IVec, element: ShapeElementModel) {
+    const bound = Bound.deserialize(element.xywh);
+    const point = bound.getRelativePoint(position);
+    let points = mermaidContourPoints(resolveShapeContour(element), bound);
+    points.push(point);
+    points = rotatePoints(points, bound.center, element.rotate);
+    const relativePoint = points.pop() as IVec;
+    const rotatePoint = polygonNearestPoint(points, relativePoint);
+    const tangent = polygonGetPointTangent(points, rotatePoint);
+    return new PointLocation(rotatePoint, tangent);
+  },
+};
+
 export function mermaidShape(type: ShapeType) {
   return {
     points(bound: IBound) {
@@ -347,8 +431,9 @@ export function mermaidShape(type: ShapeType) {
       if (isEllipseLike(type))
         return ellipse.includesPoint.call(this, x, y, options);
       const point: IVec = [x, y];
+      const activeContour = resolveShapeContour(this);
       const points = getPointsFromBoundWithRotation(this, (bound) =>
-        pointsFor(type, bound, this.mermaidContour),
+        pointsFor(type, bound, activeContour),
       );
 
       let hit = pointOnPolygonStoke(
@@ -370,7 +455,7 @@ export function mermaidShape(type: ShapeType) {
             hit = pointInPolygon(
               [x, y],
               getPointsFromBoundWithRotation(centralBounds, (bound) =>
-                pointsFor(type, bound, this.mermaidContour),
+                pointsFor(type, bound, activeContour),
               ),
             );
           } else if (this.textBound) {
@@ -389,15 +474,17 @@ export function mermaidShape(type: ShapeType) {
     },
     containsBound(bounds: Bound, element: ShapeElementModel): boolean {
       if (isEllipseLike(type)) return ellipse.containsBound(bounds, element);
+      const activeContour = resolveShapeContour(element);
       const points = getPointsFromBoundWithRotation(element, (bound) =>
-        pointsFor(type, bound, element.mermaidContour),
+        pointsFor(type, bound, activeContour),
       );
       return points.some((point) => bounds.containsPoint(point));
     },
     getNearestPoint(point: IVec, element: ShapeElementModel) {
       if (isEllipseLike(type)) return ellipse.getNearestPoint(point, element);
+      const activeContour = resolveShapeContour(element);
       const points = getPointsFromBoundWithRotation(element, (bound) =>
-        pointsFor(type, bound, element.mermaidContour),
+        pointsFor(type, bound, activeContour),
       );
       return polygonNearestPoint(points, point);
     },
@@ -405,8 +492,9 @@ export function mermaidShape(type: ShapeType) {
       if (isEllipseLike(type)) {
         return ellipse.getLineIntersections(start, end, element);
       }
+      const activeContour = resolveShapeContour(element);
       const points = getPointsFromBoundWithRotation(element, (bound) =>
-        pointsFor(type, bound, element.mermaidContour),
+        pointsFor(type, bound, activeContour),
       );
       return linePolygonIntersects(start, end, points);
     },
@@ -416,7 +504,7 @@ export function mermaidShape(type: ShapeType) {
       }
       const bound = Bound.deserialize(element.xywh);
       const point = bound.getRelativePoint(position);
-      let points = pointsFor(type, bound, element.mermaidContour);
+      let points = pointsFor(type, bound, resolveShapeContour(element));
       points.push(point);
       points = rotatePoints(points, bound.center, element.rotate);
       const relativePoint = points.pop() as IVec;

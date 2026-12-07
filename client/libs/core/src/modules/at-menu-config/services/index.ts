@@ -5,7 +5,7 @@ import { Service } from "@myoxus/infra";
 import track from "@myoxus/track";
 import { notify } from "@myoxus/ui-facade";
 import { computed, Signal } from "@preact/signals-core";
-import type { DocMode } from "@virgultum/editor/model";
+import type { DocMode, ReferenceParams } from "@virgultum/editor/model";
 import { DocModeProvider } from "@virgultum/editor/shared/services";
 import type { MyoxusInlineEditor } from "@virgultum/editor/shared/types";
 import {
@@ -47,7 +47,14 @@ const RESERVED_ITEM_KEYS = {
   datePicker: "date-picker",
 };
 export interface PagePickerTarget {
-  insertDocument(id: string): void;
+  insertDocument(
+    id: string,
+    options?: {
+      params?: ReferenceParams;
+      title?: string;
+      workspaceId?: string;
+    },
+  ): void;
   openEmbedSection?(): void;
   insertMember(id: string): MentionOccurrence | undefined;
   anchorRect(): DOMRect;
@@ -665,6 +672,16 @@ export class AtMenuConfigService extends Service {
     abortSignal: AbortSignal,
     triggerKey = "@",
   ) {
+    if (triggerKey === "![[") {
+      const documents = this.linkToDocGroup(
+        query,
+        close,
+        inlineEditor,
+        abortSignal,
+      );
+      documents.emptyMessage = I18n.t("com.myoxus.cmdk.no-results");
+      return [documents];
+    }
     if (triggerKey === "[[" || triggerKey === "【【") {
       const documents = this.linkToDocGroup(
         query,

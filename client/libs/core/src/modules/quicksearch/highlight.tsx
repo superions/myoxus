@@ -4,6 +4,7 @@
 import { ColorSwatch, Highlight, Mark } from "@myoxus/ui-facade";
 import { Fragment } from "react";
 
+import { fuzzyMatchText } from "../../utils/fuzzy-match";
 import { isWorkspaceTagColorRole } from "../tag/color-role";
 
 export interface HighlightSegment {
@@ -125,7 +126,7 @@ export function tokenizeHighlightedMarkup(
   return segments;
 }
 
-/** Ranks a candidate label by phrase/word match and annotates hits with `<b>`. */
+/** Ranks a candidate label by exact, prefix, multi-token, or fuzzy subsequence match and annotates hits with `<b>`. */
 export function matchQuickSearchText(
   candidate: string,
   rawQuery: string,
@@ -133,33 +134,11 @@ export function matchQuickSearchText(
 ): TextMatchResult {
   const query = rawQuery.trim();
   if (!query) return { matched: true, score: 0, markedText: candidate };
-  const lowerCandidate = candidate.toLocaleLowerCase();
-  const lowerQuery = query.toLocaleLowerCase();
-  const exactIndex = lowerCandidate.indexOf(lowerQuery);
-  if (exactIndex !== -1) {
-    const end = exactIndex + lowerQuery.length;
-    const spans: Array<[number, number]> = [[exactIndex, end]];
-    const markedText =
-      options || candidate.length > 50
-        ? (formatHighlightedMatches(candidate, "<b>", "</b>", spans, options) ??
-          candidate)
-        : `${candidate.slice(0, exactIndex)}<b>${candidate.slice(exactIndex, end)}</b>${candidate.slice(end)}`;
-    return {
-      matched: true,
-      score: (exactIndex === 0 ? 120 : 80) - Math.min(exactIndex, 40),
-      markedText,
-    };
-  }
-  const tokens = lowerQuery.split(/\s+/).filter(Boolean);
-  if (tokens.length <= 1)
+  const result = fuzzyMatchText(candidate, query);
+  if (!result.matched) {
     return { matched: false, score: 0, markedText: candidate };
-  const spans: Array<[number, number]> = [];
-  for (const token of tokens) {
-    const idx = lowerCandidate.indexOf(token);
-    if (idx === -1) return { matched: false, score: 0, markedText: candidate };
-    spans.push([idx, idx + token.length]);
   }
-  const merged = mergeMatchRanges(spans);
+  const merged = mergeMatchRanges(result.ranges);
   const markedText =
     options || candidate.length > 50
       ? (formatHighlightedMatches(candidate, "<b>", "</b>", merged, options) ??
@@ -175,7 +154,7 @@ export function matchQuickSearchText(
         })();
   return {
     matched: true,
-    score: 50,
+    score: result.score,
     markedText,
   };
 }
@@ -278,13 +257,27 @@ export function HighlightText({
   }
   const terms = extractHighlightTerms(highlight);
   if (terms.length > 0) {
-    const ranges = findAllMatchRanges(text, terms);
+    const directRanges = findAllMatchRanges(text, terms);
+    const fuzzyFallback =
+      directRanges.length === 0 ? fuzzyMatchText(text, terms[0] ?? "") : null;
+    const ranges =
+      directRanges.length > 0
+        ? directRanges
+        : fuzzyFallback?.matched
+          ? mergeMatchRanges(fuzzyFallback.ranges)
+          : [];
     if (ranges.length > 0) {
       if (truncate) {
-        const formatted = formatHighlightedMatches(text, "<b>", "</b>", ranges, {
-          maxLength,
-          maxPrefix,
-        });
+        const formatted = formatHighlightedMatches(
+          text,
+          "<b>",
+          "</b>",
+          ranges,
+          {
+            maxLength,
+            maxPrefix,
+          },
+        );
         if (formatted && formatted.includes("<b>")) {
           return (
             <>

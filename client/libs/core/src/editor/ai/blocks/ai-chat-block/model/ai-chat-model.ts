@@ -30,6 +30,8 @@ export const AIChatBlockSchema = defineBlockSchema({
     sessionId: "",
     rootWorkspaceId: "",
     rootDocId: "",
+    deckRole: undefined,
+    morphKey: undefined,
   }),
   metadata: {
     version: 1,

@@ -2477,6 +2477,7 @@ export type TemplateCatalogQueryVariables = Exact<{
   skip?: number | null | undefined;
   take?: number | null | undefined;
   status?: Types.TemplateStatusType | null | undefined;
+  kind?: string | null | undefined;
 }>;
 
 export interface TemplateCatalogQuery {
@@ -2489,6 +2490,7 @@ export interface TemplateCatalogQuery {
       description: string | null;
       category: string | null;
       tags: Array<string>;
+      kind: string | null;
       status: Types.TemplateStatusType;
       source: Types.TemplateSourceType;
       minClientVersion: number;
@@ -2586,6 +2588,10 @@ export interface ImportTemplateMutation {
       package: any;
       jobId: string | null;
       error: string | null;
+      detectedFormat: string;
+      normalized: boolean;
+      ignoredEntriesCount: number;
+      errorCatalogVersion: string;
       documents: Array<{
         entry: { id: string; slug: string; title: string };
         revision: {
@@ -2601,6 +2607,7 @@ export interface ImportTemplateMutation {
         description: string | null;
         category: string | null;
         tags: Array<string>;
+        kind: string | null;
         status: Types.TemplateStatusType;
         source: Types.TemplateSourceType;
         minClientVersion: number;
@@ -2614,6 +2621,9 @@ export interface ImportTemplateMutation {
         version: string;
         state: Types.RevisionStateType;
         checksum: string | null;
+        manifest: any;
+        kind: string | null;
+        coverUrl: string | null;
         releaseNotes: string | null;
         createdAt: string;
         publishedAt: string | null;
@@ -2641,6 +2651,9 @@ export interface PublishRevisionMutation {
       version: string;
       state: Types.RevisionStateType;
       checksum: string | null;
+      manifest: any;
+      kind: string | null;
+      coverUrl: string | null;
       releaseNotes: string | null;
       createdAt: string;
       publishedAt: string | null;
@@ -2659,6 +2672,7 @@ export interface ArchiveTemplateMutation {
       id: string;
       slug: string;
       title: string;
+      kind: string | null;
       status: Types.TemplateStatusType;
       archivedAt: string | null;
     };
@@ -2675,6 +2689,7 @@ export interface EnableTemplateMutation {
       id: string;
       slug: string;
       title: string;
+      kind: string | null;
       status: Types.TemplateStatusType;
     };
   };
@@ -2690,6 +2705,7 @@ export interface DisableTemplateMutation {
       id: string;
       slug: string;
       title: string;
+      kind: string | null;
       status: Types.TemplateStatusType;
     };
   };
@@ -2764,6 +2780,7 @@ export interface UpdateBuiltinTemplateMetadataMutation {
       description: string | null;
       category: string | null;
       tags: Array<string>;
+      kind: string | null;
       status: Types.TemplateStatusType;
       source: Types.TemplateSourceType;
       minClientVersion: number;
@@ -2785,6 +2802,17 @@ export interface SetTemplateDefaultPolicyMutation {
   admin: { setTemplateDefaultPolicy: boolean };
 }
 
+export type SetWorkspaceTemplateOverrideMutationVariables = Exact<{
+  workspaceId: string;
+  templateId: string;
+  isEnabled: boolean;
+  provisioningMode?: Types.ProvisioningModeType | null | undefined;
+}>;
+
+export interface SetWorkspaceTemplateOverrideMutation {
+  admin: { setWorkspaceTemplateOverride: boolean };
+}
+
 export type TemplateRevisionsQueryVariables = Exact<{
   templateId: string;
   skip?: number | null | undefined;
@@ -2800,6 +2828,8 @@ export interface TemplateRevisionsQuery {
       state: Types.RevisionStateType;
       checksum: string | null;
       manifest: any;
+      kind: string | null;
+      coverUrl: string | null;
       releaseNotes: string | null;
       createdAt: string;
       publishedAt: string | null;
@@ -5970,6 +6000,91 @@ export interface DeleteDocumentsPermanentlyMutation {
   };
 }
 
+export type DocumentCustomPropertiesQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+}>;
+
+export interface DocumentCustomPropertiesQuery {
+  workspace: {
+    id: string;
+    documentCustomProperties: {
+      docId: string;
+      externalId: string;
+      aliases: Array<string>;
+      updatedAt: string;
+      properties: Array<{
+        key: string;
+        valueType: Types.DocumentCustomPropertyValueType;
+        textValue: string | null;
+        numberValue: number | null;
+        boolValue: boolean | null;
+        dateValue: string | null;
+        listValues: Array<string>;
+      }>;
+    };
+  } | null;
+}
+
+export type WorkspaceDocumentAliasesQueryVariables = Exact<{
+  workspaceId: string;
+}>;
+
+export interface WorkspaceDocumentAliasesQuery {
+  workspace: {
+    id: string;
+    workspaceDocumentAliases: Array<{
+      docId: string;
+      externalId: string;
+      title: string;
+      aliases: Array<string>;
+    }>;
+  } | null;
+}
+
+export type UpdateDocumentCustomPropertiesMutationVariables = Exact<{
+  input: Types.UpdateDocumentCustomPropertiesInput;
+}>;
+
+export interface UpdateDocumentCustomPropertiesMutation {
+  updateDocumentCustomProperties: {
+    docId: string;
+    externalId: string;
+    aliases: Array<string>;
+    updatedAt: string;
+    properties: Array<{
+      key: string;
+      valueType: Types.DocumentCustomPropertyValueType;
+      textValue: string | null;
+      numberValue: number | null;
+      boolValue: boolean | null;
+      dateValue: string | null;
+      listValues: Array<string>;
+    }>;
+  };
+}
+
+export type DocumentUnlinkedMentionsQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  limit?: number | null | undefined;
+}>;
+
+export interface DocumentUnlinkedMentionsQuery {
+  workspace: {
+    id: string;
+    documentUnlinkedMentions: Array<{
+      sourceDocId: string;
+      sourceExternalId: string;
+      sourceTitle: string;
+      matchedTerm: string;
+      snippet: string;
+      matchCount: number;
+      updatedAt: string;
+    }>;
+  } | null;
+}
+
 export type DocumentFieldCatalogQueryVariables = Exact<{
   [key: string]: never;
 }>;
@@ -6935,6 +7050,7 @@ export interface GetUserPreferencesQuery {
         edgelessDefaultTheme: string | null;
         telemetryEnabled: boolean | null;
         aiModelId: string | null;
+        keymapPreset: string | null;
         aiReasoningEnabled: boolean | null;
         workspaceAssistanceOverrides: Array<{
           workspaceId: string;
@@ -6948,6 +7064,10 @@ export interface GetUserPreferencesQuery {
         templateCatalogViews: Array<{
           workspaceId: string;
           view: string;
+        }> | null;
+        hotkeyOverrides: Array<{
+          commandId: string;
+          binding: string | null;
         }> | null;
         documentMetadataHeaderVisibility: Array<{
           workspaceId: string;
@@ -6996,11 +7116,13 @@ export interface GetUserPreferencesQuery {
         edgelessDefaultTheme: string;
         telemetryEnabled: boolean;
         aiModelId: string | null;
+        keymapPreset: string;
         aiReasoningEnabled: boolean;
         templateCatalogViews: Array<{
           workspaceId: string;
           view: string;
         }> | null;
+        hotkeyOverrides: Array<{ commandId: string; binding: string | null }>;
         documentMetadataHeaderVisibility: Array<{
           workspaceId: string;
           fields: Array<{ field: string; visible: boolean }>;
@@ -10878,6 +11000,7 @@ export interface UpdateUserPreferencesMutation {
       edgelessDefaultTheme: string | null;
       telemetryEnabled: boolean | null;
       aiModelId: string | null;
+      keymapPreset: string | null;
       aiReasoningEnabled: boolean | null;
       workspaceAssistanceOverrides: Array<{
         workspaceId: string;
@@ -10889,6 +11012,10 @@ export interface UpdateUserPreferencesMutation {
         mode: Types.AssistanceMode;
       }>;
       templateCatalogViews: Array<{ workspaceId: string; view: string }> | null;
+      hotkeyOverrides: Array<{
+        commandId: string;
+        binding: string | null;
+      }> | null;
       documentMetadataHeaderVisibility: Array<{
         workspaceId: string;
         fields: Array<{ field: string; visible: boolean }>;
@@ -10936,8 +11063,10 @@ export interface UpdateUserPreferencesMutation {
       edgelessDefaultTheme: string;
       telemetryEnabled: boolean;
       aiModelId: string | null;
+      keymapPreset: string;
       aiReasoningEnabled: boolean;
       templateCatalogViews: Array<{ workspaceId: string; view: string }> | null;
+      hotkeyOverrides: Array<{ commandId: string; binding: string | null }>;
       documentMetadataHeaderVisibility: Array<{
         workspaceId: string;
         fields: Array<{ field: string; visible: boolean }>;
@@ -11553,6 +11682,45 @@ export type WorkspaceRegisterDocumentFieldsFragment = {
     id: string;
   };
 };
+
+export type WorkspacePresentationTemplatesQueryVariables = Exact<{
+  workspaceId: string;
+  locale?: string | null | undefined;
+}>;
+
+export interface WorkspacePresentationTemplatesQuery {
+  workspace: {
+    presentationTemplates: Array<{
+      templateId: string;
+      slug: string;
+      revisionId: string;
+      version: string;
+      title: string;
+      description: string | null;
+      category: string | null;
+      tags: Array<string>;
+      aspectRatio: string;
+      coverUrl: string;
+      layoutsUrl: string;
+      updatedAt: string;
+      slideSize: { width: number; height: number };
+      theme: {
+        primaryFont: string;
+        headingFont: string | null;
+        background: string;
+        foreground: string;
+        accent: string;
+        palette: Array<string>;
+      };
+      layouts: Array<{
+        id: string;
+        role: string;
+        title: string;
+        previewUrl: string;
+      }>;
+    }>;
+  } | null;
+}
 
 export type WorkspaceTagFieldsFragment = {
   id: string;

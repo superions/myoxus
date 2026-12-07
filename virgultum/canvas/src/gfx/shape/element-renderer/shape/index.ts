@@ -14,9 +14,13 @@ import {
 } from "../../../text/index";
 import { Bound, type IBound } from "@virgultum/core/primitives/gfx";
 import {
+  clampShapeOpacity,
   DefaultTheme,
   getMermaidSubgraphCollapsePoints,
+  isMermaidShapeType,
   type LocalShapeElementModel,
+  mermaidContourPoints,
+  resolveShapeContour,
   type ShapeElementModel,
   type ShapeType,
   TextAlign,
@@ -98,6 +102,99 @@ const shapeRenderers: Record<
   "mermaid-win-pane": mermaidShape,
 };
 
+function drawContourShape(
+  model: ShapeElementModel | LocalShapeElementModel,
+  ctx: CanvasRenderingContext2D,
+  matrix: DOMMatrix,
+  rc: RoughCanvas,
+  colors: Colors,
+  contour: readonly (readonly [number, number])[],
+) {
+  const {
+    filled,
+    rotate,
+    roughness,
+    seed,
+    shapeStyle,
+    strokeStyle,
+    strokeWidth,
+  } = model;
+  const [, , w, h] = model.deserializedXYWH;
+  const renderOffset = Math.max(strokeWidth, 0) / 2;
+  const renderWidth = Math.max(w - renderOffset * 2, 0);
+  const renderHeight = Math.max(h - renderOffset * 2, 0);
+  const cx = renderWidth / 2;
+  const cy = renderHeight / 2;
+  const pts = mermaidContourPoints(contour, {
+    x: 0,
+    y: 0,
+    w: renderWidth,
+    h: renderHeight,
+  });
+
+  ctx.setTransform(
+    matrix
+      .translateSelf(renderOffset, renderOffset)
+      .translateSelf(cx, cy)
+      .rotateSelf(rotate)
+      .translateSelf(-cx, -cy),
+  );
+  if (pts.length < 3) {
+    ctx.setTransform(
+      ctx
+        .getTransform()
+        .translateSelf(cx, cy)
+        .rotateSelf(-rotate)
+        .translateSelf(-cx, -cy)
+        .translateSelf(-renderOffset, -renderOffset)
+        .translateSelf(cx, cy)
+        .rotateSelf(rotate)
+        .translateSelf(-cx, -cy),
+    );
+    return;
+  }
+
+  if (shapeStyle === "General") {
+    ctx.beginPath();
+    pts.forEach(([px, py], idx) => {
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.lineWidth = strokeWidth;
+    ctx.fillStyle = filled ? colors.fillColor : "transparent";
+    ctx.strokeStyle =
+      strokeStyle === "none" ? "transparent" : colors.strokeColor;
+    ctx.setLineDash(strokeStyle === "dash" ? [12, 12] : []);
+    if (filled) ctx.fill();
+    if (strokeStyle !== "none" && strokeWidth > 0) ctx.stroke();
+  } else {
+    const path = `${pts
+      .map(([px, py], idx) => `${idx === 0 ? "M" : "L"} ${px} ${py}`)
+      .join(" ")} Z`;
+    rc.path(path, {
+      seed,
+      roughness,
+      strokeLineDash: strokeStyle === "dash" ? [12, 12] : undefined,
+      stroke: strokeStyle === "none" ? "none" : colors.strokeColor,
+      strokeWidth,
+      fill: filled ? colors.fillColor : undefined,
+    });
+  }
+
+  ctx.setTransform(
+    ctx
+      .getTransform()
+      .translateSelf(cx, cy)
+      .rotateSelf(-rotate)
+      .translateSelf(-cx, -cy)
+      .translateSelf(-renderOffset, -renderOffset)
+      .translateSelf(cx, cy)
+      .rotateSelf(rotate)
+      .translateSelf(-cx, -cy),
+  );
+}
+
 export const shape: ElementRenderer<ShapeElementModel> = (
   model,
   ctx,
@@ -121,8 +218,16 @@ export const shape: ElementRenderer<ShapeElementModel> = (
     true,
   );
   const colors = { color, fillColor, strokeColor };
+  const contour = resolveShapeContour(model);
 
-  shapeRenderers[model.shapeType](model, ctx, matrix, renderer, rc, colors);
+  ctx.save();
+  ctx.globalAlpha = clampShapeOpacity(model.opacity);
+
+  if (!isMermaidShapeType(model.shapeType) && contour.length >= 3) {
+    drawContourShape(model, ctx, matrix, rc, colors, contour);
+  } else {
+    shapeRenderers[model.shapeType](model, ctx, matrix, renderer, rc, colors);
+  }
 
   if (model.textDisplay) {
     renderText(model, ctx, colors);
@@ -142,6 +247,7 @@ export const shape: ElementRenderer<ShapeElementModel> = (
     ctx.stroke();
     ctx.restore();
   }
+  ctx.restore();
 };
 
 export const ShapeElementRendererExtension = ElementRendererExtension(

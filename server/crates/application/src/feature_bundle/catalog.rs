@@ -864,7 +864,10 @@ fn validate_active_document_exports(bundles: &[&CapturedFeatureBundle]) -> Resul
         .iter()
         .find(|component| component.id == export.source.component)
         .ok_or("export native component unavailable")?;
-      if component.kind != FeatureComponentKind::DocumentTemplate {
+      if !matches!(
+        component.kind,
+        FeatureComponentKind::DocumentTemplate | FeatureComponentKind::PresentationTemplate
+      ) {
         continue;
       }
       let identity = component

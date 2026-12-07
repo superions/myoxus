@@ -72,11 +72,12 @@ export const useExportPage = (
 
   const onClickHandler = useAsyncCallback(
     async (type: ExportType) => {
-      if (type === "docx") {
+      if (type === "docx" || type === "odt") {
         track.$.sharePanel.$.export({ type });
-        const { startDocxExport } =
+        const { startOfficeExport } =
           await import("../../../modules/file-export/docx-export-notification");
-        await startDocxExport(
+        await startOfficeExport(
+          type,
           {
             page: virgultumDoc,
             pageMode: editorMode ?? "page",
@@ -86,8 +87,24 @@ export const useExportPage = (
           },
           returnFocusRef,
         );
-        // DOCX owns its complete result, including neutral save cancellation.
-        // It must never enter global loading or the generic success branch.
+        // Office exports own their complete result, including neutral save
+        // cancellation. They must never enter global loading or generic toasts.
+        return;
+      }
+      if (type === "pptx") {
+        track.$.sharePanel.$.export({ type });
+        const { startPptxExport } =
+          await import("../../../modules/file-export/pptx-export-notification");
+        await startPptxExport(
+          {
+            page: virgultumDoc,
+            pageMode: editorMode ?? "page",
+            workspace: workspaceService.workspace,
+            fetchService:
+              workspaceServerService.server?.scope.get(FetchService),
+          },
+          returnFocusRef,
+        );
         return;
       }
       // Only the browser-print export path needs the mounted editor container.
@@ -154,6 +171,10 @@ export const useExportPage = (
               }),
             });
           }
+        } else if (type === "copy-markdown") {
+          notify.success({
+            title: t["com.myoxus.editor.copy-as-markdown.copied"](),
+          });
         } else {
           notify.success({
             title: t["com.myoxus.export.success.title"](),

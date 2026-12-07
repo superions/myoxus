@@ -30,6 +30,8 @@ mutation updateUserPreferences($input: UpdateUserPreferencesInput!) {
       telemetryEnabled
       aiModelId
       templateCatalogViews { workspaceId view }
+      keymapPreset
+      hotkeyOverrides { commandId binding }
       aiReasoningEnabled
       documentMetadataHeaderVisibility {
         workspaceId
@@ -79,6 +81,8 @@ mutation updateUserPreferences($input: UpdateUserPreferencesInput!) {
       telemetryEnabled
       aiModelId
       templateCatalogViews { workspaceId view }
+      keymapPreset
+      hotkeyOverrides { commandId binding }
       aiReasoningEnabled
       documentMetadataHeaderVisibility {
         workspaceId

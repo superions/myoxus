@@ -1,12 +1,18 @@
-query templateCatalog($skip: Int, $take: Int, $status: TemplateStatusType) {
+query templateCatalog(
+  $skip: Int
+  $take: Int
+  $status: TemplateStatusType
+  $kind: String
+) {
   admin {
-    templateCatalog(skip: $skip, take: $take, status: $status) {
+    templateCatalog(skip: $skip, take: $take, status: $status, kind: $kind) {
       id
       slug
       title
       description
       category
       tags
+      kind
       status
       source
       minClientVersion
@@ -14,6 +20,6 @@ query templateCatalog($skip: Int, $take: Int, $status: TemplateStatusType) {
       updatedAt
       archivedAt
     }
-    templateCatalogCount(status: $status)
+    templateCatalogCount(status: $status, kind: $kind)
   }
 }

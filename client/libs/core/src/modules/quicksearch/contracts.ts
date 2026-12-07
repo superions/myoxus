@@ -74,8 +74,11 @@ export type QuickSearchSessionItem<T> = T extends {
   ? Item
   : QuickSearchItem;
 
+export type QuickSearchOpenTarget = "active" | "split" | "peek";
+
 export type QuickSearchResultCallback<T = QuickSearchItem> = (
   result: T | null,
+  openTarget?: QuickSearchOpenTarget,
 ) => void;
 
 export abstract class QueryBackedQuickSearchSession<S extends string, P>

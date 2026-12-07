@@ -253,6 +253,15 @@ async fn main() {
     }
     return;
   }
+  if let Commands::Templates(templates::TemplatesCommand::ImportPotx(args)) = &cli.command
+    && args.output.is_some()
+  {
+    if let Err(error) = templates::import_potx_offline(args) {
+      eprintln!("Error: {error:#}");
+      std::process::exit(1);
+    }
+    return;
+  }
   if let Commands::Templates(templates::TemplatesCommand::ValidateSourceSet {
     root,
     against_root,

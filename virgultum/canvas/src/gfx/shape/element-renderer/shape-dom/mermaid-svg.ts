@@ -3,6 +3,7 @@ import {
   mermaidSoftShapePath,
   mermaidPersonGeometry,
   isMermaidShapeType,
+  resolveShapeContour,
   type ShapeElementModel,
   ShapeType,
 } from "@virgultum/core/models";
@@ -399,8 +400,8 @@ export function createMermaidSvgElement(
         : el("polygon", {
             points: pointString(
               type === ShapeType.MermaidBlockArrow &&
-                model.mermaidContour.length >= 3
-                ? mermaidContourPoints(model.mermaidContour, {
+                resolveShapeContour(model).length >= 3
+                ? mermaidContourPoints(resolveShapeContour(model), {
                     x: 0,
                     y: 0,
                     w: model.w,

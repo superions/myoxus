@@ -238,6 +238,52 @@ export class FolderStore extends Store {
     return this.dbService.db.folders.isLoading$;
   }
 
+  /** Reactive set of local-workspace document IDs currently placed in any folder. */
+  watchLinkedDocIds(): Observable<ReadonlySet<string>> {
+    return this.dbService.db.folders.find$({ type: "doc" }).pipe(
+      map((rows) => {
+        const ids = new Set<string>();
+        for (const row of rows) {
+          if (row.parentId && !row.targetWorkspaceId && row.data) {
+            ids.add(row.data);
+          }
+        }
+        return ids;
+      }),
+    );
+  }
+
+  /** Reactive snapshot of all folder and entry rows for tree filtering. */
+  watchAllFolderRows(): Observable<
+    Array<{
+      id: string;
+      parentId: string | null;
+      type: string;
+      data: string;
+      targetWorkspaceId?: string | null;
+    }>
+  > {
+    return this.dbService.db.folders.find$({}).pipe(
+      map((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          parentId: row.parentId ?? null,
+          type: row.type,
+          data: row.data,
+          targetWorkspaceId: row.targetWorkspaceId,
+        })),
+      ),
+    );
+  }
+
+  /** Returns the ancestor ID path for every folder in the workspace tree. */
+  allFolderPaths(): string[][] {
+    return this.dbService.db.folders
+      .find({ type: "folder" })
+      .map((folder) => this.folderPath(folder.id))
+      .filter((path) => path.length > 0);
+  }
+
   isAncestor(childId: string, ancestorId: string): boolean {
     if (childId === ancestorId) {
       return false;

@@ -3,6 +3,7 @@
 
 import { effect } from "@preact/signals-core";
 import { EdgelessLegacySlotIdentifier } from "@virgultum/canvas-runtime/surface";
+import { isPresentationToolOption } from "@virgultum/canvas-runtime/tools";
 import { DisposableGroup } from "@virgultum/core/primitives/disposable";
 import type { BlockStdScope } from "@virgultum/core/runtime";
 import {
@@ -12,19 +13,22 @@ import {
   ZOOM_STEP,
 } from "@virgultum/core/runtime/gfx";
 
-import type { EditorZoomState } from "@virgultum/core/services";
+import { EditPropsStore, type EditorZoomState } from "@virgultum/core/services";
 
 /** One viewport subscription owner; controls never retain a document selection. */
 export class ZoomController {
   private readonly disposables = new DisposableGroup();
   private readonly listeners = new Set<() => void>();
-  private hidden = false;
+  private hideInPresentation: boolean;
   private disposed = false;
   private snapshot: EditorZoomState;
   private readonly gfx;
 
   constructor(readonly std: BlockStdScope) {
     this.gfx = std.get(GfxControllerIdentifier);
+    this.hideInPresentation = Boolean(
+      std.getOptional(EditPropsStore)?.getStorage("presentHideToolbar"),
+    );
     this.snapshot = this.readState();
     const slots = std.get(EdgelessLegacySlotIdentifier);
     this.disposables.add(
@@ -33,24 +37,26 @@ export class ZoomController {
     this.disposables.add(slots.readonlyUpdated.subscribe(this.refresh));
     this.disposables.add(
       slots.navigatorSettingUpdated.subscribe(({ hideToolbar }) => {
-        if (hideToolbar !== undefined) this.hidden = hideToolbar;
+        if (hideToolbar !== undefined) this.hideInPresentation = hideToolbar;
         this.refresh();
       }),
     );
     this.disposables.add(
       effect(() => {
-        if (this.gfx.tool.currentToolName$.value !== "frameNavigator")
-          this.hidden = false;
+        void this.gfx.tool.currentToolOption$.value;
         this.refresh();
       }),
     );
   }
 
   private readState(): EditorZoomState {
+    const hidden =
+      this.hideInPresentation &&
+      isPresentationToolOption(this.gfx.tool.currentToolOption$.value);
     return {
       zoom: this.gfx.viewport.zoom,
       locked: this.gfx.viewport.locked,
-      visible: !this.hidden && !this.std.store.readonly,
+      visible: !hidden && !this.std.store.readonly,
     };
   }
 

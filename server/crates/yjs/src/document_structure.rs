@@ -498,7 +498,10 @@ pub(super) fn native_parent_allows(parent: &str, child: &str) -> bool {
       ordinary || diagram || matches!(child, "myoxus:table" | "myoxus:image" | "myoxus:divider")
     }
     "myoxus:edgeless-text" => {
-      text || media || matches!(child, "myoxus:code" | "myoxus:latex") || embed && child != "myoxus:embed-synced-doc"
+      text
+        || media
+        || matches!(child, "myoxus:code" | "myoxus:latex" | "myoxus:table")
+        || embed && child != "myoxus:embed-synced-doc"
     }
     "myoxus:surface" => media || embed || matches!(child, "myoxus:frame" | "myoxus:edgeless-text" | "myoxus:mermaid"),
     "myoxus:attachment" => child == "myoxus:transcription",

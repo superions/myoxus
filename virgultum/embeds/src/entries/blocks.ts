@@ -12,6 +12,7 @@ export {
   type AttachmentEmbedConfig,
   AttachmentEmbedConfigIdentifier,
   AttachmentEmbedProvider,
+  turnIntoImageBlock,
   addAttachments,
   addSiblingAttachmentBlocks,
 } from "../attachment/index";

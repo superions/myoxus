@@ -7505,8 +7505,12 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.catalog.toast.archive-failed"](): string;
   /** Template "{{title}}" archived. */
   ["admin.templates.catalog.toast.archived"](options: { readonly ["title"]: string; }): string;
+  /** Failed to disable template */
+  ["admin.templates.catalog.toast.disable-failed"](): string;
   /** Template "{{title}}" disabled. */
   ["admin.templates.catalog.toast.disabled"](options: { readonly ["title"]: string; }): string;
+  /** Failed to enable template */
+  ["admin.templates.catalog.toast.enable-failed"](): string;
   /** Template "{{title}}" enabled. */
   ["admin.templates.catalog.toast.enabled"](options: { readonly ["title"]: string; }): string;
   /** Export requires a REST endpoint — not yet available. */
@@ -7637,13 +7641,13 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.import.bundle.upstream-hint"](): string;
   /** Snapshot export ZIP without manifest */
   ["admin.templates.import.bundle.upstream-label"](): string;
-  /** Upload either a Myoxus template bundle or a snapshot export ZIP. The server validates the archive and stages it as a new revision. */
+  /** Upload a Myoxus template bundle (.zip), a PowerPoint presentation template (.potx / .pptx), or a snapshot export ZIP. The server validates the file and stages it as a new revision. */
   ["admin.templates.import.description"](): string;
   /** or click to browse */
   ["admin.templates.import.dropzone.browse"](): string;
   /** Choose File */
   ["admin.templates.import.dropzone.choose-file"](): string;
-  /** Drag & drop a ZIP bundle here */
+  /** Drag & drop a template bundle (.zip) or PowerPoint template (.potx / .pptx) here */
   ["admin.templates.import.dropzone.hint"](): string;
   /** Import Failed */
   ["admin.templates.import.error-title"](): string;
@@ -7700,7 +7704,11 @@ export interface MyoxusI18nFunctions {
   /** Uploading... */
   ["admin.templates.import.uploading"](): string;
   /** {{count}} warning{{plural}} */
-  ["admin.templates.import.warnings"](options: { readonly ["count"]: string; readonly ["plural"]: string; }): string;
+  ["admin.templates.import.warnings"](options: { readonly ["count"]: string | number | bigint; readonly ["plural"]: string; }): string;
+  /** {{count}} warning */
+  ["admin.templates.import.warnings_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} warnings */
+  ["admin.templates.import.warnings_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** Asynchronous registry work item. */
   ["admin.templates.jobs.card.subtitle"](): string;
   /** Finished */
@@ -9565,6 +9573,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.common.open-menu"](): string;
   /** Created {{time}} */
   ["com.myoxus.common.created"](options: { readonly ["time"]: string; }): string;
+  /** Active */
+  ["com.myoxus.common.active"](): string;
   /** Dismiss */
   ["com.myoxus.common.dismiss"](): string;
   /** Edited {{time}} */
@@ -12127,7 +12137,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.conversion.details"](): string;
   /** Completed with limitations */
   ["com.myoxus.conversion.limited"](): string;
-  /** Unsupported Word content may be omitted. These details cover only changes the converter recognized, not every possible omission. */
+  /** Unsupported document content may be omitted. These details cover only changes the converter recognized, not every possible omission. */
   ["com.myoxus.conversion.best-effort"](): string;
   /** Changes ({{count}}): readable content was retained with different formatting or structure. */
   ["com.myoxus.conversion.normalized"](options: { readonly ["count"]: string; }): string;
@@ -12149,21 +12159,21 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.conversion.feature.files"](): string;
   /** Other content */
   ["com.myoxus.conversion.feature.other"](): string;
-  /** Select one Word (.docx) file. */
+  /** Select one Word or Office file (.docx, .doc, .odt, .rtf). */
   ["com.myoxus.import.word.selecting"](): string;
   /** The document is being imported. Closing this message does not undo creation. */
   ["com.myoxus.import.word.pending"](): string;
-  /** Word import requires a connection to this workspace's server. Local workspaces are not supported. */
+  /** Office import requires a connection to this workspace's server. Local workspaces are not supported. */
   ["com.myoxus.import.word.unavailable"](): string;
   /** You do not have permission to create documents in this workspace. */
   ["com.myoxus.import.word.permission"](): string;
-  /** Select one readable Word (.docx) file. The selected file could not be imported. */
+  /** Select one readable Office file (.docx, .doc, .odt, .fodt, or .rtf). The selected file could not be imported. */
   ["com.myoxus.import.word.format"](): string;
-  /** No usable content was found. No document was created. */
+  /** No usable content was found. Nothing was imported. */
   ["com.myoxus.import.word.empty"](): string;
   /** This file exceeds the server's import limits. Choose a smaller document. */
   ["com.myoxus.import.word.size"](): string;
-  /** The Word file could not be converted. Choose another file or check its contents in Word. */
+  /** The Office document could not be converted. Choose another file or check its contents. */
   ["com.myoxus.import.word.conversion"](): string;
   /** The response was lost; the document may already exist. Check this workspace's contents before importing again. This request will not be retried automatically. */
   ["com.myoxus.import.word.unknown"](): string;
@@ -22759,6 +22769,448 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.find-replace.command.find"](): string;
   /** Find and replace in document */
   ["com.myoxus.find-replace.command.find-replace"](): string;
+  /** Document hover preview */
+  ["com.myoxus.settings.editorSettings.general.hover-preview.title"](): string;
+  /** Show a rich document preview card when hovering over links and sidebar items. */
+  ["com.myoxus.settings.editorSettings.general.hover-preview.description"](): string;
+  /** Always on hover */
+  ["com.myoxus.settings.editorSettings.general.hover-preview.always"](): string;
+  /** Hold Cmd/Ctrl */
+  ["com.myoxus.settings.editorSettings.general.hover-preview.mod-key"](): string;
+  /** Off */
+  ["com.myoxus.settings.editorSettings.general.hover-preview.off"](): string;
+  /** How would you like to add this document? */
+  ["com.myoxus.office.insert-dialog.title"](): string;
+  /** Insert editable content here */
+  ["com.myoxus.office.insert-dialog.insert-here.title"](): string;
+  /** Convert and insert headings, lists, tables, and images directly at this position. */
+  ["com.myoxus.office.insert-dialog.insert-here.description"](): string;
+  /** Import as linked sub-page */
+  ["com.myoxus.office.insert-dialog.sub-page.title"](): string;
+  /** Create a new editable Myoxus page and insert a link card here. */
+  ["com.myoxus.office.insert-dialog.sub-page.description"](): string;
+  /** Keep as file attachment */
+  ["com.myoxus.office.insert-dialog.keep-attachment.title"](): string;
+  /** Attach the original file unchanged so it can be previewed or downloaded. */
+  ["com.myoxus.office.insert-dialog.keep-attachment.description"](): string;
+  /** Recommended */
+  ["com.myoxus.office.insert-dialog.recommended"](): string;
+  /** Convert to editable page */
+  ["com.myoxus.office.convert-to-page"](): string;
+  /** Wait for the attachment upload to finish before converting. */
+  ["com.myoxus.office.convert-to-page.uploading"](): string;
+  /** Word & Office (.docx, .doc, .odt, .rtf) */
+  ["com.myoxus.import.office"](): string;
+  /** This document is password-protected. Enter the password to unlock and import it. */
+  ["com.myoxus.import.word.password-required"](): string;
+  /** The password is incorrect. Try again. */
+  ["com.myoxus.import.word.invalid-password"](): string;
+  /** Password required */
+  ["com.myoxus.office.password.title"](): string;
+  /** Document password */
+  ["com.myoxus.office.password.placeholder"](): string;
+  /** Unlock & import */
+  ["com.myoxus.office.password.unlock"](): string;
+  /** Filter links… */
+  ["com.myoxus.document-links.filter-placeholder"](): string;
+  /** Filter headings… */
+  ["com.myoxus.sidebar.outline.filter-placeholder"](): string;
+  /** Collapse all */
+  ["com.myoxus.common.collapse-all"](): string;
+  /** Expand all */
+  ["com.myoxus.common.expand-all"](): string;
+  /** Reading */
+  ["com.myoxus.editor.reading-mode.label"](): string;
+  /** Editing */
+  ["com.myoxus.editor.editing-mode.label"](): string;
+  /** Switch to reading view */
+  ["com.myoxus.editor.reading-mode.toggle-to-reading"](): string;
+  /** Switch to editing view */
+  ["com.myoxus.editor.reading-mode.toggle-to-editing"](): string;
+  /** Focus mode */
+  ["com.myoxus.editor.focus-mode.label"](): string;
+  /** Enter focus mode */
+  ["com.myoxus.editor.focus-mode.enter"](): string;
+  /** Exit focus mode */
+  ["com.myoxus.editor.focus-mode.exit"](): string;
+  /** Fold all headings and lists */
+  ["com.myoxus.editor.fold-all"](): string;
+  /** Unfold all headings and lists */
+  ["com.myoxus.editor.unfold-all"](): string;
+  /** {{count}} words */
+  ["com.myoxus.editor.status-bar.words"](options: { readonly ["count"]: string; }): string;
+  /** {{count}} chars */
+  ["com.myoxus.editor.status-bar.characters"](options: { readonly ["count"]: string; }): string;
+  /** {{minutes}} min read */
+  ["com.myoxus.editor.status-bar.reading-time"](options: { readonly ["minutes"]: string; }): string;
+  /** Local graph */
+  ["com.myoxus.documentGraph.local.title"](): string;
+  /** Open in full graph */
+  ["com.myoxus.documentGraph.local.open-full"](): string;
+  /** 1 hop */
+  ["com.myoxus.documentGraph.local.depth-one"](): string;
+  /** 2 hops */
+  ["com.myoxus.documentGraph.local.depth-two"](): string;
+  /** Show unlinked documents */
+  ["com.myoxus.documentGraph.filter.show-orphans"](): string;
+  /** Color by */
+  ["com.myoxus.documentGraph.color-by.label"](): string;
+  /** None */
+  ["com.myoxus.documentGraph.color-by.none"](): string;
+  /** Node display */
+  ["com.myoxus.documentGraph.display-mode.label"](): string;
+  /** Automatic */
+  ["com.myoxus.documentGraph.display-mode.auto"](): string;
+  /** Detail cards */
+  ["com.myoxus.documentGraph.display-mode.cards"](): string;
+  /** Compact nodes */
+  ["com.myoxus.documentGraph.display-mode.dots"](): string;
+  /** Copy as Markdown */
+  ["com.myoxus.editor.copy-as-markdown"](): string;
+  /** Copied as Markdown */
+  ["com.myoxus.editor.copy-as-markdown.copied"](): string;
+  /** Added tag #{{name}} */
+  ["com.myoxus.editor.inline-tag.added"](options: { readonly ["name"]: string; }): string;
+  /** Create tag #{{name}} */
+  ["com.myoxus.editor.inline-tag.create"](options: { readonly ["name"]: string; }): string;
+  /** Open document graph */
+  ["com.myoxus.cmdk.navigation.goto-graph"](): string;
+  /** Open workspace search */
+  ["com.myoxus.cmdk.navigation.global-search"](): string;
+  /** Command palette */
+  ["com.myoxus.cmdk.command-palette.title"](): string;
+  /** Split */
+  ["com.myoxus.cmdk.hint.split"](): string;
+  /** Peek */
+  ["com.myoxus.cmdk.hint.peek"](): string;
+  /** Keymap preset */
+  ["com.myoxus.keyboardShortcuts.preset.title"](): string;
+  /** Choose between Myoxus defaults or an Obsidian-compatible keymap (Mod+O quick switcher, Mod+P command palette, Mod+E reading mode, Mod+G graph, Alt+D today's journal). */
+  ["com.myoxus.keyboardShortcuts.preset.description"](): string;
+  /** Myoxus default */
+  ["com.myoxus.keyboardShortcuts.preset.default"](): string;
+  /** Obsidian-compatible */
+  ["com.myoxus.keyboardShortcuts.preset.obsidian"](): string;
+  /** Customizable hotkeys */
+  ["com.myoxus.keyboardShortcuts.custom.title"](): string;
+  /** Filter commands... */
+  ["com.myoxus.keyboardShortcuts.custom.search"](): string;
+  /** Press keys… */
+  ["com.myoxus.keyboardShortcuts.custom.record"](): string;
+  /** Set shortcut */
+  ["com.myoxus.keyboardShortcuts.custom.set"](): string;
+  /** Unassigned */
+  ["com.myoxus.keyboardShortcuts.custom.unassigned"](): string;
+  /** Conflict */
+  ["com.myoxus.keyboardShortcuts.custom.conflict"](): string;
+  /** Reset shortcut */
+  ["com.myoxus.keyboardShortcuts.custom.reset-one"](): string;
+  /** Clear shortcut */
+  ["com.myoxus.keyboardShortcuts.custom.clear-one"](): string;
+  /** Reset all shortcuts */
+  ["com.myoxus.keyboardShortcuts.custom.reset-all"](): string;
+  /** PowerPoint (.pptx) */
+  ["com.myoxus.import.pptx"](): string;
+  /** Select one PowerPoint file (.pptx or .potx). */
+  ["com.myoxus.import.pptx.selecting"](): string;
+  /** PowerPoint import requires a connection to this workspace's server. Local workspaces are not supported. */
+  ["com.myoxus.import.pptx.unavailable"](): string;
+  /** Select one readable PowerPoint file (.pptx or .potx). The selected file could not be imported. */
+  ["com.myoxus.import.pptx.format"](): string;
+  /** Password-protected PowerPoint files are not supported. Remove the password and try again. */
+  ["com.myoxus.import.pptx.encrypted"](): string;
+  /** No slides were found in this PowerPoint file. No presentation was created. */
+  ["com.myoxus.import.pptx.empty"](): string;
+  /** The PowerPoint presentation could not be converted. Choose another file or check its contents. */
+  ["com.myoxus.import.pptx.conversion"](): string;
+  /** Imported slides: {{count}} */
+  ["com.myoxus.import.pptx.slides-count"](options: { readonly ["count"]: string; }): string;
+  /** PowerPoint export failed */
+  ["com.myoxus.export.pptx.failed"](): string;
+  /** Preparing PowerPoint file… */
+  ["com.myoxus.export.pptx.preparing"](): string;
+  /** Saving PowerPoint file… */
+  ["com.myoxus.export.pptx.saving"](): string;
+  /** PowerPoint file saved */
+  ["com.myoxus.export.pptx.saved"](): string;
+  /** PowerPoint export requires a connection to this workspace's server. Local and offline workspaces are not supported. */
+  ["com.myoxus.export.pptx.unavailable"](): string;
+  /** PowerPoint export supports Edgeless documents with at least one slide frame. */
+  ["com.myoxus.export.pptx.mode"](): string;
+  /** This Edgeless document has no slide frames to export to PowerPoint. Add a frame first. */
+  ["com.myoxus.export.pptx.empty"](): string;
+  /** The presentation could not finish synchronizing. No PowerPoint file was requested. Check your connection and retry. */
+  ["com.myoxus.export.pptx.sync-failed"](): string;
+  /** The workspace server could not deliver the PowerPoint file. Check your connection and retry. */
+  ["com.myoxus.export.pptx.connection"](): string;
+  /** The server could not prepare a readable PowerPoint file. Retry or ask an administrator to check the server. */
+  ["com.myoxus.export.pptx.conversion-failed"](): string;
+  /** Update the desktop application to save PowerPoint files. This client does not support the required native operation. */
+  ["com.myoxus.export.pptx.update-required"](): string;
+  /** Unfiled */
+  ["com.myoxus.sidebar.hierarchy.unfiled"](): string;
+  /** Filter folders & documents... */
+  ["com.myoxus.sidebar.hierarchy.filter-placeholder"](): string;
+  /** Filter folder tree */
+  ["com.myoxus.sidebar.hierarchy.filter-toggle"](): string;
+  /** Reveal active document */
+  ["com.myoxus.sidebar.hierarchy.reveal-active"](): string;
+  /** Sort folders & documents */
+  ["com.myoxus.sidebar.hierarchy.sort.label"](): string;
+  /** Manual order */
+  ["com.myoxus.sidebar.hierarchy.sort.manual"](): string;
+  /** Name (A–Z) */
+  ["com.myoxus.sidebar.hierarchy.sort.name-asc"](): string;
+  /** Name (Z–A) */
+  ["com.myoxus.sidebar.hierarchy.sort.name-desc"](): string;
+  /** Recently updated */
+  ["com.myoxus.sidebar.hierarchy.sort.updated-desc"](): string;
+  /** Recently created */
+  ["com.myoxus.sidebar.hierarchy.sort.created-desc"](): string;
+  /** Tag explorer */
+  ["com.myoxus.sidebar.tag-explorer.title"](): string;
+  /** Filter tags... */
+  ["com.myoxus.sidebar.tag-explorer.filter-placeholder"](): string;
+  /** Edit as Myoxus page */
+  ["com.myoxus.office.preview.edit-as-page"](): string;
+  /** Open preview */
+  ["com.myoxus.office.preview.open"](): string;
+  /** Waiting for upload to finish before loading preview… */
+  ["com.myoxus.office.preview.uploading"](): string;
+  /** Office preview requires a connection to this workspace's server. Download the file to view it offline. */
+  ["com.myoxus.office.preview.offline"](): string;
+  /** Preview shortened to keep loading fast. Download the file or edit it as a Myoxus page to view the full document. */
+  ["com.myoxus.office.preview.truncated"](): string;
+  /** This document is password-protected. Enter the password to preview it. */
+  ["com.myoxus.office.preview.password-required"](): string;
+  /** Unlock preview */
+  ["com.myoxus.office.preview.unlock"](): string;
+  /** This document does not contain previewable content. */
+  ["com.myoxus.office.preview.empty"](): string;
+  /** This Office document could not be previewed. Download the file to inspect it directly. */
+  ["com.myoxus.office.preview.unreadable"](): string;
+  /** Footnotes */
+  ["com.myoxus.office.preview.footnotes"](): string;
+  /** OpenDocument (.odt) */
+  ["com.myoxus.export.odt"](): string;
+  /** Web & Text */
+  ["com.myoxus.export.section.web-text"](): string;
+  /** Diagrams */
+  ["com.myoxus.export.section.diagrams"](): string;
+  /** Archive */
+  ["com.myoxus.export.section.archive"](): string;
+  /** Office document export requires a connection to this workspace's server. Local and offline workspaces are not supported. */
+  ["com.myoxus.export.office.unavailable"](): string;
+  /** OpenDocument export failed */
+  ["com.myoxus.export.odt.failed"](): string;
+  /** Preparing OpenDocument file… */
+  ["com.myoxus.export.odt.preparing"](): string;
+  /** Saving OpenDocument file… */
+  ["com.myoxus.export.odt.saving"](): string;
+  /** OpenDocument file saved */
+  ["com.myoxus.export.odt.saved"](): string;
+  /** OpenDocument export requires a connection to this workspace's server. Local and offline workspaces are not supported. */
+  ["com.myoxus.export.odt.unavailable"](): string;
+  /** OpenDocument export supports Page documents. Use PDF or image export for Edgeless. */
+  ["com.myoxus.export.odt.mode"](): string;
+  /** The document could not finish synchronizing. No OpenDocument file was requested. Check your connection and retry. */
+  ["com.myoxus.export.odt.sync-failed"](): string;
+  /** The workspace server could not deliver the OpenDocument file. Check your connection and retry. */
+  ["com.myoxus.export.odt.connection"](): string;
+  /** The server could not prepare a readable OpenDocument file. Retry or ask an administrator to check the server. */
+  ["com.myoxus.export.odt.conversion-failed"](): string;
+  /** This document has no content that can be exported to OpenDocument. No file was downloaded. */
+  ["com.myoxus.export.odt.empty"](): string;
+  /** Update the desktop application to save OpenDocument files. This client does not support the required native operation. */
+  ["com.myoxus.export.odt.update-required"](): string;
+  /** Presentation */
+  ["admin.templates.badge.presentation"](): string;
+  /** Template type */
+  ["admin.templates.catalog.filter.kind.label"](): string;
+  /** All Types */
+  ["admin.templates.catalog.filter.kind.all"](): string;
+  /** Documents */
+  ["admin.templates.catalog.filter.kind.documents"](): string;
+  /** Presentations */
+  ["admin.templates.catalog.filter.kind.presentations"](): string;
+  /** Presentations */
+  ["admin.templates.category.presentations"](): string;
+  /** Presentation template (.potx / bundle) */
+  ["admin.templates.import.bundle.presentation-label"](): string;
+  /** Expected PowerPoint template (.potx / .pptx) or presentation bundle (.zip with manifest.json, layouts.template.zip, and previews/*.webp). */
+  ["admin.templates.import.bundle.presentation-hint"](): string;
+  /** PowerPoint presentation template (.potx / .pptx) */
+  ["admin.templates.import.bundle.potx-label"](): string;
+  /** Only .zip, .potx, or .pptx files can be imported. */
+  ["admin.templates.import.error.supported-only"](): string;
+  /** Cover preview */
+  ["admin.templates.presentation.preview-cover"](): string;
+  /** Detected slide layouts ({{count}}) */
+  ["admin.templates.presentation.layouts-title"](options: { readonly ["count"]: string; }): string;
+  /** Aspect ratio */
+  ["admin.templates.presentation.aspect-ratio"](): string;
+  /** Presentations */
+  ["com.myoxus.templates.library.type.presentations"](): string;
+  /** Start a new Edgeless presentation from an assigned slide deck template. */
+  ["com.myoxus.templates.library.presentations.purpose"](): string;
+  /** Search presentation templates */
+  ["com.myoxus.templates.library.presentations.search"](): string;
+  /** No presentation templates */
+  ["com.myoxus.templates.library.presentations.empty"](): string;
+  /** Ask an administrator to publish and assign a presentation template to this workspace. */
+  ["com.myoxus.templates.library.presentations.empty-description"](): string;
+  /** {{count}} layouts */
+  ["com.myoxus.templates.library.presentations.layouts-count"](options: { readonly ["count"]: string; }): string;
+  /** Add slide from layout */
+  ["com.myoxus.sidebar.frame.add-slide-layout"](): string;
+  /** Choose slide layout */
+  ["com.myoxus.sidebar.frame.layout-picker.title"](): string;
+  /** Deck design */
+  ["com.myoxus.sidebar.frame.deck-design"](): string;
+  /** Switch deck design */
+  ["com.myoxus.sidebar.frame.deck-design.title"](): string;
+  /** Updates slide backgrounds and master styling while keeping your content. */
+  ["com.myoxus.sidebar.frame.deck-design.hint"](): string;
+  /** Deck design updated */
+  ["com.myoxus.sidebar.frame.deck-design.applied"](): string;
+  /** Could not apply presentation template */
+  ["com.myoxus.sidebar.frame.deck-design.failed"](): string;
+  /** Hide slide */
+  ["com.myoxus.sidebar.frame.hide-slide"](): string;
+  /** Show slide */
+  ["com.myoxus.sidebar.frame.show-slide"](): string;
+  /** Hidden */
+  ["com.myoxus.sidebar.frame.hidden-badge"](): string;
+  /** Speaker notes */
+  ["com.myoxus.sidebar.frame.speaker-notes"](): string;
+  /** Add speaker notes for this slide... */
+  ["com.myoxus.sidebar.frame.speaker-notes.placeholder"](): string;
+  /** Select a slide to view or edit speaker notes. */
+  ["com.myoxus.sidebar.frame.speaker-notes.select-slide"](): string;
+  /** No speaker notes for this slide. */
+  ["com.myoxus.sidebar.frame.speaker-notes.empty"](): string;
+  /** All slides are hidden. Showing all slides in order. */
+  ["com.myoxus.editor.presentation.all-hidden-fallback"](): string;
+  /** Transition */
+  ["com.myoxus.sidebar.frame.transition"](): string;
+  /** Effect */
+  ["com.myoxus.sidebar.frame.transition.type"](): string;
+  /** Direction */
+  ["com.myoxus.sidebar.frame.transition.direction"](): string;
+  /** Duration */
+  ["com.myoxus.sidebar.frame.transition.duration"](): string;
+  /** Apply to all slides */
+  ["com.myoxus.sidebar.frame.transition.apply-all"](): string;
+  /** None */
+  ["com.myoxus.sidebar.frame.transition.type.none"](): string;
+  /** Fade */
+  ["com.myoxus.sidebar.frame.transition.type.fade"](): string;
+  /** Push */
+  ["com.myoxus.sidebar.frame.transition.type.push"](): string;
+  /** Wipe */
+  ["com.myoxus.sidebar.frame.transition.type.wipe"](): string;
+  /** Zoom */
+  ["com.myoxus.sidebar.frame.transition.type.zoom"](): string;
+  /** Pan */
+  ["com.myoxus.sidebar.frame.transition.type.pan"](): string;
+  /** Morph */
+  ["com.myoxus.sidebar.frame.transition.type.morph"](): string;
+  /** Left */
+  ["com.myoxus.sidebar.frame.transition.direction.left"](): string;
+  /** Right */
+  ["com.myoxus.sidebar.frame.transition.direction.right"](): string;
+  /** Up */
+  ["com.myoxus.sidebar.frame.transition.direction.up"](): string;
+  /** Down */
+  ["com.myoxus.sidebar.frame.transition.direction.down"](): string;
+  /** Add */
+  ["com.myoxus.common.add"](): string;
+  /** Properties & aliases */
+  ["com.myoxus.document-properties.title"](): string;
+  /** Add properties or aliases */
+  ["com.myoxus.document-properties.add-trigger"](): string;
+  /** Aliases */
+  ["com.myoxus.document-properties.aliases-label"](): string;
+  /** {{count}} aliases */
+  ["com.myoxus.document-properties.aliases-count"](options: { readonly ["count"]: string; }): string;
+  /** {{count}} properties */
+  ["com.myoxus.document-properties.properties-count"](options: { readonly ["count"]: string; }): string;
+  /** Imported properties */
+  ["com.myoxus.document-properties.imported-title"](): string;
+  /** Add alias... */
+  ["com.myoxus.document-properties.alias-placeholder"](): string;
+  /** Property name */
+  ["com.myoxus.document-properties.key-label"](): string;
+  /** New property name... */
+  ["com.myoxus.document-properties.new-key-placeholder"](): string;
+  /** Property type */
+  ["com.myoxus.document-properties.type-label"](): string;
+  /** Text */
+  ["com.myoxus.document-properties.type.text"](): string;
+  /** Number */
+  ["com.myoxus.document-properties.type.number"](): string;
+  /** Checkbox */
+  ["com.myoxus.document-properties.type.checkbox"](): string;
+  /** Date */
+  ["com.myoxus.document-properties.type.date"](): string;
+  /** List */
+  ["com.myoxus.document-properties.type.list"](): string;
+  /** Value for {{key}} */
+  ["com.myoxus.document-properties.value-label"](options: { readonly ["key"]: string; }): string;
+  /** Empty */
+  ["com.myoxus.document-properties.value-placeholder"](): string;
+  /** Add list item... */
+  ["com.myoxus.document-properties.list-item-placeholder"](): string;
+  /** Add property */
+  ["com.myoxus.document-properties.add-property"](): string;
+  /** Delete property {{key}} */
+  ["com.myoxus.document-properties.delete-property"](options: { readonly ["key"]: string; }): string;
+  /** Property "{{key}}" already exists */
+  ["com.myoxus.document-properties.duplicate-key"](options: { readonly ["key"]: string; }): string;
+  /** Unlinked */
+  ["com.myoxus.document-links.unlinked"](): string;
+  /** Link */
+  ["com.myoxus.document-links.unlinked.link-action"](): string;
+  /** Linked mention in "{{title}}" */
+  ["com.myoxus.document-links.unlinked.linked-toast"](options: { readonly ["title"]: string; }): string;
+  /** Opened document to review this mention */
+  ["com.myoxus.document-links.unlinked.open-fallback"](): string;
+  /** No unlinked mentions */
+  ["com.myoxus.document-links.unlinked.empty.title"](): string;
+  /** Documents that mention this page or its aliases without linking to it will appear here. */
+  ["com.myoxus.document-links.unlinked.empty.description"](): string;
+  /** Filters: */
+  ["com.myoxus.search.operators.label"](): string;
+  /** Filter by tag */
+  ["com.myoxus.search.operators.tag-hint"](): string;
+  /** Filter by folder path */
+  ["com.myoxus.search.operators.folder-hint"](): string;
+  /** Filter by document status */
+  ["com.myoxus.search.operators.status-hint"](): string;
+  /** Filter by document type */
+  ["com.myoxus.search.operators.type-hint"](): string;
+  /** Filter by document alias */
+  ["com.myoxus.search.operators.alias-hint"](): string;
+  /** 1 alias */
+  ["com.myoxus.document-properties.aliases-count-one"](): string;
+  /** 1 property */
+  ["com.myoxus.document-properties.properties-count-one"](): string;
+  /** Legacy template bundle */
+  ["admin.templates.import.bundle.legacy-label"](): string;
+  /** Title slide */
+  ["admin.templates.presentation.layout-role.title"](): string;
+  /** Section divider */
+  ["admin.templates.presentation.layout-role.section"](): string;
+  /** Content slide */
+  ["admin.templates.presentation.layout-role.content"](): string;
+  /** Two columns */
+  ["admin.templates.presentation.layout-role.two-column"](): string;
+  /** Media & text */
+  ["admin.templates.presentation.layout-role.media-text"](): string;
+  /** Table slide */
+  ["admin.templates.presentation.layout-role.table"](): string;
+  /** Blank slide */
+  ["admin.templates.presentation.layout-role.blank"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {

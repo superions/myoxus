@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Authenticated DOCX conversion using workspace page lifecycle and document ACL owners.
+//! Authenticated Office document conversion (DOCX/DOC/ODT/FODT/RTF import, preview,
+//! block extraction, and DOCX/ODT export) using workspace page lifecycle and document ACL owners.
 
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use axum::{
   Json,
@@ -15,9 +17,10 @@ use myoxus_application::doc::DocSpaceKind;
 use myoxus_application::{
   docx::{self, ImportError},
   permission::{AccessController, WorkspaceResource},
+  ports::blob::{BlobKey, BlobStatus},
 };
 use myoxus_domain::permission::{DocAction, WorkspaceAction};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
@@ -25,7 +28,12 @@ use uuid::Uuid;
 use crate::state::ApiState;
 
 const MAX_UPLOAD: usize = 100 * 1024 * 1024;
+const MAX_PASSWORD_BYTES: usize = 1024;
+const MAX_TARGET_DOC_ID_BYTES: usize = 256;
+const MULTIPART_READ_TIMEOUT: Duration = Duration::from_secs(60);
+static UPLOAD_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 static IMPORT_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
+static PREVIEW_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 static EXPORT_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 #[derive(Serialize)]
@@ -219,11 +227,103 @@ async fn export_font_assets(
   Ok((fonts, aliases))
 }
 
+/// Shared approved Office font profile loader reusing the workspace's active branding theme
+/// and approved server font catalog for both DOCX and PPTX conversion paths.
+pub(crate) async fn load_approved_pptx_font_profile(
+  state: &ApiState,
+  workspace: Uuid,
+) -> (myoxus_application::pptx::PptxExportFonts, Vec<Vec<u8>>) {
+  let Some(pool) = state.metrics_pool() else {
+    return (myoxus_application::pptx::PptxExportFonts::default(), Vec::new());
+  };
+  let Ok(profile) = myoxus_infrastructure::branding::load_effective_theme_profile(&pool, Some(workspace)).await else {
+    return (myoxus_application::pptx::PptxExportFonts::default(), Vec::new());
+  };
+
+  let mut body = "Inter".to_string();
+  let mut heading = "Inter".to_string();
+  let mut mono = "JetBrains Mono".to_string();
+  let mut requested = std::collections::BTreeSet::new();
+  for (role, slot) in [("body", &mut body), ("heading", &mut heading), ("mono", &mut mono)] {
+    if let Some(style) = profile
+      .theme
+      .typography_styles
+      .iter()
+      .find(|s| s.pdf_role.as_deref() == Some(role))
+      && !style.font_family.trim().is_empty()
+    {
+      *slot = style.font_family.clone();
+      requested.insert(style.font_family.clone());
+    }
+  }
+
+  let (font_blobs, aliases) = match export_font_assets(state, &pool, &requested).await {
+    Ok((assets, aliases)) => (assets.into_iter().map(|font| (*font.data).clone()).collect(), aliases),
+    Err(_) => (Vec::new(), std::collections::BTreeMap::new()),
+  };
+
+  if let Some(alias) = aliases.get(&body) {
+    body = alias.clone();
+  }
+  if let Some(alias) = aliases.get(&heading) {
+    heading = alias.clone();
+  }
+  if let Some(alias) = aliases.get(&mono) {
+    mono = alias.clone();
+  }
+
+  (
+    myoxus_application::pptx::PptxExportFonts { heading, body, mono },
+    font_blobs,
+  )
+}
+
+/// Loads approved server font bytes from the global effective branding profile for
+/// workspace-independent conversions such as Admin `.potx` template normalization.
+pub(crate) async fn load_global_approved_pptx_fonts(state: &ApiState) -> Vec<Vec<u8>> {
+  let Some(pool) = state.metrics_pool() else {
+    return Vec::new();
+  };
+  let Ok(profile) = myoxus_infrastructure::branding::load_effective_theme_profile(&pool, None).await else {
+    return Vec::new();
+  };
+  let mut requested = std::collections::BTreeSet::new();
+  for style in &profile.theme.typography_styles {
+    if !style.font_family.trim().is_empty() {
+      requested.insert(style.font_family.clone());
+    }
+  }
+  match export_font_assets(state, &pool, &requested).await {
+    Ok((assets, _)) => assets.into_iter().map(|font| (*font.data).clone()).collect(),
+    Err(_) => Vec::new(),
+  }
+}
+
 #[tracing::instrument(skip_all)]
 pub async fn export_docx_handler(
   State(state): State<ApiState>,
   Path((workspace, guid)): Path<(String, String)>,
   headers: HeaderMap,
+) -> Response {
+  export_office_document(state, workspace, guid, headers, docx::OfficeExportFormat::Docx).await
+}
+
+#[tracing::instrument(skip_all)]
+pub async fn export_odt_handler(
+  State(state): State<ApiState>,
+  Path((workspace, guid)): Path<(String, String)>,
+  headers: HeaderMap,
+) -> Response {
+  export_office_document(state, workspace, guid, headers, docx::OfficeExportFormat::Odt).await
+}
+
+#[tracing::instrument(skip_all)]
+async fn export_office_document(
+  state: ApiState,
+  workspace: String,
+  guid: String,
+  headers: HeaderMap,
+  format: docx::OfficeExportFormat,
 ) -> Response {
   let Ok(workspace) = Uuid::parse_str(&workspace) else {
     return error(
@@ -307,14 +407,30 @@ pub async fn export_docx_handler(
       &document.external_id,
       &captured,
       can_read_blobs,
+      format,
       &mut references,
     )
     .await?;
     let source = docx::resolve_export_assets(captured, state.blob(), can_read_blobs, references).await?;
-    tokio::task::spawn_blocking(move || docx::encode_export(source, fonts))
-      .await
-      .map_err(|_| ImportError::Conversion)?
+    tokio::task::spawn_blocking(move || match format {
+      docx::OfficeExportFormat::Docx => docx::encode_export(source, fonts),
+      docx::OfficeExportFormat::Odt => docx::encode_odt_export(source, fonts),
+    })
+    .await
+    .map_err(|_| ImportError::Conversion)?
   });
+  let (content_type, ext, unsupported_mode_message) = match format {
+    docx::OfficeExportFormat::Docx => (
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "docx",
+      "Word export supports Page documents only.",
+    ),
+    docx::OfficeExportFormat::Odt => (
+      "application/vnd.oasis.opendocument.text",
+      "odt",
+      "OpenDocument export supports Page documents only.",
+    ),
+  };
   match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
     Ok(Ok(Ok(output))) => {
       let warnings = match serde_json::to_string(&output.warnings) {
@@ -329,13 +445,10 @@ pub async fn export_docx_handler(
       };
       (
         [
-          (
-            axum::http::header::CONTENT_TYPE,
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
-          ),
+          (axum::http::header::CONTENT_TYPE, content_type.to_string()),
           (
             axum::http::header::CONTENT_DISPOSITION,
-            docx_content_disposition(&output.title),
+            office_content_disposition(&output.title, ext),
           ),
           (axum::http::header::CACHE_CONTROL, "no-store".to_string()),
           (
@@ -365,7 +478,7 @@ pub async fn export_docx_handler(
     Ok(Ok(Err(ImportError::Invalid))) => error(
       StatusCode::UNPROCESSABLE_ENTITY,
       "unsupported_mode",
-      "Word export supports Page documents only.",
+      unsupported_mode_message,
     ),
     Err(_) => error(
       StatusCode::GATEWAY_TIMEOUT,
@@ -486,11 +599,22 @@ async fn resolve_media_fallbacks(
   source_key: &str,
   captured: &docx::CapturedDocx,
   can_read_blobs: bool,
+  format: docx::OfficeExportFormat,
   presentation: &mut docx::ExportReferencePresentation,
 ) -> Result<(), ImportError> {
   use myoxus_application::{
     markdown::{AuthorizedMarkdownDocument, MarkdownReferenceLookup},
     ports::blob::{BlobKey, BlobStatus},
+  };
+  let (binary_explanation, widget_explanation) = match format {
+    docx::OfficeExportFormat::Docx => (
+      "Binary/player is not embedded in Word.",
+      "Widget/player is not embedded in Word.",
+    ),
+    docx::OfficeExportFormat::Odt => (
+      "Binary/player is not embedded in OpenDocument.",
+      "Widget/player is not embedded in OpenDocument.",
+    ),
   };
   let Some(snapshot) = &captured.native_snapshot else {
     return Ok(());
@@ -545,7 +669,7 @@ async fn resolve_media_fallbacks(
           docx::ReadableFallback {
             label,
             url: target.map(|target| target.url),
-            explanation: Some("Binary/player is not embedded in Word."),
+            explanation: Some(binary_explanation),
             code: "media_reference_normalized",
           }
         } else {
@@ -554,7 +678,7 @@ async fn resolve_media_fallbacks(
           docx::ReadableFallback {
             label: "[Attachment unavailable]".into(),
             url: None,
-            explanation: Some("Binary/player is not embedded in Word."),
+            explanation: Some(binary_explanation),
             code: "media_reference_omitted",
           }
         }
@@ -569,7 +693,7 @@ async fn resolve_media_fallbacks(
             "[External content unavailable]".into()
           },
           url,
-          explanation: Some("Widget/player is not embedded in Word."),
+          explanation: Some(widget_explanation),
           code: if readable {
             "external_widget_normalized"
           } else {
@@ -700,10 +824,11 @@ async fn resolve_export_target(
   }
 }
 
-fn docx_content_disposition(title: &str) -> String {
+fn office_content_disposition(title: &str, ext: &str) -> String {
   let stem = title.trim();
-  let stem = if stem.to_ascii_lowercase().ends_with(".docx") {
-    &stem[..stem.len() - 5]
+  let suffix = format!(".{ext}");
+  let stem = if stem.to_ascii_lowercase().ends_with(&suffix) {
+    &stem[..stem.len() - suffix.len()]
   } else {
     stem
   };
@@ -722,8 +847,8 @@ fn docx_content_disposition(title: &str) -> String {
   let stem = if stem.is_empty() { "export" } else { stem };
   let ascii: String = stem.chars().map(|c| if c.is_ascii() { c } else { '-' }).collect();
   format!(
-    "attachment; filename=\"{ascii}.docx\"; filename*=UTF-8''{}",
-    urlencoding::encode(&format!("{stem}.docx"))
+    "attachment; filename=\"{ascii}.{ext}\"; filename*=UTF-8''{}",
+    urlencoding::encode(&format!("{stem}.{ext}"))
   )
 }
 
@@ -736,22 +861,32 @@ fn import_error(error_value: ImportError) -> Response {
     ImportError::Invalid => error(
       StatusCode::UNPROCESSABLE_ENTITY,
       "unreadable_docx",
-      "This is not a readable Word document.",
+      "This is not a readable Office document.",
     ),
     ImportError::TooLarge => error(
       StatusCode::PAYLOAD_TOO_LARGE,
       "docx_too_large",
-      "The Word document exceeds the import limits.",
+      "The Office document exceeds the import limits.",
     ),
     ImportError::Empty => error(
       StatusCode::UNPROCESSABLE_ENTITY,
       "empty_docx",
-      "No usable content was found in this Word document.",
+      "No usable content was found in this Office document.",
+    ),
+    ImportError::PasswordRequired => error(
+      StatusCode::UNPROCESSABLE_ENTITY,
+      "password_required",
+      "This document is protected with a password.",
+    ),
+    ImportError::InvalidPassword => error(
+      StatusCode::UNPROCESSABLE_ENTITY,
+      "invalid_password",
+      "The password is incorrect.",
     ),
     ImportError::Conversion => error(
       StatusCode::INTERNAL_SERVER_ERROR,
       "conversion_failed",
-      "The Word document could not be converted.",
+      "The Office document could not be converted.",
     ),
     ImportError::Storage(err) => error(
       crate::document_access::status_from_auth_error(err),
@@ -770,8 +905,143 @@ struct DocxImportResponse {
   best_effort: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OfficeBlocksResponse {
+  title: String,
+  content_root_ids: Vec<String>,
+  footnote_definition_ids: Vec<String>,
+  blocks: Vec<yjs::PortableSnapshotBlock>,
+  warnings: Vec<docx::ConversionWarning>,
+  best_effort: bool,
+}
+
+/// Deserialized password wrapper that always wipes its buffer on drop,
+/// including on validation or authorization failures.
+struct SecretPassword(zeroize::Zeroizing<String>);
+
+impl<'de> serde::Deserialize<'de> for SecretPassword {
+  fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+  where
+    D: serde::Deserializer<'de>,
+  {
+    String::deserialize(deserializer).map(|value| Self(zeroize::Zeroizing::new(value)))
+  }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficeFromBlobRequest {
+  blob_key: String,
+  filename: String,
+  #[serde(default)]
+  password: Option<SecretPassword>,
+}
+
+enum MultipartReadError {
+  TooLarge,
+  Read,
+}
+
+async fn read_capped_multipart_bytes(
+  mut field: axum::extract::multipart::Field<'_>,
+  max_bytes: usize,
+) -> Result<Vec<u8>, MultipartReadError> {
+  let mut out = Vec::new();
+  while let Some(chunk) = field.chunk().await.map_err(|_| MultipartReadError::Read)? {
+    if out.len().saturating_add(chunk.len()) > max_bytes {
+      return Err(MultipartReadError::TooLarge);
+    }
+    out.extend_from_slice(&chunk);
+  }
+  Ok(out)
+}
+
+async fn read_capped_multipart_text(
+  field: axum::extract::multipart::Field<'_>,
+  max_bytes: usize,
+) -> Result<String, MultipartReadError> {
+  let bytes = read_capped_multipart_bytes(field, max_bytes).await?;
+  String::from_utf8(bytes).map_err(|_| MultipartReadError::Read)
+}
+
+async fn read_capped_multipart_password(
+  mut field: axum::extract::multipart::Field<'_>,
+  max_bytes: usize,
+) -> Result<zeroize::Zeroizing<String>, MultipartReadError> {
+  let mut buf = zeroize::Zeroizing::new(Vec::new());
+  while let Some(chunk) = field.chunk().await.map_err(|_| MultipartReadError::Read)? {
+    if buf.len().saturating_add(chunk.len()) > max_bytes {
+      return Err(MultipartReadError::TooLarge);
+    }
+    buf.extend_from_slice(&chunk);
+  }
+  let raw = std::mem::take(&mut *buf);
+  match String::from_utf8(raw) {
+    Ok(text) => Ok(zeroize::Zeroizing::new(text)),
+    Err(err) => {
+      let mut invalid = err.into_bytes();
+      zeroize::Zeroize::zeroize(&mut invalid);
+      Err(MultipartReadError::Read)
+    }
+  }
+}
+
+fn is_disallowed_office_blob_key(key: &BlobKey) -> bool {
+  key.as_str().starts_with("pdf-export/")
+}
+
+async fn publish_created_office_page(
+  state: &ApiState,
+  workspace: Uuid,
+  actor: Uuid,
+  parsed: docx::PreparedDocx,
+) -> Result<docx::ImportedDocx, ImportError> {
+  state
+    .permission_service()
+    .assert(
+      &WorkspaceResource {
+        user_id: actor,
+        workspace_id: workspace,
+      },
+      WorkspaceAction::CreateDoc,
+    )
+    .await
+    .map_err(ImportError::Storage)?;
+  let result = docx::publish_docx(parsed, workspace, actor, state.blob(), state.doc()).await?;
+  // Publish persisted leaf before workspace root so subscribed clients observe
+  // document bytes before workspace membership (`LRN-20261101`).
+  for (key, delta) in [
+    (result.doc.external_id.clone(), &result.sync_updates.document),
+    (workspace.to_string(), &result.sync_updates.workspace_root),
+  ] {
+    if crate::websocket::publish_persisted_workspace_doc_update(state, workspace, &key, delta, actor)
+      .await
+      .is_err()
+    {
+      // The page is committed even if live fan-out is unavailable. Reconnect
+      // reads the same persisted deltas; never report a rolled-back creation.
+      tracing::warn!(%workspace, "Office page committed but live publication was delayed");
+    }
+  }
+  Ok(result)
+}
+
+/// Backward-compatible alias delegating directly to [`import_office_handler`].
 #[tracing::instrument(skip_all)]
 pub async fn import_docx_handler(
+  state: State<ApiState>,
+  workspace: Path<String>,
+  headers: HeaderMap,
+  multipart: Result<Multipart, MultipartRejection>,
+) -> Response {
+  import_office_handler(state, workspace, headers, multipart).await
+}
+
+/// Import one Office document (`.docx`, `.doc`, `.odt`, `.fodt`, or `.rtf`) with
+/// an optional ephemeral decryption `password` field into a new editable Page.
+#[tracing::instrument(skip_all)]
+pub async fn import_office_handler(
   State(state): State<ApiState>,
   Path(workspace): Path<String>,
   headers: HeaderMap,
@@ -790,7 +1060,13 @@ pub async fn import_docx_handler(
   };
   let mut multipart = match multipart {
     Ok(multipart) => multipart,
-    Err(rejection) => return error(rejection.status(), "invalid_upload", "Select one .docx Word document."),
+    Err(rejection) => {
+      return error(
+        rejection.status(),
+        "invalid_upload",
+        "Select one Office document (.docx, .doc, .odt, .fodt, or .rtf).",
+      );
+    }
   };
   if let Err(cause) = state
     .permission_service()
@@ -815,6 +1091,114 @@ pub async fn import_docx_handler(
     };
   }
 
+  // Bound slow multipart uploads with a dedicated upload permit and timeout so
+  // stalled clients cannot starve the CPU conversion semaphore (`IMPORT_PERMITS`).
+  let upload_permits = UPLOAD_PERMITS.get_or_init(|| Arc::new(Semaphore::new(4)));
+  let Ok(upload_permit) = upload_permits.clone().try_acquire_owned() else {
+    return error(
+      StatusCode::TOO_MANY_REQUESTS,
+      "import_busy",
+      "Document conversion is busy. Try again shortly.",
+    );
+  };
+  let read_result = tokio::time::timeout(MULTIPART_READ_TIMEOUT, async {
+    let mut file: Option<(String, Vec<u8>)> = None;
+    let mut password: Option<zeroize::Zeroizing<String>> = None;
+    loop {
+      let field = match multipart.next_field().await {
+        Ok(field) => field,
+        Err(_) => {
+          return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid_upload",
+            "The uploaded document could not be read.",
+          ));
+        }
+      };
+      let Some(field) = field else {
+        break;
+      };
+      match field.name() {
+        Some("file") if file.is_none() => {
+          let filename = field.file_name().unwrap_or("").to_string();
+          if !docx::OfficeImportFormat::is_supported_filename(&filename) {
+            return Err(error(
+              StatusCode::UNPROCESSABLE_ENTITY,
+              "invalid_format",
+              "Select a .docx, .doc, .odt, .fodt, or .rtf document.",
+            ));
+          }
+          let bytes = match read_capped_multipart_bytes(field, MAX_UPLOAD).await {
+            Ok(bytes) => bytes,
+            Err(MultipartReadError::TooLarge) => {
+              return Err(error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "docx_too_large",
+                "The Office document exceeds the import limits.",
+              ));
+            }
+            Err(MultipartReadError::Read) => {
+              return Err(error(
+                StatusCode::BAD_REQUEST,
+                "invalid_upload",
+                "The uploaded document could not be read.",
+              ));
+            }
+          };
+          file = Some((filename, bytes));
+        }
+        Some("password") if password.is_none() => {
+          let text = match read_capped_multipart_password(field, MAX_PASSWORD_BYTES).await {
+            Ok(text) => text,
+            Err(MultipartReadError::TooLarge) => {
+              return Err(error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_password",
+                "The password is incorrect.",
+              ));
+            }
+            Err(MultipartReadError::Read) => {
+              return Err(error(
+                StatusCode::BAD_REQUEST,
+                "invalid_upload",
+                "The document password could not be read.",
+              ));
+            }
+          };
+          password = Some(text);
+        }
+        _ => {
+          return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid_upload",
+            "Select exactly one Office document.",
+          ));
+        }
+      }
+    }
+    let Some((filename, bytes)) = file else {
+      return Err(error(
+        StatusCode::BAD_REQUEST,
+        "invalid_upload",
+        "Select an Office document to import.",
+      ));
+    };
+    Ok((filename, bytes, password))
+  })
+  .await;
+  drop(upload_permit);
+  let (filename, bytes, password) = match read_result {
+    Ok(Ok(parsed)) => parsed,
+    Ok(Err(response)) => return response,
+    Err(_) => {
+      return error(
+        StatusCode::REQUEST_TIMEOUT,
+        "upload_timeout",
+        "The document upload timed out. Try again.",
+      );
+    }
+  };
+
   let permits = IMPORT_PERMITS.get_or_init(|| Arc::new(Semaphore::new(2)));
   let Ok(permit) = permits.clone().try_acquire_owned() else {
     return error(
@@ -823,97 +1207,24 @@ pub async fn import_docx_handler(
       "Document conversion is busy. Try again shortly.",
     );
   };
-  let mut file = None;
-  loop {
-    let field = match multipart.next_field().await {
-      Ok(field) => field,
-      Err(_) => {
-        return error(
-          StatusCode::BAD_REQUEST,
-          "invalid_upload",
-          "The uploaded document could not be read.",
-        );
-      }
-    };
-    let Some(field) = field else {
-      break;
-    };
-    if file.is_some() || field.name() != Some("file") {
-      return error(
-        StatusCode::BAD_REQUEST,
-        "invalid_upload",
-        "Select exactly one Word document.",
-      );
-    }
-    let filename = field.file_name().unwrap_or("").to_string();
-    if !filename.to_ascii_lowercase().ends_with(".docx") {
-      return error(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "invalid_format",
-        "Select a .docx Word document.",
-      );
-    }
-    let bytes = match field.bytes().await {
-      Ok(bytes) if bytes.len() <= MAX_UPLOAD => bytes,
-      Ok(_) => {
-        return error(
-          StatusCode::PAYLOAD_TOO_LARGE,
-          "docx_too_large",
-          "The Word document exceeds the import limits.",
-        );
-      }
-      Err(_) => {
-        return error(
-          StatusCode::BAD_REQUEST,
-          "invalid_upload",
-          "The uploaded document could not be read.",
-        );
-      }
-    };
-    file = Some((filename, bytes));
-  }
-  let Some((filename, bytes)) = file else {
-    return error(
-      StatusCode::BAD_REQUEST,
-      "invalid_upload",
-      "Select a Word document to import.",
-    );
-  };
 
   // The detached operation owns admission until blocking conversion and page
   // publication actually finish. Timing out or closing the HTTP waiter cannot
   // make a second conversion run in its place while the first is still active.
   let task = tokio::spawn(async move {
     let _permit = permit;
-    let parsed = tokio::task::spawn_blocking(move || docx::prepare_docx(&bytes, &filename))
+    let visuals = state
+      .preview_runtime
+      .document_figure_context(&state, workspace)
       .await
-      .map_err(|_| ImportError::Conversion)??;
-    state
-      .permission_service()
-      .assert(
-        &WorkspaceResource {
-          user_id: actor,
-          workspace_id: workspace,
-        },
-        WorkspaceAction::CreateDoc,
-      )
-      .await
-      .map_err(ImportError::Storage)?;
-    let result = docx::publish_docx(parsed, workspace, actor, state.blob(), state.doc()).await?;
-    for (key, delta) in [
-      (result.doc.external_id.clone(), &result.sync_updates.document),
-      (workspace.to_string(), &result.sync_updates.workspace_root),
-    ] {
-      if crate::websocket::publish_persisted_workspace_doc_update(&state, workspace, &key, delta, actor)
-        .await
-        .is_err()
-      {
-        // The page is committed even if live fan-out is unavailable. Reconnect
-        // reads the same persisted deltas; never report a rolled-back creation.
-        tracing::warn!(%workspace, "DOCX page committed but live publication was delayed");
-      }
-    }
-    Ok::<_, ImportError>(result)
+      .ok();
+    let parsed = tokio::task::spawn_blocking(move || {
+      let pw = password.as_deref().map(String::as_str);
+      docx::prepare_office_with_visuals(&bytes, &filename, pw, visuals.as_ref())
+    })
+    .await
+    .map_err(|_| ImportError::Conversion)??;
+    publish_created_office_page(&state, workspace, actor, parsed).await
   });
   match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
     Ok(Ok(Ok(result))) => (
@@ -930,12 +1241,587 @@ pub async fn import_docx_handler(
     Ok(Err(_)) => error(
       StatusCode::INTERNAL_SERVER_ERROR,
       "import_failed",
-      "The Word document could not be created.",
+      "The Office document could not be created.",
     ),
     Err(_) => error(
       StatusCode::GATEWAY_TIMEOUT,
       "import_outcome_unknown",
       "The import is still finishing. Check your workspace documents before trying again.",
+    ),
+  }
+}
+
+/// Extract pre-partitioned portable blocks from one uploaded Office file for
+/// insertion into an existing open Page without creating a new Page.
+#[tracing::instrument(skip_all)]
+pub async fn import_office_blocks_handler(
+  State(state): State<ApiState>,
+  Path(workspace): Path<String>,
+  headers: HeaderMap,
+  multipart: Result<Multipart, MultipartRejection>,
+) -> Response {
+  let Ok(workspace) = Uuid::parse_str(&workspace) else {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_workspace",
+      "The workspace identifier is invalid.",
+    );
+  };
+  let actor = match crate::require_workspace_read_user(&state, &headers, workspace).await {
+    Ok(actor) => actor,
+    Err(status) => return error(status, "access_denied", "Access to this workspace is denied."),
+  };
+  let mut multipart = match multipart {
+    Ok(multipart) => multipart,
+    Err(rejection) => {
+      return error(
+        rejection.status(),
+        "invalid_upload",
+        "Select one Office document (.docx, .doc, .odt, .fodt, or .rtf).",
+      );
+    }
+  };
+
+  // Require `targetDocId` before `file` so `DocAction::Update` is authorized
+  // before buffering up to 100 MiB of uploaded bytes in memory.
+  let upload_permits = UPLOAD_PERMITS.get_or_init(|| Arc::new(Semaphore::new(4)));
+  let Ok(upload_permit) = upload_permits.clone().try_acquire_owned() else {
+    return error(
+      StatusCode::TOO_MANY_REQUESTS,
+      "import_busy",
+      "Document conversion is busy. Try again shortly.",
+    );
+  };
+  let read_result = tokio::time::timeout(MULTIPART_READ_TIMEOUT, async {
+    let mut file: Option<(String, Vec<u8>)> = None;
+    let mut target_authorized = false;
+    let mut password: Option<zeroize::Zeroizing<String>> = None;
+    loop {
+      let field = match multipart.next_field().await {
+        Ok(field) => field,
+        Err(_) => {
+          return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid_upload",
+            "The uploaded document could not be read.",
+          ));
+        }
+      };
+      let Some(field) = field else {
+        break;
+      };
+      match field.name() {
+        Some("targetDocId") if !target_authorized => {
+          let text = match read_capped_multipart_text(field, MAX_TARGET_DOC_ID_BYTES).await {
+            Ok(text) => text.trim().to_string(),
+            Err(MultipartReadError::TooLarge) => {
+              return Err(error(
+                StatusCode::BAD_REQUEST,
+                "invalid_document",
+                "The target document identifier is invalid.",
+              ));
+            }
+            Err(MultipartReadError::Read) => {
+              return Err(error(
+                StatusCode::BAD_REQUEST,
+                "invalid_upload",
+                "The target document identifier could not be read.",
+              ));
+            }
+          };
+          if text.is_empty() || text.len() > MAX_TARGET_DOC_ID_BYTES {
+            return Err(error(
+              StatusCode::BAD_REQUEST,
+              "invalid_document",
+              "The target document identifier is invalid.",
+            ));
+          }
+          let key = match crate::handlers::rpc::parse_document_key_or_pseudo_not_found(&text) {
+            Ok(key) => key,
+            Err(status) => {
+              return Err(error(status, "invalid_document", "The document identifier is invalid."));
+            }
+          };
+          if let Err(cause) = crate::document_access::authorize_workspace_document(
+            &state,
+            actor,
+            workspace,
+            DocSpaceKind::Workspace,
+            &key,
+            DocAction::Update,
+          )
+          .await
+          {
+            return Err(error(
+              crate::document_access::status_from_auth_error(cause),
+              "update_denied",
+              "You cannot edit this document.",
+            ));
+          }
+          target_authorized = true;
+        }
+        Some("file") if file.is_none() => {
+          if !target_authorized {
+            return Err(error(
+              StatusCode::BAD_REQUEST,
+              "invalid_upload",
+              "Provide targetDocId before file.",
+            ));
+          }
+          let filename = field.file_name().unwrap_or("").to_string();
+          if !docx::OfficeImportFormat::is_supported_filename(&filename) {
+            return Err(error(
+              StatusCode::UNPROCESSABLE_ENTITY,
+              "invalid_format",
+              "Select a .docx, .doc, .odt, .fodt, or .rtf document.",
+            ));
+          }
+          let bytes = match read_capped_multipart_bytes(field, MAX_UPLOAD).await {
+            Ok(bytes) => bytes,
+            Err(MultipartReadError::TooLarge) => {
+              return Err(error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "docx_too_large",
+                "The Office document exceeds the import limits.",
+              ));
+            }
+            Err(MultipartReadError::Read) => {
+              return Err(error(
+                StatusCode::BAD_REQUEST,
+                "invalid_upload",
+                "The uploaded document could not be read.",
+              ));
+            }
+          };
+          file = Some((filename, bytes));
+        }
+        Some("password") if password.is_none() => {
+          let text = match read_capped_multipart_password(field, MAX_PASSWORD_BYTES).await {
+            Ok(text) => text,
+            Err(MultipartReadError::TooLarge) => {
+              return Err(error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_password",
+                "The password is incorrect.",
+              ));
+            }
+            Err(MultipartReadError::Read) => {
+              return Err(error(
+                StatusCode::BAD_REQUEST,
+                "invalid_upload",
+                "The document password could not be read.",
+              ));
+            }
+          };
+          password = Some(text);
+        }
+        _ => {
+          return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid_upload",
+            "Provide exactly one document file and one targetDocId.",
+          ));
+        }
+      }
+    }
+    if !target_authorized {
+      return Err(error(
+        StatusCode::BAD_REQUEST,
+        "invalid_upload",
+        "Provide an Office document and targetDocId.",
+      ));
+    }
+    let Some((filename, bytes)) = file else {
+      return Err(error(
+        StatusCode::BAD_REQUEST,
+        "invalid_upload",
+        "Provide an Office document and targetDocId.",
+      ));
+    };
+    Ok((filename, bytes, password))
+  })
+  .await;
+  drop(upload_permit);
+  let (filename, bytes, password) = match read_result {
+    Ok(Ok(parsed)) => parsed,
+    Ok(Err(response)) => return response,
+    Err(_) => {
+      return error(
+        StatusCode::REQUEST_TIMEOUT,
+        "upload_timeout",
+        "The document upload timed out. Try again.",
+      );
+    }
+  };
+
+  let permits = IMPORT_PERMITS.get_or_init(|| Arc::new(Semaphore::new(2)));
+  let Ok(permit) = permits.clone().try_acquire_owned() else {
+    return error(
+      StatusCode::TOO_MANY_REQUESTS,
+      "import_busy",
+      "Document conversion is busy. Try again shortly.",
+    );
+  };
+
+  let task = tokio::spawn(async move {
+    let _permit = permit;
+    let visuals = state
+      .preview_runtime
+      .document_figure_context(&state, workspace)
+      .await
+      .ok();
+    let prepared = tokio::task::spawn_blocking(move || {
+      let pw = password.as_deref().map(String::as_str);
+      docx::prepare_office_blocks_with_password(&bytes, &filename, pw, visuals.as_ref())
+    })
+    .await
+    .map_err(|_| ImportError::Conversion)??;
+    if prepared.has_assets() {
+      state
+        .permission_service()
+        .assert(
+          &WorkspaceResource {
+            user_id: actor,
+            workspace_id: workspace,
+          },
+          WorkspaceAction::BlobsWrite,
+        )
+        .await
+        .map_err(ImportError::Storage)?;
+    }
+    docx::materialize_office_blocks(prepared, workspace, state.blob()).await
+  });
+
+  match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
+    Ok(Ok(Ok(result))) => (
+      StatusCode::OK,
+      [(axum::http::header::CACHE_CONTROL, "no-store")],
+      Json(OfficeBlocksResponse {
+        title: result.title,
+        content_root_ids: result.content_root_ids,
+        footnote_definition_ids: result.footnote_definition_ids,
+        blocks: result.blocks,
+        warnings: result.warnings,
+        best_effort: true,
+      }),
+    )
+      .into_response(),
+    Ok(Ok(Err(error_value))) => import_error(error_value),
+    Ok(Err(_)) => error(
+      StatusCode::INTERNAL_SERVER_ERROR,
+      "conversion_failed",
+      "The Office document could not be converted.",
+    ),
+    Err(_) => error(
+      StatusCode::GATEWAY_TIMEOUT,
+      "import_timeout",
+      "Document conversion timed out. You can try again.",
+    ),
+  }
+}
+
+/// Convert an already-stored workspace attachment blob directly into a new
+/// editable Myoxus Page without modifying or deleting the original blob.
+#[tracing::instrument(skip_all)]
+pub async fn import_office_from_blob_handler(
+  State(state): State<ApiState>,
+  Path(workspace): Path<String>,
+  headers: HeaderMap,
+  Json(req): Json<OfficeFromBlobRequest>,
+) -> Response {
+  let Ok(workspace) = Uuid::parse_str(&workspace) else {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_workspace",
+      "The workspace identifier is invalid.",
+    );
+  };
+  let actor = match crate::require_workspace_read_user(&state, &headers, workspace).await {
+    Ok(actor) => actor,
+    Err(status) => return error(status, "access_denied", "Access to this workspace is denied."),
+  };
+  for action in [WorkspaceAction::BlobsRead, WorkspaceAction::CreateDoc] {
+    if let Err(cause) = state
+      .permission_service()
+      .assert(
+        &WorkspaceResource {
+          user_id: actor,
+          workspace_id: workspace,
+        },
+        action,
+      )
+      .await
+    {
+      let status = crate::document_access::status_from_auth_error(cause);
+      return if status == StatusCode::FORBIDDEN {
+        error(
+          status,
+          "create_denied",
+          "You do not have permission to convert attachments into pages in this workspace.",
+        )
+      } else {
+        error(status, "import_failed", "Workspace permissions could not be checked.")
+      };
+    }
+  }
+  let Ok(blob_key) = BlobKey::parse(&req.blob_key) else {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_blob_key",
+      "The attachment blob key is invalid.",
+    );
+  };
+  if is_disallowed_office_blob_key(&blob_key) {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_blob_key",
+      "The attachment blob key is invalid.",
+    );
+  }
+  let filename = req.filename.trim().to_string();
+  if !docx::OfficeImportFormat::is_supported_filename(&filename) {
+    return error(
+      StatusCode::UNPROCESSABLE_ENTITY,
+      "invalid_format",
+      "Select a .docx, .doc, .odt, .fodt, or .rtf document.",
+    );
+  }
+  let password = match req.password {
+    Some(pw) if pw.0.len() <= MAX_PASSWORD_BYTES => Some(pw.0),
+    Some(_) => {
+      return error(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_password",
+        "The password is incorrect.",
+      );
+    }
+    None => None,
+  };
+
+  let permits = IMPORT_PERMITS.get_or_init(|| Arc::new(Semaphore::new(2)));
+  let Ok(permit) = permits.clone().try_acquire_owned() else {
+    return error(
+      StatusCode::TOO_MANY_REQUESTS,
+      "import_busy",
+      "Document conversion is busy. Try again shortly.",
+    );
+  };
+
+  let blob_key_str = blob_key.as_str().to_string();
+  let task = tokio::spawn(async move {
+    let _permit = permit;
+    let Some(metadata) = state
+      .blob()
+      .get_blob_metadata(workspace, &blob_key_str)
+      .await
+      .map_err(ImportError::Storage)?
+      .filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none())
+    else {
+      return Err(ImportError::Storage(myoxus_application::auth::AuthError::NotFound(
+        "blob".into(),
+      )));
+    };
+    if metadata.size > MAX_UPLOAD as u64 {
+      return Err(ImportError::TooLarge);
+    }
+    let blob = state
+      .blob()
+      .get_blob(workspace, &blob_key_str)
+      .await
+      .map_err(ImportError::Storage)?;
+    if blob.data.len() > MAX_UPLOAD {
+      return Err(ImportError::TooLarge);
+    }
+    let visuals = state
+      .preview_runtime
+      .document_figure_context(&state, workspace)
+      .await
+      .ok();
+    let bytes = blob.data;
+    let parsed = tokio::task::spawn_blocking(move || {
+      let pw = password.as_deref().map(String::as_str);
+      docx::prepare_office_with_visuals(&bytes, &filename, pw, visuals.as_ref())
+    })
+    .await
+    .map_err(|_| ImportError::Conversion)??;
+    publish_created_office_page(&state, workspace, actor, parsed).await
+  });
+
+  match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
+    Ok(Ok(Ok(result))) => (
+      StatusCode::CREATED,
+      Json(DocxImportResponse {
+        id: result.doc.external_id,
+        title: result.doc.title,
+        warnings: result.warnings,
+        best_effort: true,
+      }),
+    )
+      .into_response(),
+    Ok(Ok(Err(error_value))) => import_error(error_value),
+    Ok(Err(_)) => error(
+      StatusCode::INTERNAL_SERVER_ERROR,
+      "import_failed",
+      "The Office document could not be created.",
+    ),
+    Err(_) => error(
+      StatusCode::GATEWAY_TIMEOUT,
+      "import_outcome_unknown",
+      "The import is still finishing. Check your workspace documents before trying again.",
+    ),
+  }
+}
+
+/// Bounded, zero-mutation read-only preview for a stored Office attachment blob.
+/// Authorizes `WorkspaceAction::BlobsRead` only so read-only viewers can inspect
+/// `.docx`, `.doc`, `.odt`, `.fodt`, and `.rtf` attachments without mutating state.
+#[tracing::instrument(skip_all)]
+pub async fn office_preview_handler(
+  State(state): State<ApiState>,
+  Path(workspace): Path<String>,
+  headers: HeaderMap,
+  Json(req): Json<OfficeFromBlobRequest>,
+) -> Response {
+  let Ok(workspace) = Uuid::parse_str(&workspace) else {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_workspace",
+      "The workspace identifier is invalid.",
+    );
+  };
+  let actor = match crate::require_workspace_read_user(&state, &headers, workspace).await {
+    Ok(actor) => actor,
+    Err(status) => return error(status, "access_denied", "Access to this workspace is denied."),
+  };
+  if let Err(cause) = state
+    .permission_service()
+    .assert(
+      &WorkspaceResource {
+        user_id: actor,
+        workspace_id: workspace,
+      },
+      WorkspaceAction::BlobsRead,
+    )
+    .await
+  {
+    let status = crate::document_access::status_from_auth_error(cause);
+    return error(
+      status,
+      "access_denied",
+      "You do not have permission to read attachments in this workspace.",
+    );
+  }
+  let Ok(blob_key) = BlobKey::parse(&req.blob_key) else {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_blob_key",
+      "The attachment blob key is invalid.",
+    );
+  };
+  if is_disallowed_office_blob_key(&blob_key) {
+    return error(
+      StatusCode::BAD_REQUEST,
+      "invalid_blob_key",
+      "The attachment blob key is invalid.",
+    );
+  }
+  let filename = req.filename.trim().to_string();
+  if !docx::OfficeImportFormat::is_supported_filename(&filename) {
+    return error(
+      StatusCode::UNPROCESSABLE_ENTITY,
+      "invalid_format",
+      "Select a .docx, .doc, .odt, .fodt, or .rtf document.",
+    );
+  }
+  let password = match req.password {
+    Some(pw) if pw.0.len() <= MAX_PASSWORD_BYTES => Some(pw.0),
+    Some(_) => {
+      return error(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_password",
+        "The password is incorrect.",
+      );
+    }
+    None => None,
+  };
+
+  let permits = PREVIEW_PERMITS.get_or_init(|| Arc::new(Semaphore::new(4)));
+  let Ok(permit) = permits.clone().try_acquire_owned() else {
+    return error(
+      StatusCode::TOO_MANY_REQUESTS,
+      "preview_busy",
+      "Document preview is busy. Try again shortly.",
+    );
+  };
+
+  let blob_key_str = blob_key.as_str().to_string();
+  let task = tokio::spawn(async move {
+    let _permit = permit;
+    let Some(metadata) = state
+      .blob()
+      .get_blob_metadata(workspace, &blob_key_str)
+      .await
+      .map_err(ImportError::Storage)?
+      .filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none())
+    else {
+      return Err(ImportError::Storage(myoxus_application::auth::AuthError::NotFound(
+        "blob".into(),
+      )));
+    };
+    if metadata.size > MAX_UPLOAD as u64 {
+      return Err(ImportError::TooLarge);
+    }
+    let blob = state
+      .blob()
+      .get_blob(workspace, &blob_key_str)
+      .await
+      .map_err(ImportError::Storage)?;
+    if blob.data.len() > MAX_UPLOAD {
+      return Err(ImportError::TooLarge);
+    }
+    let visuals = state
+      .preview_runtime
+      .document_figure_context(&state, workspace)
+      .await
+      .ok();
+    let bytes = blob.data;
+    tokio::task::spawn_blocking(move || {
+      let pw = password.as_deref().map(String::as_str);
+      docx::prepare_office_preview(&bytes, &filename, pw, visuals.as_ref())
+    })
+    .await
+    .map_err(|_| ImportError::Conversion)?
+  });
+
+  match tokio::time::timeout(std::time::Duration::from_secs(30), task).await {
+    Ok(Ok(Ok(preview))) => (
+      StatusCode::OK,
+      [(axum::http::header::CACHE_CONTROL, "no-store")],
+      Json(preview),
+    )
+      .into_response(),
+    Ok(Ok(Err(err))) => match err {
+      ImportError::Invalid => error(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "unreadable_office",
+        "This is not a readable Office document.",
+      ),
+      ImportError::Empty => error(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "empty_office",
+        "No previewable content was found in this Office document.",
+      ),
+      other => import_error(other),
+    },
+    Ok(Err(_)) => error(
+      StatusCode::INTERNAL_SERVER_ERROR,
+      "preview_failed",
+      "The Office document preview could not be generated.",
+    ),
+    Err(_) => error(
+      StatusCode::GATEWAY_TIMEOUT,
+      "preview_timeout",
+      "Document preview timed out. Try downloading the file instead.",
     ),
   }
 }

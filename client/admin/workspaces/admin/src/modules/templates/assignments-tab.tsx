@@ -29,6 +29,7 @@ import {
   SettingsEmptyState,
   SettingsListItemMeta,
   SettingsListItemTitle,
+  SettingsNotice,
   SettingsSection,
   SettingsStatusText,
   SettingsSkeleton,
@@ -37,7 +38,7 @@ import {
   SurfaceListItem,
   SurfaceListItemMain,
 } from "@myoxus/ui-facade";
-import { Suspense, useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { WorkspacePicker } from "../../components/domain-pickers";
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
@@ -46,6 +47,7 @@ import { formatAdminDateTime } from "../../utils/locale-format";
 import {
   assignTemplateToWorkspace,
   removeTemplateAssignment,
+  setWorkspaceTemplateOverride,
   triggerTemplateDriftScan,
   useApplyTemplateManualUpdateMutation,
   useTemplateAssignmentsQuery,
@@ -57,7 +59,11 @@ import {
 import {
   TemplateEnabledBadge,
   TemplateProvisioningModeBadge,
+  templateProvisioningModeLabel,
+  templateRevisionStateLabel,
   TemplateSelectionModeBadge,
+  templateSelectionModeLabel,
+  templateStatusKind,
 } from "./badges";
 import { useConfirmTarget, useDisclosure } from "./dialog-controller";
 import {
@@ -78,13 +84,29 @@ interface AssignDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
+  existingAssignments?: any[];
   onSuccess: () => void;
+}
+
+function normalizeProvisioningMode(raw: unknown): ProvisioningModeType {
+  const normalized = String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replaceAll("_", "");
+  if (normalized === "manageduntillocaledit") {
+    return ProvisioningModeType.ManagedUntilLocalEdit;
+  }
+  if (normalized === "manualupdate") {
+    return ProvisioningModeType.ManualUpdate;
+  }
+  return ProvisioningModeType.SeedOnce;
 }
 
 function AssignTemplateDialog({
   open,
   onOpenChange,
   workspaceId,
+  existingAssignments = [],
   onSuccess,
 }: AssignDialogProps) {
   const i18n = useI18n();
@@ -99,17 +121,35 @@ function AssignTemplateDialog({
   );
   const [isAssigning, setIsAssigning] = useState(false);
 
-  const { entries: templates } = useTemplateCatalogQuery({
+  useEffect(() => {
+    if (!open) {
+      setTemplateId("");
+      setProvisioningMode(ProvisioningModeType.SeedOnce);
+      setSelectionMode(SelectionModeType.Published);
+      setSelectedRevisionId(null);
+    }
+  }, [open, workspaceId]);
+
+  const catalogQuery = useTemplateCatalogQuery({
+    skip: 0,
+    take: 500,
+  });
+  const revisionsQuery = useTemplateRevisionsQuery(templateId || null, {
     skip: 0,
     take: 100,
   });
-  const { revisions } = useTemplateRevisionsQuery(templateId || null, {
-    skip: 0,
-    take: 100,
-  });
+  const assignableTemplates = catalogQuery.entries.filter(
+    (entry: any) =>
+      !entry.status || templateStatusKind(entry.status) === "active",
+  );
+  const { revisions } = revisionsQuery;
   const usableRevisions = revisions.filter(
     (revision: any) =>
       revision.state === "Published" || revision.state === "Deprecated",
+  );
+  const existingDisabledPolicy = existingAssignments.find(
+    (assignment: any) =>
+      assignment.templateId === templateId && !assignment.isEnabled,
   );
   const selectedBundleRevision =
     selectionMode === SelectionModeType.PinnedRevision
@@ -123,25 +163,34 @@ function AssignTemplateDialog({
   const handleAssign = useCallback(async () => {
     if (
       !templateId ||
-      (selectionMode === SelectionModeType.PinnedRevision &&
+      (!existingDisabledPolicy &&
+        selectionMode === SelectionModeType.PinnedRevision &&
         !selectedRevisionId)
     )
       return;
     setIsAssigning(true);
-    const result = await mutateWithToast(
+    const effectiveProvisioningMode = isGuideAssignment
+      ? ProvisioningModeType.SeedOnce
+      : provisioningMode;
+    const result = await mutateWithToast<unknown>(
       () =>
-        assignTemplateToWorkspace({
-          workspaceId,
-          templateId,
-          provisioningMode: isGuideAssignment
-            ? ProvisioningModeType.SeedOnce
-            : provisioningMode,
-          selectionMode,
-          selectedRevisionId:
-            selectionMode === SelectionModeType.PinnedRevision
-              ? (selectedRevisionId ?? undefined)
-              : undefined,
-        }),
+        existingDisabledPolicy
+          ? setWorkspaceTemplateOverride({
+              workspaceId,
+              templateId,
+              isEnabled: true,
+              provisioningMode: effectiveProvisioningMode,
+            })
+          : assignTemplateToWorkspace({
+              workspaceId,
+              templateId,
+              provisioningMode: effectiveProvisioningMode,
+              selectionMode,
+              selectedRevisionId:
+                selectionMode === SelectionModeType.PinnedRevision
+                  ? (selectedRevisionId ?? undefined)
+                  : undefined,
+            }),
       i18n.t("admin.templates.action.assign.success"),
       i18n.t("admin.common.save-failed"),
     );
@@ -157,6 +206,7 @@ function AssignTemplateDialog({
   }, [
     templateId,
     workspaceId,
+    existingDisabledPolicy,
     provisioningMode,
     isGuideAssignment,
     selectionMode,
@@ -182,17 +232,66 @@ function AssignTemplateDialog({
               value={templateId || null}
               onChange={(value) => {
                 setTemplateId(value);
-                setSelectedRevisionId(null);
+                const disabledPolicy = existingAssignments.find(
+                  (assignment: any) =>
+                    assignment.templateId === value && !assignment.isEnabled,
+                );
+                if (disabledPolicy) {
+                  setSelectionMode(
+                    disabledPolicy.selectionMode === "PINNED_REVISION" ||
+                      disabledPolicy.selectionMode ===
+                        SelectionModeType.PinnedRevision
+                      ? SelectionModeType.PinnedRevision
+                      : SelectionModeType.Published,
+                  );
+                  setSelectedRevisionId(
+                    disabledPolicy.selectedRevisionId ?? null,
+                  );
+                  setProvisioningMode(
+                    normalizeProvisioningMode(disabledPolicy.provisioningMode),
+                  );
+                } else {
+                  setSelectionMode(SelectionModeType.Published);
+                  setSelectedRevisionId(null);
+                  setProvisioningMode(ProvisioningModeType.SeedOnce);
+                }
               }}
               placeholder={i18n.t(
                 "admin.templates.assignments.dialog.template-placeholder",
               )}
-              data={templates.map((t: any) => ({
+              data={assignableTemplates.map((t: any) => ({
                 value: t.id,
                 label: templateDisplayLabel(i18n, t),
               }))}
               controlMaxWidth="100%"
             />
+            {catalogQuery.error ? (
+              <SettingsNotice
+                tone="error"
+                title={i18n.t("com.myoxus.settings.common.load-error")}
+              >
+                <Stack>
+                  <span>
+                    {catalogQuery.error instanceof Error
+                      ? catalogQuery.error.message
+                      : String(catalogQuery.error)}
+                  </span>
+                  <Group>
+                    <Button
+                      type="button"
+                      variant="plain"
+                      onClick={() =>
+                        void catalogQuery.mutate?.(undefined, {
+                          throwOnError: false,
+                        })
+                      }
+                    >
+                      {i18n.t("admin.error.retry")}
+                    </Button>
+                  </Group>
+                </Stack>
+              </SettingsNotice>
+            ) : null}
           </Stack>
           <Stack>
             <Label htmlFor="assign-selection">
@@ -201,6 +300,7 @@ function AssignTemplateDialog({
             <Select
               id="assign-selection"
               value={selectionMode}
+              disabled={Boolean(existingDisabledPolicy)}
               onChange={(value) => {
                 setSelectionMode(value as SelectionModeType);
                 if (value !== SelectionModeType.PinnedRevision) {
@@ -222,26 +322,57 @@ function AssignTemplateDialog({
               controlMaxWidth="100%"
             />
           </Stack>
-          {selectionMode === SelectionModeType.PinnedRevision && (
-            <Stack>
-              <Label htmlFor="assign-revision">
-                {i18n.t("admin.templates.assignments.dialog.revision-label")}
-              </Label>
-              <Select
-                id="assign-revision"
-                value={selectedRevisionId}
-                onChange={setSelectedRevisionId}
-                placeholder={i18n.t(
-                  "admin.templates.assignments.dialog.revision-placeholder",
+          {!existingDisabledPolicy &&
+            selectionMode === SelectionModeType.PinnedRevision && (
+              <Stack>
+                <Label htmlFor="assign-revision">
+                  {i18n.t("admin.templates.assignments.dialog.revision-label")}
+                </Label>
+                {revisionsQuery.error ? (
+                  <SettingsNotice
+                    tone="error"
+                    title={i18n.t("com.myoxus.settings.common.load-error")}
+                  >
+                    <Stack>
+                      <span>
+                        {revisionsQuery.error instanceof Error
+                          ? revisionsQuery.error.message
+                          : String(revisionsQuery.error)}
+                      </span>
+                      <Group>
+                        <Button
+                          type="button"
+                          variant="plain"
+                          onClick={() =>
+                            void revisionsQuery.mutate?.(undefined, {
+                              throwOnError: false,
+                            })
+                          }
+                        >
+                          {i18n.t("admin.error.retry")}
+                        </Button>
+                      </Group>
+                    </Stack>
+                  </SettingsNotice>
+                ) : revisionsQuery.isLoading ? (
+                  <SettingsSkeleton />
+                ) : (
+                  <Select
+                    id="assign-revision"
+                    value={selectedRevisionId}
+                    onChange={setSelectedRevisionId}
+                    placeholder={i18n.t(
+                      "admin.templates.assignments.dialog.revision-placeholder",
+                    )}
+                    data={usableRevisions.map((revision: any) => ({
+                      value: revision.id,
+                      label: `${revision.version} · ${templateRevisionStateLabel(i18n, revision.state)}`,
+                    }))}
+                    controlMaxWidth="100%"
+                  />
                 )}
-                data={usableRevisions.map((revision: any) => ({
-                  value: revision.id,
-                  label: `${revision.version} · ${revision.state}`,
-                }))}
-                controlMaxWidth="100%"
-              />
-            </Stack>
-          )}
+              </Stack>
+            )}
           <Stack>
             <Label htmlFor="assign-provisioning">
               {i18n.t("admin.templates.assignments.dialog.provisioning-label")}
@@ -283,6 +414,16 @@ function AssignTemplateDialog({
           ? i18n.t("admin.templates.assignments.dialog.assigning")
           : i18n.t("admin.templates.action.assign")
       }
+      confirmButtonOptions={{
+        disabled:
+          isAssigning ||
+          !templateId ||
+          (!existingDisabledPolicy &&
+            selectionMode === SelectionModeType.PinnedRevision &&
+            (!selectedRevisionId ||
+              revisionsQuery.isLoading ||
+              Boolean(revisionsQuery.error))),
+      }}
       onConfirm={handleAssign}
     />
   );
@@ -322,25 +463,39 @@ function ManualUpdateControl({
   const { trigger, isMutating } = useApplyTemplateManualUpdateMutation();
   const { revalidateAssignments, revalidateWorkspaceInstances } =
     useTemplateRegistryRevalidate();
-  const revisionId = selectedRevisionId ?? usableRevisions[0]?.id ?? null;
+  const applyingRef = useRef(false);
+  const [isApplying, setIsApplying] = useState(false);
+  const revisionId =
+    selectedRevisionId &&
+    usableRevisions.some((revision: any) => revision.id === selectedRevisionId)
+      ? selectedRevisionId
+      : (usableRevisions[0]?.id ?? null);
 
   if (!isGuide && (!instance || instance.state !== "UpdateAvailable"))
     return null;
 
   const applyUpdate = async () => {
-    if (!revisionId) return;
-    const result = await mutateWithToast(
-      () => trigger({ workspaceId, templateId, revisionId }),
-      isGuide
-        ? i18n.t("admin.templates.assignments.guide-copy.success")
-        : i18n.t("admin.templates.assignments.manual-update.success"),
-      i18n.t("admin.templates.assignments.manual-update.failed"),
-    );
-    if (result) {
-      await Promise.all([
-        revalidateAssignments(workspaceId),
-        revalidateWorkspaceInstances(workspaceId),
-      ]);
+    if (!revisionId || applyingRef.current) return;
+    applyingRef.current = true;
+    setIsApplying(true);
+    try {
+      const result = await mutateWithToast(
+        () => trigger({ workspaceId, templateId, revisionId }),
+        isGuide
+          ? i18n.t("admin.templates.assignments.guide-copy.success")
+          : i18n.t("admin.templates.assignments.manual-update.success"),
+        i18n.t("admin.templates.assignments.manual-update.failed"),
+      );
+      if (result) {
+        setSelectedRevisionId(null);
+        await Promise.all([
+          revalidateAssignments(workspaceId),
+          revalidateWorkspaceInstances(workspaceId),
+        ]);
+      }
+    } finally {
+      applyingRef.current = false;
+      setIsApplying(false);
     }
   };
 
@@ -357,7 +512,7 @@ function ManualUpdateControl({
           onChange={setSelectedRevisionId}
           data={usableRevisions.map((revision: any) => ({
             value: revision.id,
-            label: `${revision.version} · ${revision.state}`,
+            label: `${revision.version} · ${templateRevisionStateLabel(i18n, revision.state)}`,
           }))}
           aria-label={i18n.t(
             "admin.templates.assignments.manual-update.revision-label",
@@ -366,7 +521,7 @@ function ManualUpdateControl({
         <Button
           type="button"
           variant="primary"
-          disabled={!enabled || isMutating || !revisionId}
+          disabled={!enabled || isMutating || isApplying || !revisionId}
           onClick={applyUpdate}
         >
           {isGuide
@@ -384,16 +539,20 @@ function ManualUpdateControl({
 
 function AssignmentsList({ workspaceId }: { workspaceId: string }) {
   const i18n = useI18n();
-  const { assignments } = useTemplateAssignmentsQuery(workspaceId, {
+  const assignmentsQuery = useTemplateAssignmentsQuery(workspaceId, {
     skip: 0,
-    take: 50,
+    take: 500,
   });
-  const { entries: templates } = useTemplateCatalogQuery({
+  const catalogQuery = useTemplateCatalogQuery({
     skip: 0,
-    take: 100,
+    take: 500,
   });
-  const { instances } = useWorkspaceTemplateInstancesQuery(workspaceId);
-  const { revalidateAssignments } = useTemplateRegistryRevalidate();
+  const instancesQuery = useWorkspaceTemplateInstancesQuery(workspaceId);
+  const { assignments } = assignmentsQuery;
+  const { entries: templates } = catalogQuery;
+  const { instances } = instancesQuery;
+  const { revalidateAssignments, revalidateWorkspaceInstances } =
+    useTemplateRegistryRevalidate();
   const templateById = new Map(
     templates.map((entry: any) => [entry.id, entry]),
   );
@@ -405,21 +564,76 @@ function AssignmentsList({ workspaceId }: { workspaceId: string }) {
   const clearRemoveDialog = removeDialog.clear;
   const closeDriftScanDialog = driftScanDialog.closeDialog;
   const [isDriftScanning, setIsDriftScanning] = useState(false);
+  const enablingIdsRef = useRef(new Set<string>());
+  const [enablingIds, setEnablingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const removingIdsRef = useRef(new Set<string>());
+  const [removingIds, setRemovingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   const handleRemoveConfirm = useCallback(async () => {
-    if (!removeTarget) return;
+    if (!removeTarget || removingIdsRef.current.has(removeTarget.id)) return;
+    const targetId = removeTarget.id;
     clearRemoveDialog();
-    const result = await mutateWithToast(
-      () => removeTemplateAssignment(removeTarget.id),
-      i18n.t("admin.templates.action.remove.success"),
-      i18n.t("admin.common.save-failed"),
-    );
-    if (result) revalidateAssignments().catch(() => {});
-  }, [clearRemoveDialog, removeTarget, revalidateAssignments, i18n]);
+    removingIdsRef.current.add(targetId);
+    setRemovingIds(new Set(removingIdsRef.current));
+    try {
+      const result = await mutateWithToast(
+        () => removeTemplateAssignment(targetId),
+        i18n.t("admin.templates.action.remove.success"),
+        i18n.t("admin.common.save-failed"),
+      );
+      if (result) {
+        revalidateAssignments(workspaceId).catch(() => {});
+        revalidateWorkspaceInstances(workspaceId).catch(() => {});
+      }
+    } finally {
+      removingIdsRef.current.delete(targetId);
+      setRemovingIds(new Set(removingIdsRef.current));
+    }
+  }, [
+    clearRemoveDialog,
+    removeTarget,
+    revalidateAssignments,
+    revalidateWorkspaceInstances,
+    workspaceId,
+    i18n,
+  ]);
 
   const handleAssignSuccess = useCallback(() => {
-    revalidateAssignments().catch(() => {});
-  }, [revalidateAssignments]);
+    revalidateAssignments(workspaceId).catch(() => {});
+    revalidateWorkspaceInstances(workspaceId).catch(() => {});
+  }, [revalidateAssignments, revalidateWorkspaceInstances, workspaceId]);
+
+  const handleEnableAssignment = useCallback(
+    async (templateId: string, title: string) => {
+      if (enablingIdsRef.current.has(templateId)) return;
+      enablingIdsRef.current.add(templateId);
+      setEnablingIds(new Set(enablingIdsRef.current));
+      try {
+        const result = await mutateWithToast(
+          () =>
+            setWorkspaceTemplateOverride({
+              workspaceId,
+              templateId,
+              isEnabled: true,
+            }),
+          i18n.t("admin.templates.catalog.toast.enabled", { title }),
+          i18n.t("admin.common.save-failed"),
+        );
+        if (result) {
+          revalidateAssignments(workspaceId).catch(() => {});
+          revalidateWorkspaceInstances(workspaceId).catch(() => {});
+        }
+      } finally {
+        enablingIdsRef.current.delete(templateId);
+        setEnablingIds(new Set(enablingIdsRef.current));
+      }
+    },
+    [i18n, revalidateAssignments, revalidateWorkspaceInstances, workspaceId],
+  );
 
   const handleDriftScanConfirm = useCallback(async () => {
     closeDriftScanDialog();
@@ -431,6 +645,53 @@ function AssignmentsList({ workspaceId }: { workspaceId: string }) {
     );
     setIsDriftScanning(false);
   }, [closeDriftScanDialog, workspaceId, i18n]);
+
+  const loadError =
+    assignmentsQuery.error ?? catalogQuery.error ?? instancesQuery.error;
+  const isLoading =
+    assignmentsQuery.isLoading ||
+    catalogQuery.isLoading ||
+    instancesQuery.isLoading;
+
+  if (loadError) {
+    return (
+      <SettingsNotice
+        tone="error"
+        title={i18n.t("com.myoxus.settings.common.load-error")}
+      >
+        <Stack>
+          <span>
+            {loadError instanceof Error ? loadError.message : String(loadError)}
+          </span>
+          <Group>
+            <Button
+              type="button"
+              variant="plain"
+              onClick={() => {
+                void assignmentsQuery.mutate?.(undefined, {
+                  throwOnError: false,
+                });
+                void catalogQuery.mutate?.(undefined, { throwOnError: false });
+                void instancesQuery.mutate?.(undefined, {
+                  throwOnError: false,
+                });
+              }}
+            >
+              {i18n.t("admin.error.retry")}
+            </Button>
+          </Group>
+        </Stack>
+      </SettingsNotice>
+    );
+  }
+
+  if (isLoading && assignments.length === 0) {
+    return (
+      <Stack>
+        <SettingsSkeleton />
+      </Stack>
+    );
+  }
 
   return (
     <>
@@ -449,6 +710,7 @@ function AssignmentsList({ workspaceId }: { workspaceId: string }) {
         open={assignDialog.open}
         onOpenChange={assignDialog.onOpenChange}
         workspaceId={workspaceId}
+        existingAssignments={assignments}
         onSuccess={handleAssignSuccess}
       />
       <AdminConfirmModal
@@ -490,87 +752,112 @@ function AssignmentsList({ workspaceId }: { workspaceId: string }) {
         />
       ) : (
         <SurfaceList data-testid="templates-assignments-soft-list">
-          {assignments.map((entry: any) => (
-            <SurfaceListItem key={entry.id}>
-              <Group align="flex-start" justify="space-between" wrap="wrap">
-                <SurfaceListItemMain grow>
-                  <SettingsListItemTitle truncate>
-                    {templateById.has(entry.templateId)
-                      ? templateDisplayTitle(
-                          i18n,
-                          templateById.get(entry.templateId),
-                        )
-                      : entry.templateId}
-                  </SettingsListItemTitle>
-                  <SettingsListItemMeta lineClamp={2}>
-                    {i18n.t("admin.templates.assignments.card.subtitle")}
-                  </SettingsListItemMeta>
-                  {entry.id ? (
-                    <SettingsStatusText mono truncate>
-                      <MonoText>{entry.id}</MonoText>
-                    </SettingsStatusText>
-                  ) : null}
-                </SurfaceListItemMain>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  prefix={<Trash2Icon />}
-                  onClick={() =>
-                    removeDialog.request({
-                      id: entry.id,
-                      templateId: entry.templateId,
-                    })
-                  }
-                >
-                  {i18n.t("admin.templates.action.remove")}
-                </Button>
-              </Group>
-              <Group align="center" wrap="wrap">
-                <TemplateSelectionModeBadge mode={entry.selectionMode} />
-                <TemplateProvisioningModeBadge mode={entry.provisioningMode} />
-                <TemplateEnabledBadge enabled={entry.isEnabled} />
-              </Group>
-              {(entry.provisioningMode === "ManualUpdate" ||
-                entry.provisioningMode === "SeedOnce") && (
-                <ManualUpdateControl
-                  workspaceId={workspaceId}
-                  templateId={entry.templateId}
-                  enabled={entry.isEnabled}
-                  instance={instances.find(
-                    (instance: any) => instance.templateId === entry.templateId,
-                  )}
-                />
-              )}
-              <SettingsDefinitionList>
-                <SettingsDefinitionItem
-                  label={i18n.t("admin.templates.assignments.col.selection")}
-                  mono
-                >
-                  {entry.selectedRevisionId
-                    ? `${entry.selectionMode} · ${entry.selectedRevisionId}`
-                    : entry.selectionMode}
-                </SettingsDefinitionItem>
-                <SettingsDefinitionItem
-                  label={i18n.t("admin.templates.assignments.col.provisioning")}
-                  mono
-                >
-                  {entry.provisioningMode}
-                </SettingsDefinitionItem>
-                <SettingsDefinitionItem
-                  label={i18n.t("admin.templates.assignments.col.enabled")}
-                >
-                  {entry.isEnabled
-                    ? i18n.t("admin.templates.badge.yes")
-                    : i18n.t("admin.templates.badge.no")}
-                </SettingsDefinitionItem>
-                <SettingsDefinitionItem
-                  label={i18n.t("admin.templates.assignments.col.updated")}
-                >
-                  {formatDate(i18n.language, entry.updatedAt)}
-                </SettingsDefinitionItem>
-              </SettingsDefinitionList>
-            </SurfaceListItem>
-          ))}
+          {assignments.map((entry: any) => {
+            const catalogEntry = templateById.get(entry.templateId);
+            const title = catalogEntry
+              ? templateDisplayTitle(i18n, catalogEntry)
+              : entry.templateId;
+            const catalogAssignable =
+              !catalogEntry?.status ||
+              templateStatusKind(catalogEntry.status) === "active";
+            return (
+              <SurfaceListItem key={entry.id}>
+                <Group align="flex-start" justify="space-between" wrap="wrap">
+                  <SurfaceListItemMain grow>
+                    <SettingsListItemTitle truncate>
+                      {title}
+                    </SettingsListItemTitle>
+                    <SettingsListItemMeta lineClamp={2}>
+                      {i18n.t("admin.templates.assignments.card.subtitle")}
+                    </SettingsListItemMeta>
+                    {entry.id ? (
+                      <SettingsStatusText mono truncate>
+                        <MonoText>{entry.id}</MonoText>
+                      </SettingsStatusText>
+                    ) : null}
+                  </SurfaceListItemMain>
+                  <Group align="center" wrap="wrap">
+                    {!entry.isEnabled && catalogAssignable && (
+                      <Button
+                        type="button"
+                        variant="plain"
+                        disabled={enablingIds.has(entry.templateId)}
+                        onClick={() =>
+                          handleEnableAssignment(entry.templateId, title)
+                        }
+                      >
+                        {i18n.t("admin.common.enable")}
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      prefix={<Trash2Icon />}
+                      disabled={removingIds.has(entry.id)}
+                      onClick={() =>
+                        removeDialog.request({
+                          id: entry.id,
+                          templateId: entry.templateId,
+                        })
+                      }
+                    >
+                      {i18n.t("admin.templates.action.remove")}
+                    </Button>
+                  </Group>
+                </Group>
+                <Group align="center" wrap="wrap">
+                  <TemplateSelectionModeBadge mode={entry.selectionMode} />
+                  <TemplateProvisioningModeBadge
+                    mode={entry.provisioningMode}
+                  />
+                  <TemplateEnabledBadge enabled={entry.isEnabled} />
+                </Group>
+                {(entry.provisioningMode === "ManualUpdate" ||
+                  entry.provisioningMode === "SeedOnce") && (
+                  <ManualUpdateControl
+                    workspaceId={workspaceId}
+                    templateId={entry.templateId}
+                    enabled={entry.isEnabled && catalogAssignable}
+                    instance={instances.find(
+                      (instance: any) =>
+                        instance.templateId === entry.templateId,
+                    )}
+                  />
+                )}
+                <SettingsDefinitionList>
+                  <SettingsDefinitionItem
+                    label={i18n.t("admin.templates.assignments.col.selection")}
+                  >
+                    {entry.selectedRevisionId
+                      ? `${templateSelectionModeLabel(i18n, entry.selectionMode)} · ${entry.selectedRevisionId}`
+                      : templateSelectionModeLabel(i18n, entry.selectionMode)}
+                  </SettingsDefinitionItem>
+                  <SettingsDefinitionItem
+                    label={i18n.t(
+                      "admin.templates.assignments.col.provisioning",
+                    )}
+                  >
+                    {templateProvisioningModeLabel(
+                      i18n,
+                      entry.provisioningMode,
+                    )}
+                  </SettingsDefinitionItem>
+                  <SettingsDefinitionItem
+                    label={i18n.t("admin.templates.assignments.col.enabled")}
+                  >
+                    {entry.isEnabled
+                      ? i18n.t("admin.templates.badge.yes")
+                      : i18n.t("admin.templates.badge.no")}
+                  </SettingsDefinitionItem>
+                  <SettingsDefinitionItem
+                    label={i18n.t("admin.templates.assignments.col.updated")}
+                  >
+                    {formatDate(i18n.language, entry.updatedAt)}
+                  </SettingsDefinitionItem>
+                </SettingsDefinitionList>
+              </SurfaceListItem>
+            );
+          })}
         </SurfaceList>
       )}
     </>
@@ -648,15 +935,10 @@ export function AssignmentsTab() {
         </SettingsSection>
 
         {activeWorkspaceId ? (
-          <Suspense
-            fallback={
-              <Stack>
-                <SettingsSkeleton />
-              </Stack>
-            }
-          >
-            <AssignmentsList workspaceId={activeWorkspaceId} />
-          </Suspense>
+          <AssignmentsList
+            key={activeWorkspaceId}
+            workspaceId={activeWorkspaceId}
+          />
         ) : (
           <SettingsEmptyState
             title={i18n.t("admin.templates.assignments.empty-workspace-title")}

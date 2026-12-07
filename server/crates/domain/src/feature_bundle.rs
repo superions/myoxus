@@ -58,6 +58,7 @@ pub enum FeatureComponentKind {
   TaskCore,
   AssistantCatalog,
   DocumentTemplate,
+  PresentationTemplate,
   Workflow,
   Artwork,
 }

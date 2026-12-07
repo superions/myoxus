@@ -12,9 +12,11 @@ import { useExportPage } from "@myoxus/core/components/hooks/myoxus/use-export-p
 import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online";
 import { Export, Import, MoveToTrash } from "@myoxus/core/components/page-list";
 import { WorkbenchToolsMenuSub } from "@myoxus/core/components/workbench-tools-menu";
+import { AppSidebarService } from "@myoxus/core/modules/app-sidebar";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { useHistoryNavigation } from "@myoxus/core/modules/doc-versioning/history-navigation";
 import { EditorService } from "@myoxus/core/modules/editor";
+import { EditorSettingService } from "@myoxus/core/modules/editor-setting";
 import { MermaidDiagramsService } from "@myoxus/core/modules/mermaid-diagrams";
 import { OpenInAppService } from "@myoxus/core/modules/open-in-app/services";
 import { GuardService } from "@myoxus/core/modules/permissions";
@@ -24,8 +26,14 @@ import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import {
+  CollapseIcon,
+  CopyIcon,
   DuplicateIcon,
   EditIcon,
+  ExpandFullIcon,
+  ExpandIcon,
+  ExpandWideIcon,
+  EyeIcon,
   HistoryIcon,
   InformationIcon,
   LocalWorkspaceIcon,
@@ -94,6 +102,8 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
   const guards = useService(GuardService);
   const diagrams = useService(MermaidDiagramsService);
   const openInApp = useServiceOptional(OpenInAppService);
+  const appSidebar = useServiceOptional(AppSidebarService)?.sidebar;
+  const editorSetting = useServiceOptional(EditorSettingService)?.editorSetting;
   const server = useLiveData(useService(WorkspaceServerService).server$);
 
   const historyNav = useHistoryNavigation();
@@ -115,6 +125,21 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
   const trashed = useLiveData(trashed$);
   const isTemplateDoc = useLiveData(editor.doc.record.isTemplate$);
   const editorMode = useLiveData(editor.mode$);
+  const readingMode = useLiveData(editor.readingMode$);
+  const focusMode = useLiveData(workbench.focusMode$);
+  const pageWidth = useLiveData(editor.doc.pageWidth$);
+  const defaultFullWidth = useLiveData(
+    useMemo(
+      () =>
+        editorSetting
+          ? editorSetting.settings$.selector((s) => s.fullWidthLayout)
+          : null,
+      [editorSetting],
+    ),
+  );
+  const isFullWidth = pageWidth
+    ? pageWidth === "fullWidth"
+    : Boolean(defaultFullWidth);
   const isDiagramDoc = useLiveData(diagrams.isDiagramDoc$(page.id));
 
   // DetailPagePermissionGate populates all document permissions in one query;
@@ -128,12 +153,22 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
   }
 
   const isRemote = workspace.flavour !== "local";
-  const docxBlockedReason =
+  const officeBlockedReason =
     !isRemote || !server || !online
-      ? copy["com.myoxus.export.word.unavailable"]()
+      ? copy["com.myoxus.export.office.unavailable"]()
       : canRead === false
         ? copy["com.myoxus.no-permission"]()
         : undefined;
+  const pptxBlockedReason =
+    !isRemote || !server || !online
+      ? copy["com.myoxus.export.pptx.unavailable"]()
+      : canRead === false
+        ? copy["com.myoxus.no-permission"]()
+        : undefined;
+  const hasFrames =
+    typeof page.getBlocksByFlavour === "function"
+      ? page.getBlocksByFlavour("myoxus:frame").length > 0
+      : false;
 
   const openModalChannel = (channel: ModalChannel) => {
     setMenuOpen(false);
@@ -168,6 +203,7 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
     docIds: string[];
     entryId?: string;
     isWorkspaceFile?: boolean;
+    pptx?: unknown;
   }) => {
     if (result.isWorkspaceFile && result.entryId) {
       workbench.openDoc(result.entryId);
@@ -176,6 +212,8 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
     if (result.docIds.length === 0) return;
     if (result.docIds.length > 1) {
       workbench.openAll();
+    } else if (result.pptx) {
+      workbench.openDoc({ docId: result.docIds[0], mode: "edgeless" });
     } else {
       workbench.openDoc(result.docIds[0]);
     }
@@ -222,18 +260,78 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
       run: () => workbench.openDoc(page.id, { at: "new-tab" }),
       testId: "editor-option-menu-open-in-new-tab",
     },
-    ...(BUILD_CONFIG.isElectron
+    {
+      icon: <SplitViewIcon />,
+      id: "split-view",
+      kind: "command",
+      label: copy["com.myoxus.workbench.split-view.page-menu-open"](),
+      run: () => workbench.openDoc(page.id, { at: "tail" }),
+      testId: "editor-option-menu-open-in-split-new",
+    },
+    ...(editorMode === "page"
       ? [
+          ...(canEdit
+            ? [
+                {
+                  icon: readingMode ? <EditIcon /> : <EyeIcon />,
+                  id: "reading-mode",
+                  kind: "command" as const,
+                  label: readingMode
+                    ? copy["com.myoxus.editor.reading-mode.toggle-to-editing"]()
+                    : copy[
+                        "com.myoxus.editor.reading-mode.toggle-to-reading"
+                      ](),
+                  run: () => editor.toggleReadingMode(),
+                  testId: "editor-option-menu-reading-mode",
+                },
+                {
+                  icon: <ExpandWideIcon />,
+                  id: "page-width",
+                  kind: "command" as const,
+                  label: isFullWidth
+                    ? copy[
+                        "com.myoxus.cmdk.current-page-width-layout.standard"
+                      ]()
+                    : copy[
+                        "com.myoxus.cmdk.current-page-width-layout.full-width"
+                      ](),
+                  run: () => {
+                    void editor.doc.setPageWidth(
+                      isFullWidth ? "standard" : "fullWidth",
+                    );
+                  },
+                  testId: "editor-option-menu-page-width",
+                },
+              ]
+            : []),
           {
-            icon: <SplitViewIcon />,
-            id: "split-view",
+            icon: <CollapseIcon />,
+            id: "fold-all",
             kind: "command" as const,
-            label: copy["com.myoxus.workbench.split-view.page-menu-open"](),
-            run: () => workbench.openDoc(page.id, { at: "tail" }),
-            testId: "editor-option-menu-open-in-split-new",
+            label: copy["com.myoxus.editor.fold-all"](),
+            run: () => editor.requestFoldAll(true),
+            testId: "editor-option-menu-fold-all",
+          },
+          {
+            icon: <ExpandIcon />,
+            id: "unfold-all",
+            kind: "command" as const,
+            label: copy["com.myoxus.editor.unfold-all"](),
+            run: () => editor.requestFoldAll(false),
+            testId: "editor-option-menu-unfold-all",
           },
         ]
       : []),
+    {
+      icon: <ExpandFullIcon />,
+      id: "focus-mode",
+      kind: "command",
+      label: focusMode
+        ? copy["com.myoxus.editor.focus-mode.exit"]()
+        : copy["com.myoxus.editor.focus-mode.enter"](),
+      run: () => workbench.toggleFocusMode(appSidebar),
+      testId: "editor-option-menu-focus-mode",
+    },
   ];
 
   const infoAndHistoryGroup: HeaderActionDescriptor[] = [
@@ -269,7 +367,19 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
       kind: "slot",
       render: () => (
         <DocumentLinksMenuItem
-          onSelect={() => openModalChannel("links")}
+          onSelect={() => {
+            const activeView = workbench.activeView$.value;
+            const hasLinksSidecard = activeView?.contextSurfaces$.value.some(
+              (surface) => surface.id === "links",
+            );
+            if (hasLinksSidecard) {
+              setMenuOpen(false);
+              workbench.openContextPanel();
+              activeView.showTool("links");
+            } else {
+              openModalChannel("links");
+            }
+          }}
           visible={menuOpen}
         />
       ),
@@ -314,6 +424,18 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
         ]
       : []),
     {
+      disabled: !canRead,
+      icon: <CopyIcon />,
+      id: "copy-markdown",
+      kind: "command" as const,
+      label: copy["com.myoxus.editor.copy-as-markdown"](),
+      run: () => {
+        setMenuOpen(false);
+        void exportActions("copy-markdown");
+      },
+      testId: "editor-option-menu-copy-markdown",
+    },
+    {
       id: "import",
       kind: "slot",
       render: () => (
@@ -325,10 +447,12 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
       kind: "slot",
       render: () => (
         <Export
-          docxUnavailableReason={docxBlockedReason}
+          officeUnavailableReason={officeBlockedReason}
           exportHandler={exportActions}
+          hasFrames={hasFrames}
           isMermaidDiagram={isDiagramDoc}
           pageMode={editorMode}
+          pptxUnavailableReason={pptxBlockedReason}
         />
       ),
     },

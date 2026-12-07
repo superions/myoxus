@@ -36,6 +36,7 @@ import {
 } from "../base.js";
 import type { GfxBlockElementModel } from "../gfx-block-model.js";
 import type { GfxGroupModel, GfxModel } from "../model.js";
+import type { DeckRole } from "../presentation-types.js";
 import {
   convertProps,
   field,
@@ -52,6 +53,8 @@ export type BaseElementProps = {
   seed: number;
   lockedBySelf?: boolean;
   comments?: Record<string, boolean>;
+  deckRole?: DeckRole;
+  morphKey?: string;
 };
 
 export type SerializedElement = Record<string, unknown> & {
@@ -61,6 +64,8 @@ export type SerializedElement = Record<string, unknown> & {
   index: string;
   lockedBySelf?: boolean;
   comments?: Record<string, boolean>;
+  deckRole?: DeckRole;
+  morphKey?: string;
   props: Record<string, unknown>;
 };
 export abstract class GfxPrimitiveElementModel<
@@ -261,15 +266,29 @@ export abstract class GfxPrimitiveElementModel<
     this.propsUpdated.complete();
   }
 
-  pop(prop: keyof Props | string) {
+  pop(prop: keyof Props | string, options?: { discard?: boolean }): boolean {
     if (!this._stashed.has(prop)) {
-      return;
+      return false;
     }
 
     const value = this._stashed.get(prop);
     this._stashed.delete(prop);
     // @ts-expect-error ignore
     delete this[prop];
+
+    if (options?.discard) {
+      const restored = this[prop as unknown as keyof GfxPrimitiveElementModel];
+      this._onChange({
+        props: {
+          [prop]: restored,
+        },
+        oldValues: {
+          [prop]: value,
+        },
+        local: true,
+      });
+      return true;
+    }
 
     if (getFieldPropsSet(this).has(prop as string)) {
       if (!isEqual(value, this.yMap.get(prop as string))) {
@@ -278,6 +297,7 @@ export abstract class GfxPrimitiveElementModel<
     } else {
       console.warn("pop a prop that is not field or local:", prop);
     }
+    return true;
   }
 
   serialize() {
@@ -370,6 +390,12 @@ export abstract class GfxPrimitiveElementModel<
 
   @field()
   accessor comments: Record<string, boolean> | undefined = undefined;
+
+  @field()
+  accessor deckRole: DeckRole | undefined = undefined;
+
+  @field()
+  accessor morphKey: string | undefined = undefined;
 }
 
 export abstract class GfxGroupLikeElementModel<

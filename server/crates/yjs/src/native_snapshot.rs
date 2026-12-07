@@ -114,7 +114,9 @@ fn capture_document(document_update: &[u8], document_id: &str, title: &str, expo
         .strip_prefix("prop:")
         .filter(|key| !key.is_empty())
         .ok_or("native snapshot block has an unsupported system property")?;
-      if matches!(value, Out::Any(Any::Undefined)) {
+      if matches!(value, Out::Any(Any::Undefined))
+        || (flavour == "myoxus:frame" && key == "notes" && matches!(value, Out::Any(Any::Null)))
+      {
         // FlatSyncController persists some unset optional defaults. JSON
         // Snapshot objects represent those as absent, just like the editor.
         continue;

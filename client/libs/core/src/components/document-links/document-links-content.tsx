@@ -4,12 +4,16 @@ import {
   MyoxusSharedPageReference,
 } from "@myoxus/core/components/myoxus/reference-link";
 import { StoredAnswerText } from "@myoxus/core/editor/ai/components/ai-message-content/stored-answer-text";
+import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { type Backlink, DocLinksService } from "@myoxus/core/modules/doc-link";
 import {
   resolveLinkToDoc,
   toDocSearchParams,
 } from "@myoxus/core/modules/navigation/utils";
-import { WorkbenchLink } from "@myoxus/core/modules/workbench";
+import {
+  WorkbenchLink,
+  WorkbenchService,
+} from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import {
   type DatabaseDocumentReferenceFieldsFragment,
@@ -17,18 +21,22 @@ import {
   DocumentGraphTargetState,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { useLiveData, useServices } from "@myoxus/infra";
+import { SplitViewIcon } from "@myoxus/icons/react";
+import { useLiveData, useServiceOptional, useServices } from "@myoxus/infra";
 import track from "@myoxus/track";
 import {
   Badge,
+  Box,
   EmptyState,
   Group,
+  IconButton,
   MyoxusText,
   Stack,
+  StructureTreeCollapseButton,
   SurfaceListItem,
   SurfaceListItemFrame,
 } from "@myoxus/ui-facade";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type BacklinkGroup = {
   docId: string;
@@ -83,7 +91,7 @@ export function DatabaseBacklinkReferences({
               interactive
             >
               <Group justify="space-between" wrap="wrap">
-                <Stack gap="xs">
+                <Stack>
                   <MyoxusText typographySlot="body-strong">
                     {reference.rowTitle}
                   </MyoxusText>
@@ -91,7 +99,7 @@ export function DatabaseBacklinkReferences({
                     {reference.databaseTitle}
                   </MyoxusText>
                 </Stack>
-                <Group gap="xs" wrap="wrap">
+                <Group wrap="wrap">
                   <Badge>{referenceLabel}</Badge>
                   {reference.fieldName ? (
                     <MyoxusText tone="secondary" typographySlot="body-small">
@@ -212,7 +220,118 @@ function BacklinkPreview({
   );
 }
 
-export function DocumentBacklinksList() {
+export interface DocumentLinksCollapseSignal {
+  version: number;
+  collapsed: boolean;
+}
+
+export interface DocumentBacklinksListProps {
+  filterQuery?: string;
+  collapseSignal?: DocumentLinksCollapseSignal;
+}
+
+function BacklinkDocGroup({
+  linkGroup,
+  renderDocLink,
+  collapsed,
+  onToggleCollapse,
+  filterQuery,
+}: {
+  linkGroup: BacklinkGroup;
+  renderDocLink: (url: string) => React.ReactNode;
+  collapsed: boolean;
+  onToggleCollapse: (docId: string) => void;
+  filterQuery: string;
+}) {
+  const t = useI18n();
+  const displayMeta = useServiceOptional(DocDisplayMetaService);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+  const docTitle = useLiveData(
+    useMemo(
+      () => (displayMeta ? displayMeta.title$(linkGroup.docId) : null),
+      [displayMeta, linkGroup.docId],
+    ),
+  );
+
+  const normalizedQuery = filterQuery.trim().toLocaleLowerCase();
+  const filteredGroup = useMemo(() => {
+    if (!normalizedQuery) return linkGroup;
+    if (docTitle?.toLocaleLowerCase().includes(normalizedQuery)) {
+      return linkGroup;
+    }
+    const matchingLinks = linkGroup.links.filter((link) =>
+      link.markdownPreview?.toLocaleLowerCase().includes(normalizedQuery),
+    );
+    return matchingLinks.length > 0
+      ? { docId: linkGroup.docId, links: matchingLinks }
+      : null;
+  }, [docTitle, linkGroup, normalizedQuery]);
+
+  if (!filteredGroup) return null;
+
+  const isCollapsed = collapsed && !normalizedQuery;
+
+  return (
+    <Stack data-myoxus-ui-role="document-links-backlink-group">
+      <Group
+        justify="space-between"
+        wrap="nowrap"
+        data-myoxus-ui-role="document-links-backlink-group-title"
+      >
+        <Group wrap="nowrap" miw={0} flex={1}>
+          <StructureTreeCollapseButton
+            collapsed={isCollapsed}
+            aria-label={
+              isCollapsed
+                ? t["com.myoxus.common.expand-all"]()
+                : t["com.myoxus.common.collapse-all"]()
+            }
+            onClick={() => onToggleCollapse(linkGroup.docId)}
+            data-testid={`document-links-group-toggle-${linkGroup.docId}`}
+          />
+          <Box miw={0} flex={1}>
+            <MyoxusPageReference
+              pageId={linkGroup.docId}
+              onClick={() => {
+                track.doc.biDirectionalLinksPanel.backlinkTitle.navigate();
+              }}
+            />
+          </Box>
+        </Group>
+        <Group wrap="nowrap">
+          <Badge tone="neutral">{filteredGroup.links.length}</Badge>
+          {workbench ? (
+            <IconButton
+              size="sm"
+              aria-label={t[
+                "com.myoxus.peek-view-controls.open-doc-in-split-view"
+              ]()}
+              tooltip={t[
+                "com.myoxus.peek-view-controls.open-doc-in-split-view"
+              ]()}
+              icon={<SplitViewIcon />}
+              onClick={() =>
+                workbench.openDoc(linkGroup.docId, { at: "beside" })
+              }
+              data-testid={`document-links-open-split-${linkGroup.docId}`}
+            />
+          ) : null}
+        </Group>
+      </Group>
+      {!isCollapsed ? (
+        <BacklinkPreview
+          renderDocLink={renderDocLink}
+          linkGroup={filteredGroup}
+        />
+      ) : null}
+    </Stack>
+  );
+}
+
+export function DocumentBacklinksList({
+  filterQuery = "",
+  collapseSignal,
+}: DocumentBacklinksListProps = {}) {
   const { workspaceService, docLinksService } = useServices({
     WorkspaceService,
     DocLinksService,
@@ -229,6 +348,39 @@ export function DocumentBacklinksList() {
   }, [docLinksService]);
 
   const backlinkGroups = useMemo(() => groupBacklinks(backlinks), [backlinks]);
+  const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+
+  useEffect(() => {
+    if (!collapseSignal || collapseSignal.version === 0) return;
+    setCollapsedIds(
+      collapseSignal.collapsed
+        ? new Set(backlinkGroups.map((group) => group.docId))
+        : new Set(),
+    );
+  }, [backlinkGroups, collapseSignal]);
+
+  const toggleCollapse = useCallback((docId: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) next.delete(docId);
+      else next.add(docId);
+      return next;
+    });
+  }, []);
+
+  const normalizedQuery = filterQuery.trim().toLocaleLowerCase();
+  const filteredDatabaseReferences = useMemo(() => {
+    if (!normalizedQuery) return databaseReferences;
+    return databaseReferences.filter((ref) =>
+      [ref.rowTitle, ref.databaseTitle, ref.fieldName]
+        .filter(Boolean)
+        .some((value) =>
+          String(value).toLocaleLowerCase().includes(normalizedQuery),
+        ),
+    );
+  }, [databaseReferences, normalizedQuery]);
 
   const renderDocLink = useCallback(
     (url: string) => {
@@ -286,40 +438,54 @@ export function DocumentBacklinksList() {
 
   return (
     <Stack data-myoxus-ui-role="document-links-backlinks-list">
-      <DatabaseBacklinkReferences references={databaseReferences} />
+      <DatabaseBacklinkReferences references={filteredDatabaseReferences} />
       {backlinkGroups.map((linkGroup) => (
-        <Stack
+        <BacklinkDocGroup
           key={linkGroup.docId}
-          data-myoxus-ui-role="document-links-backlink-group"
-        >
-          <Group data-myoxus-ui-role="document-links-backlink-group-title">
-            <MyoxusPageReference
-              pageId={linkGroup.docId}
-              onClick={() => {
-                track.doc.biDirectionalLinksPanel.backlinkTitle.navigate();
-              }}
-            />
-          </Group>
-          <BacklinkPreview
-            renderDocLink={renderDocLink}
-            linkGroup={linkGroup}
-          />
-        </Stack>
+          linkGroup={linkGroup}
+          renderDocLink={renderDocLink}
+          collapsed={collapsedIds.has(linkGroup.docId)}
+          onToggleCollapse={toggleCollapse}
+          filterQuery={filterQuery}
+        />
       ))}
     </Stack>
   );
 }
 
-export function DocumentOutgoingLinksList() {
+export interface DocumentOutgoingLinksListProps {
+  filterQuery?: string;
+}
+
+export function DocumentOutgoingLinksList({
+  filterQuery = "",
+}: DocumentOutgoingLinksListProps = {}) {
   const { docLinksService } = useServices({
     DocLinksService,
   });
+  const displayMeta = useServiceOptional(DocDisplayMetaService);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const t = useI18n();
   const links = useLiveData(docLinksService.links.links$);
 
   useEffect(() => {
     return docLinksService.links.acquireLoadDemand();
   }, [docLinksService]);
+
+  const normalizedQuery = filterQuery.trim().toLocaleLowerCase();
+  const filteredLinks = useMemo(() => {
+    if (!normalizedQuery) return links;
+    return links.filter((link) => {
+      const resolvedTitle = link.docId
+        ? displayMeta?.title$(link.docId).value
+        : undefined;
+      return [resolvedTitle, link.title, link.rawDocId]
+        .filter(Boolean)
+        .some((value) =>
+          String(value).toLocaleLowerCase().includes(normalizedQuery),
+        );
+    });
+  }, [displayMeta, links, normalizedQuery]);
 
   if (links.length === 0) {
     return (
@@ -332,20 +498,51 @@ export function DocumentOutgoingLinksList() {
     );
   }
 
+  if (filteredLinks.length === 0) {
+    return (
+      <EmptyState
+        title={t["com.myoxus.editCollection.rules.empty.noResults"]()}
+      />
+    );
+  }
+
   return (
     <Stack data-myoxus-ui-role="document-links-outgoing-list">
-      {links.map((link, i) => (
+      {filteredLinks.map((link, i) => (
         <Group
           key={`${link.workspaceId}-${link.rawDocId}-${link.params?.toString()}-${i}`}
+          justify="space-between"
+          wrap="nowrap"
           data-myoxus-ui-role="document-links-outgoing-row"
         >
           {link.docId &&
           link.targetState === DocumentGraphTargetState.Available ? (
-            <MyoxusPageReference
-              pageId={link.docId}
-              workspaceId={link.workspaceId}
-              params={link.params}
-            />
+            <>
+              <Box miw={0} flex={1}>
+                <MyoxusPageReference
+                  pageId={link.docId}
+                  workspaceId={link.workspaceId}
+                  params={link.params}
+                />
+              </Box>
+              {workbench && !link.workspaceId ? (
+                <IconButton
+                  size="sm"
+                  aria-label={t[
+                    "com.myoxus.peek-view-controls.open-doc-in-split-view"
+                  ]()}
+                  tooltip={t[
+                    "com.myoxus.peek-view-controls.open-doc-in-split-view"
+                  ]()}
+                  icon={<SplitViewIcon />}
+                  onClick={() => {
+                    if (link.docId) {
+                      workbench.openDoc(link.docId, { at: "beside" });
+                    }
+                  }}
+                />
+              ) : null}
+            </>
           ) : (
             <>
               <MyoxusText typographySlot="body-small">

@@ -308,6 +308,14 @@ impl MutationRoot {
     user::update_preferences(ctx, input).await
   }
 
+  pub(crate) async fn update_document_custom_properties(
+    &self,
+    ctx: &Context<'_>,
+    input: super::UpdateDocumentCustomPropertiesInput,
+  ) -> Result<super::DocumentCustomPropertiesType> {
+    super::document_custom_properties::update_document_custom_properties(ctx, input).await
+  }
+
   pub(crate) async fn upload_avatar(&self, ctx: &Context<'_>, avatar: Upload) -> Result<UserType> {
     user::upload_avatar(ctx, avatar).await
   }

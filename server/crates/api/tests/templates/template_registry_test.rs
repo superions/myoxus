@@ -7456,3 +7456,282 @@ async fn inv_pinned_library_source_requires_live_native_binding_content_and_acce
     policy.is_enabled
   );
 }
+
+#[tokio::test]
+async fn presentation_templates_deliver_authenticated_webp_previews_and_enforce_workspace_acl() {
+  use axum::http::{StatusCode, header};
+  use http_body_util::BodyExt;
+  use myoxus_application::template_registry::bundle::is_valid_webp;
+
+  let (app, pool, auth_store, _storage) = setup_template_registry_export_app().await;
+
+  let admin_id = helpers::create_user(&pool, "pres-admin", true).await;
+  let admin_session = helpers::create_session(&auth_store, admin_id).await;
+  let member_id = helpers::create_user(&pool, "pres-member", false).await;
+  let member_session = helpers::create_session(&auth_store, member_id).await;
+  let outsider_id = helpers::create_user(&pool, "pres-outsider", false).await;
+  let outsider_session = helpers::create_session(&auth_store, outsider_id).await;
+
+  let assigned_ws = helpers::create_workspace(&pool, member_id).await;
+  let unassigned_ws = helpers::create_workspace(&pool, outsider_id).await;
+
+  // Upload a unique-slug copy of the external starter presentation bundle (atomic & idempotent across repeated runs)
+  // via Admin GraphQL importTemplate.
+  let unique_slug = format!("myoxus-clean-{}", &Uuid::new_v4().simple().to_string()[..8]);
+  let starter_path =
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/presentations/myoxus-clean-16x9/1.0.0.zip");
+  let starter_bytes = std::fs::read(&starter_path).expect("read shipped starter presentation bundle");
+  let mut parsed_starter = myoxus_application::template_registry::bundle::parse_bundle(&starter_bytes)
+    .expect("parse shipped starter presentation bundle");
+  parsed_starter.manifest.template_id = unique_slug.clone();
+  let test_bundle_bytes =
+    myoxus_application::template_registry::bundle::create_export_bundle_from_parsed(&parsed_starter)
+      .expect("repack starter bundle with unique slug");
+  let imported = graphql_multipart_template_import(
+    &app,
+    admin_session,
+    &format!("{unique_slug}-1.0.0.zip"),
+    "application/zip",
+    &test_bundle_bytes,
+  )
+  .await;
+  assert!(imported["errors"].is_null(), "importTemplate errors: {imported}");
+  let template_id = imported["data"]["admin"]["importTemplate"]["entry"]["id"]
+    .as_str()
+    .expect("template id")
+    .to_string();
+  let revision_id = imported["data"]["admin"]["importTemplate"]["revision"]["id"]
+    .as_str()
+    .expect("revision id")
+    .to_string();
+
+  // Publish revision and assign to assigned_ws via Admin GraphQL.
+  let cookie_name = myoxus_api::auth::SESSION_COOKIE_NAME;
+  let gql = |session: Uuid, query: &str, variables: Value| {
+    let app = app.clone();
+    let payload = json!({ "query": query, "variables": variables });
+    async move {
+      let resp = app
+        .oneshot(
+          Request::builder()
+            .method("POST")
+            .uri("/graphql")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, format!("{cookie_name}={session}"))
+            .body(Body::from(payload.to_string()))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+      let body = resp.into_body().collect().await.unwrap().to_bytes();
+      serde_json::from_slice::<Value>(&body).unwrap()
+    }
+  };
+
+  let published = gql(
+    admin_session,
+    "mutation Publish($id: ID!) { admin { publishRevision(revisionId: $id) { id state kind coverUrl } } }",
+    json!({ "id": revision_id }),
+  )
+  .await;
+  assert!(published["errors"].is_null(), "publish errors: {published}");
+  assert_eq!(
+    published["data"]["admin"]["publishRevision"]["kind"].as_str(),
+    Some("presentation")
+  );
+
+  // Admin catalog server-side kind filter returns authoritative manifest kind and excludes presentations from document filter.
+  let pres_catalog = gql(
+    admin_session,
+    "query Cat($kind: String) { admin { templateCatalog(skip: 0, take: 50, kind: $kind) { slug kind } templateCatalogCount(kind: $kind) } }",
+    json!({ "kind": "presentation" }),
+  )
+  .await;
+  assert!(
+    pres_catalog["errors"].is_null(),
+    "catalog kind=presentation errors: {pres_catalog}"
+  );
+  let pres_rows = pres_catalog["data"]["admin"]["templateCatalog"]
+    .as_array()
+    .expect("templateCatalog array");
+  assert!(
+    pres_rows
+      .iter()
+      .any(|row| row["slug"].as_str() == Some(unique_slug.as_str()) && row["kind"].as_str() == Some("presentation")),
+    "presentation template must appear under kind=presentation with authoritative kind: {pres_catalog}"
+  );
+  let doc_catalog = gql(
+    admin_session,
+    "query Cat($kind: String) { admin { templateCatalog(skip: 0, take: 50, kind: $kind) { slug kind } } }",
+    json!({ "kind": "document" }),
+  )
+  .await;
+  assert!(
+    doc_catalog["errors"].is_null(),
+    "catalog kind=document errors: {doc_catalog}"
+  );
+  assert!(
+    !doc_catalog["data"]["admin"]["templateCatalog"]
+      .as_array()
+      .expect("doc templateCatalog array")
+      .iter()
+      .any(|row| row["slug"].as_str() == Some(unique_slug.as_str())),
+    "presentation template must be excluded from kind=document filter: {doc_catalog}"
+  );
+
+  let assigned = gql(
+    admin_session,
+    "mutation Assign($ws: String!, $tpl: ID!) { admin { assignTemplateToWorkspace(workspaceId: $ws, templateId: $tpl, provisioningMode: ManagedUntilLocalEdit, selectionMode: Published) { id isEnabled } } }",
+    json!({ "ws": assigned_ws.to_string(), "tpl": template_id }),
+  )
+  .await;
+  assert!(assigned["errors"].is_null(), "assign errors: {assigned}");
+
+  // Member queries workspace.presentationTemplates(locale: "de") and gets localized metadata + WebP preview URLs.
+  let list = gql(
+    member_session,
+    "query Pres($ws: String!) { workspace(id: $ws) { presentationTemplates(locale: \"de\") { slug title coverUrl layoutsUrl layouts { id role title previewUrl } } } }",
+    json!({ "ws": assigned_ws.to_string() }),
+  )
+  .await;
+  assert!(list["errors"].is_null(), "presentationTemplates errors: {list}");
+  let items = list["data"]["workspace"]["presentationTemplates"]
+    .as_array()
+    .expect("presentationTemplates array");
+  assert_eq!(items.len(), 1);
+  assert_eq!(items[0]["slug"].as_str(), Some(unique_slug.as_str()));
+  assert_eq!(items[0]["title"].as_str(), Some("Myoxus Klar 16:9"));
+  assert_eq!(items[0]["layouts"].as_array().unwrap().len(), 7);
+
+  let cover_url = items[0]["coverUrl"].as_str().unwrap();
+  let layout_preview_url = items[0]["layouts"][0]["previewUrl"].as_str().unwrap();
+  let layouts_url = items[0]["layoutsUrl"].as_str().unwrap();
+
+  // 1. Authorized member fetches cover.webp -> 200 image/webp + ETag + 304 on conditional re-request.
+  let cover_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(cover_url)
+        .header(header::COOKIE, format!("{cookie_name}={member_session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(cover_resp.status(), StatusCode::OK);
+  assert_eq!(
+    cover_resp
+      .headers()
+      .get(header::CONTENT_TYPE)
+      .and_then(|v| v.to_str().ok()),
+    Some("image/webp")
+  );
+  assert_eq!(
+    cover_resp
+      .headers()
+      .get(header::CACHE_CONTROL)
+      .and_then(|v| v.to_str().ok()),
+    Some("private, no-cache")
+  );
+  let etag = cover_resp
+    .headers()
+    .get(header::ETAG)
+    .and_then(|v| v.to_str().ok())
+    .expect("ETag header")
+    .to_string();
+  let cover_bytes = cover_resp.into_body().collect().await.unwrap().to_bytes();
+  assert!(is_valid_webp(&cover_bytes), "cover response must be valid WebP");
+
+  let not_modified = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(cover_url)
+        .header(header::COOKIE, format!("{cookie_name}={member_session}"))
+        .header(header::IF_NONE_MATCH, &etag)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(not_modified.status(), StatusCode::NOT_MODIFIED);
+
+  // 2. Authorized member fetches layout preview WebP and layouts JSON payload.
+  let layout_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(layout_preview_url)
+        .header(header::COOKIE, format!("{cookie_name}={member_session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(layout_resp.status(), StatusCode::OK);
+  assert_eq!(
+    layout_resp
+      .headers()
+      .get(header::CONTENT_TYPE)
+      .and_then(|v| v.to_str().ok()),
+    Some("image/webp")
+  );
+  let layout_bytes = layout_resp.into_body().collect().await.unwrap().to_bytes();
+  assert!(is_valid_webp(&layout_bytes), "layout preview must be valid WebP");
+
+  let layouts_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(layouts_url)
+        .header(header::COOKIE, format!("{cookie_name}={member_session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(layouts_resp.status(), StatusCode::OK);
+  let layouts_json: Value =
+    serde_json::from_slice(&layouts_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+  assert_eq!(layouts_json["slug"].as_str(), Some(unique_slug.as_str()));
+  assert!(layouts_json["yjsUpdateBase64"].as_str().is_some_and(|s| !s.is_empty()));
+
+  // 3. Unauthenticated and unauthorized outsider requests fail closed.
+  let unauth = app
+    .clone()
+    .oneshot(Request::builder().uri(cover_url).body(Body::empty()).unwrap())
+    .await
+    .unwrap();
+  assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+  let outsider_denied = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(format!(
+          "/api/templates/revisions/{revision_id}/preview?workspaceId={unassigned_ws}"
+        ))
+        .header(header::COOKIE, format!("{cookie_name}={outsider_session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(outsider_denied.status(), StatusCode::NOT_FOUND);
+  let missing_rev = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(format!(
+          "/api/templates/revisions/{}/preview?workspaceId={unassigned_ws}",
+          Uuid::new_v4()
+        ))
+        .header(header::COOKIE, format!("{cookie_name}={outsider_session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(missing_rev.status(), StatusCode::NOT_FOUND);
+}

@@ -3,6 +3,10 @@ import type { FrameworkProvider } from "@myoxus/infra";
 import { captureLeafTextSelection } from "@virgultum/core/adapters/copy";
 import { TextSelection } from "@virgultum/core/runtime";
 import {
+  calloutPresentation,
+  type ReferenceParams,
+} from "@virgultum/core/models";
+import {
   Text,
   type BlockModel,
   type DeltaInsert,
@@ -27,8 +31,18 @@ import {
   type PageBookmark,
   type PageRange,
 } from "./plain-page-input";
+import {
+  matchInlineMarkdownBeforeSpace,
+  matchObsidianCalloutPrefix,
+  OBSIDIAN_HIGHLIGHT_BACKGROUND,
+} from "./page-markdown-input";
 import { readPageContent, type PageLine } from "./plain-page-model";
-import { duplicatePageBlock, pasteAfterPageBlock } from "./page-block-actions";
+import {
+  duplicatePageBlock,
+  isPairedSpreadsheetPreviewPaste,
+  pasteAfterPageBlock,
+} from "./page-block-actions";
+import { isSupportedOfficeFile } from "./office-block-insert";
 import { sliceYTextDelta } from "./page-table-cell";
 
 export type PickerStart = { start: PageBookmark; trigger: string };
@@ -60,6 +74,12 @@ export type PageInteractionCallbacks = {
    * and URL auto-linking, delegating file/image pastes to an outer composer.
    */
   pasteMode?: "page" | "plain";
+  /**
+   * Optional intercept for pasting a single supported Office document into an
+   * online writable Page. Returning `true` hands off to the Smart Insert dialog;
+   * `false` preserves the normal attachment upload fallback.
+   */
+  onSingleOfficeFile?: (file: File, anchorModel: BlockModel) => boolean;
   /**
    * When true, `Mod+Enter` splits/inserts a line break on normal paragraphs
    * (used by comment composers where bare `Enter` submits).
@@ -123,6 +143,9 @@ export class PageInteraction {
   }
   get isComposing() {
     return !!this.composing;
+  }
+  get store() {
+    return this.page;
   }
   get selection() {
     return this.after
@@ -548,6 +571,31 @@ export class PageInteraction {
     await copyPageBlocks(models, this.framework, this.stop.signal);
     return true;
   }
+  async copyContextAsMarkdown(
+    fallbackBlockId?: string | null,
+  ): Promise<boolean> {
+    const ids = this.selectedBlocks();
+    const targetIds = ids.length
+      ? ids
+      : fallbackBlockId
+        ? [fallbackBlockId]
+        : [];
+    const models = targetIds
+      .map((id) => this.page.getModelById(id))
+      .filter((m): m is BlockModel => !!m && m.flavour !== "myoxus:page");
+    if (!models.length) {
+      const text = this.selectedText();
+      if (!text) return false;
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+      return false;
+    }
+    const { copyBlocksAsMarkdown } =
+      await import("../../../components/hooks/myoxus/page-export-actions");
+    return copyBlocksAsMarkdown(models, this.page);
+  }
   async cutContext(fallbackBlockId?: string | null): Promise<boolean> {
     if (!this.canWrite()) return false;
     const range = this.current && resolveBookmark(this.page, this.current);
@@ -797,7 +845,7 @@ export class PageInteraction {
   private copyBlock = (event: ClipboardEvent) => {
     if (
       (event.target as Element)?.closest?.(
-        "[contenteditable=false][data-block-id]",
+        "[contenteditable=false][data-block-id]:not([data-page-divider])",
       )
     )
       return;
@@ -913,19 +961,33 @@ export class PageInteraction {
     );
     this.after = { anchor: from, focus: from };
     this.refresh();
-    return (id: string, kind: "reference" | "mention" = "reference") => {
+    return (
+      id: string,
+      kind: "reference" | "mention" = "reference",
+      options?: {
+        params?: ReferenceParams;
+        title?: string;
+        workspaceId?: string;
+      },
+    ) => {
       const at = slot && resolveBookmark(this.page, slot)?.focus;
       if (!at || !this.canWrite() || this.page.hasFixedText(line.model)) return;
-      this.page.transact(() =>
-        line.text.insert(
-          at.offset,
-          " ",
-          kind === "mention"
-            ? { mention: { member: id } }
-            : {
-                reference: { type: "LinkedPage", pageId: id },
+      const referencePayload =
+        kind === "mention"
+          ? { mention: { member: id } }
+          : {
+              reference: {
+                type: "LinkedPage" as const,
+                pageId: id,
+                ...(options?.workspaceId
+                  ? { workspaceId: options.workspaceId }
+                  : {}),
+                ...(options?.params ? { params: options.params } : {}),
+                ...(options?.title ? { title: options.title } : {}),
               },
-        ),
+            };
+      this.page.transact(() =>
+        line.text.insert(at.offset, " ", referencePayload),
       );
       this.page.captureSync();
       const next = { id: at.id, offset: at.offset + 1 };
@@ -939,6 +1001,80 @@ export class PageInteraction {
         mode: "page" as const,
       };
     };
+  }
+  /**
+   * Consumes an interactive `![[...` embed trigger and inserts a live synced
+   * document embed block (whole doc, heading section, or block subtree).
+   */
+  consumeEmbedPicker(
+    start: PickerStart,
+    query: string,
+    pageId: string,
+    params?: ReferenceParams,
+    title?: string,
+  ): boolean {
+    const range = this.pickerRange(start);
+    if (
+      !range ||
+      range.query !== query ||
+      this.page.hasFixedText(range.line.model) ||
+      !this.page.schema.flavourSchemaMap.has("myoxus:embed-synced-doc")
+    ) {
+      return false;
+    }
+    const { line, from, end } = range;
+    const parent = line.model.parent;
+    if (!parent) return false;
+    const embedProps: Record<string, unknown> = {
+      pageId,
+      ...(params ? { params } : {}),
+      ...(title ? { title } : {}),
+    };
+    this.page.captureSync();
+    this.page.transact(() => {
+      line.text.delete(from.offset, end.offset - from.offset);
+      const isNowEmptyStandalone =
+        line.kind === "text" &&
+        line.text.length === 0 &&
+        line.model.children.length === 0;
+      const index = parent.children.indexOf(line.model);
+      const insertAt = isNowEmptyStandalone ? index : index + 1;
+      this.page.addBlock(
+        "myoxus:embed-synced-doc",
+        embedProps,
+        parent,
+        insertAt,
+      );
+      if (isNowEmptyStandalone) {
+        this.page.deleteBlock(line.model);
+      }
+    });
+    this.page.captureSync();
+    this.refresh();
+    return true;
+  }
+  /**
+   * Consumes an interactive `#tag` trigger once a canonical workspace tag has
+   * been assigned to the current document, leaving the caret at the trigger origin.
+   */
+  consumeTagPicker(start: PickerStart, query: string): boolean {
+    const range = this.pickerRange(start);
+    if (
+      !range ||
+      range.query !== query ||
+      this.page.hasFixedText(range.line.model)
+    ) {
+      return false;
+    }
+    const { line, from, end } = range;
+    this.page.captureSync();
+    this.page.transact(() => {
+      line.text.delete(from.offset, end.offset - from.offset);
+    });
+    this.page.captureSync();
+    this.after = { anchor: from, focus: from };
+    this.refresh();
+    return true;
   }
   consumeSlash(
     start: PickerStart,
@@ -1326,7 +1462,136 @@ export class PageInteraction {
       return true;
     }
 
+    const latexMatch = /^(\$\$|\$\$\$\$)$/.exec(prefix);
+    if (
+      latexMatch &&
+      line.kind === "text" &&
+      line.text.length === prefix.length &&
+      this.page.schema.flavourSchemaMap.has("myoxus:latex")
+    ) {
+      let latexId = "";
+      this.page.captureSync();
+      this.page.transact(() => {
+        line.text.delete(0, prefix.length);
+        const idx = parent.children.indexOf(model);
+        latexId = this.page.addBlock(
+          "myoxus:latex",
+          { latex: "" },
+          parent,
+          idx,
+        );
+        if (model.children.length === 0) {
+          this.page.deleteBlock(model);
+        }
+      });
+      this.page.captureSync();
+      this.refresh();
+      if (latexId) {
+        requestAnimationFrame(() => {
+          this.root
+            .querySelector<HTMLElement>(
+              `[data-block-id="${CSS.escape(latexId)}"] button, [data-block-id="${CSS.escape(latexId)}"]`,
+            )
+            ?.click();
+        });
+      }
+      return true;
+    }
+
     return false;
+  }
+  private applyObsidianCallout(line: PageLine, allowTitle: boolean): boolean {
+    const model = line.model;
+    const parent = model.parent;
+    if (
+      !parent ||
+      this.page.hasFixedText(model) ||
+      !this.page.schema.flavourSchemaMap.has("myoxus:callout")
+    ) {
+      return false;
+    }
+    const parsed = matchObsidianCalloutPrefix(
+      line.text.toString(),
+      line.kind,
+      allowTitle,
+    );
+    if (!parsed) return false;
+    const presentation = calloutPresentation(parsed.kind);
+    let childId = "";
+    this.page.captureSync();
+    this.page.transact(() => {
+      const idx = parent.children.indexOf(model);
+      const calloutId = this.page.addBlock(
+        "myoxus:callout",
+        {
+          type: parsed.kind,
+          ...(parsed.title ? { title: new Text(parsed.title) } : {}),
+          foldable: parsed.foldable,
+          defaultOpen: parsed.defaultOpen,
+          icon: { type: "emoji", unicode: presentation.icon },
+          backgroundColorName: presentation.background,
+        },
+        parent,
+        idx,
+      );
+      if (model.children.length) {
+        const callout = this.page.getModelById(calloutId);
+        if (callout) {
+          this.page.moveBlocks(model.children, callout, undefined, false);
+          childId = model.children[0]?.id ?? "";
+        }
+      }
+      if (!childId) {
+        childId = this.page.addBlock("myoxus:paragraph", {}, calloutId, 0);
+      }
+      this.page.deleteBlock(model);
+    });
+    this.page.captureSync();
+    if (childId) {
+      const point = { id: childId, offset: 0 };
+      this.after = { anchor: point, focus: point };
+    }
+    this.refresh();
+    return true;
+  }
+  private applyInlineMarkdownOnSpace(
+    line: PageLine,
+    caretOffset: number,
+  ): boolean {
+    if (
+      line.kind === "title" ||
+      this.page.hasFixedText(line.model) ||
+      caretOffset < 3
+    ) {
+      return false;
+    }
+    const match = matchInlineMarkdownBeforeSpace(
+      line.text.toDelta() as DeltaInsert[],
+      caretOffset,
+    );
+    if (!match) return false;
+
+    const deleteLen = match.to - match.from;
+    let nextOffset = match.from;
+    this.page.captureSync();
+    this.page.transact(() => {
+      line.text.delete(match.from, deleteLen);
+      if (match.kind === "latex") {
+        line.text.insert(match.from, " ", { latex: match.latex });
+        line.text.insert(match.from + 1, " ", {});
+        nextOffset = match.from + 2;
+      } else {
+        line.text.insert(match.from, match.text, match.attributes);
+        line.text.insert(match.from + match.text.length, " ", {});
+        nextOffset = match.from + match.text.length + 1;
+      }
+    });
+    this.page.captureSync();
+    this.marks = {};
+    const point = { id: line.model.id, offset: nextOffset };
+    this.after = { anchor: point, focus: point };
+    this.refresh();
+    return true;
   }
   private quoteBreak(range: PageRange, soft: boolean) {
     if (range.anchor.id !== range.focus.id) return false;
@@ -1706,7 +1971,11 @@ export class PageInteraction {
       if (key === "z" || key === "y") {
         e.preventDefault();
         key === "y" || e.shiftKey ? this.page.redo() : this.page.undo();
-      } else if (["b", "i", "u", "e"].includes(key)) {
+      } else if (
+        !e.shiftKey &&
+        !e.altKey &&
+        ["b", "i", "u", "e"].includes(key)
+      ) {
         e.preventDefault();
         this.remember();
         this.format(
@@ -1718,6 +1987,17 @@ export class PageInteraction {
               e: "code",
             } as Record<string, string>
           )[key],
+        );
+      } else if (e.shiftKey && !e.altKey && key === "s") {
+        e.preventDefault();
+        this.remember();
+        this.format("strike");
+      } else if (e.shiftKey && !e.altKey && key === "m") {
+        e.preventDefault();
+        this.remember();
+        this.format(
+          "background",
+          this.markActive("background") ? null : OBSIDIAN_HIGHLIGHT_BACKGROUND,
         );
       } else if (key === "[" || key === "]") {
         if (range) {
@@ -1804,14 +2084,31 @@ export class PageInteraction {
         const collapsed =
           range.anchor.id === range.focus.id &&
           range.anchor.offset === range.focus.offset;
+        const hasUnclosedWikilink =
+          prefix.lastIndexOf("[[") > prefix.lastIndexOf("]]") ||
+          prefix.lastIndexOf("【【") > prefix.lastIndexOf("】】");
+        const isMidlineTagTrigger =
+          e.data === "#" &&
+          /\s$/.test(prefix) &&
+          line?.model.flavour !== "myoxus:code" &&
+          !hasUnclosedWikilink;
+        const isLineStartTagTrigger =
+          prefix === "#" &&
+          /^[\p{L}\p{N}_]/u.test(e.data) &&
+          line?.model.flavour !== "myoxus:code" &&
+          !hasUnclosedWikilink;
         const trigger =
           e.data === "@"
             ? "@"
-            : e.data === "[" && prefix.endsWith("[")
-              ? "[["
-              : e.data === "【" && prefix.endsWith("【")
-                ? "【【"
-                : undefined;
+            : e.data === "[" && prefix.endsWith("![")
+              ? "![["
+              : e.data === "[" && prefix.endsWith("[")
+                ? "[["
+                : e.data === "【" && prefix.endsWith("【")
+                  ? "【【"
+                  : isMidlineTagTrigger || isLineStartTagTrigger
+                    ? "#"
+                    : undefined;
         if (
           trigger &&
           line &&
@@ -1821,7 +2118,9 @@ export class PageInteraction {
         ) {
           const at = {
             id: line.model.id,
-            offset: range.focus.offset - (trigger.length - 1),
+            offset: isLineStartTagTrigger
+              ? 0
+              : range.focus.offset - (trigger.length - 1),
           };
           const start = bookmark(lines, { anchor: at, focus: at });
           if (start && this.write(range, e.data)) {
@@ -1894,13 +2193,25 @@ export class PageInteraction {
           break;
         }
         if (
-          line?.kind === "text" &&
-          !line.eyebrow &&
-          !line.heading &&
+          line &&
           e.data === " " &&
           collapsed &&
-          /^(?:#{1,6}|[-*+]|[0-9]+[.)]|\[[ xX]?\]|```.*)$/.test(prefix) &&
+          ((line.kind === "text" &&
+            !line.eyebrow &&
+            !line.heading &&
+            /^(?:#{1,6}|[-*+]|[0-9]+[.)]|\[[ xX]?\]|```.*|\$\$|\$\$\$\$)$/.test(
+              prefix,
+            )) ||
+            (line.kind === "bulleted" && /^\[[ xX]?\]$/.test(prefix))) &&
           this.applyMarkdownPrefix(line, prefix)
+        ) {
+          break;
+        }
+        if (
+          line &&
+          e.data === " " &&
+          collapsed &&
+          this.applyInlineMarkdownOnSpace(line, range.focus.offset)
         ) {
           break;
         }
@@ -1909,6 +2220,30 @@ export class PageInteraction {
       }
       case "insertParagraph":
       case "insertLineBreak": {
+        if (e.inputType === "insertParagraph") {
+          const line = lines.find((l) => l.model.id === range.focus.id);
+          const collapsed =
+            range.anchor.id === range.focus.id &&
+            range.anchor.offset === range.focus.offset;
+          if (
+            line &&
+            collapsed &&
+            range.focus.offset === line.text.length &&
+            (line.kind === "quote" || line.kind === "text") &&
+            this.applyObsidianCallout(line, true)
+          ) {
+            break;
+          }
+          if (
+            line?.kind === "text" &&
+            collapsed &&
+            range.focus.offset === line.text.length &&
+            /^(?:\$\$|\$\$\$\$)$/.test(line.text.toString()) &&
+            this.applyMarkdownPrefix(line, line.text.toString())
+          ) {
+            break;
+          }
+        }
         if (this.quoteBreak(range, e.inputType === "insertLineBreak")) break;
         if (e.inputType === "insertLineBreak") {
           this.softLineBreak(range);
@@ -1997,7 +2332,9 @@ export class PageInteraction {
   };
   private cut = (e: ClipboardEvent) => {
     if (
-      (e.target as Element)?.closest?.("[contenteditable=false][data-block-id]")
+      (e.target as Element)?.closest?.(
+        "[contenteditable=false][data-block-id]:not([data-page-divider])",
+      )
     )
       return;
     if (this.handleMixedClipboard(e, "cut")) return;
@@ -2026,7 +2363,9 @@ export class PageInteraction {
   };
   private paste = (e: ClipboardEvent) => {
     if (
-      (e.target as Element)?.closest?.("[contenteditable=false][data-block-id]")
+      (e.target as Element)?.closest?.(
+        "[contenteditable=false][data-block-id]:not([data-page-divider])",
+      )
     )
       return;
     const plainOnly = this.callbacks?.pasteMode === "plain";
@@ -2034,6 +2373,13 @@ export class PageInteraction {
     if (block && e.clipboardData) {
       e.preventDefault();
       if (!this.canWrite()) return;
+      if (
+        e.clipboardData.files.length === 1 &&
+        isSupportedOfficeFile(e.clipboardData.files[0]) &&
+        this.callbacks?.onSingleOfficeFile?.(e.clipboardData.files[0], block)
+      ) {
+        return;
+      }
       void pasteAfterPageBlock(block, e.clipboardData).catch(console.error);
       return;
     }
@@ -2057,9 +2403,17 @@ export class PageInteraction {
     if (
       !plainOnly &&
       data.files.length &&
+      !isPairedSpreadsheetPreviewPaste(data) &&
       focusLine &&
       focusLine.kind !== "title"
     ) {
+      if (
+        data.files.length === 1 &&
+        isSupportedOfficeFile(data.files[0]) &&
+        this.callbacks?.onSingleOfficeFile?.(data.files[0], focusLine.model)
+      ) {
+        return;
+      }
       void pasteAfterPageBlock(focusLine.model, data).catch(console.error);
       return;
     }

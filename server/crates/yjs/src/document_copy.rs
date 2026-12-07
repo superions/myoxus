@@ -467,6 +467,7 @@ mod tests {
     }
     assert!(duplicate(&state, "callout").is_ok());
     assert!(native_parent_allows("myoxus:attachment", "myoxus:transcription"));
+    assert!(native_parent_allows("myoxus:edgeless-text", "myoxus:table"));
     assert!(!native_parent_allows("myoxus:callout", "myoxus:event"));
     assert!(!native_parent_allows("myoxus:edgeless-text", "myoxus:callout"));
   }

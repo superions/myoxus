@@ -45,18 +45,30 @@ export class Navigator extends Entity {
   );
 
   back() {
-    if (!BUILD_CONFIG.isElectron) {
-      window.history.back();
+    if (
+      BUILD_CONFIG.isElectron ||
+      this.backable$.value ||
+      this.workbenchService.workbench.views$.value.length > 1
+    ) {
+      if (this.backable$.value) {
+        this.history$.value.back();
+      }
     } else {
-      this.history$.value.back();
+      window.history.back();
     }
   }
 
   forward() {
-    if (!BUILD_CONFIG.isElectron) {
-      window.history.forward();
+    if (
+      BUILD_CONFIG.isElectron ||
+      this.forwardable$.value ||
+      this.workbenchService.workbench.views$.value.length > 1
+    ) {
+      if (this.forwardable$.value) {
+        this.history$.value.forward();
+      }
     } else {
-      this.history$.value.forward();
+      window.history.forward();
     }
   }
 }

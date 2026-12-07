@@ -2,10 +2,13 @@ import { TextUtils, type DomRenderer } from "@virgultum/canvas-runtime/surface";
 import { isRTL } from "../../../text/index";
 import { SVGShapeBuilder } from "@virgultum/core/primitives/gfx";
 import {
+  clampShapeOpacity,
   DefaultTheme,
   getMermaidSubgraphCollapseBound,
   getMermaidSubgraphCollapsePoints,
   isMermaidShapeType,
+  mermaidContourPoints,
+  resolveShapeContour,
   type ShapeElementModel,
 } from "@virgultum/core/models";
 
@@ -17,18 +20,22 @@ function applyShapeSpecificStyles(
   model: ShapeElementModel,
   element: HTMLElement,
   zoom: number,
+  hasCustomContour: boolean,
 ) {
   // Reset properties that might be set by different shape types
   element.style.removeProperty("clip-path");
   element.style.removeProperty("border-radius");
   // Clear DOM for shapes that don't use SVG, or if type changes from SVG-based to non-SVG-based
   if (
+    !hasCustomContour &&
     model.shapeType !== "diamond" &&
     model.shapeType !== "triangle" &&
     !isMermaidShapeType(model.shapeType)
   ) {
     while (element.firstChild) element.firstChild.remove();
   }
+
+  if (hasCustomContour) return;
 
   switch (model.shapeType) {
     case "rect": {
@@ -124,18 +131,63 @@ export const shapeDomRenderer = (
     true,
   );
 
+  const activeContour = resolveShapeContour(model);
+  const hasCustomContour =
+    !isMermaidShapeType(model.shapeType) && activeContour.length >= 3;
+
   element.style.width = `${unscaledWidth * zoom}px`;
   element.style.height = `${unscaledHeight * zoom}px`;
   element.style.boxSizing = "border-box";
+  element.style.opacity = String(clampShapeOpacity(model.opacity));
 
   // Apply shape-specific clipping, border-radius, and potentially clear innerHTML
-  applyShapeSpecificStyles(model, element, zoom);
+  applyShapeSpecificStyles(model, element, zoom, hasCustomContour);
 
   if (isMermaidShapeType(model.shapeType)) {
     element.style.border = "none";
     element.style.backgroundColor = "transparent";
     const svg = createMermaidSvgElement(model, fillColor, strokeColor);
     if (svg) newChildren.push(svg);
+  } else if (hasCustomContour) {
+    element.style.border = "none";
+    element.style.backgroundColor = "transparent";
+
+    const strokeW = model.strokeWidth;
+    const renderOffset = Math.max(strokeW, 0) / 2;
+    const renderWidth = Math.max(unscaledWidth - renderOffset * 2, 0);
+    const renderHeight = Math.max(unscaledHeight - renderOffset * 2, 0);
+    const pts = mermaidContourPoints(activeContour, {
+      x: renderOffset,
+      y: renderOffset,
+      w: renderWidth,
+      h: renderHeight,
+    });
+    const svgPoints = pts.map(([px, py]) => `${px},${py}`).join(" ");
+    const finalStrokeColor =
+      model.strokeStyle !== "none" && strokeW > 0 ? strokeColor : "transparent";
+    const finalStrokeDasharray =
+      model.strokeStyle === "dash" && finalStrokeColor !== "transparent"
+        ? "12, 12"
+        : "none";
+    const finalFillColor = model.filled ? fillColor : "transparent";
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", "100%");
+    svg.setAttribute("height", "100%");
+    svg.setAttribute("viewBox", `0 0 ${unscaledWidth} ${unscaledHeight}`);
+    svg.setAttribute("preserveAspectRatio", "none");
+
+    const polygon = document.createElementNS(SVG_NS, "polygon");
+    polygon.setAttribute("points", svgPoints);
+    polygon.setAttribute("fill", finalFillColor);
+    polygon.setAttribute("stroke", finalStrokeColor);
+    polygon.setAttribute("stroke-width", String(strokeW));
+    if (finalStrokeDasharray !== "none") {
+      polygon.setAttribute("stroke-dasharray", finalStrokeDasharray);
+    }
+    svg.append(polygon);
+    newChildren.push(svg);
   } else if (model.shapeType === "diamond" || model.shapeType === "triangle") {
     // For diamond and triangle, fill and border are handled by inline SVG
     element.style.border = "none"; // Ensure no standard CSS border interferes

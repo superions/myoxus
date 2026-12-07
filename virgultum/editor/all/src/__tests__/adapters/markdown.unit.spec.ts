@@ -5455,8 +5455,9 @@ bbb
       undefined,
     ]);
     const inserted = manager.addColumn(0);
+    expect(inserted).toBeDefined();
     expect(
-      Object.hasOwn(restoredTable.props.columns[inserted], "textAlign"),
+      Object.hasOwn(restoredTable.props.columns[inserted!], "textAlign"),
     ).toBe(false);
     manager.setColumnTextAlign(columns[0].columnId);
     expect(

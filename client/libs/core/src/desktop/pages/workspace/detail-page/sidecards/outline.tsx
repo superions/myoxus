@@ -80,7 +80,7 @@ export function EditorOutlinePanel({ editor }: { editor: EditorHost | null }) {
       editor
         ? new DocumentOutlineController(editor, {
             labels,
-            compactWindowRadius: 4,
+            compactWindowRadius: 0,
             hideHeader: true,
           })
         : createPageOutlineController({
@@ -89,7 +89,7 @@ export function EditorOutlinePanel({ editor }: { editor: EditorHost | null }) {
             labels,
             resolveReference,
             resolveMessage,
-            compactWindowRadius: 4,
+            compactWindowRadius: 0,
             hideHeader: true,
           }),
     [

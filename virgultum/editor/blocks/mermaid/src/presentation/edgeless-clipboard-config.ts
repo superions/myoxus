@@ -116,6 +116,12 @@ export class MermaidEdgelessClipboardConfig extends EdgelessClipboardConfig {
         lockedBySelf: false,
         rotate: snapshot.props.rotate,
         xywh: snapshot.props.xywh,
+        ...(snapshot.props.deckRole !== undefined
+          ? { deckRole: snapshot.props.deckRole }
+          : {}),
+        ...(snapshot.props.morphKey !== undefined
+          ? { morphKey: snapshot.props.morphKey }
+          : {}),
       },
       this.surface.model.id,
     );

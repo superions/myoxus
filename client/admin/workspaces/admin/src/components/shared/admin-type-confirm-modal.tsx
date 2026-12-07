@@ -15,7 +15,7 @@ interface AdminTypeConfirmModalProps {
   inputPlaceholder?: string;
   cancelText?: string;
   confirmText?: string;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   onCancel?: () => void;
 }
 

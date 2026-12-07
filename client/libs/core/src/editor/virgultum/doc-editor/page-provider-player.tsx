@@ -55,6 +55,7 @@ import {
   useSelectionToolbarControls,
 } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import { EditorYoutubeCard } from "../../view-extensions/editor-view/editor-chrome/youtube-card";
+import { isSupportedOfficeFile } from "./office-block-insert";
 import {
   convertCardBlockToInlineLink,
   copyOrCutPageBlock,
@@ -70,8 +71,13 @@ type Model = EmbedLoomModel | EmbedYoutubeModel | EmbedFigmaModel;
 type Props<T> = {
   model: T;
   readonly: boolean;
+  onSingleOfficeFile?: (file: File, anchorModel: T) => boolean;
 };
-export function HtmlCard({ model, readonly }: Props<EmbedHtmlModel>) {
+export function HtmlCard({
+  model,
+  readonly,
+  onSingleOfficeFile,
+}: Props<EmbedHtmlModel>) {
   const caption = usePageCaption(model, readonly);
   const t = useI18n(),
     framework = useFramework(),
@@ -207,6 +213,35 @@ export function HtmlCard({ model, readonly }: Props<EmbedHtmlModel>) {
           );
         }
       }}
+      onCopy={(e) => {
+        if (document.activeElement !== blockRef.current) return;
+        e.preventDefault();
+        const abort = new AbortController();
+        void copyOrCutPageBlock(model, "copy", framework, abort.signal).catch(
+          console.error,
+        );
+      }}
+      onCut={(e) => {
+        if (document.activeElement !== blockRef.current || !writable()) return;
+        e.preventDefault();
+        const abort = new AbortController();
+        void copyOrCutPageBlock(model, "cut", framework, abort.signal).catch(
+          console.error,
+        );
+      }}
+      onPaste={(e) => {
+        if (document.activeElement !== blockRef.current || !writable()) return;
+        e.preventDefault();
+        const files = e.clipboardData?.files;
+        if (
+          files?.length === 1 &&
+          isSupportedOfficeFile(files[0]) &&
+          onSingleOfficeFile?.(files[0], model)
+        ) {
+          return;
+        }
+        void pasteAfterPageBlock(model, e.clipboardData).catch(console.error);
+      }}
     >
       <div style={{ height: EMBED_CARD_HEIGHT.html }}>
         <ReferenceCard
@@ -255,7 +290,11 @@ export function HtmlCard({ model, readonly }: Props<EmbedHtmlModel>) {
     </div>
   );
 }
-export function ForgeCard({ model, readonly }: Props<EmbedGithubModel>) {
+export function ForgeCard({
+  model,
+  readonly,
+  onSingleOfficeFile,
+}: Props<EmbedGithubModel>) {
   const caption = usePageCaption(model, readonly);
   const t = useI18n(),
     framework = useFramework(),
@@ -500,6 +539,14 @@ export function ForgeCard({ model, readonly }: Props<EmbedGithubModel>) {
       onPaste={(e) => {
         if (document.activeElement !== blockRef.current || !writable()) return;
         e.preventDefault();
+        const files = e.clipboardData?.files;
+        if (
+          files?.length === 1 &&
+          isSupportedOfficeFile(files[0]) &&
+          onSingleOfficeFile?.(files[0], model)
+        ) {
+          return;
+        }
         void pasteAfterPageBlock(model, e.clipboardData).catch(console.error);
       }}
     >
@@ -573,10 +620,8 @@ export function ForgeCard({ model, readonly }: Props<EmbedGithubModel>) {
 export function PageIframe({
   model,
   readonly,
-}: {
-  model: EmbedIframeBlockModel;
-  readonly: boolean;
-}) {
+  onSingleOfficeFile,
+}: Props<EmbedIframeBlockModel>) {
   const t = useI18n();
   const framework = useFramework();
   const caption = usePageCaption(model, readonly);
@@ -799,6 +844,35 @@ export function PageIframe({
           );
         }
       }}
+      onCopy={(e) => {
+        if (document.activeElement !== blockRef.current) return;
+        e.preventDefault();
+        const abort = new AbortController();
+        void copyOrCutPageBlock(model, "copy", framework, abort.signal).catch(
+          console.error,
+        );
+      }}
+      onCut={(e) => {
+        if (document.activeElement !== blockRef.current || !writable()) return;
+        e.preventDefault();
+        const abort = new AbortController();
+        void copyOrCutPageBlock(model, "cut", framework, abort.signal).catch(
+          console.error,
+        );
+      }}
+      onPaste={(e) => {
+        if (document.activeElement !== blockRef.current || !writable()) return;
+        e.preventDefault();
+        const files = e.clipboardData?.files;
+        if (
+          files?.length === 1 &&
+          isSupportedOfficeFile(files[0]) &&
+          onSingleOfficeFile?.(files[0], model)
+        ) {
+          return;
+        }
+        void pasteAfterPageBlock(model, e.clipboardData).catch(console.error);
+      }}
     >
       <div
         data-page-iframe=""
@@ -889,9 +963,11 @@ export function PageIframe({
 export default function PageProviderPlayer({
   model,
   readonly,
+  onSingleOfficeFile,
 }: {
   model: Model;
   readonly: boolean;
+  onSingleOfficeFile?: (file: File, anchorModel: Model) => boolean;
 }) {
   const t = useI18n();
   const framework = useFramework();
@@ -1176,6 +1252,14 @@ export default function PageProviderPlayer({
       onPaste={(e) => {
         if (document.activeElement !== blockRef.current || !writable()) return;
         e.preventDefault();
+        const files = e.clipboardData?.files;
+        if (
+          files?.length === 1 &&
+          isSupportedOfficeFile(files[0]) &&
+          onSingleOfficeFile?.(files[0], model)
+        ) {
+          return;
+        }
         void pasteAfterPageBlock(model, e.clipboardData).catch(console.error);
       }}
     >

@@ -461,6 +461,44 @@ impl TemplateRegistryService {
       .await
   }
 
+  /// Normalize a raw `.potx`/`.pptx` file into a canonical presentation template bundle and
+  /// import it through the standard template validation and persistence pipeline with zero
+  /// server recompilation.
+  #[instrument(skip(self, data, approved_fonts, overrides), fields(filename, created_by = ?created_by))]
+  pub async fn import_potx_template(
+    &self,
+    data: &[u8],
+    filename: &str,
+    approved_fonts: &[Vec<u8>],
+    overrides: &crate::pptx::PotxTemplateOverrides,
+    created_by: Option<UserId>,
+  ) -> AuthResult<TemplateImportOutcome> {
+    let data_owned = data.to_vec();
+    let filename_owned = filename.to_string();
+    let fonts_owned = approved_fonts.to_vec();
+    let overrides_owned = overrides.clone();
+    let zip_limits = self.bundle_zip_limits();
+    let normalized = tokio::task::spawn_blocking(move || {
+      crate::pptx::normalize_potx_to_presentation_bundle_with_limits(
+        &data_owned,
+        &filename_owned,
+        &fonts_owned,
+        &overrides_owned,
+        crate::pptx::template_bundle::MAX_POTX_UPLOAD_BYTES,
+        zip_limits,
+      )
+    })
+    .await
+    .map_err(|err| AuthError::Storage(format!("POTX normalization worker failed: {err}")))??;
+    let bundle_name = format!(
+      "{}-{}.zip",
+      normalized.manifest.template_id, normalized.manifest.version
+    );
+    self
+      .import_from_bundle_owned(&normalized.bundle_bytes, &bundle_name, created_by, false)
+      .await
+  }
+
   /// Register a server-supplied release bundle through the normal import and
   /// validation pipeline without fabricating an administrative caller.
   pub async fn import_shipped_bundle(&self, data: &[u8], filename: &str) -> AuthResult<TemplateImportOutcome> {
@@ -562,7 +600,8 @@ impl TemplateRegistryService {
     Ok((entry, revision))
   }
 
-  async fn import_from_bundle_with_filename_detailed_as(
+  /// Import a template from a raw ZIP bundle with an optional creator actor (used by CLI imports).
+  pub async fn import_from_bundle_with_filename_detailed_as(
     &self,
     data: &[u8],
     filename: &str,
@@ -620,7 +659,10 @@ impl TemplateRegistryService {
         job_report.push_stage("unpack", parsed.parse_timings.unpack);
         job_report.push_stage("normalize", parsed.parse_timings.normalize);
         job_report.detected_format = Some(parsed.format.as_str().to_string());
-        job_report.normalized = Some(!matches!(parsed.format, bundle::BundleFormat::TemplateBundle));
+        job_report.normalized = Some(!matches!(
+          parsed.format,
+          bundle::BundleFormat::TemplateBundle | bundle::BundleFormat::PresentationTemplateBundle
+        ));
         job_report.ignored_entries_count = Some(parsed.ignored_entries.len());
         parsed
       }
@@ -681,7 +723,10 @@ impl TemplateRegistryService {
 
     let detected_format = parsed.format;
     let ignored_entries_count = parsed.ignored_entries.len();
-    let normalized = !matches!(detected_format, bundle::BundleFormat::TemplateBundle);
+    let normalized = !matches!(
+      detected_format,
+      bundle::BundleFormat::TemplateBundle | bundle::BundleFormat::PresentationTemplateBundle
+    );
     if normalized {
       metric_guard.mark_normalized();
     }
@@ -895,10 +940,28 @@ impl TemplateRegistryService {
     // S-06: Reject bundle import if the slug is already owned by a builtin entry.
     // Builtin slugs are managed server-side; overwriting them via bundle upload would
     // break the reconcile protocol (expected_hash, builder_version invariants).
-    if let Some(existing) = self
-      .store
-      .get_catalog_entry_by_slug(&parsed.manifest.template_id)
-      .await?
+    let existing_for_builtin_check = match self.store.get_catalog_entry_by_slug(&parsed.manifest.template_id).await {
+      Ok(entry) => entry,
+      Err(err) => {
+        error!(
+          job_id = %import_job_id,
+          filename = filename,
+          slug = %parsed.manifest.template_id,
+          error = %err,
+          "template.import.failed"
+        );
+        import_job.set_report(job_report.clone());
+        import_job
+          .fail(
+            "validate",
+            template_operation_error_summary_from_auth_error(TemplateRegistryOperation::Import, "validate", &err),
+            Vec::new(),
+          )
+          .await;
+        return Err(err);
+      }
+    };
+    if let Some(existing) = existing_for_builtin_check
       && existing.source == TemplateSource::Builtin
       && !(system_release && created_by.is_none())
     {
@@ -923,12 +986,7 @@ impl TemplateRegistryService {
       return Err(err);
     }
 
-    let canonical_bundle_bytes = match bundle::create_export_bundle(
-      &parsed.manifest,
-      &parsed.content_bytes,
-      parsed.preview_bytes.as_deref(),
-      &parsed.localized_contents,
-    ) {
+    let canonical_bundle_bytes = match bundle::create_export_bundle_from_parsed(&parsed) {
       Ok(bytes) => bytes,
       Err(e) => {
         let err = AuthError::InvalidInput(format!("failed to normalize template bundle to myoxus_bundle: {e}"));
@@ -976,21 +1034,84 @@ impl TemplateRegistryService {
     canonical_bundle_hasher.update(&canonical_bundle_bytes);
     let canonical_bundle_checksum = hex::encode(canonical_bundle_hasher.finalize());
 
-    if let Some(existing_entry) = self
+    // Serialize concurrent imports of the same `(slug, version)` so a failing
+    // attempt can never delete deterministic blobs uploaded by an in-flight
+    // sibling import before that sibling commits its revision.
+    let import_lock = match self
       .store
-      .get_catalog_entry_by_slug(&parsed.manifest.template_id)
-      .await?
-      && let Some(existing_revision) = self
+      .acquire_import_lock(&parsed.manifest.template_id, &parsed.manifest.version)
+      .await
+    {
+      Ok(lock) => lock,
+      Err(err) => {
+        error!(
+          job_id = %import_job_id,
+          filename = filename,
+          slug = %parsed.manifest.template_id,
+          version = %parsed.manifest.version,
+          error = %err,
+          "template.import.failed"
+        );
+        import_job.set_report(job_report.clone());
+        import_job
+          .fail(
+            "persist",
+            template_operation_error_summary_from_auth_error(TemplateRegistryOperation::Import, "persist", &err),
+            Vec::new(),
+          )
+          .await;
+        return Err(err);
+      }
+    };
+
+    let existing_match: AuthResult<Option<(TemplateCatalogEntry, TemplateRevision)>> = async {
+      let Some(existing_entry) = self
+        .store
+        .get_catalog_entry_by_slug(&parsed.manifest.template_id)
+        .await?
+      else {
+        return Ok(None);
+      };
+      let matching_revision = self
         .store
         .list_revisions(existing_entry.id, 0, 1_000)
         .await?
         .into_iter()
-        .find(|revision| revision.version == parsed.manifest.version)
-    {
+        .find(|revision| revision.version == parsed.manifest.version);
+      Ok(matching_revision.map(|revision| (existing_entry, revision)))
+    }
+    .await;
+
+    let existing_match = match existing_match {
+      Ok(found) => found,
+      Err(err) => {
+        let _ = import_lock.release().await;
+        error!(
+          job_id = %import_job_id,
+          filename = filename,
+          slug = %parsed.manifest.template_id,
+          version = %parsed.manifest.version,
+          error = %err,
+          "template.import.failed"
+        );
+        import_job.set_report(job_report.clone());
+        import_job
+          .fail(
+            "persist",
+            template_operation_error_summary_from_auth_error(TemplateRegistryOperation::Import, "persist", &err),
+            Vec::new(),
+          )
+          .await;
+        return Err(err);
+      }
+    };
+
+    if let Some((existing_entry, mut existing_revision)) = existing_match {
       if let Err(err) = self
         .ensure_revision_content(&existing_revision, &parsed, &canonical_bundle_checksum)
         .await
       {
+        let _ = import_lock.release().await;
         import_job
           .fail(
             "validate",
@@ -1001,6 +1122,31 @@ impl TemplateRegistryService {
         return Err(err);
       }
 
+      // Recover revisions left in `Draft` by a previously interrupted or
+      // transiently failed validation step while still holding the import lock.
+      if existing_revision.state == RevisionState::Draft {
+        match self
+          .validate_template_bundle_with_content(existing_revision.id, Some(&parsed.content_bytes))
+          .await
+        {
+          Ok(validated_revision) => {
+            existing_revision = validated_revision;
+          }
+          Err(err) => {
+            let _ = import_lock.release().await;
+            import_job
+              .fail(
+                "validate",
+                template_operation_error_summary_from_auth_error(TemplateRegistryOperation::Import, "validate", &err),
+                Vec::new(),
+              )
+              .await;
+            return Err(err);
+          }
+        }
+      }
+
+      let _ = import_lock.release().await;
       import_job.set_report(job_report.clone());
       import_job.complete(existing_revision.id, warnings.clone(), None).await;
       metric_guard.mark_success(TEMPLATE_IMPORT_COMPLETED_EVENT);
@@ -1030,6 +1176,7 @@ impl TemplateRegistryService {
     );
     let mut stored_bundle_blob_id = canonical_bundle_checksum.clone();
     let mut stored_preview_blob_id: Option<String> = None;
+    let mut uploaded_blob_keys: Vec<String> = Vec::new();
 
     let persist_result: AuthResult<(TemplateCatalogEntry, TemplateRevision)> = async {
       if let Some(blob_storage) = &self.blob_storage {
@@ -1045,17 +1192,33 @@ impl TemplateRegistryService {
           })
           .await
           .map_err(|e| AuthError::Storage(format!("failed to store template bundle '{}': {}", bundle_blob_key, e)))?;
+        uploaded_blob_keys.push(bundle_blob_key.clone());
         stored_bundle_blob_id = bundle_blob_key;
 
         if let Some(preview_bytes) = parsed.preview_bytes.as_deref() {
-          let preview_blob_key = format!(
-            "template-registry/previews/{}/{}/{}.svg",
-            parsed.manifest.template_id, parsed.manifest.version, canonical_bundle_checksum
-          );
+          let is_presentation_webp = parsed.format == bundle::TemplateInputFormat::PresentationTemplateBundle
+            || bundle::is_valid_webp(preview_bytes);
+          let (preview_blob_key, preview_content_type) = if is_presentation_webp {
+            (
+              format!(
+                "template-registry/previews/{}/{}/{}/cover.webp",
+                parsed.manifest.template_id, parsed.manifest.version, canonical_bundle_checksum
+              ),
+              "image/webp",
+            )
+          } else {
+            (
+              format!(
+                "template-registry/previews/{}/{}/{}.svg",
+                parsed.manifest.template_id, parsed.manifest.version, canonical_bundle_checksum
+              ),
+              "image/svg+xml",
+            )
+          };
           blob_storage
             .write_blob(BlobWriteRequest {
               key: preview_blob_key.clone(),
-              content_type: Some("image/svg+xml".to_string()),
+              content_type: Some(preview_content_type.to_string()),
               body: Bytes::copy_from_slice(preview_bytes),
             })
             .await
@@ -1065,7 +1228,30 @@ impl TemplateRegistryService {
                 preview_blob_key, e
               ))
             })?;
+          uploaded_blob_keys.push(preview_blob_key.clone());
           stored_preview_blob_id = Some(preview_blob_key);
+
+          // Persist every validated presentation layout WebP under the deterministic revision prefix.
+          for (layout_id, layout_webp) in &parsed.layout_previews {
+            let layout_blob_key = format!(
+              "template-registry/previews/{}/{}/{}/layouts/{}.webp",
+              parsed.manifest.template_id, parsed.manifest.version, canonical_bundle_checksum, layout_id
+            );
+            blob_storage
+              .write_blob(BlobWriteRequest {
+                key: layout_blob_key.clone(),
+                content_type: Some("image/webp".to_string()),
+                body: Bytes::copy_from_slice(layout_webp),
+              })
+              .await
+              .map_err(|e| {
+                AuthError::Storage(format!(
+                  "failed to store presentation layout preview '{}': {}",
+                  layout_blob_key, e
+                ))
+              })?;
+            uploaded_blob_keys.push(layout_blob_key);
+          }
         }
       } else {
         debug!(
@@ -1123,10 +1309,36 @@ impl TemplateRegistryService {
 
     let (entry, revision) = match persist_result {
       Ok(result) => {
+        let _ = import_lock.release().await;
         job_report.push_stage("persist", persist_started.elapsed());
         result
       }
       Err(e) => {
+        // Best-effort cleanup of blobs uploaded during this failed attempt while
+        // still holding the `(slug, version)` import lock, unless any committed
+        // revision across the registry already references `stored_bundle_blob_id`.
+        if !uploaded_blob_keys.is_empty()
+          && let Some(blob_storage) = &self.blob_storage
+        {
+          let referenced_by_existing_revision = self
+            .store
+            .is_bundle_blob_referenced(&stored_bundle_blob_id)
+            .await
+            .unwrap_or(true);
+          if !referenced_by_existing_revision {
+            for key in &uploaded_blob_keys {
+              if let Err(del_err) = blob_storage.delete_blob(key).await {
+                warn!(
+                  job_id = %import_job_id,
+                  blob_key = %key,
+                  error = %del_err,
+                  "template.import.orphan_blob_cleanup_failed"
+                );
+              }
+            }
+          }
+        }
+        let _ = import_lock.release().await;
         job_report.push_stage("persist", persist_started.elapsed());
         let error_summary =
           template_operation_error_summary_from_auth_error(TemplateRegistryOperation::Import, "persist", &e);
@@ -1348,6 +1560,91 @@ impl TemplateRegistryService {
         return Err(err);
       }
     };
+
+    let audit = TemplateAuditContext::from_revision(&revision);
+    self
+      .record_audit_event(
+        Level::INFO,
+        TemplateRegistryAuditAction::Exported,
+        TEMPLATE_EXPORT_COMPLETED_EVENT,
+        &audit,
+        "template revision exported",
+        Some(audit_payload(
+          "completed",
+          "template revision exported",
+          Some(serde_json::json!({
+            "revision_id": revision_id,
+            "template_id": revision.template_id,
+            "version": revision.version,
+            "export_size": export_bytes.len(),
+          })),
+          None,
+        )),
+      )
+      .await;
+    info!(
+      revision_id = %revision_id,
+      template_id = %revision.template_id,
+      export_size = export_bytes.len(),
+      "template.export.success"
+    );
+
+    Ok(export_bytes)
+  }
+
+  /// Export a published/deprecated revision while preserving full canonical presentation
+  /// bundle entries (`layouts.template.zip`, `master.potx`, `previews/cover.webp`, and
+  /// `previews/<layout-id>.webp`) alongside standard document bundles.
+  #[instrument(skip(self, parsed, preview_override))]
+  pub async fn export_revision_bundle(
+    &self,
+    revision_id: TemplateRevisionId,
+    parsed: &bundle::ParsedBundle,
+    preview_override: Option<&[u8]>,
+  ) -> AuthResult<Vec<u8>> {
+    if parsed.format != bundle::TemplateInputFormat::PresentationTemplateBundle
+      && parsed.manifest.kind.as_deref() != Some("presentation")
+    {
+      return self
+        .export_revision(
+          revision_id,
+          &parsed.content_bytes,
+          preview_override.or(parsed.preview_bytes.as_deref()),
+          &parsed.localized_contents,
+        )
+        .await;
+    }
+
+    info!(revision_id = %revision_id, "template.export.start");
+    let revision = self
+      .store
+      .get_revision(revision_id)
+      .await?
+      .ok_or_else(|| AuthError::InvalidInput("Revision not found".to_string()))?;
+
+    if revision.state != RevisionState::Published && revision.state != RevisionState::Deprecated {
+      return Err(AuthError::InvalidInput(format!(
+        "cannot export revision in state '{}' — only Published or Deprecated revisions can be exported",
+        revision.state
+      )));
+    }
+
+    let manifest: bundle::Manifest = match &revision.manifest {
+      Some(json) => serde_json::from_value(json.clone())
+        .map_err(|e| AuthError::InvalidInput(format!("failed to deserialize stored manifest: {e}")))?,
+      None => return Err(AuthError::InvalidInput("revision has no stored manifest".to_string())),
+    };
+    let cover_bytes = preview_override
+      .or(parsed.preview_bytes.as_deref())
+      .ok_or_else(|| AuthError::InvalidInput("presentation revision is missing cover preview".to_string()))?;
+
+    let export_bytes = bundle::create_presentation_export_bundle(
+      &manifest,
+      &parsed.content_bytes,
+      cover_bytes,
+      &parsed.layout_previews,
+      parsed.master_potx_bytes.as_deref(),
+    )?;
 
     let audit = TemplateAuditContext::from_revision(&revision);
     self

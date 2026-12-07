@@ -58,6 +58,13 @@ export class Editor extends Entity {
   });
 
   readonly mode$ = new LiveData<DocMode>("page");
+  /** Transient per-view reading mode; prevents accidental edits while keeping links and local folding active. */
+  readonly readingMode$ = new LiveData<boolean>(false);
+  /** Imperative fold/unfold-all pulse consumed by the active Page renderer. */
+  readonly foldAllRequest$ = new LiveData<{
+    version: number;
+    collapsed: boolean;
+  } | null>(null);
   readonly selector$ = new LiveData<EditorSelector | undefined>(undefined);
   readonly doc = this.docService.doc;
   readonly isSharedMode =
@@ -68,6 +75,20 @@ export class Editor extends Entity {
   private canvasPresentationOwner?: () => void;
   private pageBlockSelection?: () => string[];
   private commentRef?: ReturnType<DocCommentManagerService["get"]>;
+
+  setReadingMode(reading: boolean) {
+    if (this.readingMode$.value === reading) return;
+    this.readingMode$.next(reading);
+  }
+
+  toggleReadingMode() {
+    this.setReadingMode(!this.readingMode$.value);
+  }
+
+  requestFoldAll(collapsed: boolean) {
+    const nextVersion = (this.foldAllRequest$.value?.version ?? 0) + 1;
+    this.foldAllRequest$.next({ version: nextVersion, collapsed });
+  }
 
   openCommentThread(id: string) {
     // Keep the requested highlight across slow sidebar loads and renderer changes.

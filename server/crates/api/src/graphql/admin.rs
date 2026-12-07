@@ -1665,8 +1665,9 @@ impl AdminRoot {
     #[graphql(default = 0)] skip: i64,
     #[graphql(default = 20)] take: i64,
     status: Option<crate::graphql::template_registry::TemplateStatusType>,
+    kind: Option<String>,
   ) -> Result<Vec<crate::graphql::template_registry::TemplateCatalogEntryType>> {
-    templates::template_catalog(ctx, skip, take, status).await
+    templates::template_catalog(ctx, skip, take, status, kind).await
   }
 
   /// Count template catalog entries (replaces `templateRegistry { templateCatalogCount(...) }`).
@@ -1675,8 +1676,9 @@ impl AdminRoot {
     &self,
     ctx: &Context<'_>,
     status: Option<crate::graphql::template_registry::TemplateStatusType>,
+    kind: Option<String>,
   ) -> Result<i64> {
-    templates::template_catalog_count(ctx, status).await
+    templates::template_catalog_count(ctx, status, kind).await
   }
 
   /// List revisions for a template (replaces `templateRegistry { templateRevisions(...) }`).
@@ -2374,7 +2376,7 @@ impl AdminRoot {
       .update_builtin_metadata(tid, category, tags, Some(user_id))
       .await
       .map_err(crate::graphql::utils::map_gql_error)?;
-    Ok(entry.into())
+    Ok(self::templates::catalog_entry_type_with_kind(&service, entry).await)
   }
 
   // ── Organization (admin surface) ───────────────────────────────────────────

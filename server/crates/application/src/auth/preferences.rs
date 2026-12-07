@@ -27,9 +27,11 @@ pub enum WorkbenchViewFamily {
 #[serde(rename_all = "kebab-case")]
 pub enum WorkbenchToolId {
   Outline,
+  Links,
   Tags,
   Frame,
   DocumentInfo,
+  LocalGraph,
   Calendar,
   Agenda,
   Activity,
@@ -51,8 +53,10 @@ impl WorkbenchViewFamily {
       Self::DocumentPage => matches!(
         tool,
         Outline
+          | Links
           | Tags
           | DocumentInfo
+          | LocalGraph
           | Calendar
           | Agenda
           | Activity
@@ -66,7 +70,9 @@ impl WorkbenchViewFamily {
       Self::DocumentEdgeless => matches!(
         tool,
         Frame
+          | Links
           | DocumentInfo
+          | LocalGraph
           | Calendar
           | Agenda
           | Activity
@@ -79,7 +85,20 @@ impl WorkbenchViewFamily {
       ),
       Self::Journal => matches!(
         tool,
-        Calendar | Agenda | Activity | Comment | Chat | Export | Analytics | Presence | FindReplace
+        Outline
+          | Links
+          | Tags
+          | DocumentInfo
+          | LocalGraph
+          | Calendar
+          | Agenda
+          | Activity
+          | Comment
+          | Chat
+          | Export
+          | Analytics
+          | Presence
+          | FindReplace
       ),
       Self::Database => matches!(tool, DatabaseSettings | TaskDetails | Presence),
       Self::Graph => tool == GraphDetails,
@@ -308,6 +327,7 @@ impl AssistanceProjectFacts {
 }
 
 const MAX_ASSISTANCE_SCOPES: usize = 128;
+const MAX_HOTKEY_OVERRIDES: usize = 256;
 
 /// Persisted per-user overrides. Missing values intentionally inherit the
 /// current server/product default and are never materialised into SQL.
@@ -374,6 +394,10 @@ pub struct UserPreferences {
   pub workspace_dashboard_layouts: Option<Vec<WorkspaceDashboardLayout>>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub template_catalog_views: Option<HashMap<Uuid, String>>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub keymap_preset: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub hotkey_overrides: Option<BTreeMap<String, Option<String>>>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub assistance_mode: Option<AssistanceMode>,
   #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -460,6 +484,30 @@ impl UserPreferences {
       self.edgeless_default_theme.as_deref(),
       &["specified", "dark", "light", "auto"],
     )?;
+    validate_optional_choice("keymapPreset", self.keymap_preset.as_deref(), &["default", "obsidian"])?;
+    if let Some(overrides) = &self.hotkey_overrides {
+      if overrides.len() > MAX_HOTKEY_OVERRIDES {
+        return Err(AuthError::InvalidInput(format!(
+          "hotkeyOverrides must contain at most {MAX_HOTKEY_OVERRIDES} entries"
+        )));
+      }
+      for (command_id, binding) in overrides {
+        if command_id.trim().is_empty() || command_id.len() > 128 || command_id.chars().any(char::is_control) {
+          return Err(AuthError::InvalidInput(
+            "hotkeyOverrides contains an invalid commandId".to_string(),
+          ));
+        }
+        if let Some(binding_value) = binding
+          && (binding_value.trim().is_empty()
+            || binding_value.len() > 64
+            || binding_value.chars().any(char::is_control))
+        {
+          return Err(AuthError::InvalidInput(
+            "hotkeyOverrides contains an invalid key binding".to_string(),
+          ));
+        }
+      }
+    }
     if let Some(workspaces) = &self.document_metadata_header_visibility {
       if workspaces.len() > 128 {
         return Err(AuthError::InvalidInput(
@@ -569,6 +617,8 @@ impl UserPreferences {
     apply!(workbench_tool_layouts);
     apply!(workspace_dashboard_layouts);
     apply!(template_catalog_views);
+    apply!(keymap_preset);
+    apply!(hotkey_overrides);
     apply!(assistance_mode);
     for scoped in patch.workspace_assistance_overrides {
       if let Some(mode) = scoped.mode {
@@ -698,6 +748,8 @@ pub struct EffectiveUserPreferences {
   pub workbench_tool_layouts: Option<Vec<WorkbenchToolLayout>>,
   pub workspace_dashboard_layouts: Option<Vec<WorkspaceDashboardLayout>>,
   pub template_catalog_views: Option<HashMap<Uuid, String>>,
+  pub keymap_preset: String,
+  pub hotkey_overrides: BTreeMap<String, Option<String>>,
 }
 
 impl UserPreferences {
@@ -780,6 +832,8 @@ impl UserPreferences {
       workbench_tool_layouts: self.workbench_tool_layouts.clone(),
       workspace_dashboard_layouts: self.workspace_dashboard_layouts.clone(),
       template_catalog_views: self.template_catalog_views.clone(),
+      keymap_preset: self.keymap_preset.clone().unwrap_or_else(|| "default".to_string()),
+      hotkey_overrides: self.hotkey_overrides.clone().unwrap_or_default(),
     }
   }
 }
@@ -817,6 +871,8 @@ pub struct UserPreferencesPatch {
   pub workbench_tool_layouts: Option<Option<Vec<WorkbenchToolLayout>>>,
   pub workspace_dashboard_layouts: Option<Option<Vec<WorkspaceDashboardLayout>>>,
   pub template_catalog_views: Option<Option<HashMap<Uuid, String>>>,
+  pub keymap_preset: Option<Option<String>>,
+  pub hotkey_overrides: Option<Option<BTreeMap<String, Option<String>>>>,
   pub assistance_mode: Option<Option<AssistanceMode>>,
   pub workspace_assistance_overrides: Vec<WorkspaceAssistancePatch>,
   pub project_assistance_overrides: Vec<ProjectAssistancePatch>,

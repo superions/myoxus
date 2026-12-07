@@ -39,7 +39,7 @@ fn section_metadata_survives_native_json_and_two_docx_save_reopen_cycles() {
         assert!(xml.contains(r#"w:chapStyle="10" w:chapSep="colon""#), "cycle {cycle}: {xml}");
         let ignorable = xml.split_once("mc:Ignorable=\"").and_then(|(_, tail)| tail.split('"').next()).unwrap();
         assert!(
-            xml.contains("xmlns:w15=") && ["w14", "w15", "wp14"].iter().all(|prefix| ignorable.split_whitespace().any(|p| p == *prefix)),
+            xml.contains("xmlns:w15=") && ["w14", "w15", "wp14", "w16du"].iter().all(|prefix| ignorable.split_whitespace().any(|p| p == *prefix)),
             "cycle {cycle}: {xml}"
         );
         document = wordcraft_docx::read(&bytes).unwrap();

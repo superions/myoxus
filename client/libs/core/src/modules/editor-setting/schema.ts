@@ -4,6 +4,7 @@ import { z } from "zod";
 export const BSEditorSettingSchema = GeneralSettingSchema;
 
 export type EdgelessDefaultTheme = "auto" | "dark" | "light" | "specified";
+export type HoverPreviewMode = "always" | "mod-key" | "off";
 
 // These values are persisted Edgeless content text-size settings, not product
 // layout geometry. Keep them centralized so Settings views do not carry local
@@ -24,6 +25,7 @@ const MyoxusEditorSettingSchema = z.object({
   edgelessDefaultTheme: z
     .enum(["specified", "dark", "light", "auto"])
     .default("specified"),
+  hoverPreviewMode: z.enum(["always", "mod-key", "off"]).default("always"),
   openDocMode: z
     .enum([
       "open-in-active-view",

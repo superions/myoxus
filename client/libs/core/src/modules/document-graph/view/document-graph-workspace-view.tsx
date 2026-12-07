@@ -1,16 +1,31 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
 import { useQuery } from "@myoxus/core/components/hooks/use-query";
+import { DocsService } from "@myoxus/core/modules/doc";
 import {
+  documentGraphTargetKey,
   type DocumentGraphSelection,
+  type DocumentGraphViewModel,
   normalizeDocumentGraphResponse,
 } from "@myoxus/core/modules/document-graph/model";
-import { DocumentGraphFlow } from "@myoxus/core/modules/document-graph/visual/graph-flow";
+import {
+  DocumentGraphFlow,
+  type GraphColorBy,
+  type GraphNodeDisplayMode,
+  type GraphNodeTagInfo,
+} from "@myoxus/core/modules/document-graph/visual/graph-flow";
+import { GuardService } from "@myoxus/core/modules/permissions";
+import {
+  TagService,
+  workspaceTagColorRoleOrGrey,
+} from "@myoxus/core/modules/tag";
 import {
   ViewContextSurface,
   ViewService,
   WorkbenchService,
 } from "@myoxus/core/modules/workbench";
-import { GuardService } from "@myoxus/core/modules/permissions";
-import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
 import {
   WorkspaceService,
   WorkspacesService,
@@ -23,7 +38,12 @@ import {
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { NetworkIcon } from "@myoxus/icons/react";
-import { useService } from "@myoxus/infra";
+import {
+  LiveData,
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from "@myoxus/infra";
 import {
   EmptyState,
   EmptyStateTitle,
@@ -31,7 +51,7 @@ import {
   PageContentRail,
   Stack,
 } from "@myoxus/ui-facade";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { DocumentGraphDetails } from "./document-graph-details";
 import { DocumentGraphToolbar } from "./document-graph-toolbar";
@@ -51,15 +71,39 @@ export function DocumentGraphWorkspaceView() {
   const { jumpToPage } = useNavigateHelper();
   const workbench = useService(WorkbenchService).workbench;
   const view = useService(ViewService).view;
+  const docsService = useServiceOptional(DocsService);
+  const tagService = useServiceOptional(TagService);
   const filterOptions = useDocumentGraphFilterOptions(workspaceId);
+  const location = useLiveData(view.location$);
+  const focusDocIdParam = useMemo(
+    () => new URLSearchParams(location.search).get("focusDocId") || undefined,
+    [location.search],
+  );
+  const appliedFocusParamRef = useRef<string | undefined>(undefined);
+
   const [direction, setDirection] = useState<DocumentGraphDirection>(
     DocumentGraphDirection.Both,
   );
   const [metadataFilter, setMetadataFilter] =
     useState<DocumentGraphMetadataFilterInput>();
+  const [showOrphans, setShowOrphans] = useState(false);
+  const [colorBy, setColorBy] = useState<GraphColorBy>("none");
+  const [nodeDisplayMode, setNodeDisplayMode] =
+    useState<GraphNodeDisplayMode>("auto");
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [selection, setSelection] = useState<DocumentGraphSelection | null>(
     null,
   );
+
+  const tagMetas = useLiveData(tagService?.tagList.tagMetas$);
+  const tagOptions = useMemo(
+    () =>
+      (tagMetas ?? [])
+        .filter((tag) => !tag.archived)
+        .map((tag) => ({ value: tag.id, label: tag.name })),
+    [tagMetas],
+  );
+
   const { data, error, isLoading } = useQuery(
     {
       query: documentGraphQuery,
@@ -67,8 +111,9 @@ export function DocumentGraphWorkspaceView() {
         workspaceId,
         input: {
           direction,
-          first: 100,
+          first: 250,
           includeOccurrences: false,
+          includeOrphans: showOrphans,
           metadataFilter: metadataFilter
             ? {
                 statuses: metadataFilter.statuses,
@@ -81,13 +126,121 @@ export function DocumentGraphWorkspaceView() {
     },
     GRAPH_QUERY_CONFIG,
   );
-  const graph = useMemo(() => {
+
+  const rawGraph = useMemo(() => {
     const response = (data as DocumentGraphQuery | undefined)?.workspace
       ?.documentGraph;
     return response
       ? normalizeDocumentGraphResponse(response, workspaceId)
       : null;
   }, [data, workspaceId]);
+
+  const docIdsKey = useMemo(
+    () =>
+      rawGraph
+        ? rawGraph.nodes
+            .map((node) => node.docId)
+            .filter((id): id is string => Boolean(id))
+            .sort()
+            .join(",")
+        : "",
+    [rawGraph],
+  );
+
+  const nodeTagState$ = useMemo(() => {
+    if (!docsService || !tagService || !docIdsKey) {
+      return new LiveData<{
+        byDocId: Map<string, GraphNodeTagInfo[]>;
+        idsByDocId: Map<string, Set<string>>;
+      }>({ byDocId: new Map(), idsByDocId: new Map() });
+    }
+    const docIds = docIdsKey.split(",").filter(Boolean);
+    return LiveData.computed((get) => {
+      const metas = get(tagService.tagList.tagMetas$);
+      const metaById = new Map(metas.map((meta) => [meta.id, meta]));
+      const byDocId = new Map<string, GraphNodeTagInfo[]>();
+      const idsByDocId = new Map<string, Set<string>>();
+      for (const docId of docIds) {
+        const record = get(docsService.list.doc$(docId));
+        if (!record) continue;
+        const tagIds = get(record.tagIds$) ?? [];
+        if (tagIds.length === 0) continue;
+        idsByDocId.set(docId, new Set(tagIds));
+        const infos: GraphNodeTagInfo[] = [];
+        for (const tagId of tagIds) {
+          const meta = metaById.get(tagId);
+          if (!meta) continue;
+          infos.push({
+            name: meta.name,
+            color: workspaceTagColorRoleOrGrey(meta.color),
+          });
+        }
+        if (infos.length > 0) {
+          byDocId.set(docId, infos);
+        }
+      }
+      return { byDocId, idsByDocId };
+    });
+  }, [docIdsKey, docsService, tagService]);
+
+  const nodeTagState = useLiveData(nodeTagState$);
+
+  const graph = useMemo<DocumentGraphViewModel | null>(() => {
+    if (!rawGraph) return null;
+    if (selectedTagIds.length === 0) return rawGraph;
+    const wantedTags = new Set(selectedTagIds);
+    const matchingNodes = rawGraph.nodes.filter((node) => {
+      if (!node.docId) return false;
+      const docTags = nodeTagState.idsByDocId.get(node.docId);
+      if (!docTags) return false;
+      for (const tagId of wantedTags) {
+        if (docTags.has(tagId)) return true;
+      }
+      return false;
+    });
+    const visibleNodeKeys = new Set(matchingNodes.map((node) => node.key));
+    const filteredEdges = rawGraph.edges.filter(
+      (edge) =>
+        visibleNodeKeys.has(edge.sourceKey) &&
+        visibleNodeKeys.has(edge.targetKey),
+    );
+    const filteredDatabaseRefs = rawGraph.databaseReferences.filter((ref) =>
+      visibleNodeKeys.has(
+        documentGraphTargetKey(
+          ref.targetWorkspaceId,
+          ref.targetDocId,
+          ref.rawTargetDocId,
+        ),
+      ),
+    );
+    const visibleDatabaseIds = new Set(
+      filteredDatabaseRefs.map((ref) => ref.databaseId),
+    );
+    return {
+      ...rawGraph,
+      nodes: matchingNodes,
+      edges: filteredEdges,
+      databaseReferences: filteredDatabaseRefs,
+      databases: rawGraph.databases
+        .filter((db) => visibleDatabaseIds.has(db.id))
+        .map((db) => ({
+          ...db,
+          references: filteredDatabaseRefs.filter(
+            (ref) => ref.databaseId === db.id,
+          ),
+        })),
+    };
+  }, [nodeTagState.idsByDocId, rawGraph, selectedTagIds]);
+
+  useEffect(() => {
+    if (!graph || !focusDocIdParam) return;
+    if (appliedFocusParamRef.current === focusDocIdParam) return;
+    const match = graph.nodes.find((node) => node.docId === focusDocIdParam);
+    if (match) {
+      appliedFocusParamRef.current = focusDocIdParam;
+      setSelection({ kind: "document", id: match.key });
+    }
+  }, [focusDocIdParam, graph]);
 
   const openDocument = useCallback(
     async (docId: string, targetWorkspaceId: string) => {
@@ -137,6 +290,13 @@ export function DocumentGraphWorkspaceView() {
     if (selection) view.showDefaultTool("graph-details");
   }, [selection, view]);
 
+  const hasRenderableGraph = Boolean(
+    graph &&
+    (graph.edges.length > 0 ||
+      graph.databaseReferences.length > 0 ||
+      (showOrphans && graph.nodes.length > 0)),
+  );
+
   return (
     <>
       <PageContentRail
@@ -166,9 +326,7 @@ export function DocumentGraphWorkspaceView() {
             description={t["com.myoxus.documentGraph.error.description"]()}
             data-testid="document-graph-error"
           />
-        ) : !graph ||
-          (graph.edges.length === 0 &&
-            graph.databaseReferences.length === 0) ? (
+        ) : !graph ? (
           <EmptyState
             title={
               <EmptyStateTitle icon={<NetworkIcon />}>
@@ -185,34 +343,62 @@ export function DocumentGraphWorkspaceView() {
             data-myoxus-ui-role="document-graph-workspace"
           >
             <DocumentGraphToolbar
+              colorBy={colorBy}
               direction={direction}
               filterOptions={filterOptions.options}
               filterOptionsLoading={filterOptions.loading}
               graph={graph}
               metadataFilter={metadataFilter}
+              nodeDisplayMode={nodeDisplayMode}
+              selectedTagIds={selectedTagIds}
               selection={selection}
+              showOrphans={showOrphans}
+              tagOptions={tagOptions}
+              onColorByChange={setColorBy}
               onDirectionChange={setDirection}
               onMetadataFilterChange={setMetadataFilter}
+              onNodeDisplayModeChange={setNodeDisplayMode}
               onSelect={select}
+              onSelectedTagIdsChange={setSelectedTagIds}
               onShowDetails={showDetails}
+              onShowOrphansChange={setShowOrphans}
             />
-            <DocumentGraphFlow
-              graph={graph}
-              selection={selection}
-              onSelect={select}
-              onOpenDocument={openDocument}
-              onOpenDatabase={openDatabase}
-              labels={{
-                redacted: t["com.myoxus.documentGraph.state.redacted"](),
-                deleted: t["com.myoxus.documentGraph.state.deleted"](),
-                document: t["Page"](),
-                database: t["com.myoxus.database.template.profile.database"](),
-                edgeCount: (count) =>
-                  t["com.myoxus.documentGraph.status.edges"]({
-                    count: String(count),
-                  }),
-              }}
-            />
+            {hasRenderableGraph ? (
+              <DocumentGraphFlow
+                colorBy={colorBy}
+                focusDocId={focusDocIdParam}
+                graph={graph}
+                nodeDisplayMode={nodeDisplayMode}
+                nodeTagsByDocId={nodeTagState.byDocId}
+                selection={selection}
+                onSelect={select}
+                onOpenDocument={openDocument}
+                onOpenDatabase={openDatabase}
+                labels={{
+                  redacted: t["com.myoxus.documentGraph.state.redacted"](),
+                  deleted: t["com.myoxus.documentGraph.state.deleted"](),
+                  document: t["Page"](),
+                  database: t["com.myoxus.common.kind.database"](),
+                  edgeCount: (count) =>
+                    t["com.myoxus.documentGraph.status.edges"]({
+                      count: String(count),
+                    }),
+                  zoomIn: t["com.myoxus.documentGraph.visual.zoom-in"](),
+                  zoomOut: t["com.myoxus.documentGraph.visual.zoom-out"](),
+                  fitView: t["com.myoxus.documentGraph.visual.fit"](),
+                }}
+              />
+            ) : (
+              <EmptyState
+                title={
+                  <EmptyStateTitle icon={<NetworkIcon />}>
+                    {t["com.myoxus.documentGraph.empty.title"]()}
+                  </EmptyStateTitle>
+                }
+                description={t["com.myoxus.documentGraph.empty.description"]()}
+                data-testid="document-graph-empty"
+              />
+            )}
           </Stack>
         )}
       </PageContentRail>

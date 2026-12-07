@@ -4,6 +4,8 @@ import {
   ExportToPdfIcon,
   HistoryIcon,
   InfoIcon,
+  LinkedPageIcon,
+  NetworkIcon,
   TagsIcon,
   TreePanelIcon,
 } from "@myoxus/icons/react";
@@ -18,9 +20,16 @@ import {
   DocumentVersionsToolBody,
 } from "../context/document-context-overview";
 import { DocumentTagsSidecard } from "../context/document-tags-sidecard";
+import { DocumentLinksSidecard } from "./links";
+import { DocumentLocalGraphSidecard } from "./local-graph";
 
-const PAGE_VIEW_FAMILY = ["document-page"] as const;
+const PAGE_AND_JOURNAL_VIEW_FAMILIES = ["document-page", "journal"] as const;
 const DOCUMENT_VIEW_FAMILIES = ["document-page", "document-edgeless"] as const;
+const DOCUMENT_AND_JOURNAL_VIEW_FAMILIES = [
+  "document-page",
+  "document-edgeless",
+  "journal",
+] as const;
 
 /**
  * Owns the document-specific cards and scopes their shared metadata/versioning
@@ -30,6 +39,7 @@ export function DocumentSidecards({
   docId,
   docTitle,
   editor,
+  isJournal = false,
   mode,
   readonly,
   workspaceId,
@@ -37,6 +47,7 @@ export function DocumentSidecards({
   docId: string;
   docTitle: string;
   editor: EditorHost | null;
+  isJournal?: boolean;
   mode: "page" | "edgeless";
   readonly: boolean;
   workspaceId: string;
@@ -58,9 +69,19 @@ export function DocumentSidecards({
             label={t["com.myoxus.structureTree.sidebar.title"]()}
             tooltip={t["com.myoxus.structureTree.sidebar.title"]()}
             icon={<TreePanelIcon />}
-            viewFamilies={PAGE_VIEW_FAMILY}
+            viewFamilies={PAGE_AND_JOURNAL_VIEW_FAMILIES}
           >
             <DocumentOutlineToolBody />
+          </ViewContextSurface>
+          <ViewContextSurface
+            surfaceId="links"
+            order={12}
+            label={t["com.myoxus.document-links.title"]()}
+            tooltip={t["com.myoxus.document-links.title"]()}
+            icon={<LinkedPageIcon />}
+            viewFamilies={DOCUMENT_AND_JOURNAL_VIEW_FAMILIES}
+          >
+            <DocumentLinksSidecard />
           </ViewContextSurface>
           <ViewContextSurface
             surfaceId="tags"
@@ -68,9 +89,19 @@ export function DocumentSidecards({
             label={t["Tags"]()}
             tooltip={t["Tags"]()}
             icon={<TagsIcon />}
-            viewFamilies={PAGE_VIEW_FAMILY}
+            viewFamilies={PAGE_AND_JOURNAL_VIEW_FAMILIES}
           >
             <DocumentTagsSidecard docId={docId} readonly={readonly} />
+          </ViewContextSurface>
+          <ViewContextSurface
+            surfaceId="local-graph"
+            order={18}
+            label={t["com.myoxus.documentGraph.local.title"]()}
+            tooltip={t["com.myoxus.documentGraph.local.title"]()}
+            icon={<NetworkIcon />}
+            viewFamilies={DOCUMENT_AND_JOURNAL_VIEW_FAMILIES}
+          >
+            <DocumentLocalGraphSidecard docId={docId} />
           </ViewContextSurface>
           <ViewContextSurface
             surfaceId="document-info"
@@ -78,7 +109,7 @@ export function DocumentSidecards({
             label={t["com.myoxus.document-metadata.tab.information"]()}
             tooltip={t["com.myoxus.document-metadata.tab.information"]()}
             icon={<InfoIcon />}
-            viewFamilies={PAGE_VIEW_FAMILY}
+            viewFamilies={DOCUMENT_AND_JOURNAL_VIEW_FAMILIES}
           >
             <DetailPageContextScrollRoot>
               <Scrollable.Viewport>
@@ -88,29 +119,54 @@ export function DocumentSidecards({
             </DetailPageContextScrollRoot>
           </ViewContextSurface>
         </>
+      ) : (
+        <>
+          <ViewContextSurface
+            surfaceId="links"
+            order={12}
+            label={t["com.myoxus.document-links.title"]()}
+            tooltip={t["com.myoxus.document-links.title"]()}
+            icon={<LinkedPageIcon />}
+            viewFamilies={DOCUMENT_AND_JOURNAL_VIEW_FAMILIES}
+          >
+            <DocumentLinksSidecard />
+          </ViewContextSurface>
+          <ViewContextSurface
+            surfaceId="local-graph"
+            order={18}
+            label={t["com.myoxus.documentGraph.local.title"]()}
+            tooltip={t["com.myoxus.documentGraph.local.title"]()}
+            icon={<NetworkIcon />}
+            viewFamilies={DOCUMENT_AND_JOURNAL_VIEW_FAMILIES}
+          >
+            <DocumentLocalGraphSidecard docId={docId} />
+          </ViewContextSurface>
+        </>
+      )}
+      {!isJournal ? (
+        <ViewContextSurface
+          surfaceId="activity"
+          order={50}
+          label={t["com.myoxus.history.version-history"]()}
+          tooltip={t["com.myoxus.history.version-history"]()}
+          icon={<HistoryIcon />}
+          viewFamilies={DOCUMENT_VIEW_FAMILIES}
+        >
+          <DetailPageContextScrollRoot>
+            <Scrollable.Viewport>
+              <DocumentVersionsToolBody />
+            </Scrollable.Viewport>
+            <Scrollable.Scrollbar />
+          </DetailPageContextScrollRoot>
+        </ViewContextSurface>
       ) : null}
-      <ViewContextSurface
-        surfaceId="activity"
-        order={50}
-        label={t["com.myoxus.history.version-history"]()}
-        tooltip={t["com.myoxus.history.version-history"]()}
-        icon={<HistoryIcon />}
-        viewFamilies={DOCUMENT_VIEW_FAMILIES}
-      >
-        <DetailPageContextScrollRoot>
-          <Scrollable.Viewport>
-            <DocumentVersionsToolBody />
-          </Scrollable.Viewport>
-          <Scrollable.Scrollbar />
-        </DetailPageContextScrollRoot>
-      </ViewContextSurface>
       <ViewContextSurface
         surfaceId="export"
         order={55}
         label={t["com.myoxus.sidebar.pdf-exports.title"]()}
         tooltip={t["com.myoxus.sidebar.pdf-exports.description"]()}
         icon={<ExportToPdfIcon />}
-        viewFamilies={DOCUMENT_VIEW_FAMILIES}
+        viewFamilies={DOCUMENT_AND_JOURNAL_VIEW_FAMILIES}
       >
         <DetailPageContextScrollRoot>
           <Scrollable.Viewport>

@@ -44,7 +44,12 @@ import { DocEmbedProvider } from "@virgultum/editor/shared/services";
 import { DocumentFieldOutputProvider } from "@virgultum/editor/shared/services";
 import type { EmbedSyncedDocModel } from "@virgultum/editor/model";
 import type { BlockStdScope, EditorHost } from "@virgultum/editor/std";
-import { type Store, Transformer } from "@virgultum/editor/store";
+import {
+  type BlockModel,
+  Slice,
+  type Store,
+  Transformer,
+} from "@virgultum/editor/store";
 import {
   createAssetsArchive,
   download,
@@ -69,10 +74,13 @@ export { runServerPdfExport } from "../../../modules/pdf-export/run-server-expor
 
 export type ExportType =
   | "docx"
+  | "odt"
+  | "pptx"
   | "pdf"
   | "html"
   | "png"
   | "markdown"
+  | "copy-markdown"
   | "snapshot"
   | "pdf-export"
   | "mermaid-source"
@@ -87,7 +95,7 @@ interface ExportHandlerOptions {
    * Mounted document origin for browser printing and native Page image capture.
    */
   editorContainer: HTMLElement | null;
-  type: Exclude<ExportType, "docx">;
+  type: Exclude<ExportType, "docx" | "odt" | "pptx">;
   graphqlService: GraphQLService;
   workspaceDialogService: WorkspaceDialogService;
   /** Editor mode at the time the user clicked Export. Edgeless triggers the
@@ -479,6 +487,145 @@ async function exportToHtml(
   );
 }
 
+/**
+ * Serializes a document store to clean Markdown text using the same
+ * middleware & adapter pipeline as file export (without triggering a download).
+ */
+export async function renderDocumentToMarkdown(
+  doc: Store,
+  std?: BlockStdScope,
+  access?: DocEmbedProvider,
+  fields?: DocumentFieldOutputProvider,
+  directories?: DocumentIndexOutputProvider,
+): Promise<string> {
+  const referenceAccess =
+    access ?? std?.getOptional(DocEmbedProvider) ?? undefined;
+  const referenceProjection = await prepareMarkdownDocumentExport(
+    doc,
+    referenceAccess,
+  );
+  const referenceMetas =
+    referenceProjection?.metas ?? doc.workspace.meta.docMetas;
+  using transformer = new Transformer({
+    schema: getMyoxusWorkspaceSchema(),
+    blobCRUD: doc.workspace.blobSync,
+    docCRUD: {
+      create: (id: string) => doc.workspace.createDoc(id).getStore({ id }),
+      get: (id: string) => doc.workspace.getDoc(id)?.getStore({ id }) ?? null,
+      delete: (id: string) => doc.workspace.removeDoc(id),
+    },
+    middlewares: [
+      docLinkBaseURLMiddleware(doc.workspace.id),
+      titleMiddleware(
+        referenceMetas.filter((meta) => !("workspaceId" in meta)),
+      ),
+      documentReferenceMiddleware(
+        referenceMetas,
+        new Map(),
+        undefined,
+        referenceProjection
+          ? {
+              nativeTargets: referenceProjection.nativeTargets,
+              currentDocumentId: doc.id,
+            }
+          : undefined,
+      ),
+      embedSyncedDocMiddleware("reference"),
+    ],
+  });
+
+  const adapterFactory = doc.provider.get(MarkdownAdapterFactoryIdentifier);
+  const exportServices = new Container();
+  if (referenceAccess)
+    exportServices.addImpl(DocEmbedProvider, () => referenceAccess);
+  if (fields) exportServices.addImpl(DocumentFieldOutputProvider, () => fields);
+  if (directories)
+    exportServices.addImpl(DocumentIndexOutputProvider, () => directories);
+  const adapter = adapterFactory.get(
+    transformer,
+    exportServices.provider(undefined, std?.provider ?? doc.provider),
+  );
+  const result = (
+    referenceProjection
+      ? await adapter.fromDocSnapshot({
+          snapshot: referenceProjection.snapshot,
+          assets: transformer.assetsManager,
+        })
+      : await adapter.fromDoc(doc)
+  ) as AdapterResult | undefined;
+  await referenceProjection?.assertReadable();
+  return result?.file ?? "";
+}
+
+/**
+ * Serializes one or more live blocks from a document store to Markdown and
+ * writes the result to the system clipboard.
+ */
+export async function copyBlocksAsMarkdown(
+  models: readonly BlockModel[],
+  doc: Store,
+): Promise<boolean> {
+  if (
+    !models.length ||
+    typeof navigator === "undefined" ||
+    typeof navigator.clipboard?.writeText !== "function"
+  ) {
+    return false;
+  }
+  const live = models.filter((m) => doc.getModelById(m.id) === m);
+  if (!live.length) return false;
+  let markdown = "";
+  try {
+    const adapterFactory = doc.provider.getOptional(
+      MarkdownAdapterFactoryIdentifier,
+    );
+    if (adapterFactory) {
+      const referenceMetas = doc.workspace.meta.docMetas;
+      using transformer = new Transformer({
+        schema: getMyoxusWorkspaceSchema(),
+        blobCRUD: doc.workspace.blobSync,
+        docCRUD: {
+          create: (id: string) => doc.workspace.createDoc(id).getStore({ id }),
+          get: (id: string) =>
+            doc.workspace.getDoc(id)?.getStore({ id }) ?? null,
+          delete: (id: string) => doc.workspace.removeDoc(id),
+        },
+        middlewares: [
+          docLinkBaseURLMiddleware(doc.workspace.id),
+          titleMiddleware(
+            referenceMetas.filter((meta) => !("workspaceId" in meta)),
+          ),
+          documentReferenceMiddleware(referenceMetas, new Map(), undefined, {
+            currentDocumentId: doc.id,
+          }),
+          embedSyncedDocMiddleware("reference"),
+        ],
+      });
+      const slice = Slice.fromModels(doc, live);
+      const snapshot = transformer.sliceToSnapshot(slice);
+      if (snapshot) {
+        const adapter = adapterFactory.get(transformer, doc.provider);
+        const result = (await adapter.fromSliceSnapshot({
+          snapshot,
+          assets: transformer.assetsManager,
+        })) as AdapterResult | undefined;
+        markdown = result?.file ?? "";
+      }
+    }
+  } catch {
+    markdown = "";
+  }
+  if (!markdown.trim()) {
+    markdown = live
+      .map((model) => model.text?.toString() ?? "")
+      .filter((line) => line.length > 0)
+      .join("\n\n");
+  }
+  if (!markdown) return false;
+  await navigator.clipboard.writeText(markdown);
+  return true;
+}
+
 async function exportToMarkdown(
   doc: Store,
   std?: BlockStdScope,
@@ -569,6 +716,44 @@ export async function exportHandler({
               ),
           ),
         );
+      } finally {
+        access.dispose();
+      }
+      return;
+    }
+    case "copy-markdown": {
+      if (
+        typeof navigator === "undefined" ||
+        typeof navigator.clipboard?.writeText !== "function"
+      ) {
+        throw new Error("Clipboard API unavailable");
+      }
+      const access = new CoreDocEmbedProvider(
+        guardService,
+        docsService,
+        workspace,
+      );
+      try {
+        const markdown = await renderDocumentToMarkdown(
+          page,
+          editorRoot?.std,
+          access,
+          new CoreDocumentFieldOutputProvider(
+            graphqlService,
+            workspace.id,
+            page.id,
+          ),
+          new CoreDocumentIndexProvider(
+            graphqlService,
+            workspace.id,
+            workspace.scope.get(WorkspaceServerService).server?.baseUrl,
+            () =>
+              documentIndexRegionalPreferences(
+                workspace.scope.get(WorkspaceServerService).server,
+              ),
+          ),
+        );
+        await navigator.clipboard.writeText(markdown);
       } finally {
         access.dispose();
       }

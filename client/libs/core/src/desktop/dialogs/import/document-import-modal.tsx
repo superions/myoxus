@@ -14,6 +14,7 @@ import {
 import { CoreDocEmbedProvider } from "@myoxus/core/modules/doc";
 import {
   type DocxImportAttempt,
+  type PptxImportAttempt,
   DocsService,
 } from "@myoxus/core/modules/doc/services/docs";
 import { MermaidDiagramsService } from "@myoxus/core/modules/mermaid-diagrams";
@@ -60,12 +61,18 @@ import {
   useState,
 } from "react";
 
+import { isSupportedOfficeFile } from "../../../editor/virgultum/doc-editor/office-block-insert";
 import {
   DocxImportStatus,
   showDocxImportNotification,
   useOwnedDocxImport,
 } from "./docx-result";
 import { snapshotLabelImportHooks } from "./import-labels";
+import {
+  PptxImportStatus,
+  showPptxImportNotification,
+  useOwnedPptxImport,
+} from "./pptx-result";
 
 export type ImportType =
   | "markdown"
@@ -75,6 +82,7 @@ export type ImportType =
   | "snapshot"
   | "html"
   | "docx"
+  | "pptx"
   | "workspace";
 export type ImportStatus = "idle" | "importing" | "success" | "error";
 export type ImportResult = {
@@ -83,6 +91,7 @@ export type ImportResult = {
   readonly rootFolderId?: string;
   readonly isWorkspaceFile?: boolean;
   readonly docx?: Extract<DocxImportAttempt, { status: "complete" }>;
+  readonly pptx?: Extract<PptxImportAttempt, { status: "complete" }>;
   readonly bpmn?: BpmnImportResult;
   readonly markdownDiagnostics?: MarkdownImportDiagnostics;
 };
@@ -128,9 +137,15 @@ function getFormats(t: ReturnType<typeof useI18n>): FormatDef[] {
     },
     {
       key: "docx",
-      label: t["com.myoxus.import.docx"](),
+      label: t["com.myoxus.import.office"](),
       testId: "editor-option-menu-import-docx",
       icon: <Icons.FileIconDocxIcon />,
+    },
+    {
+      key: "pptx",
+      label: t["com.myoxus.import.pptx"](),
+      testId: "editor-option-menu-import-pptx",
+      icon: <Icons.FileIconPptxIcon />,
     },
     {
       key: "snapshot",
@@ -148,12 +163,15 @@ function getFormats(t: ReturnType<typeof useI18n>): FormatDef[] {
 }
 
 function inferDroppedImportType(files: readonly File[]): ImportType | null {
-  const first = files[0]?.name.toLowerCase();
-  if (!first) return null;
+  const firstFile = files[0];
+  const first = firstFile?.name.toLowerCase();
+  if (!first || !firstFile) return null;
   if (first.endsWith(".md") || first.endsWith(".markdown")) return "markdown";
   if (first.endsWith(".mmd") || first.endsWith(".mermaid")) return "mermaid";
   if (first.endsWith(".bpmn")) return "bpmn";
   if (first.endsWith(".html") || first.endsWith(".htm")) return "html";
+  if (first.endsWith(".pptx") || first.endsWith(".potx")) return "pptx";
+  if (isSupportedOfficeFile(firstFile)) return "docx";
   return null;
 }
 
@@ -179,12 +197,24 @@ export function ImportMenuItems({
         : canCreate === undefined
           ? t["Loading"]()
           : undefined;
+  const pptxUnavailable =
+    workspace.flavour === "local" || !server || !online
+      ? t["com.myoxus.import.pptx.unavailable"]()
+      : canCreate === false
+        ? t["com.myoxus.import.word.permission"]()
+        : canCreate === undefined
+          ? t["Loading"]()
+          : undefined;
 
   return (
     <>
       {getFormats(t).map((opt) => {
         const unavailableReason =
-          opt.key === "docx" ? wordUnavailable : undefined;
+          opt.key === "docx"
+            ? wordUnavailable
+            : opt.key === "pptx"
+              ? pptxUnavailable
+              : undefined;
         const item = (
           <UI.MenuItem
             key={opt.key}
@@ -415,7 +445,7 @@ export function SuccessStatus({
   );
 }
 
-/** Callable hook orchestrating document imports (Markdown, HTML, Zip, DOCX, BPMN, Mermaid, Workspace). */
+/** Callable hook orchestrating document imports (Markdown, HTML, Zip, Office, PPTX, BPMN, Mermaid, Workspace). */
 export function useWorkspaceImport({
   returnFocusRef,
   onComplete,
@@ -438,6 +468,10 @@ export function useWorkspaceImport({
   const globalDialogs = useService(GlobalDialogService);
   const { jumpToPage } = useNavigateHelper();
   const runDocx = useOwnedDocxImport({
+    onComplete,
+    presentation: docxPresentation,
+  });
+  const runPptx = useOwnedPptxImport({
     onComplete,
     presentation: docxPresentation,
   });
@@ -465,7 +499,11 @@ export function useWorkspaceImport({
         );
       }
       if (type === "docx") {
-        await runDocx();
+        await runDocx(droppedFiles?.[0]);
+        return undefined;
+      }
+      if (type === "pptx") {
+        await runPptx(droppedFiles?.[0]);
         return undefined;
       }
 
@@ -481,7 +519,7 @@ export function useWorkspaceImport({
         const extensions = getStoreManager().config.init().value.get("store");
 
         const specs: Record<
-          Exclude<ImportType, "docx" | "workspace">,
+          Exclude<ImportType, "docx" | "pptx" | "workspace">,
           [
             Parameters<typeof openFilesWith>[0],
             boolean,
@@ -640,7 +678,7 @@ export function useWorkspaceImport({
           onStatusChange?.("idle");
           return undefined;
         }
-        onError?.(err instanceof Error ? err.message : "Import failed");
+        onError?.(err instanceof Error && err.message ? err.message : null);
         onStatusChange?.("error");
         return undefined;
       } finally {
@@ -659,6 +697,7 @@ export function useWorkspaceImport({
       onStatusChange,
       returnFocusRef,
       runDocx,
+      runPptx,
       workspace,
       workspaceServer,
     ],
@@ -673,10 +712,16 @@ export function ImportDialog({
   const t = useI18n();
   const docsService = useService(DocsService);
   const diagramRegistry = useService(MermaidDiagramsService);
+  const workbench = useService(WorkbenchService).workbench;
+  const workspace = useService(WorkspaceService).workspace;
   const { jumpToPage } = useNavigateHelper();
   const wordAttempt = useLiveData(docsService.docxImport$);
+  const pptxAttempt = useLiveData(docsService.pptxImport$ ?? null);
   const [wordActive, setWordActive] = useState(
     wordAttempt?.status === "selecting" || wordAttempt?.status === "importing",
+  );
+  const [pptxActive, setPptxActive] = useState(
+    pptxAttempt?.status === "selecting" || pptxAttempt?.status === "importing",
   );
   const [machine, setMachine] = useState<{
     status: ImportStatus;
@@ -708,12 +753,13 @@ export function ImportDialog({
       setMachine((m) => ({
         ...m,
         status: "error",
-        error: err ?? "Import failed",
+        error: err,
       })),
   });
 
   const handleSelectOption = (type: ImportType, droppedFiles?: File[]) => {
     setWordActive(type === "docx");
+    setPptxActive(type === "pptx");
     void runImport(type, droppedFiles);
   };
 
@@ -737,10 +783,12 @@ export function ImportDialog({
 
   const handleRetry = () => {
     setWordActive(false);
+    setPptxActive(false);
     setMachine({ status: "idle", error: null, result: null });
   };
 
-  const blockingImport = !wordActive && machine.status === "importing";
+  const blockingImport =
+    !wordActive && !pptxActive && machine.status === "importing";
 
   return (
     <UI.Modal
@@ -757,6 +805,11 @@ export function ImportDialog({
         if (!open) {
           if (wordActive && docsService.docxImport$.value) {
             showDocxImportNotification(docsService, jumpToPage);
+            close();
+            return;
+          }
+          if (pptxActive && docsService.pptxImport$?.value) {
+            showPptxImportNotification(docsService, jumpToPage);
             close();
             return;
           }
@@ -782,6 +835,37 @@ export function ImportDialog({
               showDocxImportNotification(docsService, jumpToPage);
             }}
             onSelect={() => handleSelectOption("docx")}
+            onUnlock={(password) => {
+              void docsService.retryOfficeImportWithPassword(
+                wordAttempt.attemptId,
+                password,
+              );
+            }}
+          />
+        ) : pptxActive && pptxAttempt ? (
+          <PptxImportStatus
+            attempt={pptxAttempt}
+            onOpen={() => {
+              if (pptxAttempt.status !== "complete") return;
+              close({ docIds: [pptxAttempt.id] });
+              if (
+                pptxAttempt.workspaceId === workspace.id &&
+                typeof workbench.openDoc === "function"
+              ) {
+                workbench.openDoc({
+                  docId: pptxAttempt.id,
+                  mode: "edgeless",
+                });
+              } else {
+                jumpToPage(pptxAttempt.workspaceId, pptxAttempt.id);
+              }
+            }}
+            onInspect={() => {
+              close();
+              jumpToPage(pptxAttempt.workspaceId, "all");
+              showPptxImportNotification(docsService, jumpToPage);
+            }}
+            onSelect={() => handleSelectOption("pptx")}
           />
         ) : machine.status === "importing" ? (
           <UI.Stack align="center" gap="sm" py="md">

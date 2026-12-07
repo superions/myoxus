@@ -7,6 +7,7 @@ import {
   mermaidSoftShapePath,
   mermaidPersonGeometry,
   isMermaidShapeType,
+  resolveShapeContour,
   type LocalShapeElementModel,
   type ShapeElementModel,
   ShapeType,
@@ -441,6 +442,7 @@ export function mermaidShape(
       : "transparent";
   ctx.setLineDash(strokeStyle === "dash" ? [12, 12] : []);
 
+  const activeContour = resolveShapeContour(model);
   const softPath = mermaidSoftShapePath(model.shapeType, w, h);
   if (softPath) {
     const path = new Path2D(softPath);
@@ -460,8 +462,8 @@ export function mermaidShape(
     rc.path(
       pathFromPoints(
         model.shapeType === ShapeType.MermaidBlockArrow &&
-          model.mermaidContour.length >= 3
-          ? mermaidContourPoints(model.mermaidContour, { x: 0, y: 0, w, h })
+          activeContour.length >= 3
+          ? mermaidContourPoints(activeContour, { x: 0, y: 0, w, h })
           : points(model.shapeType, w, h),
       ),
       {
@@ -475,13 +477,7 @@ export function mermaidShape(
     );
   } else {
     if (model.shapeType !== ShapeType.MermaidText) {
-      const closed = drawMainPath(
-        ctx,
-        model.shapeType,
-        w,
-        h,
-        model.mermaidContour,
-      );
+      const closed = drawMainPath(ctx, model.shapeType, w, h, activeContour);
       if (closed) ctx.fill();
       ctx.stroke();
     }

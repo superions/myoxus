@@ -108,7 +108,7 @@ export function resolveEdgelessMatchTarget(
       };
     }
 
-    const connector = el as Partial<ConnectorElementModel>;
+    const connector = el as unknown as Partial<ConnectorElementModel>;
     if (
       "type" in el &&
       el.type === "connector" &&

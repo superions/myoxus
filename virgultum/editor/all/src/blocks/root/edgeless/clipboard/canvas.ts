@@ -19,12 +19,22 @@ import * as Y from "yjs";
 
 const { GROUP, CONNECTOR } = CanvasElementType;
 
+export type PendingConnectorEndpointRemap = {
+  connectorId: string;
+  oldSource?: Connection;
+  oldTarget?: Connection;
+};
+
 export function createCanvasElement(
   std: BlockStdScope,
   clipboardData: SerializedElement,
   context: ClipboardConfigCreationContext,
   newXYWH: SerializedXYWH,
+  pendingConnectorRemaps?: PendingConnectorEndpointRemap[],
 ) {
+  let deferredSource: Connection | undefined;
+  let deferredTarget: Connection | undefined;
+
   if (clipboardData.type === GROUP) {
     const yMap = new Y.Map();
     const children = clipboardData.children ?? {};
@@ -50,15 +60,47 @@ export function createCanvasElement(
     const offset = Vec.sub([newBound.x, newBound.y], [oldBound.x, oldBound.y]);
 
     if (source.id) {
-      source.id = context.oldToNewIdMap.get(source.id) ?? source.id;
+      const mapped = context.oldToNewIdMap.get(source.id);
+      if (mapped) {
+        source.id = mapped;
+      } else {
+        // Endpoint (e.g. an enclosing Frame/Group) has not been created yet or
+        // failed creation: detach temporarily instead of tethering back to the
+        // original canvas element, and remap once all pasted elements exist.
+        deferredSource = { ...source };
+        clipboardData.source = { position: [newBound.x, newBound.y] };
+      }
     } else if (source.position) {
       source.position = Vec.add(source.position, offset);
     }
 
     if (target.id) {
-      target.id = context.oldToNewIdMap.get(target.id) ?? target.id;
+      const mapped = context.oldToNewIdMap.get(target.id);
+      if (mapped) {
+        target.id = mapped;
+      } else {
+        deferredTarget = { ...target };
+        clipboardData.target = { position: [newBound.maxX, newBound.maxY] };
+      }
     } else if (target.position) {
       target.position = Vec.add(target.position, offset);
+    }
+    // Keep the initial pasted bound (including any persisted labelXYWH) aligned
+    // with the paste target so synchronous frame attachment runs against the
+    // destination slide before connector-watcher refines the routed path.
+    clipboardData.xywh = newXYWH;
+    if (
+      Array.isArray(clipboardData.labelXYWH) &&
+      clipboardData.labelXYWH.length === 4 &&
+      clipboardData.labelXYWH.every((v) => typeof v === "number")
+    ) {
+      const [lx, ly, lw, lh] = clipboardData.labelXYWH as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      clipboardData.labelXYWH = [lx + offset[0], ly + offset[1], lw, lh];
     }
   } else {
     clipboardData.xywh = newXYWH;
@@ -92,5 +134,12 @@ export function createCanvasElement(
   // namespace before a pasted Mermaid owner validates and adopts its children.
   for (const [key, value] of Object.entries(clipboardData))
     if (key.startsWith("mermaid")) element.yMap.set(key, value);
+  if ((deferredSource || deferredTarget) && pendingConnectorRemaps) {
+    pendingConnectorRemaps.push({
+      connectorId: element.id,
+      oldSource: deferredSource,
+      oldTarget: deferredTarget,
+    });
+  }
   return element;
 }

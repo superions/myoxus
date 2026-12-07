@@ -1563,7 +1563,7 @@ export const templateCatalogQuery: GraphQLQuery<
   id: "templateCatalogQuery",
   op: "templateCatalog",
   kind: "query",
-  query: `query templateCatalog($skip: Int, $take: Int, $status: TemplateStatusType) { admin { templateCatalog(skip: $skip, take: $take, status: $status) { id slug title description category tags status source minClientVersion createdAt updatedAt archivedAt } templateCatalogCount(status: $status) } }`,
+  query: `query templateCatalog($skip: Int, $take: Int, $status: TemplateStatusType, $kind: String) { admin { templateCatalog(skip: $skip, take: $take, status: $status, kind: $kind) { id slug title description category tags kind status source minClientVersion createdAt updatedAt archivedAt } templateCatalogCount(status: $status, kind: $kind) } }`,
 };
 
 export const templateDefaultPoliciesQuery: GraphQLQuery<
@@ -1623,7 +1623,7 @@ export const importTemplateMutation: GraphQLQuery<
   id: "importTemplateMutation",
   op: "importTemplate",
   kind: "mutation",
-  query: `mutation importTemplate($file: Upload!) { admin { importTemplate(file: $file) { package jobId error documents { entry { id slug title } revision { id version state } } entry { id slug title description category tags status source minClientVersion createdAt updatedAt archivedAt } revision { id templateId version state checksum releaseNotes createdAt publishedAt createdBy } warnings { code message field severity } } } }`,
+  query: `mutation importTemplate($file: Upload!) { admin { importTemplate(file: $file) { package jobId error documents { entry { id slug title } revision { id version state } } entry { id slug title description category tags kind status source minClientVersion createdAt updatedAt archivedAt } revision { id templateId version state checksum manifest kind coverUrl releaseNotes createdAt publishedAt createdBy } warnings { code message field severity } detectedFormat normalized ignoredEntriesCount errorCatalogVersion } } }`,
   file: true,
 };
 
@@ -1634,7 +1634,7 @@ export const publishRevisionMutation: GraphQLQuery<
   id: "publishRevisionMutation",
   op: "publishRevision",
   kind: "mutation",
-  query: `mutation publishRevision($revisionId: ID!) { admin { publishRevision(revisionId: $revisionId) { id templateId version state checksum releaseNotes createdAt publishedAt createdBy } } }`,
+  query: `mutation publishRevision($revisionId: ID!) { admin { publishRevision(revisionId: $revisionId) { id templateId version state checksum manifest kind coverUrl releaseNotes createdAt publishedAt createdBy } } }`,
 };
 
 export const archiveTemplateMutation: GraphQLQuery<
@@ -1644,7 +1644,7 @@ export const archiveTemplateMutation: GraphQLQuery<
   id: "archiveTemplateMutation",
   op: "archiveTemplate",
   kind: "mutation",
-  query: `mutation archiveTemplate($templateId: ID!) { admin { archiveTemplate(templateId: $templateId) { id slug title status archivedAt } } }`,
+  query: `mutation archiveTemplate($templateId: ID!) { admin { archiveTemplate(templateId: $templateId) { id slug title kind status archivedAt } } }`,
 };
 
 export const enableTemplateMutation: GraphQLQuery<
@@ -1654,7 +1654,7 @@ export const enableTemplateMutation: GraphQLQuery<
   id: "enableTemplateMutation",
   op: "enableTemplate",
   kind: "mutation",
-  query: `mutation enableTemplate($templateId: ID!) { admin { enableTemplate(templateId: $templateId) { id slug title status } } }`,
+  query: `mutation enableTemplate($templateId: ID!) { admin { enableTemplate(templateId: $templateId) { id slug title kind status } } }`,
 };
 
 export const disableTemplateMutation: GraphQLQuery<
@@ -1664,7 +1664,7 @@ export const disableTemplateMutation: GraphQLQuery<
   id: "disableTemplateMutation",
   op: "disableTemplate",
   kind: "mutation",
-  query: `mutation disableTemplate($templateId: ID!) { admin { disableTemplate(templateId: $templateId) { id slug title status } } }`,
+  query: `mutation disableTemplate($templateId: ID!) { admin { disableTemplate(templateId: $templateId) { id slug title kind status } } }`,
 };
 
 export const assignTemplateToWorkspaceMutation: GraphQLQuery<
@@ -1704,7 +1704,7 @@ export const updateBuiltinTemplateMetadataMutation: GraphQLQuery<
   id: "updateBuiltinTemplateMetadataMutation",
   op: "updateBuiltinTemplateMetadata",
   kind: "mutation",
-  query: `mutation updateBuiltinTemplateMetadata($templateId: ID!, $category: String, $tags: [String!]) { admin { updateBuiltinTemplateMetadata( templateId: $templateId category: $category tags: $tags ) { id slug title description category tags status source minClientVersion createdAt updatedAt archivedAt } } }`,
+  query: `mutation updateBuiltinTemplateMetadata($templateId: ID!, $category: String, $tags: [String!]) { admin { updateBuiltinTemplateMetadata( templateId: $templateId category: $category tags: $tags ) { id slug title description category tags kind status source minClientVersion createdAt updatedAt archivedAt } } }`,
 };
 
 export const setTemplateDefaultPolicyMutation: GraphQLQuery<
@@ -1717,6 +1717,16 @@ export const setTemplateDefaultPolicyMutation: GraphQLQuery<
   query: `mutation setTemplateDefaultPolicy($templateId: String!, $applyToNewWorkspaces: Boolean!, $selectionMode: SelectionModeType!, $provisioningMode: ProvisioningModeType!) { admin { setTemplateDefaultPolicy( input: {templateId: $templateId, applyToNewWorkspaces: $applyToNewWorkspaces, selectionMode: $selectionMode, provisioningMode: $provisioningMode} ) } }`,
 };
 
+export const setWorkspaceTemplateOverrideMutation: GraphQLQuery<
+  Ops.SetWorkspaceTemplateOverrideMutation,
+  Ops.SetWorkspaceTemplateOverrideMutationVariables
+> = {
+  id: "setWorkspaceTemplateOverrideMutation",
+  op: "setWorkspaceTemplateOverride",
+  kind: "mutation",
+  query: `mutation setWorkspaceTemplateOverride($workspaceId: String!, $templateId: String!, $isEnabled: Boolean!, $provisioningMode: ProvisioningModeType) { admin { setWorkspaceTemplateOverride( input: {workspaceId: $workspaceId, templateId: $templateId, isEnabled: $isEnabled, provisioningMode: $provisioningMode} ) } }`,
+};
+
 export const templateRevisionsQuery: GraphQLQuery<
   Ops.TemplateRevisionsQuery,
   Ops.TemplateRevisionsQueryVariables
@@ -1724,7 +1734,7 @@ export const templateRevisionsQuery: GraphQLQuery<
   id: "templateRevisionsQuery",
   op: "templateRevisions",
   kind: "query",
-  query: `query templateRevisions($templateId: ID!, $skip: Int, $take: Int) { admin { templateRevisions(templateId: $templateId, skip: $skip, take: $take) { id templateId version state checksum manifest releaseNotes createdAt publishedAt createdBy } } }`,
+  query: `query templateRevisions($templateId: ID!, $skip: Int, $take: Int) { admin { templateRevisions(templateId: $templateId, skip: $skip, take: $take) { id templateId version state checksum manifest kind coverUrl releaseNotes createdAt publishedAt createdBy } } }`,
 };
 
 export const workspaceTemplateSourcesQuery: GraphQLQuery<
@@ -3536,6 +3546,46 @@ export const deleteDocumentsPermanentlyMutation: GraphQLQuery<
   query: `mutation deleteDocumentsPermanently($input: DeleteDocumentsPermanentlyInput!) { deleteDocumentsPermanently(input: $input) { requested deleted notFound forbidden alreadyDeleted notTrashed failed rootMetaRemoved documents { clientDocId resolvedDocId title status reason } } }`,
 };
 
+export const documentCustomPropertiesQuery: GraphQLQuery<
+  Ops.DocumentCustomPropertiesQuery,
+  Ops.DocumentCustomPropertiesQueryVariables
+> = {
+  id: "documentCustomPropertiesQuery",
+  op: "documentCustomProperties",
+  kind: "query",
+  query: `query documentCustomProperties($workspaceId: String!, $docId: String!) { workspace(id: $workspaceId) { id documentCustomProperties(docId: $docId) { docId externalId aliases properties { key valueType textValue numberValue boolValue dateValue listValues } updatedAt } } }`,
+};
+
+export const workspaceDocumentAliasesQuery: GraphQLQuery<
+  Ops.WorkspaceDocumentAliasesQuery,
+  Ops.WorkspaceDocumentAliasesQueryVariables
+> = {
+  id: "workspaceDocumentAliasesQuery",
+  op: "workspaceDocumentAliases",
+  kind: "query",
+  query: `query workspaceDocumentAliases($workspaceId: String!) { workspace(id: $workspaceId) { id workspaceDocumentAliases { docId externalId title aliases } } }`,
+};
+
+export const updateDocumentCustomPropertiesMutation: GraphQLQuery<
+  Ops.UpdateDocumentCustomPropertiesMutation,
+  Ops.UpdateDocumentCustomPropertiesMutationVariables
+> = {
+  id: "updateDocumentCustomPropertiesMutation",
+  op: "updateDocumentCustomProperties",
+  kind: "mutation",
+  query: `mutation updateDocumentCustomProperties($input: UpdateDocumentCustomPropertiesInput!) { updateDocumentCustomProperties(input: $input) { docId externalId aliases properties { key valueType textValue numberValue boolValue dateValue listValues } updatedAt } }`,
+};
+
+export const documentUnlinkedMentionsQuery: GraphQLQuery<
+  Ops.DocumentUnlinkedMentionsQuery,
+  Ops.DocumentUnlinkedMentionsQueryVariables
+> = {
+  id: "documentUnlinkedMentionsQuery",
+  op: "documentUnlinkedMentions",
+  kind: "query",
+  query: `query documentUnlinkedMentions($workspaceId: String!, $docId: String!, $limit: Int) { workspace(id: $workspaceId) { id documentUnlinkedMentions(docId: $docId, limit: $limit) { sourceDocId sourceExternalId sourceTitle matchedTerm snippet matchCount updatedAt } } }`,
+};
+
 export const documentFieldCatalogQuery: GraphQLQuery<
   Ops.DocumentFieldCatalogQuery,
   Ops.DocumentFieldCatalogQueryVariables
@@ -4160,7 +4210,7 @@ export const getUserPreferencesQuery: GraphQLQuery<
   id: "getUserPreferencesQuery",
   op: "getUserPreferences",
   kind: "query",
-  query: `query getUserPreferences { currentUser { preferences { updatedAt values { assistanceMode workspaceAssistanceOverrides { workspaceId mode } projectAssistanceOverrides { workspaceId projectId mode } locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme telemetryEnabled aiModelId templateCatalogViews { workspaceId view } aiReasoningEnabled documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } effectiveValues { assistanceMode locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme telemetryEnabled aiModelId templateCatalogViews { workspaceId view } aiReasoningEnabled documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } } } }`,
+  query: `query getUserPreferences { currentUser { preferences { updatedAt values { assistanceMode workspaceAssistanceOverrides { workspaceId mode } projectAssistanceOverrides { workspaceId projectId mode } locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } effectiveValues { assistanceMode locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } } } }`,
 };
 
 export const getWorkspaceShareInviteLinkQuery: GraphQLQuery<
@@ -6808,7 +6858,7 @@ export const updateUserPreferencesMutation: GraphQLQuery<
   id: "updateUserPreferencesMutation",
   op: "updateUserPreferences",
   kind: "mutation",
-  query: `mutation updateUserPreferences($input: UpdateUserPreferencesInput!) { updatePreferences(input: $input) { updatedAt values { assistanceMode workspaceAssistanceOverrides { workspaceId mode } projectAssistanceOverrides { workspaceId projectId mode } locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme telemetryEnabled aiModelId templateCatalogViews { workspaceId view } aiReasoningEnabled documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } effectiveValues { assistanceMode locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme telemetryEnabled aiModelId templateCatalogViews { workspaceId view } aiReasoningEnabled documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } } }`,
+  query: `mutation updateUserPreferences($input: UpdateUserPreferencesInput!) { updatePreferences(input: $input) { updatedAt values { assistanceMode workspaceAssistanceOverrides { workspaceId mode } projectAssistanceOverrides { workspaceId projectId mode } locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } effectiveValues { assistanceMode locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } } }`,
 };
 
 export const updateWorkspaceDescriptionMutation: GraphQLQuery<
@@ -7162,6 +7212,16 @@ export const updateWorkspaceOverviewMutation: GraphQLQuery<
   query: `mutation updateWorkspaceOverview($input: UpdateWorkspaceInput!) { updateWorkspace(input: $input) { id overviewSettings { ...workspaceOverviewSettingsFields } } }
 ${_f_workspaceOverviewSettingsFields}
 ${_f_workspaceOverviewRegisterPresentationFields}`,
+};
+
+export const workspacePresentationTemplatesQuery: GraphQLQuery<
+  Ops.WorkspacePresentationTemplatesQuery,
+  Ops.WorkspacePresentationTemplatesQueryVariables
+> = {
+  id: "workspacePresentationTemplatesQuery",
+  op: "workspacePresentationTemplates",
+  kind: "query",
+  query: `query workspacePresentationTemplates($workspaceId: String!, $locale: String) { workspace(id: $workspaceId) { presentationTemplates(locale: $locale) { templateId slug revisionId version title description category tags aspectRatio slideSize { width height } theme { primaryFont headingFont background foreground accent palette } coverUrl layoutsUrl layouts { id role title previewUrl } updatedAt } } }`,
 };
 
 export const workspaceTagCatalogQuery: GraphQLQuery<

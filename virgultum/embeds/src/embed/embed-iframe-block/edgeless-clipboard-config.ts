@@ -16,6 +16,8 @@ export class EdgelessClipboardEmbedIframeConfig extends EdgelessClipboardConfig 
       scale,
       width,
       height,
+      deckRole,
+      morphKey,
     } = embedIframe.props;
 
     return this.crud.addBlock(
@@ -30,6 +32,8 @@ export class EdgelessClipboardEmbedIframeConfig extends EdgelessClipboardConfig 
         scale,
         width,
         height,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

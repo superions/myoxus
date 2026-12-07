@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useGuard } from "@myoxus/core/components/guard";
+import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online";
 import { useExportPage } from "@myoxus/core/components/hooks/myoxus/use-export-page";
 import {
   ExportMenuItems,
@@ -9,7 +10,10 @@ import {
 } from "@myoxus/core/components/page-list/export-menu";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { MermaidDiagramsService } from "@myoxus/core/modules/mermaid-diagrams";
-import { ServerService } from "@myoxus/core/modules/server";
+import {
+  ServerService,
+  WorkspaceServerService,
+} from "@myoxus/core/modules/server";
 import { ShareInfoService } from "@myoxus/core/modules/share-doc";
 import { WorkspaceShareSettingService } from "@myoxus/core/modules/share-setting";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
@@ -222,13 +226,34 @@ export function ShareExportTab() {
   const copy = useI18n();
   const activeEditor = useService(EditorService).editor;
   const mermaidDiagramsService = useService(MermaidDiagramsService);
+  const workspace = useService(WorkspaceService).workspace;
+  const server = useLiveData(useService(WorkspaceServerService).server$);
+  const online = useSystemOnline();
+  const docId = activeEditor.doc.virgultumDoc.id;
+  const canRead = useGuard("Doc_Read", docId, { revalidate: "if-missing" });
   const editorMode = useLiveData(activeEditor.mode$);
   const isDiagramDocument = Boolean(
-    useLiveData(
-      mermaidDiagramsService.isDiagramDoc$(activeEditor.doc.virgultumDoc.id),
-    ),
+    useLiveData(mermaidDiagramsService.isDiagramDoc$(docId)),
   );
+  const hasFrames =
+    typeof activeEditor.doc.virgultumDoc.getBlocksByFlavour === "function"
+      ? activeEditor.doc.virgultumDoc.getBlocksByFlavour("myoxus:frame")
+          .length > 0
+      : false;
   const exportActions = useExportPage();
+  const isRemote = workspace.flavour !== "local";
+  const officeBlockedReason =
+    !isRemote || !server || !online
+      ? copy["com.myoxus.export.office.unavailable"]()
+      : canRead === false
+        ? copy["com.myoxus.no-permission"]()
+        : undefined;
+  const pptxBlockedReason =
+    !isRemote || !server || !online
+      ? copy["com.myoxus.export.pptx.unavailable"]()
+      : canRead === false
+        ? copy["com.myoxus.no-permission"]()
+        : undefined;
 
   if (BUILD_CONFIG.isMobileEdition) {
     return null;
@@ -243,8 +268,11 @@ export function ShareExportTab() {
         <UI.Stack gap="xs">
           <ExportMenuItems
             exportHandler={exportActions}
+            hasFrames={hasFrames}
             isMermaidDiagram={isDiagramDocument}
+            officeUnavailableReason={officeBlockedReason}
             pageMode={editorMode}
+            pptxUnavailableReason={pptxBlockedReason}
           />
         </UI.Stack>
       </UI.MenuSection>

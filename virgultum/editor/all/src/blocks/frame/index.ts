@@ -16,4 +16,10 @@ export {
   frameToolbarExtension,
   type PresentToolOption,
   PresentTool,
+  PresentationTransitionController,
+  resolveMorphPairs,
+  type MorphElementPair,
+  type PresentationTransitionFrameResolver,
+  type PresentationTransitionRequest,
+  type PresentationTransitionViewport,
 } from "@virgultum/canvas/blocks";

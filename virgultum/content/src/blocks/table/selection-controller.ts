@@ -1,7 +1,6 @@
 import { computed } from "@preact/signals-core";
 import { IS_MOBILE } from "@virgultum/core/primitives/env";
 import {
-  domToOffsets,
   getAreaByOffsets,
   getTargetIndexByDraggingOffset,
 } from "@virgultum/core/utils";
@@ -29,13 +28,47 @@ import {
 import { cleanSelection } from "./utils";
 const TEXT = "text/plain";
 export class SelectionController {
+  private activeDragCleanup: (() => void) | null = null;
+
   constructor(public readonly host: TableBlockComponent) {}
 
   connect() {
+    this.host.disposables.add(() => this.clearActiveDrag());
     this.dragListener();
     this.host.handleEvent("copy", this.onCopy);
     this.host.handleEvent("cut", this.onCut);
     this.host.handleEvent("paste", this.onPaste);
+  }
+
+  private clearActiveDrag() {
+    const cleanup = this.activeDragCleanup;
+    this.activeDragCleanup = null;
+    cleanup?.();
+  }
+
+  private trackWindowDrag(
+    onMove: (event: MouseEvent) => void,
+    onEnd: (aborted: boolean) => void,
+  ) {
+    this.clearActiveDrag();
+    const controller = new AbortController();
+    let settled = false;
+    const finish = (aborted: boolean) => {
+      if (settled) return;
+      settled = true;
+      controller.abort();
+      if (this.activeDragCleanup === abortDrag) {
+        this.activeDragCleanup = null;
+      }
+      onEnd(aborted);
+    };
+    const abortDrag = () => finish(true);
+    this.activeDragCleanup = abortDrag;
+    window.addEventListener("mousemove", onMove, { signal: controller.signal });
+    window.addEventListener("mouseup", () => finish(false), {
+      signal: controller.signal,
+    });
+    window.addEventListener("blur", abortDrag, { signal: controller.signal });
   }
   private get dataManager() {
     return this.host.dataManager;
@@ -73,14 +106,36 @@ export class SelectionController {
     event.preventDefault();
     event.stopPropagation();
     const initialX = event.clientX;
-    const currentWidth =
-      dragHandle.closest("[data-table-cell]")?.getBoundingClientRect().width ??
-      DefaultColumnWidth;
-    const adjustedWidth = currentWidth / this.scale;
     const columnId = dragHandle.dataset["widthAdjustColumnId"];
     if (!columnId) {
       return;
     }
+    // Resolve the single column's actual width rather than a spanning cell's
+    // combined width so resizing the right edge of a merged cell never inflates
+    // one column to the sum of all spanned columns.
+    const unmergedCell = Array.from(
+      this.host.querySelectorAll<HTMLElement>(
+        `[data-table-cell][data-column-id="${columnId}"]`,
+      ),
+    ).find((td) => {
+      const host = td.closest<TableCell>(TableCellComponentName);
+      return (host?.colSpan ?? 1) === 1;
+    });
+    const colIndex = this.dataManager.uiColumns$.value.findIndex(
+      (col) => col.columnId === columnId,
+    );
+    const offsets = unmergedCell ? undefined : this.getDragOffsets();
+    const offsetWidth =
+      offsets && colIndex >= 0 && colIndex + 1 < offsets.columns.length
+        ? offsets.columns[colIndex + 1]! - offsets.columns[colIndex]!
+        : undefined;
+    const currentWidth =
+      unmergedCell?.getBoundingClientRect().width ??
+      (offsetWidth !== undefined && offsetWidth > 0
+        ? offsetWidth
+        : (this.dataManager.uiColumns$.value[colIndex]?.width ??
+            DefaultColumnWidth) * this.scale);
+    const adjustedWidth = currentWidth / this.scale;
     const onMove = (event: MouseEvent) => {
       this.dataManager.widthAdjustColumnId$.value = columnId;
       this.dataManager.virtualWidth$.value = {
@@ -91,25 +146,23 @@ export class SelectionController {
         ),
       };
     };
-    const onUp = () => {
+    this.trackWindowDrag(onMove, (aborted) => {
       const width = this.dataManager.virtualWidth$.value?.width;
       this.dataManager.widthAdjustColumnId$.value = undefined;
       this.dataManager.virtualWidth$.value = undefined;
-      if (width) {
+      if (!aborted && width) {
         this.dataManager.setColumnWidth(columnId, width);
       }
-
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    });
   }
   dragListener() {
-    if (IS_MOBILE || this.dataManager.readonly$.value) {
+    if (IS_MOBILE) {
       return;
     }
     this.host.disposables.addFromEvent(this.host, "mousedown", (event) => {
+      if (this.dataManager.readonly$.value) {
+        return;
+      }
       const target = event.target;
       if (!(target instanceof HTMLElement)) {
         return;
@@ -155,21 +208,16 @@ export class SelectionController {
       return;
     }
     const draggingIndex = firstCell.columnIndex;
-    const columns = Array.from(
-      this.host.querySelectorAll(
-        `[data-table-cell][data-row-id="${firstCell?.row?.rowId}"]`,
-      ),
-    ).map((td) => td.getBoundingClientRect());
-    const columnOffsets = columns.flatMap((column, index) =>
-      index === columns.length - 1
-        ? [column.left, column.right]
-        : [column.left],
-    );
+    const columnOffsets = this.getDragOffsets()?.columns;
+    if (!columnOffsets || columnOffsets.length < 2) {
+      return;
+    }
     const columnDragPreview = createColumnDragPreview(cells);
     columnDragPreview.style.top = `${cellRect.top - containerRect.top - 0.5}px`;
     columnDragPreview.style.left = `${cellRect.left - containerRect.left}px`;
     columnDragPreview.style.width = `${cellRect.width}px`;
     this.host.append(columnDragPreview);
+    const prevPointerEvents = document.body.style.pointerEvents;
     document.body.style.pointerEvents = "none";
     const onMove = (x: number) => {
       const { targetIndex, isForward } = getTargetIndexByDraggingOffset(
@@ -178,20 +226,23 @@ export class SelectionController {
         x - initialDiffX,
       );
       if (targetIndex != null) {
-        this.dataManager.ui.columnIndicatorIndex$.value = isForward
-          ? targetIndex + 1
-          : targetIndex;
+        const indicatorIndex = isForward ? targetIndex + 1 : targetIndex;
+        const after = indicatorIndex === 0 ? undefined : indicatorIndex - 1;
+        this.dataManager.ui.columnIndicatorIndex$.value =
+          this.dataManager.canMoveColumn(draggingIndex, after)
+            ? indicatorIndex
+            : undefined;
       } else {
         this.dataManager.ui.columnIndicatorIndex$.value = undefined;
       }
       columnDragPreview.style.left = `${x - initialDiffX - containerRect.left}px`;
     };
-    const onEnd = () => {
+    const onEnd = (aborted: boolean) => {
       const targetIndex = this.dataManager.ui.columnIndicatorIndex$.value;
       this.dataManager.ui.columnIndicatorIndex$.value = undefined;
-      document.body.style.pointerEvents = "auto";
+      document.body.style.pointerEvents = prevPointerEvents;
       columnDragPreview.remove();
-      if (targetIndex != null) {
+      if (!aborted && targetIndex != null) {
         this.dataManager.moveColumn(
           draggingIndex,
           targetIndex === 0 ? undefined : targetIndex - 1,
@@ -204,8 +255,9 @@ export class SelectionController {
     };
   }
   columnDrag(columnDragHandle: HTMLElement, event: MouseEvent) {
-    let drag: { onMove: (x: number) => void; onEnd: () => void } | undefined =
-      undefined;
+    let drag:
+      | { onMove: (x: number) => void; onEnd: (aborted: boolean) => void }
+      | undefined = undefined;
     const initialX = event.clientX;
     const onMove = (event: MouseEvent) => {
       const diffX = event.clientX - initialX;
@@ -218,13 +270,9 @@ export class SelectionController {
       }
       drag?.onMove(event.clientX);
     };
-    const onUp = () => {
-      drag?.onEnd();
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    this.trackWindowDrag(onMove, (aborted) => {
+      drag?.onEnd(aborted);
+    });
   }
   startRowDrag(y: number, rowDragHandle: HTMLElement) {
     const rowId = rowDragHandle.dataset["dragRowId"];
@@ -247,19 +295,16 @@ export class SelectionController {
       return;
     }
     const draggingIndex = firstCell.rowIndex;
-    const rows = Array.from(
-      this.host.querySelectorAll(
-        `[data-table-cell][data-column-id="${firstCell?.column?.columnId}"]`,
-      ),
-    ).map((td) => td.getBoundingClientRect());
-    const rowOffsets = rows.flatMap((row, index) =>
-      index === rows.length - 1 ? [row.top, row.bottom] : [row.top],
-    );
+    const rowOffsets = this.getDragOffsets()?.rows;
+    if (!rowOffsets || rowOffsets.length < 2) {
+      return;
+    }
     const rowDragPreview = createRowDragPreview(cells);
     rowDragPreview.style.left = `${cellRect.left - containerRect.left}px`;
     rowDragPreview.style.top = `${cellRect.top - containerRect.top - 0.5}px`;
     rowDragPreview.style.height = `${cellRect.height}px`;
     this.host.append(rowDragPreview);
+    const prevPointerEvents = document.body.style.pointerEvents;
     document.body.style.pointerEvents = "none";
     const onMove = (y: number) => {
       const { targetIndex, isForward } = getTargetIndexByDraggingOffset(
@@ -268,25 +313,27 @@ export class SelectionController {
         y - initialDiffY,
       );
       if (targetIndex != null) {
-        this.dataManager.ui.rowIndicatorIndex$.value = isForward
-          ? targetIndex + 1
-          : targetIndex;
+        const indicatorIndex = isForward ? targetIndex + 1 : targetIndex;
+        const after = indicatorIndex === 0 ? undefined : indicatorIndex - 1;
+        this.dataManager.ui.rowIndicatorIndex$.value =
+          this.dataManager.canMoveRow(draggingIndex, after)
+            ? indicatorIndex
+            : undefined;
       } else {
         this.dataManager.ui.rowIndicatorIndex$.value = undefined;
       }
       rowDragPreview.style.top = `${y - initialDiffY - containerRect.top}px`;
     };
-    const onEnd = () => {
+    const onEnd = (aborted: boolean) => {
       const targetIndex = this.dataManager.ui.rowIndicatorIndex$.value;
       this.dataManager.ui.rowIndicatorIndex$.value = undefined;
-      document.body.style.pointerEvents = "auto";
+      document.body.style.pointerEvents = prevPointerEvents;
       rowDragPreview.remove();
-      if (targetIndex != null) {
+      if (!aborted && targetIndex != null) {
+        const after = targetIndex === 0 ? undefined : targetIndex - 1;
         if (
-          !this.dataManager.moveRow(
-            draggingIndex,
-            targetIndex === 0 ? undefined : targetIndex - 1,
-          )
+          this.dataManager.canMoveRow(draggingIndex, after) &&
+          !this.dataManager.moveRow(draggingIndex, after)
         ) {
           this.notifyHeaderRepeatConflict();
         }
@@ -298,8 +345,9 @@ export class SelectionController {
     };
   }
   rowDrag(rowDragHandle: HTMLElement, event: MouseEvent) {
-    let drag: { onMove: (x: number) => void; onEnd: () => void } | undefined =
-      undefined;
+    let drag:
+      | { onMove: (x: number) => void; onEnd: (aborted: boolean) => void }
+      | undefined = undefined;
     const initialY = event.clientY;
     const onMove = (event: MouseEvent) => {
       const diffY = event.clientY - initialY;
@@ -312,13 +360,9 @@ export class SelectionController {
       }
       drag?.onMove(event.clientY);
     };
-    const onUp = () => {
-      drag?.onEnd();
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    this.trackWindowDrag(onMove, (aborted) => {
+      drag?.onEnd(aborted);
+    });
   }
   readonly doCopyOrCut = (selection: TableAreaSelection, isCut: boolean) => {
     const { values: cells, clearIfCurrent } =
@@ -417,12 +461,117 @@ export class SelectionController {
 
     return false;
   };
+  /**
+   * Computes logical row and column boundary offsets across all rendered cells
+   * so merged banner/header rows never collapse drag selection or axis dragging.
+   */
+  private getDragOffsets(): { rows: number[]; columns: number[] } | undefined {
+    const rowDoms = Array.from(this.host.querySelectorAll("tr"));
+    if (rowDoms.length === 0) return;
+
+    const rows: number[] = [];
+    for (let i = 0; i < rowDoms.length; i++) {
+      const rect = rowDoms[i]!.getBoundingClientRect();
+      if (i === 0) rows.push(rect.top);
+      rows.push(rect.bottom);
+    }
+
+    const uiColumns = this.dataManager.uiColumns$.value;
+    const colCount = uiColumns.length;
+    if (colCount === 0) return;
+
+    const colLefts = Array.from<number | undefined>({ length: colCount });
+    const colRights = Array.from<number | undefined>({ length: colCount });
+    const spanningCells: Array<{
+      start: number;
+      span: number;
+      left: number;
+      right: number;
+    }> = [];
+
+    const cellEls =
+      this.host.querySelectorAll<HTMLElement>("[data-table-cell]");
+    for (const td of cellEls) {
+      const host = td.closest<TableCell>(TableCellComponentName);
+      if (!host) continue;
+      const c = host.columnIndex;
+      if (c < 0 || c >= colCount) continue;
+      const rect = td.getBoundingClientRect();
+      const span = Math.max(1, host.colSpan);
+      if (span === 1) {
+        if (colLefts[c] === undefined) colLefts[c] = rect.left;
+        if (colRights[c] === undefined) colRights[c] = rect.right;
+      } else {
+        spanningCells.push({
+          start: c,
+          span,
+          left: rect.left,
+          right: rect.right,
+        });
+      }
+    }
+
+    // Fill any column that only appears inside merged cells by subtracting
+    // already-measured single-column widths and apportioning only the remaining
+    // width across unknown columns inside each covering span.
+    spanningCells.sort((a, b) => a.span - b.span);
+    for (const cell of spanningCells) {
+      const end = Math.min(colCount, cell.start + cell.span);
+      let remainingWidth = Math.max(0, cell.right - cell.left);
+      let unknownWeight = 0;
+      const unknownIndices: number[] = [];
+      for (let i = cell.start; i < end; i++) {
+        if (colLefts[i] !== undefined && colRights[i] !== undefined) {
+          remainingWidth = Math.max(
+            0,
+            remainingWidth - Math.max(0, colRights[i]! - colLefts[i]!),
+          );
+        } else {
+          unknownIndices.push(i);
+          unknownWeight += uiColumns[i]?.width ?? DefaultColumnWidth;
+        }
+      }
+      if (unknownIndices.length === 0) continue;
+      let cursor = cell.left;
+      for (let i = cell.start; i < end; i++) {
+        if (colLefts[i] !== undefined && colRights[i] !== undefined) {
+          cursor = Math.max(cursor, colRights[i]!);
+          continue;
+        }
+        const weight = uiColumns[i]?.width ?? DefaultColumnWidth;
+        const slice =
+          unknownWeight > 0
+            ? (remainingWidth * weight) / unknownWeight
+            : remainingWidth / unknownIndices.length;
+        const nextCursor =
+          i === end - 1 ? Math.max(cursor, cell.right) : cursor + slice;
+        if (colLefts[i] === undefined) colLefts[i] = cursor;
+        if (colRights[i] === undefined) colRights[i] = nextCursor;
+        cursor = nextCursor;
+      }
+    }
+
+    const tableRect = this.host.table$.value?.getBoundingClientRect();
+    const scale = this.host.getScale() || 1;
+    const columns: number[] = [];
+    let cursor = colLefts[0] ?? tableRect?.left ?? 0;
+    columns.push(cursor);
+    for (let i = 0; i < colCount; i++) {
+      const fallbackWidth = (uiColumns[i]?.width ?? DefaultColumnWidth) * scale;
+      const right = Math.max(cursor, colRights[i] ?? cursor + fallbackWidth);
+      columns.push(right);
+      cursor = right;
+    }
+
+    return { rows, columns };
+  }
+
   onDragStart(event: MouseEvent) {
     const target = event.target;
     if (!(target instanceof HTMLElement)) {
       return;
     }
-    const offsets = domToOffsets(this.host, "tr", "[data-table-cell]");
+    const offsets = this.getDragOffsets();
     if (!offsets) return;
     const startX = event.clientX;
     const startY = event.clientY;
@@ -444,21 +593,18 @@ export class SelectionController {
         const [left, right] = startX > endX ? [endX, startX] : [startX, endX];
         const [top, bottom] = startY > endY ? [endY, startY] : [startY, endY];
         const area = getAreaByOffsets(offsets, top, bottom, left, right);
-        this.setSelected({
-          type: "area",
-          rowStartIndex: area.top,
-          rowEndIndex: area.bottom,
-          columnStartIndex: area.left,
-          columnEndIndex: area.right,
-        });
+        this.setSelected(
+          this.dataManager.expandAreaForMerges({
+            type: "area",
+            rowStartIndex: area.top,
+            rowEndIndex: area.bottom,
+            columnStartIndex: area.left,
+            columnEndIndex: area.right,
+          }),
+        );
       }
     };
-    const onUp = () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    this.trackWindowDrag(onMove, () => {});
   }
 
   setSelected(

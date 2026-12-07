@@ -53,6 +53,7 @@ import {
   WorkbenchRouteNotFound,
 } from "../../404";
 import { DetailPageHeader } from "./detail-page-header";
+import { DocumentStatusBar } from "./document-status-bar";
 import { DetailPageWrapper } from "./detail-page-wrapper";
 import { useDocumentEditorLifecycle } from "./document-editor-lifecycle";
 import { AiChatSidecard } from "./sidecards/ai-chat/sidecard";
@@ -173,6 +174,7 @@ function DocumentEditorView() {
   const doc = docService.doc;
 
   const mode = useLiveData(editor.mode$);
+  const readingMode = useLiveData(editor.readingMode$);
   const isInTrash$ = useMemo(() => doc.meta$.map((meta) => meta.trash), [doc]);
   const isInTrash = useLiveData(isInTrash$);
   const editorContainer = useLiveData(editor.editorContainer$);
@@ -211,6 +213,7 @@ function DocumentEditorView() {
     lifecycleState !== "not-found" &&
     canCreateDoc;
   const readonly = (!canEdit && !optimisticCreateEditable) || isInTrash;
+  const effectiveReadonly = readonly || (mode === "page" && readingMode);
 
   useEffect(() => {
     if (!isInTrash) {
@@ -263,6 +266,7 @@ function DocumentEditorView() {
         <DetailPageHeader
           page={doc.virgultumDoc}
           workspace={workspace}
+          permissionReadonly={Boolean(readonly)}
           onDragging={setDragging}
         />
       </ViewHeader>
@@ -283,10 +287,16 @@ function DocumentEditorView() {
                 editorMode={mode}
                 pageModeContentBox={mode === "page"}
               >
-                <PageDetailEditor onLoad={onLoad} readonly={readonly} />
+                <PageDetailEditor
+                  onLoad={onLoad}
+                  readonly={effectiveReadonly}
+                />
               </DetailPageEditorViewport>
             </DetailPageEditorFrame>
           </MyoxusErrorBoundary>
+          {mode === "page" && !isInTrash ? (
+            <DocumentStatusBar permissionReadonly={Boolean(readonly)} />
+          ) : null}
           {isInTrash ? <TrashPageFooter /> : null}
         </DetailPageMainFrame>
       </ViewBody>
@@ -297,16 +307,15 @@ function DocumentEditorView() {
       />
       <AiChatSidecard editor={editorContainer} />
       <FindReplaceSidecard readonly={Boolean(readonly)} isJournal={isJournal} />
-      {!isJournal ? (
-        <DocumentSidecards
-          docId={doc.id}
-          docTitle={doc.virgultumDoc.meta?.title ?? t["Untitled"]()}
-          editor={editorContainer?.host ?? null}
-          mode={mode}
-          readonly={Boolean(readonly)}
-          workspaceId={workspace.id}
-        />
-      ) : null}
+      <DocumentSidecards
+        docId={doc.id}
+        docTitle={doc.virgultumDoc.meta?.title ?? t["Untitled"]()}
+        editor={editorContainer?.host ?? null}
+        isJournal={isJournal}
+        mode={mode}
+        readonly={Boolean(readonly)}
+        workspaceId={workspace.id}
+      />
       <CalendarSidecards
         includeJournalActivity={isJournal}
         readonly={Boolean(readonly)}

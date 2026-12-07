@@ -10,7 +10,7 @@
 //! - [`bundle`] — ZIP bundle parsing, manifest validation, export
 
 pub mod bundle;
-mod content;
+pub(crate) mod content;
 mod released_builtin;
 pub use released_builtin::ReleasedBuiltinInstance;
 pub mod source_export;
@@ -38,17 +38,24 @@ pub use audit::{
   TEMPLATE_RECONCILE_WORKSPACE_JOB, TEMPLATE_REGISTRY_ERROR_CATALOG_VERSION, TEMPLATE_REGISTRY_NORMALIZER_VERSION,
   TEMPLATE_REGISTRY_QUEUE, TEMPLATE_REVISION_PUBLISH_FAILED_EVENT, TEMPLATE_REVISION_PUBLISHED_EVENT,
 };
-pub(crate) use revisions::revision_is_guide;
+pub use content::{PreparedAsset, PreparedDocument};
+pub fn prepare_presentation_layouts_payload(
+  content: &[u8],
+  limits: TemplateRegistryZipLimits,
+) -> AuthResult<PreparedDocument> {
+  content::prepare_document(content, limits)
+}
 pub use revisions::{
   attest_shipped_revision, shipped_default_provisioning_mode, template_revision_source_digest,
   validate_accepted_document_source,
 };
+pub(crate) use revisions::{revision_is_guide, revision_is_presentation};
 pub use store::{
-  ImportTemplateBundleRequest, PortableDatabaseRowTemplate, RetiringTemplateSource, ShippedTemplateSelection,
-  ShippedTemplateSelectionReport, TemplateBuilderNotificationPort, TemplateDefaultReplacementRequest,
-  TemplateDefaultReplacementResult, TemplateImportOutcome, TemplatePageDefaultReplacement,
-  TemplateRegistryAuditEventFilter, TemplateRegistryStore, TemplateRegistryZipLimits, apply_catalog_transition,
-  is_building_block_category,
+  CatalogEntryWithKind, ImportTemplateBundleRequest, PortableDatabaseRowTemplate, RetiringTemplateSource,
+  ShippedTemplateSelection, ShippedTemplateSelectionReport, TemplateBuilderNotificationPort,
+  TemplateDefaultReplacementRequest, TemplateDefaultReplacementResult, TemplateImportLockGuard, TemplateImportOutcome,
+  TemplatePageDefaultReplacement, TemplateRegistryAuditEventFilter, TemplateRegistryStore, TemplateRegistryZipLimits,
+  apply_catalog_transition, is_building_block_category,
 };
 
 use std::sync::{Arc, OnceLock};

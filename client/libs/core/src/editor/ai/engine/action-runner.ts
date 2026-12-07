@@ -223,7 +223,9 @@ function buildResponseGroups(
       handler: () => {
         const answer = getAnswer();
         hide();
-        void createSlideDeckBuilder(host)
+        void createSlideDeckBuilder(host, host, {
+          resolvePresentationTemplate: AIProvider.presentationTemplate,
+        })
           .process(answer)
           .then(() => {
             reportResponse("result:insert");

@@ -198,14 +198,14 @@ or one team's runbooks. Give it a clear structure, agreed maintainers and a
 repeatable review routine. Move the work that keeps it relevant into the same
 workspace.
 
-| Step                                          | What to do                                                                                                                                              |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1 · Choose a working collection**           | Select actively used documents and their attachments; decide what belongs in prose and what belongs in structured records                               |
-| **2 · Bring content into supported formats**  | Use Markdown, HTML or DOCX document imports; convert native wiki markup, macros and extension output into those formats first                           |
-| **3 · Establish the shared structure**        | Choose shared workspaces for departments, topics or projects; organize their documents and create typed database records for catalogues and review work |
-| **4 · Give the team a common starting point** | Create workspace templates or distribute central Registry sources; configure memberships and access                                                     |
-| **5 · Make knowledge part of the routine**    | Maintain content together, discuss it in comments and use reminders for agreed review tasks                                                             |
-| **6 · Deliver and grow**                      | Publish selected HTML pages, produce PDFs and grow the deployment alongside the organization                                                            |
+| Step                                          | What to do                                                                                                                                                                         |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1 · Choose a working collection**           | Select actively used documents and their attachments; decide what belongs in prose and what belongs in structured records                                                          |
+| **2 · Bring content into supported formats**  | Use Markdown, HTML, or Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`) document imports; convert native wiki markup, macros and extension output into those formats first |
+| **3 · Establish the shared structure**        | Choose shared workspaces for departments, topics or projects; organize their documents and create typed database records for catalogues and review work                            |
+| **4 · Give the team a common starting point** | Create workspace templates or distribute central Registry sources; configure memberships and access                                                                                |
+| **5 · Make knowledge part of the routine**    | Maintain content together, discuss it in comments and use reminders for agreed review tasks                                                                                        |
+| **6 · Deliver and grow**                      | Publish selected HTML pages, produce PDFs and grow the deployment alongside the organization                                                                                       |
 
 Review imported links, attachments and representative page layouts before
 handing over the collection. Keep the old system available for its historical

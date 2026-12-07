@@ -288,6 +288,7 @@ impl TemplateSuggestionService {
       || revision.version != native_version
       || !matches!(revision.state, RevisionState::Published | RevisionState::Deprecated)
       || super::revision_is_guide(&revision)
+      || super::revision_is_presentation(&revision)
     {
       return Ok(None);
     }
@@ -810,7 +811,7 @@ impl TemplateSuggestionService {
       // Database row revisions and older normalized sources need not contain a
       // full native bundle manifest. Only the optional application policy is
       // projected here; malformed declared policies fail closed.
-      if super::revision_is_guide(&revision) {
+      if super::revision_is_guide(&revision) || super::revision_is_presentation(&revision) {
         return Ok(None);
       }
       let Some(title_policy) = revision_title_policy(&revision) else {
@@ -1376,6 +1377,20 @@ mod tests {
 
     async fn update_catalog_entry(&self, _entry: &TemplateCatalogEntry) -> Result<(), AuthError> {
       Ok(())
+    }
+
+    async fn update_builtin_catalog_metadata(
+      &self,
+      id: TemplateCatalogEntryId,
+      _category: Option<&str>,
+      _tags: Option<&[String]>,
+      _updated_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<TemplateCatalogEntry, AuthError> {
+      Err(AuthError::InvalidInput(format!("template not found: {id}")))
+    }
+
+    async fn is_bundle_blob_referenced(&self, _bundle_blob_id: &str) -> Result<bool, AuthError> {
+      Ok(false)
     }
 
     async fn create_audit_event(

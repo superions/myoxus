@@ -3,11 +3,15 @@
 //! `GET /api/admin/templates/export/{revision_id}` — admin-only binary download.
 //! `POST /api/admin/templates/workspace-source/export` — current transactional source capture.
 
+use std::sync::{Arc, OnceLock};
+
 use axum::{
-  extract::{Path, State},
+  body::Body,
+  extract::{Path, Query, State},
   http::{HeaderMap, StatusCode, header},
-  response::IntoResponse,
+  response::{IntoResponse, Response},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use myoxus_application::template_registry::bundle;
 use myoxus_application::{
   document_metadata::DocumentMetadataServiceError,
@@ -17,10 +21,14 @@ use myoxus_application::{
     compose_source_export,
   },
 };
+use myoxus_domain::template_registry::{RevisionState, SelectionMode, TemplateRevision, TemplateStatus};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 use tracing::{instrument, warn};
 use uuid::Uuid;
+
+static TEMPLATE_ASSET_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 use crate::request_id::REQUEST_ID_HEADER;
 use crate::state::ApiState;
@@ -283,6 +291,19 @@ pub async fn template_export_handler(
     )
   })?;
 
+  if !crate::graphql::template_registry::is_template_registry_enabled(&state).await {
+    warn!(
+      request_id = %request_id.as_deref().unwrap_or("unavailable"),
+      request_id_available = request_id.is_some(),
+      revision_id = %rid,
+      "template registry disabled during template export"
+    );
+    return Err((
+      StatusCode::SERVICE_UNAVAILABLE,
+      axum::Json(serde_json::json!({ "error": "template registry is not enabled" })),
+    ));
+  }
+
   let service = state.template_registry().ok_or_else(|| {
     warn!(
       request_id = %request_id.as_deref().unwrap_or("unavailable"),
@@ -373,14 +394,19 @@ pub async fn template_export_handler(
     )
   })?;
 
-  let zip_limits = bundle::TemplateBundleZipLimits {
-    max_entries: state.config.template_registry.zip_limits.max_entries as usize,
-    max_single_file_size: state.config.template_registry.zip_limits.max_entry_uncompressed_size_mb * 1024 * 1024,
-    max_total_uncompressed_size: state.config.template_registry.zip_limits.max_total_uncompressed_size_mb * 1024 * 1024,
-    max_compression_ratio: state.config.template_registry.zip_limits.max_compression_ratio,
-    max_path_length: state.config.template_registry.zip_limits.max_path_length as usize,
-  };
-  let parsed_bundle = match bundle::parse_bundle_with_limits(&bundle_blob.data, zip_limits) {
+  let zip_limits = revision_zip_limits(&state);
+  let bundle_data = bundle_blob.data;
+  let bundle_data_for_parse = bundle_data.clone();
+  let parse_outcome =
+    tokio::task::spawn_blocking(move || bundle::parse_bundle_with_limits(&bundle_data_for_parse, zip_limits))
+      .await
+      .map_err(|_| {
+        (
+          StatusCode::INTERNAL_SERVER_ERROR,
+          axum::Json(serde_json::json!({ "error": "failed to parse stored template bundle" })),
+        )
+      })?;
+  let parsed_bundle = match parse_outcome {
     Ok(parsed) => parsed,
     Err(e) => {
       // Backward compatibility: older revisions may still point to raw
@@ -409,10 +435,15 @@ pub async fn template_export_handler(
           localized_contents: std::collections::BTreeMap::new(),
           title_policy: None,
           purpose: None,
+          localized_titles: std::collections::BTreeMap::new(),
+          localized_descriptions: std::collections::BTreeMap::new(),
+          presentation: None,
         },
-        content_bytes: bundle_blob.data.to_vec(),
+        content_bytes: bundle_data.to_vec(),
         localized_contents: std::collections::BTreeMap::new(),
         preview_bytes: None,
+        layout_previews: std::collections::BTreeMap::new(),
+        master_potx_bytes: None,
         format: bundle::BundleFormat::RawWorkspaceZip,
         ignored_entries: Vec::new(),
         bundle_checksum: String::new(),
@@ -438,14 +469,9 @@ pub async fn template_export_handler(
     parsed_bundle.preview_bytes.clone()
   };
 
-  // Build the export ZIP
+  // Build the export ZIP (preserving full presentation bundle entries when kind == "presentation")
   let zip_bytes = service
-    .export_revision(
-      rid,
-      &parsed_bundle.content_bytes,
-      preview_bytes.as_deref(),
-      &parsed_bundle.localized_contents,
-    )
+    .export_revision_bundle(rid, &parsed_bundle, preview_bytes.as_deref())
     .await
     .map_err(|e| {
       warn!(
@@ -514,4 +540,490 @@ fn request_id_from_headers(headers: &HeaderMap) -> Option<String> {
     .and_then(|value| value.to_str().ok())
     .filter(|value| !value.is_empty())
     .map(|value| value.to_string())
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplatePreviewQuery {
+  pub workspace_id: Option<String>,
+}
+
+fn private_no_store_error(status: StatusCode) -> Response {
+  (
+    status,
+    [(header::CACHE_CONTROL, "private, no-store"), (header::VARY, "Cookie")],
+  )
+    .into_response()
+}
+
+fn revision_zip_limits(state: &ApiState) -> bundle::TemplateBundleZipLimits {
+  bundle::TemplateBundleZipLimits {
+    max_entries: state.config.template_registry.zip_limits.max_entries as usize,
+    max_single_file_size: state.config.template_registry.zip_limits.max_entry_uncompressed_size_mb * 1024 * 1024,
+    max_total_uncompressed_size: state.config.template_registry.zip_limits.max_total_uncompressed_size_mb * 1024 * 1024,
+    max_compression_ratio: state.config.template_registry.zip_limits.max_compression_ratio,
+    max_path_length: state.config.template_registry.zip_limits.max_path_length as usize,
+  }
+}
+
+async fn workspace_authorizes_revision(
+  state: &ApiState,
+  actor: Uuid,
+  workspace_id: Uuid,
+  revision: &TemplateRevision,
+) -> Result<bool, StatusCode> {
+  let Some(service) = state.template_registry() else {
+    return Err(StatusCode::SERVICE_UNAVAILABLE);
+  };
+  if state
+    .permission_service()
+    .assert_template_catalog_read(actor, workspace_id)
+    .await
+    .is_err()
+  {
+    return Ok(false);
+  }
+  let policies = service
+    .store()
+    .list_policies_for_workspace(workspace_id)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+  let Some(policy) = policies
+    .into_iter()
+    .find(|policy| policy.is_enabled && policy.template_id == revision.template_id)
+  else {
+    return Ok(false);
+  };
+  match policy.selection_mode {
+    SelectionMode::Published => Ok(revision.state == RevisionState::Published),
+    SelectionMode::PinnedRevision => Ok(policy.selected_revision_id == Some(revision.id)),
+  }
+}
+
+async fn authorize_template_revision_read(
+  state: &ApiState,
+  headers: &HeaderMap,
+  revision_id_raw: &str,
+  workspace_id_query: Option<&str>,
+) -> Result<(TemplateRevision, String), StatusCode> {
+  let cookies = crate::graphql::utils::parse_cookies(headers);
+  let session_id = crate::graphql::utils::parse_uuid_cookie(&cookies, crate::graphql::utils::SESSION_COOKIE_NAME)
+    .ok_or(StatusCode::UNAUTHORIZED)?;
+  let snapshot = state
+    .auth()
+    .get_session_snapshot(session_id)
+    .await
+    .map_err(|_| StatusCode::UNAUTHORIZED)?
+    .ok_or(StatusCode::UNAUTHORIZED)?;
+  if snapshot.user.disabled {
+    return Err(StatusCode::UNAUTHORIZED);
+  }
+
+  let rid = Uuid::parse_str(revision_id_raw).map_err(|_| StatusCode::BAD_REQUEST)?;
+  // Validate query syntax before DB lookups so malformed `workspaceId` values cannot act as a
+  // 400-vs-404 revision existence oracle.
+  let requested_workspace_id = match workspace_id_query.map(str::trim).filter(|s| !s.is_empty()) {
+    Some(ws_raw) => Some(Uuid::parse_str(ws_raw).map_err(|_| StatusCode::BAD_REQUEST)?),
+    None => None,
+  };
+  if !crate::graphql::template_registry::is_template_registry_enabled(state).await {
+    return Err(StatusCode::SERVICE_UNAVAILABLE);
+  }
+  let service = state.template_registry().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+  let revision = service
+    .store()
+    .get_revision(rid)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+  let entry = service
+    .store()
+    .get_catalog_entry(revision.template_id)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+
+  if snapshot.user.is_admin {
+    return Ok((revision, entry.slug));
+  }
+
+  if entry.status != TemplateStatus::Active
+    || !matches!(revision.state, RevisionState::Published | RevisionState::Deprecated)
+  {
+    return Err(StatusCode::NOT_FOUND);
+  }
+
+  if let Some(ws_id) = requested_workspace_id {
+    if workspace_authorizes_revision(state, snapshot.user.id, ws_id, &revision).await? {
+      return Ok((revision, entry.slug));
+    }
+    // Uniform 404 for non-admin callers avoids a 403-vs-404 revision existence oracle.
+    return Err(StatusCode::NOT_FOUND);
+  }
+
+  let workspaces = state
+    .workspace()
+    .list_workspaces(snapshot.user.id)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+  for ws in workspaces {
+    if workspace_authorizes_revision(state, snapshot.user.id, ws.id, &revision).await? {
+      return Ok((revision, entry.slug));
+    }
+  }
+  Err(StatusCode::NOT_FOUND)
+}
+
+fn revision_variant_etag(revision: &TemplateRevision, variant: &str) -> Option<String> {
+  let checksum = revision.checksum.as_deref().filter(|s| !s.is_empty())?;
+  Some(format!(
+    "\"{}\"",
+    sha256_hex(format!("{}:{checksum}:{variant}", revision.id).as_bytes())
+  ))
+}
+
+fn if_none_match_matches(headers: &HeaderMap, etag: &str) -> bool {
+  headers
+    .get_all(header::IF_NONE_MATCH)
+    .iter()
+    .filter_map(|value| value.to_str().ok())
+    .any(|value| {
+      value.split(',').any(|candidate| {
+        let trimmed = candidate.trim();
+        trimmed == etag || trimmed.strip_prefix("W/") == Some(etag) || trimmed == "*"
+      })
+    })
+}
+
+fn build_conditional_response(
+  etag: &str,
+  not_modified: bool,
+  body: Vec<u8>,
+  content_type: &str,
+  filename_hint: &str,
+) -> Result<Response, StatusCode> {
+  let mut response = Response::new(if not_modified { Body::empty() } else { Body::from(body) });
+  *response.status_mut() = if not_modified {
+    StatusCode::NOT_MODIFIED
+  } else {
+    StatusCode::OK
+  };
+  let resp_headers = response.headers_mut();
+  resp_headers.insert(
+    header::ETAG,
+    etag.parse().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+  );
+  resp_headers.insert(
+    header::CACHE_CONTROL,
+    header::HeaderValue::from_static("private, no-cache"),
+  );
+  resp_headers.insert(header::VARY, header::HeaderValue::from_static("Cookie"));
+  resp_headers.insert(
+    header::CONTENT_TYPE,
+    content_type.parse().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+  );
+  super::blob::secure_download_headers(resp_headers, content_type, filename_hint)?;
+  Ok(response)
+}
+
+fn conditional_binary_response(
+  headers: &HeaderMap,
+  bytes: Vec<u8>,
+  content_type: &str,
+  filename_hint: &str,
+  precomputed_etag: Option<&str>,
+) -> Result<Response, StatusCode> {
+  let computed;
+  let etag = match precomputed_etag {
+    Some(tag) => tag,
+    None => {
+      computed = format!("\"{}\"", sha256_hex(&bytes));
+      &computed
+    }
+  };
+  let unchanged = if_none_match_matches(headers, etag);
+  build_conditional_response(etag, unchanged, bytes, content_type, filename_hint)
+}
+
+/// `GET /api/templates/revisions/{revision_id}/preview` — authenticated cover preview (`image/webp` or legacy `image/svg+xml`).
+#[instrument(skip_all)]
+pub async fn template_revision_preview_handler(
+  State(state): State<ApiState>,
+  Path(revision_id): Path<String>,
+  Query(query): Query<TemplatePreviewQuery>,
+  headers: HeaderMap,
+) -> Response {
+  match serve_revision_preview(&state, &revision_id, query.workspace_id.as_deref(), &headers).await {
+    Ok(response) => response,
+    Err(status) => private_no_store_error(status),
+  }
+}
+
+fn revision_is_presentation(revision: &TemplateRevision) -> bool {
+  revision
+    .manifest
+    .as_ref()
+    .and_then(|m| m.get("kind"))
+    .and_then(serde_json::Value::as_str)
+    .is_some_and(|kind| kind.eq_ignore_ascii_case("presentation"))
+}
+
+fn revision_declares_layout(revision: &TemplateRevision, layout_id: &str) -> bool {
+  revision
+    .manifest
+    .as_ref()
+    .and_then(|m| m.get("presentation"))
+    .and_then(|p| p.get("layouts"))
+    .and_then(serde_json::Value::as_array)
+    .is_some_and(|layouts| {
+      layouts
+        .iter()
+        .any(|layout| layout.get("id").and_then(serde_json::Value::as_str) == Some(layout_id))
+    })
+}
+
+async fn serve_revision_preview(
+  state: &ApiState,
+  revision_id: &str,
+  workspace_id: Option<&str>,
+  headers: &HeaderMap,
+) -> Result<Response, StatusCode> {
+  let (revision, _slug) = authorize_template_revision_read(state, headers, revision_id, workspace_id).await?;
+  let is_pres = revision_is_presentation(&revision);
+  let early_etag = revision_variant_etag(&revision, "cover");
+  // Only return a fast-path 304 when metadata already proves a preview exists;
+  // otherwise resolve the preview bytes first so `If-None-Match: *` never turns a 404 into 304.
+  if (revision.preview_blob_id.is_some() || is_pres)
+    && let Some(ref etag) = early_etag
+    && if_none_match_matches(headers, etag)
+  {
+    let (content_type, filename) = if is_pres {
+      ("image/webp", "cover.webp")
+    } else {
+      ("image/svg+xml", "preview.svg")
+    };
+    return build_conditional_response(etag, true, Vec::new(), content_type, filename);
+  }
+  let bytes = if let Some(preview_key) = revision.preview_blob_id.as_deref() {
+    match state.storage().read_blob(preview_key).await {
+      Ok(blob) => blob.data.to_vec(),
+      Err(_) => extract_cover_from_revision_bundle(state, &revision).await?,
+    }
+  } else {
+    extract_cover_from_revision_bundle(state, &revision).await?
+  };
+  let content_type = if bundle::is_valid_webp(&bytes) {
+    "image/webp"
+  } else {
+    "image/svg+xml"
+  };
+  let filename = if content_type == "image/webp" {
+    "cover.webp"
+  } else {
+    "preview.svg"
+  };
+  conditional_binary_response(headers, bytes, content_type, filename, early_etag.as_deref())
+}
+
+async fn extract_cover_from_revision_bundle(
+  state: &ApiState,
+  revision: &TemplateRevision,
+) -> Result<Vec<u8>, StatusCode> {
+  let bundle_key = revision.bundle_blob_id.as_deref().ok_or(StatusCode::NOT_FOUND)?;
+  let permits = TEMPLATE_ASSET_PERMITS.get_or_init(|| Arc::new(Semaphore::new(8)));
+  let _permit = permits
+    .clone()
+    .acquire_owned()
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+  let blob = state
+    .storage()
+    .read_blob(bundle_key)
+    .await
+    .map_err(|_| StatusCode::NOT_FOUND)?;
+  let limits = revision_zip_limits(state);
+  let data = blob.data;
+  tokio::task::spawn_blocking(move || bundle::extract_bundle_preview_entry(&data, None, limits))
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|_| StatusCode::NOT_FOUND)?
+    .ok_or(StatusCode::NOT_FOUND)
+}
+
+/// `GET /api/templates/revisions/{revision_id}/layouts/{layout_id}/preview` — authenticated presentation layout WebP preview.
+#[instrument(skip_all)]
+pub async fn template_revision_layout_preview_handler(
+  State(state): State<ApiState>,
+  Path((revision_id, layout_id)): Path<(String, String)>,
+  Query(query): Query<TemplatePreviewQuery>,
+  headers: HeaderMap,
+) -> Response {
+  match serve_revision_layout_preview(
+    &state,
+    &revision_id,
+    &layout_id,
+    query.workspace_id.as_deref(),
+    &headers,
+  )
+  .await
+  {
+    Ok(response) => response,
+    Err(status) => private_no_store_error(status),
+  }
+}
+
+async fn serve_revision_layout_preview(
+  state: &ApiState,
+  revision_id: &str,
+  layout_id: &str,
+  workspace_id: Option<&str>,
+  headers: &HeaderMap,
+) -> Result<Response, StatusCode> {
+  let (revision, _slug) = authorize_template_revision_read(state, headers, revision_id, workspace_id).await?;
+  if !bundle::is_safe_preview_webp_path(&format!("previews/{layout_id}.webp")) {
+    return Err(StatusCode::BAD_REQUEST);
+  }
+  // Confirm the revision is a presentation and actually declares this layout ID before
+  // evaluating conditional headers or reading blobs (prevents `/layouts/cover/preview` and
+  // `If-None-Match: *` 304 responses for nonexistent layouts).
+  if !revision_is_presentation(&revision) || !revision_declares_layout(&revision, layout_id) {
+    return Err(StatusCode::NOT_FOUND);
+  }
+  let early_etag = revision_variant_etag(&revision, &format!("layout:{layout_id}"));
+  if let Some(ref etag) = early_etag
+    && if_none_match_matches(headers, etag)
+  {
+    return build_conditional_response(etag, true, Vec::new(), "image/webp", &format!("{layout_id}.webp"));
+  }
+  let bytes = if let Some(layout_key) = revision
+    .preview_blob_id
+    .as_deref()
+    .and_then(|cover_key| bundle::presentation_layout_preview_blob_key(cover_key, layout_id))
+    && let Ok(blob) = state.storage().read_blob(&layout_key).await
+  {
+    blob.data.to_vec()
+  } else {
+    let bundle_key = revision.bundle_blob_id.as_deref().ok_or(StatusCode::NOT_FOUND)?;
+    let permits = TEMPLATE_ASSET_PERMITS.get_or_init(|| Arc::new(Semaphore::new(8)));
+    let _permit = permits
+      .clone()
+      .acquire_owned()
+      .await
+      .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let blob = state
+      .storage()
+      .read_blob(bundle_key)
+      .await
+      .map_err(|_| StatusCode::NOT_FOUND)?;
+    let limits = revision_zip_limits(state);
+    let data = blob.data;
+    let lid = layout_id.to_string();
+    tokio::task::spawn_blocking(move || bundle::extract_bundle_preview_entry(&data, Some(&lid), limits))
+      .await
+      .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+      .map_err(|_| StatusCode::NOT_FOUND)?
+      .ok_or(StatusCode::NOT_FOUND)?
+  };
+  if !bundle::is_valid_webp(&bytes) {
+    return Err(StatusCode::NOT_FOUND);
+  }
+  conditional_binary_response(
+    headers,
+    bytes,
+    "image/webp",
+    &format!("{layout_id}.webp"),
+    early_etag.as_deref(),
+  )
+}
+
+/// `GET /api/templates/revisions/{revision_id}/layouts` — authorized presentation layout snapshot payload.
+#[instrument(skip_all)]
+pub async fn template_revision_layouts_handler(
+  State(state): State<ApiState>,
+  Path(revision_id): Path<String>,
+  Query(query): Query<TemplatePreviewQuery>,
+  headers: HeaderMap,
+) -> Response {
+  match serve_revision_layouts(&state, &revision_id, query.workspace_id.as_deref(), &headers).await {
+    Ok(response) => response,
+    Err(status) => private_no_store_error(status),
+  }
+}
+
+async fn serve_revision_layouts(
+  state: &ApiState,
+  revision_id: &str,
+  workspace_id: Option<&str>,
+  headers: &HeaderMap,
+) -> Result<Response, StatusCode> {
+  let (revision, slug) = authorize_template_revision_read(state, headers, revision_id, workspace_id).await?;
+  if !revision_is_presentation(&revision) || revision.bundle_blob_id.is_none() {
+    return Err(StatusCode::NOT_FOUND);
+  }
+  let early_etag = revision_variant_etag(&revision, "layouts");
+  if let Some(ref etag) = early_etag
+    && if_none_match_matches(headers, etag)
+  {
+    return build_conditional_response(etag, true, Vec::new(), "application/json", "layouts.json");
+  }
+  let bundle_key = revision.bundle_blob_id.as_deref().ok_or(StatusCode::NOT_FOUND)?;
+  let permits = TEMPLATE_ASSET_PERMITS.get_or_init(|| Arc::new(Semaphore::new(8)));
+  let _permit = permits
+    .clone()
+    .acquire_owned()
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+  let blob = state
+    .storage()
+    .read_blob(bundle_key)
+    .await
+    .map_err(|_| StatusCode::NOT_FOUND)?;
+  let bundle_zip_limits = revision_zip_limits(state);
+  let registry_zip_limits = state.template_registry().map(|r| r.zip_limits()).unwrap_or_default();
+  let template_id_str = revision.template_id.to_string();
+  let revision_id_str = revision.id.to_string();
+  let version = revision.version.clone();
+  let data = blob.data;
+
+  let body_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, StatusCode> {
+    let (manifest, layouts_zip) = bundle::extract_presentation_layouts_payload_from_bundle(&data, bundle_zip_limits)
+      .map_err(|_| StatusCode::NOT_FOUND)?;
+    let presentation = manifest.presentation.as_ref().ok_or(StatusCode::NOT_FOUND)?;
+    let prepared =
+      myoxus_application::template_registry::prepare_presentation_layouts_payload(&layouts_zip, registry_zip_limits)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let assets: Vec<serde_json::Value> = prepared
+      .assets
+      .into_iter()
+      .map(|asset| {
+        serde_json::json!({
+          "key": asset.key,
+          "sha256": asset.sha256,
+          "mime": asset.mime,
+          "dataBase64": B64.encode(&asset.bytes),
+        })
+      })
+      .collect();
+    let payload = serde_json::json!({
+      "templateId": template_id_str,
+      "slug": slug,
+      "revisionId": revision_id_str,
+      "version": version,
+      "title": manifest.title,
+      "presentation": presentation,
+      "yjsUpdateBase64": B64.encode(&prepared.update),
+      "assets": assets,
+    });
+    serde_json::to_vec(&payload).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+  })
+  .await
+  .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+
+  conditional_binary_response(
+    headers,
+    body_bytes,
+    "application/json",
+    "layouts.json",
+    early_etag.as_deref(),
+  )
 }

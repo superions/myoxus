@@ -144,6 +144,8 @@ pub struct DocumentGraphInput {
   pub after: Option<String>,
   pub metadata_filter: Option<DocumentGraphMetadataFilterInput>,
   pub include_occurrences: Option<bool>,
+  pub depth: Option<i32>,
+  pub include_orphans: Option<bool>,
 }
 
 #[derive(InputObject, Clone)]
@@ -353,6 +355,8 @@ pub(crate) async fn read_workspace_document_graph(
     },
     metadata_filter: input.metadata_filter.map(Into::into),
     include_occurrences: input.include_occurrences.unwrap_or(false),
+    depth: input.depth.unwrap_or(1).clamp(1, 3) as u8,
+    include_orphans: input.include_orphans.unwrap_or(false),
   };
   let model = service
     .read_workspace_graph(snapshot.user.id, workspace_id, query)

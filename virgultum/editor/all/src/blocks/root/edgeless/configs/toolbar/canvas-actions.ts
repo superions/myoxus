@@ -48,6 +48,7 @@ import {
   batchAddChildren,
   batchRemoveChildren,
   getGfxManagedOwner,
+  isGfxGroupCompatibleModel,
 } from "@virgultum/core/runtime/gfx";
 import {
   ActionPlacement,
@@ -198,45 +199,137 @@ function cloneNoteToStandaloneDoc(
   return createdStore;
 }
 
-function cloneCanvasModelsToDoc(
+async function cloneCanvasModelsToDoc(
   host: EditorHost,
   models: GfxModel[],
   title?: string,
-): Store {
+): Promise<Store> {
   const transformer = host.store.getTransformer();
   const createdStore = host.store.workspace.createDoc().getStore();
+  try {
+    let pageId = "";
+    let surfaceId = "";
+    createEmptyDocument(createdStore, title, (pId, sId) => {
+      pageId = pId;
+      surfaceId = sId;
+    });
 
-  createEmptyDocument(createdStore, title, (pageId, surfaceId) => {
     const targetSurface = getSurfaceBlock(createdStore);
-    if (!targetSurface) return;
+    if (!targetSurface || !pageId || !surfaceId) {
+      throw new Error("Failed to initialize target linked document surface");
+    }
 
     const idTable = new Map<string, string>();
+    const mermaidOwnedIds: Array<{
+      elementId: string;
+      oldOwnerId: string;
+    }> = [];
+    const deferredConnectors: Array<{
+      elementId: string;
+      source?: { id?: string; position?: [number, number] };
+      target?: { id?: string; position?: [number, number] };
+    }> = [];
+
     for (const model of sortEdgelessElements(models)) {
       let nextId = model.id;
       if (model instanceof GfxBlockElementModel) {
-        if (isNoteBlock(model)) {
+        if (
+          isNoteBlock(model) ||
+          (!isFrameBlock(model) && model.children.length > 0)
+        ) {
           const snap = transformer.blockToSnapshot(model);
-          if (snap) {
-            transformer
-              .snapshotToBlock(snap, createdStore, pageId)
-              .catch(console.error);
+          if (!snap) {
+            throw new Error(
+              `Failed to serialize canvas block ${model.flavour} (${model.id})`,
+            );
           }
+          const parentId = isNoteBlock(model) ? pageId : surfaceId;
+          const created = await transformer.snapshotToBlock(
+            snap,
+            createdStore,
+            parentId,
+          );
+          if (!created) {
+            throw new Error(`Failed to clone block ${snap.id} into linked doc`);
+          }
+          nextId = created.id;
         } else {
           const props = getBlockProps(model);
-          if (isFrameBlock(model)) {
+          if (isFrameBlock(model) || isGfxGroupCompatibleModel(model)) {
             mapFrameIds(props as FrameBlockModel["props"], idTable);
           }
           nextId = createdStore.addBlock(model.flavour, props, surfaceId);
         }
       } else {
+        const pendingSource =
+          model instanceof ConnectorElementModel &&
+          model.source.id &&
+          !idTable.has(model.source.id)
+            ? { ...model.source }
+            : undefined;
+        const pendingTarget =
+          model instanceof ConnectorElementModel &&
+          model.target.id &&
+          !idTable.has(model.target.id)
+            ? { ...model.target }
+            : undefined;
         nextId = targetSurface.addElement(getElementProps(model, idTable));
+        if (pendingSource || pendingTarget) {
+          deferredConnectors.push({
+            elementId: nextId,
+            source: pendingSource,
+            target: pendingTarget,
+          });
+        }
+        const clonedEl = targetSurface.getElementById(nextId);
+        if (clonedEl && "yMap" in model && model.yMap) {
+          for (const [key, value] of model.yMap.entries()) {
+            if (key.startsWith("mermaid")) {
+              clonedEl.yMap.set(key, value);
+              if (key === "mermaidOwnerId" && typeof value === "string") {
+                mermaidOwnedIds.push({
+                  elementId: nextId,
+                  oldOwnerId: value,
+                });
+              }
+            }
+          }
+        }
       }
       idTable.set(model.id, nextId);
     }
-  });
 
-  host.std.get(DocModeProvider).setPrimaryMode("edgeless", createdStore.id);
-  return createdStore;
+    for (const { elementId, source, target } of deferredConnectors) {
+      const patch: Record<string, unknown> = {};
+      if (source?.id) {
+        const mapped = idTable.get(source.id);
+        if (mapped) patch.source = { ...source, id: mapped };
+      }
+      if (target?.id) {
+        const mapped = idTable.get(target.id);
+        if (mapped) patch.target = { ...target, id: mapped };
+      }
+      if (Object.keys(patch).length > 0) {
+        targetSurface.updateElement(elementId, patch);
+      }
+    }
+
+    for (const { elementId, oldOwnerId } of mermaidOwnedIds) {
+      const mappedOwnerId = idTable.get(oldOwnerId);
+      if (mappedOwnerId) {
+        targetSurface
+          .getElementById(elementId)
+          ?.yMap.set("mermaidOwnerId", mappedOwnerId);
+      }
+    }
+
+    createdStore.resetHistory();
+    host.std.get(DocModeProvider).setPrimaryMode("edgeless", createdStore.id);
+    return createdStore;
+  } catch (err) {
+    host.store.workspace.removeDoc(createdStore.id);
+    throw err;
+  }
 }
 
 function canArrangeModels(models: readonly GfxModel[]): boolean {
@@ -456,32 +549,79 @@ async function turnCanvasSelectionIntoLinkedDoc(
   models: GfxModel[],
 ): Promise<void> {
   const title = await promptDocTitle(ctx.std);
-  if (title === null || isSelectionBlockedByFixedText(ctx, models)) return;
+  if (title === null) return;
 
   const root = findEdgelessRoot(ctx);
-  const surfaceId = root?.surfaceBlockModel.id;
-  if (!root || !surfaceId) return;
+  const surface = root?.surfaceBlockModel;
+  const surfaceId = surface?.id;
+  if (!root || !surface || !surfaceId) return;
 
-  const ordered = getSortedCloneElements(models);
-  const targetStore = cloneCanvasModelsToDoc(ctx.host, ordered, title);
+  // Verify models are still live after the async title prompt, then expand
+  // frames/groups BEFORE checking fixed-text protection so protected children
+  // inside selected frames/groups fail closed without partial doc creation.
+  const liveModels = models.filter((model) =>
+    model instanceof GfxBlockElementModel
+      ? ctx.store.getBlock(model.id)?.model === model
+      : surface.getElementById(model.id) === model,
+  );
+  if (liveModels.length === 0) return;
 
-  ctx.store.transact(() => {
-    deleteElements(root, ordered);
-  });
+  const ordered = getSortedCloneElements(liveModels, ctx.std);
+  if (isSelectionBlockedByFixedText(ctx, ordered)) return;
+
+  let targetStore: Store;
+  try {
+    targetStore = await cloneCanvasModelsToDoc(ctx.host, ordered, title);
+  } catch (error) {
+    console.error(error);
+    return;
+  }
+
+  // Re-validate connection, writability, live models, and fixed-text protection
+  // after async cloning, and compute selection bounds BEFORE deleting elements
+  // (GroupElementModel bounds collapse to [0,0,0,0] once children are removed).
+  const currentRoot = findEdgelessRoot(ctx);
+  const currentSurface = currentRoot?.surfaceBlockModel;
+  const currentSurfaceId = currentSurface?.id;
+  const allStillLive =
+    !!currentSurface &&
+    ordered.every((model) =>
+      model instanceof GfxBlockElementModel
+        ? ctx.store.getBlock(model.id)?.model === model
+        : currentSurface.getElementById(model.id) === model,
+    );
+  if (
+    !currentRoot ||
+    !currentRoot.isConnected ||
+    !currentSurface ||
+    !currentSurfaceId ||
+    ctx.store.readonly ||
+    !allStillLive ||
+    isSelectionBlockedByFixedText(ctx, ordered)
+  ) {
+    ctx.host.store.workspace.removeDoc(targetStore.id);
+    return;
+  }
 
   const bounds = getCommonBoundWithRotation(ordered);
   const x = bounds.center[0] - LINKED_CARD_SIZE.width / 2;
   const y = bounds.center[1] - LINKED_CARD_SIZE.height / 2;
   const crud = ctx.std.get(EdgelessCRUDIdentifier);
-  const linkedCardId = crud.addBlock(
-    EmbedLinkedDocBlockSchema.model.flavour,
-    {
-      xywh: `[${x}, ${y}, ${LINKED_CARD_SIZE.width}, ${LINKED_CARD_SIZE.height}]`,
-      style: "vertical",
-      pageId: targetStore.id,
-    },
-    surfaceId,
-  );
+  let linkedCardId = "";
+  ctx.store.captureSync();
+  ctx.store.transact(() => {
+    deleteElements(currentRoot, ordered);
+    linkedCardId = crud.addBlock(
+      EmbedLinkedDocBlockSchema.model.flavour,
+      {
+        xywh: `[${x}, ${y}, ${LINKED_CARD_SIZE.width}, ${LINKED_CARD_SIZE.height}]`,
+        style: "vertical",
+        pageId: targetStore.id,
+      },
+      currentSurfaceId,
+    );
+  });
+  ctx.store.captureSync();
 
   ctx.gfx.selection.set({ elements: [linkedCardId], editing: false });
   emitLinkedDocMetrics(ctx, "embed-linked-doc", "create linked doc");

@@ -36,9 +36,12 @@ import {
 } from "./editor-context";
 import { AIProvider, setupAIProvider } from "./runtime";
 import { CopilotClient } from "./transport";
+import type { PresentationTemplateApplyPayload } from "@virgultum/editor/fragments/frame-panel";
+
 import {
   buildSlideTemplate,
   parseSlideDeckOutline,
+  selectLayoutForSlideSpec,
 } from "../slides/slide-builder";
 
 function makeStubI18n(): I18nInstance {
@@ -1245,6 +1248,27 @@ describe("FIX-B6 AI parity contracts", () => {
       "Live slides inside Edgeless.",
     );
 
+    // 2b. Unfenced prose containing bracketed tags before a JSON deck still resolves the deck,
+    //     and broken pretty-printed JSON never turns single-line section objects into empty slides.
+    const proseWrappedDeck = parseSlideDeckOutline(
+      'Here is [Draft] [2 slides] for your deck:\n{"slides":[{"title":"Cover","sections":[]},{"title":"Results","sections":[{"title":"Revenue","content":"Up 22%","keywords":"chart"}]}]}',
+    );
+    expect(proseWrappedDeck).toHaveLength(2);
+    expect(proseWrappedDeck[1]!.sections[0]!.content).toBe("Up 22%");
+
+    const brokenPrettyJson = [
+      "[",
+      "  {",
+      '    "title": "Q4 Review",',
+      '    "sections": [',
+      '      { "title": "Revenue", "content": "Up 22%", "keywords": "chart" },',
+      '      { "title": "Margin", "content": "Stable", "keywords": "" }',
+      "    ]",
+      "  },",
+      '  { "title": "Truncated',
+    ].join("\n");
+    expect(parseSlideDeckOutline(brokenPrettyJson)).toEqual([]);
+
     // 3. renderSlidesPreview returns null on empty/unparseable output and renders valid slides.
     expect(renderSlidesPreview("")).toBeNull();
     expect(renderSlidesPreview("plain prose without slides")).toBeNull();
@@ -1356,5 +1380,752 @@ describe("FIX-B6 AI parity contracts", () => {
         frame2.props.childElementIds as Record<string, boolean>,
       ).sort(),
     ).toEqual(expectedChildIds2.sort());
+  });
+
+  test("DECK-14: AI SlideDeckBuilder couples to presentationTemplate layouts, deckRole chrome, defaultTransition, and falls back cleanly", async () => {
+    const templatePayload: PresentationTemplateApplyPayload = {
+      deckMeta: {
+        templateId: "myoxus-executive-16x9",
+        templateVersion: "1.0.0",
+        aspectRatio: "16:9",
+        slideSize: { width: 1600, height: 900 },
+        theme: {
+          primaryColor: "--myoxus-palette-line-blue",
+          accentColor: "--myoxus-palette-line-blue",
+          backgroundColor: "--myoxus-palette-shape-white",
+          textColor: "--myoxus-palette-line-black",
+          headingFont: "Poppins",
+          bodyFont: "Inter",
+        },
+        defaultTransition: {
+          type: "push",
+          durationMs: 500,
+          direction: "left",
+        },
+      },
+      layouts: [
+        {
+          id: "title",
+          role: "title",
+          title: "Title Slide",
+          width: 1600,
+          height: 900,
+          background: "--myoxus-palette-shape-white",
+          elements: [
+            {
+              id: "bg-1",
+              kind: "surface-element",
+              type: "shape",
+              relativeRect: [0, 0, 1600, 120],
+              deckRole: "master-backdrop",
+              props: { shapeType: "rect" },
+            },
+            {
+              id: "title-ph",
+              kind: "surface-element",
+              type: "text",
+              relativeRect: [120, 220, 1200, 160],
+              props: { fontSize: 64, color: "--myoxus-palette-line-blue" },
+              text: "Cover Title",
+            },
+            {
+              id: "sub-ph",
+              kind: "surface-element",
+              type: "text",
+              relativeRect: [120, 420, 1200, 120],
+              props: { fontSize: 28, color: "--myoxus-palette-line-black" },
+              text: "Subtitle",
+            },
+            {
+              id: "num-1",
+              kind: "surface-element",
+              type: "text",
+              relativeRect: [1460, 830, 100, 40],
+              deckRole: "slide-number",
+              props: { fontSize: 16 },
+              text: "1 / 1",
+            },
+          ],
+        },
+        {
+          id: "content",
+          role: "content",
+          title: "Content Slide",
+          width: 1600,
+          height: 900,
+          elements: [
+            {
+              id: "chrome-1",
+              kind: "surface-element",
+              type: "shape",
+              relativeRect: [0, 0, 1600, 16],
+              deckRole: "master-chrome",
+              props: { shapeType: "rect" },
+            },
+            {
+              id: "num-2",
+              kind: "surface-element",
+              type: "text",
+              relativeRect: [1460, 830, 100, 40],
+              deckRole: "slide-number",
+              props: { fontSize: 16 },
+              text: "1 / 1",
+            },
+          ],
+        },
+        {
+          id: "two-column",
+          role: "two-column",
+          title: "Two Column",
+          width: 1600,
+          height: 900,
+          elements: [
+            {
+              id: "chrome-2",
+              kind: "surface-element",
+              type: "shape",
+              relativeRect: [0, 0, 1600, 16],
+              deckRole: "master-chrome",
+              props: { shapeType: "rect" },
+            },
+            {
+              id: "hdr-2",
+              kind: "surface-element",
+              type: "text",
+              relativeRect: [96, 72, 1408, 96],
+              props: { fontSize: 44 },
+              text: "Heading",
+            },
+            {
+              id: "col-l",
+              kind: "surface-element",
+              type: "text",
+              relativeRect: [96, 210, 680, 560],
+              props: { fontSize: 24 },
+              text: "Left",
+            },
+            {
+              id: "col-r",
+              kind: "surface-element",
+              type: "text",
+              relativeRect: [824, 210, 680, 560],
+              props: { fontSize: 24 },
+              text: "Right",
+            },
+            {
+              id: "num-3",
+              kind: "surface-element",
+              type: "text",
+              relativeRect: [1460, 830, 100, 40],
+              deckRole: "slide-number",
+              props: { fontSize: 16 },
+              text: "1 / 1",
+            },
+          ],
+        },
+        {
+          id: "media-text",
+          role: "media-text",
+          title: "Media & Text",
+          width: 1600,
+          height: 900,
+          elements: [
+            {
+              id: "chrome-3",
+              kind: "surface-element",
+              type: "shape",
+              relativeRect: [0, 0, 1600, 16],
+              deckRole: "master-chrome",
+              props: { shapeType: "rect" },
+            },
+          ],
+        },
+      ],
+    };
+
+    const slides = parseSlideDeckOutline(
+      [
+        JSON.stringify({
+          page: 1,
+          title: "Q4 Strategy",
+          sections: [
+            {
+              title: "Q4 Strategy",
+              content: "Executive roadmap",
+              keywords: "",
+            },
+          ],
+        }),
+        JSON.stringify({
+          page: 2,
+          title: "Single Focus",
+          sections: [
+            { title: "Velocity", content: "Ship faster.", keywords: "" },
+          ],
+        }),
+        JSON.stringify({
+          page: 3,
+          title: "Two Pillars",
+          sections: [
+            { title: "Quality", content: "Zero regressions.", keywords: "" },
+            { title: "Adoption", content: "External templates.", keywords: "" },
+          ],
+        }),
+      ].join("\n"),
+    );
+
+    expect(
+      selectLayoutForSlideSpec(slides[0]!, templatePayload.layouts).id,
+    ).toBe("title");
+    expect(
+      selectLayoutForSlideSpec(slides[1]!, templatePayload.layouts, false).id,
+    ).toBe("content");
+    expect(
+      selectLayoutForSlideSpec(slides[1]!, templatePayload.layouts, true).id,
+    ).toBe("media-text");
+    expect(
+      selectLayoutForSlideSpec(slides[2]!, templatePayload.layouts).id,
+    ).toBe("two-column");
+
+    // 1. Template-backed generation stamps slideLayout, deckRole, sequential presentationIndex, and defaultTransition.
+    const coverBuilt = await buildSlideTemplate(
+      slides[0]!,
+      "a0",
+      templatePayload,
+    );
+    const twoColBuilt = await buildSlideTemplate(
+      slides[2]!,
+      "a1",
+      templatePayload,
+    );
+
+    const coverSurface = coverBuilt.content.blocks.children[0]!;
+    const coverFrame = coverSurface.children.find(
+      (b) => b.flavour === "myoxus:frame",
+    )!;
+    const coverElements = Object.values(
+      coverSurface.props.elements as Record<string, Record<string, unknown>>,
+    );
+    expect(coverFrame.props.slideLayout).toBe("title");
+    expect(coverFrame.props.presentationIndex).toBe("a0");
+    expect(coverFrame.props.transition).toEqual({
+      type: "push",
+      durationMs: 500,
+      direction: "left",
+    });
+    expect(coverElements.some((el) => el.deckRole === "master-backdrop")).toBe(
+      true,
+    );
+    expect(coverElements.some((el) => el.deckRole === "slide-number")).toBe(
+      true,
+    );
+    // Generated user content leaves `deckRole` undefined so atomic design switches preserve it.
+    expect(
+      coverElements.some(
+        (el) => el.type === "text" && el.deckRole === undefined,
+      ),
+    ).toBe(true);
+
+    const twoColSurface = twoColBuilt.content.blocks.children[0]!;
+    const twoColFrame = twoColSurface.children.find(
+      (b) => b.flavour === "myoxus:frame",
+    )!;
+    const twoColElements = Object.values(
+      twoColSurface.props.elements as Record<string, Record<string, unknown>>,
+    );
+    expect(twoColFrame.props.slideLayout).toBe("two-column");
+    expect(twoColFrame.props.presentationIndex).toBe("a1");
+    expect(twoColFrame.props.transition).toEqual({
+      type: "push",
+      durationMs: 500,
+      direction: "left",
+    });
+    expect(twoColElements.some((el) => el.deckRole === "master-chrome")).toBe(
+      true,
+    );
+    expect(twoColElements.some((el) => el.deckRole === "slide-number")).toBe(
+      true,
+    );
+    expect(twoColBuilt.images).toEqual([]);
+
+    // 2. Clean fallback when no presentation template is assigned.
+    const fallbackBuilt = await buildSlideTemplate(slides[1]!, "a2", null);
+    const fallbackSurface = fallbackBuilt.content.blocks.children[0]!;
+    const fallbackFrame = fallbackSurface.children.find(
+      (b) => b.flavour === "myoxus:frame",
+    )!;
+    expect(fallbackFrame.props.slideLayout).toBeUndefined();
+    expect(fallbackFrame.props.transition).toBeUndefined();
+    expect(fallbackFrame.props.presentationIndex).toBe("a2");
+    expect(fallbackBuilt.images.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test("setupAIProvider exposes AIProvider.presentationTemplate service and fetches descriptor.layoutsUrl", async () => {
+    const fetchPresentationLayoutsPayload = vi.fn(async () => ({
+      templateId: "tpl-clean",
+      slug: "myoxus-clean-16x9",
+      revisionId: "rev-1",
+      version: "1.0.0",
+      title: "Clean",
+      presentation: {
+        aspectRatio: "16:9",
+        slideSize: { width: 960, height: 540 },
+        theme: {
+          primaryFont: "Inter",
+          background: "#ffffff",
+          foreground: "#0f172a",
+          accent: "#2563eb",
+        },
+        layouts: [],
+      },
+      yjsUpdateBase64: "",
+      assets: [],
+    }));
+    const listPresentationTemplates = vi.fn(async () => [
+      {
+        templateId: "tpl-clean",
+        slug: "myoxus-clean-16x9",
+        revisionId: "rev-1",
+        version: "1.0.0",
+        title: "Clean",
+        description: null,
+        category: "presentations",
+        tags: [],
+        aspectRatio: "16:9",
+        slideSize: { width: 960, height: 540 },
+        theme: {
+          primaryFont: "Inter",
+          headingFont: null,
+          background: "#ffffff",
+          foreground: "#0f172a",
+          accent: "#2563eb",
+          palette: [],
+        },
+        coverUrl: "/api/templates/revisions/rev-1/preview",
+        layoutsUrl: "/api/templates/revisions/rev-1/layouts?workspaceId=ws-1",
+        layouts: [],
+        updatedAt: null,
+      },
+    ]);
+
+    const dispose = setupAIProvider(
+      {} as never,
+      { open: vi.fn() } as never,
+      {
+        session: {
+          account$: {
+            value: null,
+            subscribe: () => ({ unsubscribe: () => {} }),
+          },
+        },
+      } as never,
+      { workspace: { flavour: "myoxus", docCollection: {} } } as never,
+      {
+        listPresentationTemplates,
+        fetchPresentationLayoutsPayload,
+      } as never,
+    );
+    disposers.push(dispose);
+
+    expect(typeof AIProvider.presentationTemplate).toBe("function");
+    await AIProvider.presentationTemplate!("myoxus-clean-16x9");
+    expect(fetchPresentationLayoutsPayload).toHaveBeenCalledWith(
+      "/api/templates/revisions/rev-1/layouts?workspaceId=ws-1",
+    );
+
+    // A newer provider registration is not cleared when an older disposer runs.
+    const newerResolver = vi.fn(async () => null);
+    AIProvider.provide("presentationTemplate", newerResolver);
+    dispose();
+    expect(AIProvider.presentationTemplate).toBe(newerResolver);
+  });
+
+  test("buildSlideTemplate serializes master connectors and groups with remapped IDs and YMap children", async () => {
+    const templateWithGroupAndConnector = {
+      deckMeta: {
+        templateId: "custom-master",
+        aspectRatio: "16:9" as const,
+        slideSize: { width: 1600, height: 900 },
+        theme: {
+          backgroundColor: "#ffffff",
+          textColor: "#0f172a",
+          primaryColor: "#2563eb",
+        },
+      },
+      layouts: [
+        {
+          id: "title",
+          role: "title",
+          title: "Title",
+          width: 1600,
+          height: 900,
+          background: "#ffffff",
+          elements: [
+            {
+              id: "m-box-a",
+              kind: "surface-element" as const,
+              type: "shape",
+              deckRole: "master-chrome" as const,
+              relativeRect: [40, 40, 120, 40] as const,
+              props: { shapeType: "rect", filled: true, fillColor: "#2563eb" },
+            },
+            {
+              id: "m-box-b",
+              kind: "surface-element" as const,
+              type: "shape",
+              deckRole: "master-chrome" as const,
+              relativeRect: [220, 40, 120, 40] as const,
+              props: { shapeType: "rect", filled: true, fillColor: "#2563eb" },
+            },
+            {
+              id: "m-conn",
+              kind: "surface-element" as const,
+              type: "connector",
+              deckRole: "master-chrome" as const,
+              relativeRect: [160, 60, 60, 1] as const,
+              props: { strokeColor: "#2563eb" },
+              connectorEndpoints: {
+                sourceId: "m-box-a",
+                sourcePosition: [1, 0.5] as const,
+                targetId: "m-box-b",
+                targetPosition: [0, 0.5] as const,
+              },
+            },
+            {
+              id: "m-group",
+              kind: "surface-element" as const,
+              type: "group",
+              deckRole: "master-chrome" as const,
+              relativeRect: [40, 40, 300, 40] as const,
+              props: { title: "Header chrome" },
+              groupChildIds: ["m-box-a", "m-box-b", "m-conn"],
+            },
+          ],
+        },
+      ],
+    };
+
+    const built = await buildSlideTemplate(
+      {
+        title: "Cover",
+        isCover: true,
+        sections: [{ title: "Intro", content: "Body", keywords: "" }],
+      },
+      "a0",
+      templateWithGroupAndConnector,
+    );
+    const surface = built.content.blocks.children[0]!;
+    const frame = surface.children.find((b) => b.flavour === "myoxus:frame")!;
+    const surfaceElements = surface.props.elements as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const values = Object.values(surfaceElements);
+    const group = values.find((el) => el.type === "group");
+    const connector = values.find((el) => el.type === "connector");
+    const shapes = values.filter((el) => el.type === "shape");
+
+    expect(group).toBeDefined();
+    expect(group!.xywh).toBeUndefined();
+    expect(group!.title).toEqual({
+      "myoxus:surface:text": true,
+      delta: [{ insert: "Header chrome" }],
+    });
+    const ymap = group!.children as {
+      "myoxus:surface:ymap": boolean;
+      json: Record<string, boolean>;
+    };
+    expect(ymap["myoxus:surface:ymap"]).toBe(true);
+    const shapeIds = new Set(shapes.map((s) => s.id as string));
+    expect(connector).toBeDefined();
+    expect(shapeIds.has((connector!.source as { id: string }).id)).toBe(true);
+    expect(shapeIds.has((connector!.target as { id: string }).id)).toBe(true);
+    expect(ymap.json[connector!.id as string]).toBe(true);
+
+    // Frame childElementIds contains the top-level group, not its grouped children.
+    const frameChildIds = frame.props.childElementIds as Record<
+      string,
+      boolean
+    >;
+    expect(frameChildIds[group!.id as string]).toBe(true);
+    expect(frameChildIds[connector!.id as string]).toBeUndefined();
+    for (const s of shapes) {
+      expect(frameChildIds[s.id as string]).toBeUndefined();
+    }
+  });
+
+  test("buildSlideTemplate skips disallowed surface block flavours, keeps backdrop group children in a0 order, and removes cross-bucket overlay group children from frame childElementIds", async () => {
+    const template = {
+      deckMeta: {
+        templateId: "edge-master",
+        aspectRatio: "16:9" as const,
+        slideSize: { width: 1600, height: 900 },
+        theme: {
+          backgroundColor: "#ffffff",
+          textColor: "#0f172a",
+          primaryColor: "#2563eb",
+        },
+      },
+      layouts: [
+        {
+          id: "content",
+          role: "content",
+          title: "Content",
+          width: 1600,
+          height: 900,
+          background: "#ffffff",
+          elements: [
+            {
+              id: "bg-panel",
+              kind: "surface-element" as const,
+              type: "shape",
+              relativeRect: [0, 0, 1600, 900] as const,
+              props: { shapeType: "rect", filled: true, fillColor: "#f8fafc" },
+            },
+            {
+              id: "bg-group",
+              kind: "surface-element" as const,
+              type: "group",
+              deckRole: "master-backdrop" as const,
+              relativeRect: [0, 0, 1600, 900] as const,
+              props: { title: "Backdrop" },
+              groupChildIds: ["bg-panel"],
+            },
+            {
+              id: "bad-latex",
+              kind: "block" as const,
+              type: "myoxus:latex",
+              deckRole: "master-chrome" as const,
+              relativeRect: [20, 20, 120, 40] as const,
+              props: { latex: "x^2" },
+            },
+            {
+              id: "bad-surface-ref",
+              kind: "block" as const,
+              type: "myoxus:surface-ref",
+              deckRole: "master-chrome" as const,
+              relativeRect: [20, 80, 120, 40] as const,
+              props: { reference: "ref-1" },
+            },
+            {
+              id: "footer-pill",
+              kind: "surface-element" as const,
+              type: "shape",
+              deckRole: "master-chrome" as const,
+              relativeRect: [1480, 840, 80, 32] as const,
+              props: { shapeType: "rect", filled: true, fillColor: "#e2e8f0" },
+            },
+            {
+              id: "slide-num-group",
+              kind: "surface-element" as const,
+              type: "group",
+              deckRole: "slide-number" as const,
+              relativeRect: [1480, 840, 80, 32] as const,
+              props: { title: "Slide Number Badge" },
+              groupChildIds: ["footer-pill"],
+            },
+          ],
+        },
+      ],
+    };
+
+    const built = await buildSlideTemplate(
+      {
+        title: "Details",
+        isCover: false,
+        sections: [{ title: "Point", content: "Body text", keywords: "" }],
+      },
+      "a0",
+      template,
+    );
+    const surface = built.content.blocks.children[0]!;
+    const frame = surface.children.find((b) => b.flavour === "myoxus:frame")!;
+    const surfaceBlockFlavours = surface.children.map((b) => b.flavour);
+    expect(surfaceBlockFlavours).not.toContain("myoxus:latex");
+    expect(surfaceBlockFlavours).not.toContain("myoxus:surface-ref");
+
+    const surfaceElements = surface.props.elements as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const values = Object.values(surfaceElements);
+    const bgPanel = values.find(
+      (el) => el.type === "shape" && el.fillColor === "#f8fafc",
+    );
+    expect(bgPanel).toBeDefined();
+    expect(String(bgPanel!.index)).toMatch(/^a0/);
+
+    const footerPill = values.find(
+      (el) => el.type === "shape" && el.fillColor === "#e2e8f0",
+    );
+    const slideNumGroup = values.find(
+      (el) => el.type === "group" && el.deckRole === "slide-number",
+    );
+    expect(footerPill).toBeDefined();
+    expect(slideNumGroup).toBeDefined();
+    const frameChildIds = frame.props.childElementIds as Record<
+      string,
+      boolean
+    >;
+    expect(frameChildIds[slideNumGroup!.id as string]).toBe(true);
+    expect(frameChildIds[footerPill!.id as string]).toBeUndefined();
+  });
+
+  test("buildSlideTemplate rejects affine:mermaid, wraps myoxus:mermaid Text props and resets childElementIds, and preserves connectors attached to master groups", async () => {
+    const template = {
+      deckMeta: {
+        templateId: "mermaid-and-group-conn",
+        aspectRatio: "16:9" as const,
+        slideSize: { width: 1600, height: 900 },
+      },
+      layouts: [
+        {
+          id: "content",
+          role: "content",
+          title: "Content",
+          width: 1600,
+          height: 900,
+          background: "#ffffff",
+          elements: [
+            {
+              id: "bad-affine-mermaid",
+              kind: "block" as const,
+              type: "affine:mermaid",
+              deckRole: "master-chrome" as const,
+              relativeRect: [20, 20, 200, 100] as const,
+              props: { source: "graph LR; A-->B" },
+            },
+            {
+              id: "good-mermaid",
+              kind: "block" as const,
+              type: "myoxus:mermaid",
+              deckRole: "master-chrome" as const,
+              relativeRect: [20, 140, 240, 120] as const,
+              props: {
+                source: "flowchart LR\n  A --> B",
+                title: "Diagram",
+                childElementIds: { "stale-id": true },
+              },
+            },
+            {
+              id: "badge-shape",
+              kind: "surface-element" as const,
+              type: "shape",
+              deckRole: "master-chrome" as const,
+              relativeRect: [40, 40, 100, 40] as const,
+              props: { shapeType: "rect", filled: true, fillColor: "#2563eb" },
+            },
+            {
+              id: "unsupported-mindmap",
+              kind: "surface-element" as const,
+              type: "mindmap",
+              deckRole: "master-chrome" as const,
+              relativeRect: [0, 0, 100, 50] as const,
+              props: {},
+            },
+            {
+              id: "master-note-with-callout",
+              kind: "block" as const,
+              type: "myoxus:note",
+              deckRole: "master-chrome" as const,
+              relativeRect: [40, 120, 200, 80] as const,
+              props: {},
+              richChildren: [
+                {
+                  flavour: "myoxus:callout",
+                  props: { title: "Important" },
+                  children: [],
+                },
+              ],
+            },
+            {
+              id: "badge-group",
+              kind: "surface-element" as const,
+              type: "group",
+              deckRole: "master-chrome" as const,
+              relativeRect: [40, 40, 100, 40] as const,
+              props: { title: "Badge" },
+              groupChildIds: ["badge-shape"],
+            },
+            {
+              id: "slide-num",
+              kind: "surface-element" as const,
+              type: "text",
+              deckRole: "slide-number" as const,
+              relativeRect: [1180, 660, 60, 24] as const,
+              text: "1 / 1",
+              props: {},
+            },
+            {
+              id: "conn-from-group",
+              kind: "surface-element" as const,
+              type: "connector",
+              deckRole: "master-chrome" as const,
+              relativeRect: [140, 60, 120, 1] as const,
+              props: { strokeColor: "#2563eb" },
+              connectorEndpoints: {
+                sourceId: "badge-group",
+                sourcePosition: [1, 0.5] as const,
+                targetId: "slide-num",
+                targetPosition: [0, 0.5] as const,
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const built = await buildSlideTemplate(
+      {
+        title: "Architecture",
+        isCover: false,
+        sections: [{ title: "Flow", content: "Overview", keywords: "" }],
+      },
+      "a0",
+      template,
+    );
+    const surface = built.content.blocks.children[0]!;
+    const surfaceBlockFlavours = surface.children.map((b) => b.flavour);
+    expect(surfaceBlockFlavours).not.toContain("affine:mermaid");
+
+    const mermaidBlock = surface.children.find(
+      (b) => b.flavour === "myoxus:mermaid",
+    );
+    expect(mermaidBlock).toBeDefined();
+    expect(mermaidBlock!.props.source).toEqual({
+      "$virgultum:internal:text$": true,
+      delta: [{ insert: "flowchart LR\n  A --> B" }],
+    });
+    expect(mermaidBlock!.props.title).toEqual({
+      "$virgultum:internal:text$": true,
+      delta: [{ insert: "Diagram" }],
+    });
+    expect(mermaidBlock!.props.childElementIds).toEqual({});
+
+    const noteBlock = built.content.blocks.children.find(
+      (b) => b.flavour === "myoxus:note",
+    );
+    const calloutBlock = noteBlock?.children.find(
+      (b) => b.flavour === "myoxus:callout",
+    );
+    expect(calloutBlock?.props.title).toEqual({
+      "$virgultum:internal:text$": true,
+      delta: [{ insert: "Important" }],
+    });
+
+    const surfaceElements = surface.props.elements as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const values = Object.values(surfaceElements);
+    expect(values.some((el) => el.type === "mindmap")).toBe(false);
+    const group = values.find((el) => el.type === "group");
+    const slideNum = values.find((el) => el.deckRole === "slide-number");
+    const conn = values.find((el) => el.type === "connector");
+    expect(group).toBeDefined();
+    expect(slideNum).toBeDefined();
+    expect(conn).toBeDefined();
+    expect((conn!.source as { id: string }).id).toBe(group!.id);
+    expect((conn!.target as { id: string }).id).toBe(slideNum!.id);
   });
 });

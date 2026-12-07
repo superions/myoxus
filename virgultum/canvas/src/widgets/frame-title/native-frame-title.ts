@@ -3,6 +3,7 @@
 
 import { NativeViewElement } from "@virgultum/core/runtime";
 import { effect } from "@preact/signals-core";
+import { isPresentationToolOption } from "@virgultum/canvas-runtime/tools";
 import { DisposableGroup } from "@virgultum/core/primitives/disposable";
 import { FrameBlockModel } from "@virgultum/core/models";
 import type { BlockStdScope } from "@virgultum/core/runtime";
@@ -73,7 +74,7 @@ export class MyoxusFrameTitle extends NativeViewElement {
     connection.add(() => title.unobserve(this.refresh));
     connection.add(
       effect(() => {
-        void gfx.tool.currentToolName$.value;
+        void gfx.tool.currentToolOption$.value;
         void this.std.get(ThemeProvider).theme$.value;
         this.refresh();
       }),
@@ -129,7 +130,7 @@ export class MyoxusFrameTitle extends NativeViewElement {
     if (
       !title ||
       editing ||
-      gfx.tool.currentToolName$.value === "frameNavigator"
+      isPresentationToolOption(gfx.tool.currentToolOption$.value)
     ) {
       this.style.display = "none";
     } else {

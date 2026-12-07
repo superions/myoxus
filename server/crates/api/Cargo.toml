@@ -52,6 +52,7 @@ tracing-appender.workspace   = true
 tracing-subscriber.workspace = true
 urlencoding.workspace        = true
 uuid.workspace               = true
+zeroize.workspace            = true
 zip.workspace                = true
 
 myoxus-application = { path = "../application" }
@@ -70,19 +71,27 @@ myoxus-workspace-import = { path = "../workspace_import" }
 yjs = { path = "../yjs" }
 
 [dev-dependencies]
-altcha-lib-rs            = { version = "0.3.2", features = ["json"] }
-http-body-util.workspace = true
-lopdf                    = "0.42.0"
-moxcms                   = "0.8"
-myoxus-tests             = { path = "../tests" }
-openssl.workspace        = true
-pdf-extract              = "0.12.1"
-tera.workspace           = true
-tower.workspace          = true
-wordcraft-doc.workspace  = true
-wordcraft-docx.workspace = true
-yaml_serde.workspace     = true
-yrs.workspace            = true
+altcha-lib-rs              = { version = "0.3.2", features = ["json"] }
+craft-doc-binary.workspace = true
+craft-odf.workspace        = true
+craft-rtf.workspace        = true
+craft-wordmodel.workspace  = true
+deckcraft-color.workspace  = true
+deckcraft-geom.workspace   = true
+deckcraft-model.workspace  = true
+deckcraft-pptx.workspace   = true
+http-body-util.workspace   = true
+lopdf                      = "0.42.0"
+moxcms                     = "0.8"
+myoxus-tests               = { path = "../tests" }
+openssl.workspace          = true
+pdf-extract                = "0.12.1"
+tera.workspace             = true
+tower.workspace            = true
+wordcraft-doc.workspace    = true
+wordcraft-docx.workspace   = true
+yaml_serde.workspace       = true
+yrs.workspace              = true
 
 [[test]]
 name = "integration"

@@ -21,6 +21,7 @@ export const SurfaceBlockSchema = defineBlockSchema({
     exportSnapshotBlobId: "",
     exportSnapshotWidth: 0,
     exportSnapshotHeight: 0,
+    presentationDeckMeta: undefined,
   }),
   metadata: {
     version: 6,

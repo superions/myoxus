@@ -1199,7 +1199,9 @@ fn mermaid_uses_the_real_renderer_and_exhausted_visual_budget_is_explicit() {
     output
       .diagnostics
       .iter()
-      .any(|item| item.code == "preview_mermaid_simplified")
+      .any(|item| item.code == "preview_mermaid_simplified"),
+    "diagnostics: {:?}",
+    output.diagnostics
   );
   let (full_bounds, full_png) = rasterized_content_bounds(&output.bytes, 1.0);
   let (half_bounds, half_png) = rasterized_content_bounds(&output.bytes, 0.5);
@@ -1461,4 +1463,91 @@ fn shared_native_note_placement_and_emitting_order_match_editor_projection() {
       .any(|d| d.code == "invalid_footnote_placement")
   );
   assert!(yjs::extract_text_from_yjs(&invalid).unwrap_err().contains("placement"));
+}
+
+#[test]
+fn rasterize_svg_fails_closed_on_oversized_pattern_and_oob_lighting_filter() {
+  let ctx = context();
+  let policy = render_policy();
+  let huge_pattern = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><defs><pattern id="p" width="100000" height="100000" patternUnits="userSpaceOnUse"><rect width="1" height="1"/></pattern></defs><rect width="20" height="20" fill="url(#p)"/></svg>"##;
+  assert!(ctx.rasterize_svg(huge_pattern, &policy).is_err());
+  let lighting_oob = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><filter id="f" filterUnits="userSpaceOnUse" x="-500" y="-500" width="1000" height="1000"><feDiffuseLighting><feDistantLight azimuth="45" elevation="45"/></feDiffuseLighting></filter></defs><rect width="10" height="10" filter="url(#f)"/></svg>"##;
+  assert!(ctx.rasterize_svg(lighting_oob, &policy).is_err());
+
+  // S9-5: Preview raster path must reject a spoofed 1x1 GIF whose first Image Descriptor
+  // claims oversized dimensions without allocating a huge RGBA frame.
+  let mut spoof_gif = Vec::new();
+  spoof_gif.extend_from_slice(b"GIF89a");
+  spoof_gif.extend_from_slice(&1u16.to_le_bytes());
+  spoof_gif.extend_from_slice(&1u16.to_le_bytes());
+  spoof_gif.extend_from_slice(&[0x00, 0x00, 0x00, 0x2C]);
+  spoof_gif.extend_from_slice(&0u16.to_le_bytes());
+  spoof_gif.extend_from_slice(&0u16.to_le_bytes());
+  spoof_gif.extend_from_slice(&9000u16.to_le_bytes());
+  spoof_gif.extend_from_slice(&9000u16.to_le_bytes());
+  spoof_gif.extend_from_slice(&[0x00, 0x02, 0x00, 0x3B]);
+  let mut builder = YjsDocumentBuilder::new("Spoof GIF");
+  builder.push_image("gif-bomb", "alt");
+  let snapshot = builder.encode();
+  let excerpt = document_excerpt_from_yjs(
+    Uuid::nil(),
+    Uuid::nil(),
+    "Spoof GIF",
+    "page",
+    &snapshot,
+    &projection_limits(),
+  )
+  .unwrap();
+  let assets = [PreviewAsset {
+    source: "gif-bomb".to_string(),
+    revision: "gif-r1".to_string(),
+    kind: PreviewAssetKind::Raster,
+    bytes: spoof_gif,
+  }];
+  let rendered = render_page_preview(&excerpt, &assets, &ctx, &policy, PreviewOutputFormat::Svg).unwrap();
+  assert!(
+    rendered.partial
+      && rendered
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "preview_media_pixel_limit"),
+    "expected preview_media_pixel_limit diagnostic, got: {:?}",
+    rendered.diagnostics
+  );
+
+  // S10-2: Preview raster and excerpt thumbnail paths must both fail closed on a 42-byte
+  // VP8X 1x1 + VP8 16383x16383 WebP without invoking `image-webp` allocation.
+  let mut oom_webp = Vec::new();
+  oom_webp.extend_from_slice(b"RIFF");
+  oom_webp.extend_from_slice(&40u32.to_le_bytes());
+  oom_webp.extend_from_slice(b"WEBP");
+  oom_webp.extend_from_slice(b"VP8X");
+  oom_webp.extend_from_slice(&10u32.to_le_bytes());
+  oom_webp.extend_from_slice(&[0u8; 10]);
+  oom_webp.extend_from_slice(b"VP8 ");
+  oom_webp.extend_from_slice(&10u32.to_le_bytes());
+  oom_webp.extend_from_slice(&[0x00, 0x00, 0x00, 0x9D, 0x01, 0x2A]);
+  oom_webp.extend_from_slice(&16383u16.to_le_bytes());
+  oom_webp.extend_from_slice(&16383u16.to_le_bytes());
+  let webp_assets = [PreviewAsset {
+    source: "gif-bomb".to_string(),
+    revision: "webp-r1".to_string(),
+    kind: PreviewAssetKind::Raster,
+    bytes: oom_webp,
+  }];
+  let webp_rendered = render_page_preview(&excerpt, &webp_assets, &ctx, &policy, PreviewOutputFormat::Svg).unwrap();
+  assert!(
+    webp_rendered.partial
+      && webp_rendered
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "preview_media_pixel_limit"),
+    "expected preview_media_pixel_limit for spoofed WebP, got: {:?}",
+    webp_rendered.diagnostics
+  );
+  let excerpt_built = crate::build_preview_excerpt(&excerpt, &webp_assets, Some(&ctx), None, &policy).unwrap();
+  assert!(
+    excerpt_built.partial,
+    "expected excerpt thumbnail to mark partial for spoofed WebP: {excerpt_built:?}"
+  );
 }

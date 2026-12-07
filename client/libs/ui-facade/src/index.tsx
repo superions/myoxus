@@ -800,6 +800,7 @@ export {
   EditorPageViewport,
   DetailPageMainFrame,
   DetailPageEditorFrame,
+  DocumentStatusBarSurface,
   EditorOutlineFloatingFrame,
   type DocumentHeaderImageProps,
   type DetailPageEditorRootAttrs,

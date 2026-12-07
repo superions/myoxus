@@ -245,6 +245,9 @@ pub struct RowProps {
     pub grid_after: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub w_after: Option<f32>,
+    /// Tracked row deletion (`w:trPr/w:del`, ECMA-376 §17.13.5.14).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub del: Option<u32>,
     /// Tracked formatting change (`w:trPrChange`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<RowProps>>>,

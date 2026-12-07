@@ -555,6 +555,7 @@ fn encode_raster_thumbnail(
       message: "Image format could not be detected.".to_string(),
       block_id: Some(block_id.to_string()),
     })?;
+  let detected_format = reader.format();
   let (width, height) = reader.into_dimensions().map_err(|_| RenderDiagnostic {
     code: "preview_media_invalid".to_string(),
     message: "Image dimensions could not be read.".to_string(),
@@ -568,7 +569,36 @@ fn encode_raster_thumbnail(
       block_id: Some(block_id.to_string()),
     });
   }
-  let decoded = image::load_from_memory(bytes).map_err(|_| RenderDiagnostic {
+  if detected_format == Some(ImageFormat::Gif)
+    && crate::preview::gif_first_frame_pixels(bytes, width, height, policy.max_decoded_image_pixels).is_none()
+  {
+    return Err(RenderDiagnostic {
+      code: "preview_media_pixel_limit".to_string(),
+      message: "GIF frame dimensions exceed the configured decoded-pixel limit.".to_string(),
+      block_id: Some(block_id.to_string()),
+    });
+  }
+  if detected_format == Some(ImageFormat::WebP)
+    && crate::preview::validate_webp_dimensions(bytes, policy.max_decoded_image_pixels)
+      .is_none_or(|(ww, wh)| ww != width || wh != height)
+  {
+    return Err(RenderDiagnostic {
+      code: "preview_media_pixel_limit".to_string(),
+      message: "WebP frame dimensions are invalid or exceed the configured decoded-pixel limit.".to_string(),
+      block_id: Some(block_id.to_string()),
+    });
+  }
+  let mut limits = image::Limits::default();
+  limits.max_alloc = Some(policy.max_decoded_image_pixels.saturating_mul(8).max(4 * 1024 * 1024));
+  let mut dec_reader = image::ImageReader::new(Cursor::new(bytes))
+    .with_guessed_format()
+    .map_err(|_| RenderDiagnostic {
+      code: "preview_media_invalid".to_string(),
+      message: "Image format could not be detected.".to_string(),
+      block_id: Some(block_id.to_string()),
+    })?;
+  dec_reader.limits(limits);
+  let decoded = dec_reader.decode().map_err(|_| RenderDiagnostic {
     code: "preview_media_invalid".to_string(),
     message: "Image could not be decoded.".to_string(),
     block_id: Some(block_id.to_string()),

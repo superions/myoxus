@@ -21,6 +21,7 @@ import {
   type GfxPrimitiveElementModel,
   syncElementFromY,
 } from "./element-model.js";
+import type { PresentationDeckMeta } from "../presentation-types.js";
 import type { GfxLocalElementModel } from "./local-element-model.js";
 
 /**
@@ -66,6 +67,7 @@ export type SurfaceBlockProps = {
   exportSnapshotBlobId: string;
   exportSnapshotWidth: number;
   exportSnapshotHeight: number;
+  presentationDeckMeta?: PresentationDeckMeta;
 };
 
 export interface ElementUpdatedData {
@@ -802,6 +804,12 @@ export class SurfaceBlockModel extends BlockModel<SurfaceBlockProps> {
 
       if (orderedDeleteIds.length === 0) {
         return;
+      }
+
+      for (const blockId of deleteBlockIds) {
+        if (this.store.hasFixedText(blockId)) {
+          return;
+        }
       }
 
       this.store.transact(() => {

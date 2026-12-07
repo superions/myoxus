@@ -86,9 +86,12 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
     this.replaceChildren(frame);
     this.table$.value = tableEl;
 
+    const canvasHost = this.closest(
+      "myoxus-note, myoxus-edgeless-note, myoxus-edgeless-text",
+    );
     if (
-      this.closest("myoxus-note, myoxus-edgeless-note")?.localName ===
-      "myoxus-edgeless-note"
+      canvasHost?.localName === "myoxus-edgeless-note" ||
+      canvasHost?.localName === "myoxus-edgeless-text"
     ) {
       this.observeCanvasTable();
     }
@@ -104,6 +107,7 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
         void this.revision.value;
         const appearance = this.dataManager.appearance$.value ?? "grid";
         const density = this.dataManager.density$.value ?? "normal";
+        const striped = this.dataManager.striped$.value;
         const cellPadding = TableCellPadding[density];
         const virtualPadding =
           this.virtualPaddingController.virtualPadding$.value;
@@ -111,6 +115,7 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
 
         container.dataset.tableAppearance = appearance;
         container.dataset.tableDensity = density;
+        container.dataset.tableStriped = striped ? "true" : "false";
         container.style.marginLeft = `-${virtualPadding + 10}px`;
         container.style.marginRight = `-${virtualPadding}px`;
         container.style.setProperty(
@@ -143,6 +148,8 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
         const rows = this.dataManager.uiRows$.value;
         const columns = this.dataManager.uiColumns$.value;
         const headerRows = this.dataManager.headerRows$.value ?? 0;
+        const headerColumn = this.dataManager.headerColumn$.value;
+        const mergeMap = this.dataManager.mergeMap$.value;
         const readonly = this.dataManager.readonly$.value;
         // Subscribe to cell map mutations so cell creation/color/protection propagates.
         void this.model.props.cells$.value;
@@ -177,6 +184,11 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
               const activeColIds = new Set<string>();
               const orderedCells: TableCell[] = [];
               columns.forEach((column, columnIndex) => {
+                const cellKey = `${rowIndex}:${columnIndex}`;
+                if (mergeMap.coveredBy.has(cellKey)) {
+                  return;
+                }
+                const span = mergeMap.spans.get(cellKey);
                 activeColIds.add(column.columnId);
                 const cellData = this.dataManager.getCell(
                   row.rowId,
@@ -192,9 +204,22 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
                   cellEl.selectionController = this.selectionController;
                   entry.cells.set(column.columnId, cellEl);
                 }
+                const isHeaderRow = rowIndex < headerRows;
+                const isHeaderCol =
+                  !isHeaderRow && headerColumn && columnIndex === 0;
+                const maxSectionRowSpan = Math.max(
+                  1,
+                  sectionRows.length - sectionRowIndex,
+                );
                 cellEl.rowIndex = rowIndex;
                 cellEl.columnIndex = columnIndex;
-                cellEl.isHeader = rowIndex < headerRows;
+                cellEl.isHeader = isHeaderRow;
+                cellEl.isHeaderColumn = isHeaderCol;
+                cellEl.colSpan = span?.colspan ?? 1;
+                cellEl.rowSpan = Math.min(
+                  span?.rowspan ?? 1,
+                  maxSectionRowSpan,
+                );
                 cellEl.row = row as TableCell["row"];
                 cellEl.column = column as TableCell["column"];
                 cellEl.text = cellData?.text;
@@ -241,6 +266,8 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
             addButton.dataManager = this.dataManager;
             tableEl.append(addButton);
           }
+
+          this.layoutRevision$.value += 1;
         });
       }),
     );
@@ -328,10 +355,13 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
 
   table$ = signal<HTMLTableElement>();
 
+  private readonly layoutRevision$ = signal(0);
+
   public getScale(): number {
     const table = this.table$.value;
-    if (!table) return 1;
-    return table.getBoundingClientRect().width / table.offsetWidth;
+    if (!table || table.offsetWidth <= 0) return 1;
+    const scale = table.getBoundingClientRect().width / table.offsetWidth;
+    return Number.isFinite(scale) && scale > 0 ? scale : 1;
   }
 
   private readonly getRootRect = () => {
@@ -355,20 +385,25 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
   };
 
   private readonly getColumnRect = (columnId: string) => {
-    const columns = this.querySelectorAll(
-      `[data-table-cell][data-column-id="${columnId}"]`,
+    const cells = Array.from(
+      this.querySelectorAll<HTMLElement>(
+        `[data-table-cell][data-column-id="${columnId}"]`,
+      ),
     );
     const rootRect = this.getRootRect();
-    if (!rootRect) return;
-    const firstRect = columns.item(0)?.getBoundingClientRect();
-    const lastRect = columns.item(columns.length - 1)?.getBoundingClientRect();
-    if (!firstRect || !lastRect) return;
+    if (!rootRect || cells.length === 0) return;
+    // Prefer an unmerged (colSpan === 1) cell for accurate single-column width.
+    const unmerged = cells.find((td) => {
+      const host = td.closest<TableCell>(TableCellComponentName);
+      return (host?.colSpan ?? 1) === 1;
+    });
+    const widthRef = (unmerged ?? cells[0]!).getBoundingClientRect();
     const scale = this.getScale();
     return {
-      top: (firstRect.top - rootRect.top) / scale,
-      left: (firstRect.left - rootRect.left) / scale,
-      width: firstRect.width / scale,
-      height: (lastRect.bottom - firstRect.top) / scale,
+      top: 0,
+      left: (widthRef.left - rootRect.left) / scale,
+      width: widthRef.width / scale,
+      height: rootRect.height / scale,
     };
   };
 
@@ -379,26 +414,48 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
     columnEndIndex: number,
   ) => {
     const rootRect = this.getRootRect();
-    const rows = this.querySelectorAll("tr");
-    const startRow = rows.item(rowStartIndex);
-    const endRow = rows.item(rowEndIndex);
-    if (!startRow || !endRow || !rootRect) return;
+    if (!rootRect) return;
 
-    const startCells = startRow.querySelectorAll("[data-table-cell]");
-    const endCells = endRow.querySelectorAll("[data-table-cell]");
-    const startCell = startCells.item(columnStartIndex);
-    const endCell = endCells.item(columnEndIndex);
-    if (!startCell || !endCell) return;
+    const minRow = Math.min(rowStartIndex, rowEndIndex);
+    const maxRow = Math.max(rowStartIndex, rowEndIndex);
+    const minCol = Math.min(columnStartIndex, columnEndIndex);
+    const maxCol = Math.max(columnStartIndex, columnEndIndex);
 
-    const startRect = startCell.getBoundingClientRect();
-    const endRect = endCell.getBoundingClientRect();
+    // Match rendered cells by logical grid coordinates rather than DOM child
+    // index so merged cells (which omit covered <td>/<th> elements) still
+    // produce exact selection outlines.
+    let top = Number.POSITIVE_INFINITY;
+    let left = Number.POSITIVE_INFINITY;
+    let bottom = Number.NEGATIVE_INFINITY;
+    let right = Number.NEGATIVE_INFINITY;
+    let matched = false;
+
+    const cellEls = this.querySelectorAll<HTMLElement>("[data-table-cell]");
+    for (const td of cellEls) {
+      const host = td.closest<TableCell>(TableCellComponentName);
+      if (!host) continue;
+      const r0 = host.rowIndex;
+      const c0 = host.columnIndex;
+      const r1 = r0 + Math.max(1, host.rowSpan) - 1;
+      const c1 = c0 + Math.max(1, host.colSpan) - 1;
+      if (r1 < minRow || r0 > maxRow || c1 < minCol || c0 > maxCol) {
+        continue;
+      }
+      const rect = td.getBoundingClientRect();
+      top = Math.min(top, rect.top);
+      left = Math.min(left, rect.left);
+      bottom = Math.max(bottom, rect.bottom);
+      right = Math.max(right, rect.right);
+      matched = true;
+    }
+    if (!matched) return;
+
     const scale = this.getScale();
-
     return {
-      top: (startRect.top - rootRect.top) / scale,
-      left: (startRect.left - rootRect.left) / scale,
-      width: (endRect.right - startRect.left) / scale,
-      height: (endRect.bottom - startRect.top) / scale,
+      top: (top - rootRect.top) / scale,
+      left: (left - rootRect.left) / scale,
+      width: (right - left) / scale,
+      height: (bottom - top) / scale,
     };
   };
 
@@ -415,6 +472,7 @@ export class TableBlockComponent extends NativeBlockComponent<TableBlockModel> {
           "position:absolute;pointer-events:none;border-radius:2px;border:2px solid var(--myoxus-primary-color)";
         table.append(outline);
         const paint = () => {
+          void this.layoutRevision$.value;
           const selected = this.selectionController.selected$.value;
           const rect = !selected
             ? undefined

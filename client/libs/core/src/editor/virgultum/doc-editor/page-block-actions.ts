@@ -204,6 +204,98 @@ export async function copyOrCutPageBlock(
 }
 
 /**
+ * Upload and insert dropped or pasted files directly after an anchor Page block.
+ * Shared by clipboard paste, Page-level OS file drop, and the Office Smart Insert
+ * dialog's "Keep as file attachment" fallback.
+ */
+export async function insertFilesAfterPageBlock(
+  model: BlockModel,
+  files: File[],
+): Promise<boolean> {
+  const store = model.store;
+  if (store.readonly || store.getModelById(model.id) !== model) return false;
+  if (!files.length) return false;
+  const prepared: Array<{
+    flavour: string;
+    props: Record<string, unknown>;
+  }> = [];
+  for (const file of files) {
+    if (file.size > attachmentFileLimit.maxFileSize) {
+      attachmentFileLimit.onOverFileSize();
+      continue;
+    }
+    if (
+      file.type.startsWith("image/") &&
+      store.schema.flavourSchemaMap.has("myoxus:image")
+    ) {
+      const [imageSize, sourceId] = await Promise.all([
+        readImageSize(file),
+        store.blobSync.set(file),
+      ]);
+      prepared.push({
+        flavour: "myoxus:image",
+        props: { size: file.size, sourceId, ...imageSize },
+      });
+    } else if (store.schema.flavourSchemaMap.has("myoxus:attachment")) {
+      const sourceId = await store.blobSync.set(file);
+      prepared.push({
+        flavour: "myoxus:attachment",
+        props: {
+          name: file.name,
+          size: file.size,
+          type: file.type || "application/octet-stream",
+          sourceId,
+        },
+      });
+    }
+  }
+  if (!prepared.length) return true;
+  if (store.readonly || store.getModelById(model.id) !== model) return false;
+  const fallbackNote = store.getBlocksByFlavour("myoxus:note")[0]?.model;
+  // Resolve each prepared entry's parent independently so mixed batches (e.g. an
+  // image allowed inside a footnote followed by an attachment that must hoist to
+  // the owning note) never throw SchemaValidateError mid-transaction.
+  const resolveTargetForFlavour = (flavour: string) =>
+    resolveInsertParent(store, model, flavour) ??
+    (store.schema.safeValidate(flavour, model.flavour, [])
+      ? { parent: model, anchor: model, index: model.children.length - 1 }
+      : fallbackNote &&
+          store.schema.safeValidate(flavour, fallbackNote.flavour, [])
+        ? {
+            parent: fallbackNote,
+            anchor: fallbackNote,
+            index: fallbackNote.children.length - 1,
+          }
+        : null);
+  const resolvedEntries = prepared
+    .map((entry) => ({
+      entry,
+      target: resolveTargetForFlavour(entry.flavour),
+    }))
+    .filter(
+      (
+        item,
+      ): item is {
+        entry: { flavour: string; props: Record<string, unknown> };
+        target: { parent: BlockModel; anchor: BlockModel; index: number };
+      } => item.target !== null,
+    );
+  if (!resolvedEntries.length) return false;
+  const nextIndexByParent = new Map<string, number>();
+  store.captureSync();
+  store.transact(() => {
+    for (const { entry, target } of resolvedEntries) {
+      const insertAt =
+        nextIndexByParent.get(target.parent.id) ?? target.index + 1;
+      store.addBlock(entry.flavour, entry.props, target.parent, insertAt);
+      nextIndexByParent.set(target.parent.id, insertAt + 1);
+    }
+  });
+  store.captureSync();
+  return true;
+}
+
+/**
  * Paste files, URLs, or plain text directly after a focused atomic Page block
  * without handing off to VirgultumEditor.
  */
@@ -214,58 +306,8 @@ export async function pasteAfterPageBlock(
   const store = model.store;
   if (store.readonly || store.getModelById(model.id) !== model) return false;
   const files = Array.from(data.files ?? []);
-  if (files.length) {
-    const prepared: Array<{
-      flavour: string;
-      props: Record<string, unknown>;
-    }> = [];
-    for (const file of files) {
-      if (file.size > attachmentFileLimit.maxFileSize) {
-        attachmentFileLimit.onOverFileSize();
-        continue;
-      }
-      if (
-        file.type.startsWith("image/") &&
-        store.schema.flavourSchemaMap.has("myoxus:image")
-      ) {
-        const [imageSize, sourceId] = await Promise.all([
-          readImageSize(file),
-          store.blobSync.set(file),
-        ]);
-        prepared.push({
-          flavour: "myoxus:image",
-          props: { size: file.size, sourceId, ...imageSize },
-        });
-      } else if (store.schema.flavourSchemaMap.has("myoxus:attachment")) {
-        const sourceId = await store.blobSync.set(file);
-        prepared.push({
-          flavour: "myoxus:attachment",
-          props: {
-            name: file.name,
-            size: file.size,
-            type: file.type || "application/octet-stream",
-            sourceId,
-          },
-        });
-      }
-    }
-    if (!prepared.length) return true;
-    if (store.readonly || store.getModelById(model.id) !== model) return false;
-    const target = resolveInsertParent(store, model, prepared[0].flavour);
-    if (!target) return false;
-    store.captureSync();
-    store.transact(() => {
-      prepared.forEach((entry, offset) => {
-        store.addBlock(
-          entry.flavour,
-          entry.props,
-          target.parent,
-          target.index + 1 + offset,
-        );
-      });
-    });
-    store.captureSync();
-    return true;
+  if (files.length && !isPairedSpreadsheetPreviewPaste(data)) {
+    return insertFilesAfterPageBlock(model, files);
   }
 
   const rawText = data.getData("text/plain");
@@ -387,4 +429,23 @@ export function convertCardBlockToInlineLink(
 
 export function notifyCopied(message: string) {
   notify.success({ title: message });
+}
+
+/**
+ * Spreadsheets (Excel, LibreOffice Calc, Apple Numbers) attach a synthesized
+ * preview PNG in `clipboardData.files` alongside tabular `text/html` (`<table>`)
+ * or TSV `text/plain`. Let those pastes fall through to table cell/area paste
+ * instead of inserting the synthesized bitmap as a detached image block.
+ */
+export function isPairedSpreadsheetPreviewPaste(
+  data: DataTransfer | null | undefined,
+): boolean {
+  if (!data?.files?.length) return false;
+  const allImages = Array.from(data.files).every((file) =>
+    file.type.startsWith("image/"),
+  );
+  if (!allImages) return false;
+  const html = data.getData("text/html");
+  const plain = data.getData("text/plain");
+  return /<table[\s>]/i.test(html) || plain.includes("\t");
 }

@@ -1,10 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/geom", "crates/doc", "crates/docx"]
-exclude = ["craft-libs"]
 
 [workspace.package]
-version = "0.19.1"
+version = "0.20.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -13,11 +12,11 @@ repository = "https://github.com/storytold/wordcraft"
 [workspace.dependencies]
 wordcraft-geom = { path = "crates/geom" }
 wordcraft-doc = { path = "crates/doc" }
-craft-codepage = { path = "craft-libs/crates/codepage" }
-craft-docx = { path = "craft-libs/crates/docx" }
-craft-wordmodel = { path = "craft-libs/crates/wordmodel" }
-craft-xml = { path = "craft-libs/crates/xml" }
-craft-zip = { path = "craft-libs/crates/zip" }
+craft-codepage = { path = "../craft-libs/crates/codepage" }
+craft-docx = { path = "../craft-libs/crates/docx" }
+craft-wordmodel = { path = "../craft-libs/crates/wordmodel" }
+craft-xml = { path = "../craft-libs/crates/xml" }
+craft-zip = { path = "../craft-libs/crates/zip" }
 
 base64 = "0.23"
 cfb = "0.15"

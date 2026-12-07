@@ -34,6 +34,8 @@ export class EraserTool extends BaseTool {
 
   private readonly _eraseTargets = new Set<GfxModel>();
 
+  private readonly _savedOpacity = new Map<GfxModel, number>();
+
   private get _surfaceComponent() {
     return this.gfx.surfaceComponent as SurfaceBlockComponent | null;
   }
@@ -88,21 +90,49 @@ export class EraserTool extends BaseTool {
     this._surfaceComponent?.renderer.removeOverlay(this._overlay);
     this._erasable.clear();
     this._eraseTargets.clear();
+    this._savedOpacity.clear();
   }
 
-  override activate(): void {
+  private _restoreTargets(): void {
     this._eraseTargets.forEach((erasable) => {
       if (isTopLevelBlock(erasable)) {
         const ele = this.std.view.getBlock(erasable.id);
         ele && ((ele as HTMLElement).style.opacity = "1");
       } else {
-        erasable.opacity = 1;
+        const popped =
+          "pop" in erasable && typeof erasable.pop === "function"
+            ? (
+                erasable.pop as (
+                  prop: string,
+                  options?: { discard?: boolean },
+                ) => boolean | void
+              )("opacity", { discard: true })
+            : false;
+        if (popped !== true) {
+          const previous = this._savedOpacity.get(erasable) ?? 1;
+          erasable.opacity = previous;
+        }
       }
     });
+  }
+
+  override activate(): void {
+    this._restoreTargets();
+    this._reset();
+  }
+
+  override deactivate(): void {
+    this._restoreTargets();
     this._reset();
   }
 
   override dragEnd(_: PointerEventState): void {
+    if (this.doc.readonly) {
+      this._restoreTargets();
+      this._reset();
+      return;
+    }
+    this._restoreTargets();
     this.gfx.std
       .get(EdgelessCRUDIdentifier)
       .deleteElements(Array.from(this._eraseTargets));
@@ -111,6 +141,7 @@ export class EraserTool extends BaseTool {
   }
 
   override dragMove(e: PointerEventState): void {
+    if (this.doc.readonly) return;
     const currentPoint = this.gfx.viewport.toModelCoord(e.point.x, e.point.y);
     this._erasable.forEach((erasable) => {
       if (erasable.isLocked()) return;
@@ -132,7 +163,12 @@ export class EraserTool extends BaseTool {
           )
         ) {
           this._eraseTargets.add(erasable);
-          erasable.opacity = 0.3;
+          const previous = erasable.opacity ?? 1;
+          this._savedOpacity.set(erasable, previous);
+          if ("stash" in erasable && typeof erasable.stash === "function") {
+            erasable.stash("opacity");
+          }
+          erasable.opacity = Math.min(previous, 0.3);
         }
       }
     });
@@ -141,6 +177,7 @@ export class EraserTool extends BaseTool {
   }
 
   override dragStart(e: PointerEventState): void {
+    if (this.doc.readonly) return;
     this.doc.captureSync();
 
     const { point } = e;

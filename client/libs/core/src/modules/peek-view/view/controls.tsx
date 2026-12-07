@@ -294,23 +294,21 @@ export function DocPeekViewControls({
                 data-myoxus-ui-role="peek-view-control-button"
                 onClick={stopAndRun(() => openDocument("new-tab"))}
               />
-              {BUILD_CONFIG.isElectron ? (
-                <IconButton
-                  variant="default"
-                  size="md"
-                  icon={<SplitViewIcon />}
-                  aria-label={t[
-                    "com.myoxus.peek-view-controls.open-doc-in-split-view"
-                  ]()}
-                  tooltip={t[
-                    "com.myoxus.peek-view-controls.open-doc-in-split-view"
-                  ]()}
-                  data-testid="peek-view-control"
-                  data-action-name="split-view"
-                  data-myoxus-ui-role="peek-view-control-button"
-                  onClick={stopAndRun(() => openDocument("beside"))}
-                />
-              ) : null}
+              <IconButton
+                variant="default"
+                size="md"
+                icon={<SplitViewIcon />}
+                aria-label={t[
+                  "com.myoxus.peek-view-controls.open-doc-in-split-view"
+                ]()}
+                tooltip={t[
+                  "com.myoxus.peek-view-controls.open-doc-in-split-view"
+                ]()}
+                data-testid="peek-view-control"
+                data-action-name="split-view"
+                data-myoxus-ui-role="peek-view-control-button"
+                onClick={stopAndRun(() => openDocument("beside"))}
+              />
               <IconButton
                 variant="default"
                 size="md"
@@ -456,23 +454,21 @@ export function AttachmentPeekViewControls({
             data-myoxus-ui-role="peek-view-control-button"
             onClick={stopAndRun(() => openAttachment("new-tab"))}
           />
-          {BUILD_CONFIG.isElectron ? (
-            <IconButton
-              variant="default"
-              size="md"
-              icon={<SplitViewIcon />}
-              aria-label={t[
-                "com.myoxus.peek-view-controls.open-attachment-in-split-view"
-              ]()}
-              tooltip={t[
-                "com.myoxus.peek-view-controls.open-attachment-in-split-view"
-              ]()}
-              data-testid="peek-view-control"
-              data-action-name="split-view"
-              data-myoxus-ui-role="peek-view-control-button"
-              onClick={stopAndRun(() => openAttachment("beside"))}
-            />
-          ) : null}
+          <IconButton
+            variant="default"
+            size="md"
+            icon={<SplitViewIcon />}
+            aria-label={t[
+              "com.myoxus.peek-view-controls.open-attachment-in-split-view"
+            ]()}
+            tooltip={t[
+              "com.myoxus.peek-view-controls.open-attachment-in-split-view"
+            ]()}
+            data-testid="peek-view-control"
+            data-action-name="split-view"
+            data-myoxus-ui-role="peek-view-control-button"
+            onClick={stopAndRun(() => openAttachment("beside"))}
+          />
         </>
       ) : null}
     </PeekViewControls>

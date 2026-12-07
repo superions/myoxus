@@ -1,5 +1,6 @@
 import { DocumentHeaderMenuButton } from "@myoxus/core/components/document-header-menu";
 import { useRegisterCopyLinkCommands } from "@myoxus/core/components/hooks/myoxus/use-register-copy-link-commands";
+import { getDocumentHeaderActionVariant } from "@myoxus/core/editor/virgultum/doc-header/action-variant";
 import { FavoriteButton } from "@myoxus/core/editor/virgultum/doc-header/favorite";
 import { PublicStatusButton } from "@myoxus/core/editor/virgultum/doc-header/public-status";
 import { EditorModeSwitch } from "@myoxus/core/editor/virgultum/mode-switch";
@@ -16,16 +17,20 @@ import { TemplateDocService } from "@myoxus/core/modules/template-doc";
 import {
   ViewIcon,
   ViewTitle,
+  WorkbenchLink,
   WorkbenchService,
 } from "@myoxus/core/modules/workbench";
 import type { Workspace } from "@myoxus/core/modules/workspace";
 import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
 import { useI18n } from "@myoxus/i18n";
+import { EditIcon, EyeIcon, SplitViewIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import {
   Badge,
   Group,
+  IconButton,
+  Text,
   useDraggable,
   WorkbenchDocumentHeaderDragPreview,
   WorkbenchDocumentHeaderRoot,
@@ -47,6 +52,7 @@ import { JournalWorkbenchHeader } from "../journals/journal-workbench-header";
 export interface PageHeaderProps {
   page: Store;
   workspace: Workspace;
+  permissionReadonly?: boolean;
 }
 
 const TemplateBadge = memo(function TemplateBadge({
@@ -123,11 +129,16 @@ export function JournalPageHeader({ page }: PageHeaderProps) {
   );
 }
 
-export function NormalPageHeader({ page }: PageHeaderProps) {
+export function NormalPageHeader({
+  page,
+  permissionReadonly = false,
+}: PageHeaderProps) {
   const editor = useService(EditorService).editor;
   const currentMode = useLiveData(editor.mode$);
+  const readingMode = useLiveData(editor.readingMode$);
   const docDisplayMetaService = useService(DocDisplayMetaService);
   const organizeService = useService(OrganizeService);
+  const workbench = useService(WorkbenchService).workbench;
   const i18n = useI18n();
 
   const title = i18n.t(useLiveData(docDisplayMetaService.title$(page.id)));
@@ -136,6 +147,51 @@ export function NormalPageHeader({ page }: PageHeaderProps) {
     [organizeService, page.id],
   );
   const folderPath = useLiveData(folderPath$);
+  const folderIds = useMemo(
+    () =>
+      folderPath.length > 0
+        ? organizeService.folderTree.folderPathForLinkedDoc(page.id)
+        : [],
+    [folderPath, organizeService, page.id],
+  );
+  const breadcrumbParents = useMemo(
+    () => [
+      <Text
+        key="all-content"
+        component={WorkbenchLink}
+        inherit
+        to="/all"
+        data-testid="header-breadcrumb-all"
+      >
+        {i18n["All content"]()}
+      </Text>,
+      ...folderPath.map((folderName, index) => {
+        const folderId = folderIds[index];
+        return folderId ? (
+          <Text
+            key={folderId}
+            component={WorkbenchLink}
+            inherit
+            to={`/overview?${new URLSearchParams({ folder: folderId })}`}
+            data-testid={`header-breadcrumb-folder-${folderId}`}
+          >
+            {folderName}
+          </Text>
+        ) : (
+          folderName
+        );
+      }),
+    ],
+    [folderIds, folderPath, i18n],
+  );
+
+  const handleOpenSplit = useCallback(() => {
+    workbench.openDoc(page.id, { at: "beside" });
+  }, [page.id, workbench]);
+
+  const handleToggleReadingMode = useCallback(() => {
+    editor.toggleReadingMode();
+  }, [editor]);
 
   return (
     <>
@@ -147,11 +203,43 @@ export function NormalPageHeader({ page }: PageHeaderProps) {
         title={
           <WorkbenchHeaderContextPath
             current={title}
-            parents={[i18n["All content"](), ...folderPath]}
+            parents={breadcrumbParents}
           />
         }
         right={
-          <Group wrap="nowrap">
+          <Group gap="xs" wrap="nowrap">
+            {currentMode === "page" && !permissionReadonly ? (
+              <IconButton
+                variant={getDocumentHeaderActionVariant(readingMode)}
+                aria-pressed={readingMode}
+                aria-label={
+                  readingMode
+                    ? i18n["com.myoxus.editor.reading-mode.toggle-to-editing"]()
+                    : i18n["com.myoxus.editor.reading-mode.toggle-to-reading"]()
+                }
+                tooltip={
+                  readingMode
+                    ? i18n["com.myoxus.editor.reading-mode.toggle-to-editing"]()
+                    : i18n["com.myoxus.editor.reading-mode.toggle-to-reading"]()
+                }
+                tooltipShortcut={["$mod", "Shift", "E"]}
+                data-testid="header-toggle-reading-mode"
+                onClick={handleToggleReadingMode}
+              >
+                {readingMode ? <EditIcon /> : <EyeIcon />}
+              </IconButton>
+            ) : null}
+            <IconButton
+              variant="plain"
+              aria-label={i18n[
+                "com.myoxus.workbench.split-view.page-menu-open"
+              ]()}
+              tooltip={i18n["com.myoxus.workbench.split-view.page-menu-open"]()}
+              data-testid="header-open-split-view"
+              onClick={handleOpenSplit}
+            >
+              <SplitViewIcon />
+            </IconButton>
             <FavoriteButton pageId={page.id} />
             <PublicStatusButton pageId={page.id} />
             <TemplateMark />

@@ -14,11 +14,13 @@
       "client/libs/graphql/src/graphql/calendar/control-workspace-event-recurrence.gql",
       "client/libs/graphql/src/graphql/calendar/recurrence.gql",
       "client/libs/graphql/src/graphql/calendar/workspace-calendar-series.gql",
+      "client/libs/graphql/src/graphql/document-custom-properties.gql",
       "client/libs/graphql/src/graphql/document-field-catalog.gql",
       "client/libs/graphql/src/graphql/document-field-output.gql",
       "client/libs/graphql/src/graphql/document-field-presentations.gql",
       "client/libs/graphql/src/graphql/document-review-planning.gql",
       "client/libs/graphql/src/graphql/recurrence.gql",
+      "client/libs/graphql/src/graphql/workspace-presentation-templates.gql",
       "client/web/workspaces/web/src/runtime-theme-surface.spec.tsx"
     ],
     "upstreamCopyright": "2022-2026 TOEVERYTHING PTE. LTD. and its affiliates.",
@@ -40,8 +42,8 @@
         "client/apps/electron",
         "client/apps/electron-renderer"
       ],
-      "pathCount": 5093,
-      "pathSha256": "9be22c4c1647454a3a46555c9df8d648a887bdd1c06e1a905510cf03930b5ee9"
+      "pathCount": 5131,
+      "pathSha256": "97606fc93d2dd75231289267fab37388f90bf8913e9d130a86628004a4cf2419"
     },
     "bundledAssets": {
       "extensions": [

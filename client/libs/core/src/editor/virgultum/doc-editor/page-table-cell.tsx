@@ -17,6 +17,11 @@ import {
 import { createPortal } from "react-dom";
 import * as Y from "yjs";
 
+import { isSupportedOfficeFile } from "./office-block-insert";
+import {
+  isPairedSpreadsheetPreviewPaste,
+  pasteAfterPageBlock,
+} from "./page-block-actions";
 import type { PageInlineObject } from "./page-inline-object";
 import type { PageLine } from "./plain-page-model";
 import { pageTextRun } from "./page-text-run";
@@ -256,6 +261,7 @@ export function PageTableCell({
   readonly,
   textProtection,
   onOpenLink,
+  onSingleOfficeFile,
   onRichSelectionChange,
   onFocusCell,
 }: {
@@ -266,6 +272,7 @@ export function PageTableCell({
   readonly: boolean;
   textProtection?: "source" | "fixed";
   onOpenLink?: (url: string, button: number) => void;
+  onSingleOfficeFile?: (file: File, anchorModel: TableBlockModel) => boolean;
   onRichSelectionChange?: (selection: CellSelectionSnapshot | null) => void;
   onFocusCell?: (row: string, column: string) => void;
 }) {
@@ -285,11 +292,13 @@ export function PageTableCell({
   objectsRef.current = objects;
   const callbacksRef = useRef({
     onOpenLink,
+    onSingleOfficeFile,
     onRichSelectionChange,
     onFocusCell,
   });
   callbacksRef.current = {
     onOpenLink,
+    onSingleOfficeFile,
     onRichSelectionChange,
     onFocusCell,
   };
@@ -778,6 +787,20 @@ export function PageTableCell({
         } catch {
           /* Fall through to plain-text paste. */
         }
+      }
+      const files = e.clipboardData?.files;
+      if (files?.length && !isPairedSpreadsheetPreviewPaste(e.clipboardData)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (
+          files.length === 1 &&
+          isSupportedOfficeFile(files[0]) &&
+          callbacksRef.current.onSingleOfficeFile?.(files[0], model)
+        ) {
+          return;
+        }
+        void pasteAfterPageBlock(model, e.clipboardData!).catch(console.error);
+        return;
       }
       const plain = e.clipboardData?.getData("text/plain");
       if (plain !== undefined && !plain.includes("\t")) {

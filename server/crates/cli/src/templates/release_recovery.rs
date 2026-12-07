@@ -240,7 +240,10 @@ fn release_sources(
   for bundle in &feature_sources.bundles {
     let active = feature_sources.resolved.active.contains(&bundle.pin());
     for component in &bundle.manifest.components {
-      if component.kind != FeatureComponentKind::DocumentTemplate {
+      if !matches!(
+        component.kind,
+        FeatureComponentKind::DocumentTemplate | FeatureComponentKind::PresentationTemplate
+      ) {
         continue;
       }
       let identity = component

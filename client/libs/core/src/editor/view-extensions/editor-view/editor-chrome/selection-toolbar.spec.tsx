@@ -8,6 +8,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { I18nextProvider, getOrCreateI18n } from "@myoxus/i18n";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
@@ -259,6 +260,184 @@ it("disables Presentation and offers a 1-click 16:9 Add slide CTA when EditorFra
   const addSlideButton = screen.getByTestId("frame-navigator-add-slide");
   fireEvent.click(addSlideButton);
   expect(createFrameOnViewportCenter).toHaveBeenCalledWith([1600, 900]);
+});
+
+it("renders Layout Picker (<layout-id>.webp) and Deck Design switcher (cover.webp) in EditorFramePanel", async () => {
+  const blockUpdated = new Subject<{
+    type: string;
+    flavour: string;
+    id: string;
+  }>();
+  const addBlock = vi.fn(() => "frame-new");
+  const updateBlock = vi.fn();
+  const captureSync = vi.fn();
+  const transact = vi.fn((fn: () => void) => fn());
+  const surfaceModel = {
+    id: "surf-1",
+    flavour: "myoxus:surface",
+    props: {
+      presentationDeckMeta: { templateId: "myoxus-clean-16x9" },
+    },
+    addElement: vi.fn(() => "el-new"),
+    deleteElement: vi.fn(),
+    getElementById: vi.fn(),
+    elementAdded: new Subject(),
+    elementRemoved: new Subject(),
+    elementUpdated: new Subject(),
+  };
+  const serviceMap = new Map<unknown, unknown>([
+    [
+      EditPropsStore,
+      {
+        getStorage: () => undefined,
+        setStorage: vi.fn(),
+      },
+    ],
+  ]);
+  const host = {
+    store: {
+      id: "deck-doc",
+      readonly: false,
+      getBlocksByFlavour: (flavour: string) =>
+        flavour === "myoxus:surface" ? [{ model: surfaceModel }] : [],
+      getModelsByFlavour: (flavour: string) =>
+        flavour === "myoxus:surface" ? [surfaceModel] : [],
+      getBlock: () => undefined,
+      addBlock,
+      updateBlock,
+      captureSync,
+      transact,
+      slots: { blockUpdated },
+    },
+    std: {
+      get: (id: unknown) => serviceMap.get(id),
+      getOptional: (id: unknown) => serviceMap.get(id),
+    },
+  };
+
+  const templates = [
+    {
+      templateId: "tpl-clean",
+      slug: "myoxus-clean-16x9",
+      revisionId: "rev-clean",
+      version: "1.0.0",
+      title: "Myoxus Clean 16:9",
+      description: null,
+      category: "presentations",
+      tags: ["presentation"],
+      aspectRatio: "16:9",
+      slideSize: { width: 1280, height: 720 },
+      theme: {
+        primaryFont: "Inter",
+        headingFont: "Inter",
+        background: "#ffffff",
+        foreground: "#0f172a",
+        accent: "#2563eb",
+        palette: ["#2563eb"],
+      },
+      coverUrl: "/api/templates/revisions/rev-clean/preview",
+      layoutsUrl: "/api/templates/revisions/rev-clean/layouts",
+      layouts: [
+        {
+          id: "title",
+          role: "title",
+          title: "Title Slide",
+          previewUrl:
+            "/api/templates/revisions/rev-clean/layouts/title/preview",
+        },
+        {
+          id: "content",
+          role: "content",
+          title: "Content Slide",
+          previewUrl:
+            "/api/templates/revisions/rev-clean/layouts/content/preview",
+        },
+      ],
+      updatedAt: null,
+    },
+  ];
+
+  const loadTemplatePayload = vi.fn(async () => ({
+    deckMeta: {
+      templateId: "myoxus-clean-16x9",
+      templateVersion: "1.0.0",
+      aspectRatio: "16:9" as const,
+      slideSize: { width: 1280, height: 720 },
+    },
+    layouts: [
+      {
+        id: "title",
+        role: "title",
+        title: "Title Slide",
+        width: 1280,
+        height: 720,
+        background: "#ffffff",
+        elements: [],
+      },
+      {
+        id: "content",
+        role: "content",
+        title: "Content Slide",
+        width: 1280,
+        height: 720,
+        background: "#ffffff",
+        elements: [],
+      },
+    ],
+  }));
+
+  render(
+    <MyoxusUIProvider>
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <EditorFramePanel
+          editor={host as never}
+          presentationTemplates={templates}
+          loadTemplatePayload={loadTemplatePayload}
+        />
+      </I18nextProvider>
+    </MyoxusUIProvider>,
+  );
+
+  // Open Layout Picker popover and verify <layout-id>.webp thumbnail + click action.
+  fireEvent.click(screen.getByTestId("frame-panel-layout-picker-trigger"));
+  const contentOption = await screen.findByTestId(
+    "frame-layout-option-content",
+  );
+  const layoutImg = screen.getByAltText("Content Slide") as HTMLImageElement;
+  expect(layoutImg.getAttribute("src")).toBe(
+    "/api/templates/revisions/rev-clean/layouts/content/preview",
+  );
+  fireEvent.click(contentOption);
+  await waitFor(() => {
+    expect(loadTemplatePayload).toHaveBeenCalledTimes(1);
+    expect(addBlock).toHaveBeenCalledWith(
+      "myoxus:frame",
+      expect.objectContaining({ slideLayout: "content" }),
+      "surf-1",
+    );
+  });
+
+  // Open Deck Design popover and verify cover.webp + Active badge + atomic switch.
+  fireEvent.click(screen.getByTestId("frame-panel-deck-design-trigger"));
+  const designOption = await screen.findByTestId(
+    "frame-design-option-myoxus-clean-16x9",
+  );
+  const coverImg = screen.getByAltText("Myoxus Clean 16:9") as HTMLImageElement;
+  expect(coverImg.getAttribute("src")).toBe(
+    "/api/templates/revisions/rev-clean/preview",
+  );
+  expect(designOption.textContent).toContain("Active");
+  fireEvent.click(designOption);
+  await waitFor(() => {
+    expect(updateBlock).toHaveBeenCalledWith(
+      surfaceModel,
+      expect.objectContaining({
+        presentationDeckMeta: expect.objectContaining({
+          templateId: "myoxus-clean-16x9",
+        }),
+      }),
+    );
+  });
 });
 
 it("supports active highlighting and read-only click-to-jump without drag handles in EditorFrameOrder", () => {
@@ -542,4 +721,172 @@ it("renders Diagram templates through the uniform Canvas dock MenuTrigger withou
   expect(
     (await screen.findByRole("menuitem", { name: "Processes" })).tagName,
   ).toBeDefined();
+});
+
+it("skips hidden slides on stepping, supports all-hidden fallback, and toggles Presenter Notes overlay in EditorPresentationToolbar", async () => {
+  const storage = new Map<string, unknown>();
+  const setViewportByBound = vi.fn();
+  const navigatorSettingUpdated = new Subject<{
+    blackBackground?: boolean;
+    fillScreen?: boolean;
+    hideToolbar?: boolean;
+  }>();
+  const navigatorFrameChanged = new Subject<unknown>();
+  const fullScreenToggled = new Subject<void>();
+  const blockUpdated = new Subject<unknown>();
+
+  const frames = [
+    {
+      id: "s-1",
+      xywh: "[0,0,1280,720]",
+      props: {
+        title: { toString: () => "Cover" },
+        notes: { toString: () => "Welcome everyone" },
+        hidden: false,
+        presentationIndex: "a0",
+      },
+    },
+    {
+      id: "s-2",
+      xywh: "[1440,0,1280,720]",
+      props: {
+        title: { toString: () => "Backup Data" },
+        notes: { toString: () => "Deep dive appendix" },
+        hidden: true,
+        presentationIndex: "a1",
+      },
+    },
+    {
+      id: "s-3",
+      xywh: "[2880,0,1280,720]",
+      props: {
+        title: { toString: () => "Next Steps" },
+        notes: { toString: () => "" },
+        hidden: false,
+        presentationIndex: "a2",
+      },
+    },
+  ];
+
+  const currentToolOption$ = signal({
+    toolType: PresentTool,
+    options: { mode: "fit" as const },
+  });
+  const serviceMap = new Map<unknown, unknown>([
+    [
+      GfxControllerIdentifier,
+      {
+        tool: {
+          currentToolOption$,
+          currentTool$: signal(null),
+          setTool: vi.fn(),
+        },
+        selection: { selectedElements: [] },
+        viewport: {
+          viewportBounds: { w: 1280, h: 720 },
+          setViewportByBound,
+        },
+      },
+    ],
+    [
+      EdgelessFrameManagerIdentifier,
+      {
+        get frames() {
+          return frames;
+        },
+        refreshLegacyFrameOrder: vi.fn(),
+      },
+    ],
+    [
+      EditPropsStore,
+      {
+        getStorage: (key: string) => storage.get(key),
+        setStorage: (key: string, value: unknown) => storage.set(key, value),
+      },
+    ],
+    [
+      EdgelessLegacySlotIdentifier,
+      { navigatorSettingUpdated, navigatorFrameChanged, fullScreenToggled },
+    ],
+    [ViewportElementProvider, { viewportElement: document.body }],
+  ]);
+
+  const edgeless = {
+    host: document.createElement("div"),
+    store: {
+      readonly: false,
+      captureSync: vi.fn(),
+      slots: { blockUpdated },
+    },
+    std: {
+      get: (id: unknown) => serviceMap.get(id),
+      getOptional: (id: unknown) => serviceMap.get(id),
+    },
+    bindHotKey: () => () => {},
+  };
+
+  render(
+    <MyoxusUIProvider>
+      <I18nextProvider i18n={getOrCreateI18n()}>
+        <EditorPresentationToolbar
+          presentation={{
+            edgeless: edgeless as never,
+            frameMenuShow: true,
+            settingMenuShow: false,
+            setFrameMenuShow: vi.fn(),
+            setSettingMenuShow: vi.fn(),
+          }}
+        />
+      </I18nextProvider>
+    </MyoxusUIProvider>,
+  );
+
+  // Starts on Cover (1 / 2 visible) and displays hidden eye-off icon on Backup Data.
+  expect(screen.getByTestId("presentation-frame-title").textContent).toBe(
+    "Cover",
+  );
+  expect(screen.getByTestId("presentation-frame-count").textContent).toBe(
+    "1 / 2",
+  );
+  expect(screen.getAllByTestId("frame-order-hidden-icon")).toHaveLength(1);
+
+  // Toggle Presenter Notes overlay -> shows Cover's notes.
+  fireEvent.click(screen.getByTestId("presentation-speaker-notes"));
+  expect(
+    (await screen.findByTestId("presentation-speaker-notes-body")).textContent,
+  ).toBe("Welcome everyone");
+
+  // Next automatically skips hidden s-2 and lands directly on s-3 (2 / 2).
+  fireEvent.click(screen.getByTestId("presentation-next"));
+  expect(screen.getByTestId("presentation-frame-title").textContent).toBe(
+    "Next Steps",
+  );
+  expect(screen.getByTestId("presentation-frame-count").textContent).toBe(
+    "2 / 2",
+  );
+  expect(
+    screen.getByTestId("presentation-speaker-notes-body").textContent,
+  ).toBe("No speaker notes for this slide.");
+
+  // Direct click-to-jump in EditorFrameOrder still jumps to hidden s-2 and shows its notes.
+  fireEvent.click(
+    screen
+      .getByTestId("presentation-frame-order-list")
+      .querySelector('[data-frame-order-id="s-2"]')!,
+  );
+  expect(screen.getByTestId("presentation-frame-title").textContent).toBe(
+    "Backup Data",
+  );
+  expect(screen.getByTestId("presentation-current-hidden-badge")).toBeTruthy();
+  expect(
+    screen.getByTestId("presentation-speaker-notes-body").textContent,
+  ).toBe("Deep dive appendix");
+
+  // All-hidden fallback: marking every frame hidden must never deadlock stepping.
+  frames[0].props.hidden = true;
+  frames[2].props.hidden = true;
+  fireEvent.click(screen.getByTestId("presentation-next"));
+  expect(screen.getByTestId("presentation-frame-title").textContent).toBe(
+    "Next Steps",
+  );
 });

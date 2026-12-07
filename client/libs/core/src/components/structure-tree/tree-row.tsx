@@ -57,6 +57,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { DocumentHoverPreview } from "../myoxus/reference-link";
 import { useTreeNodeDnd } from "./tree-dnd";
 import {
   type NodeOperation,
@@ -218,6 +219,7 @@ export function StructureTreeNode({
   explorerIconConfig,
   onIconChange,
   onRowClick,
+  hoverPreviewDocId,
   ...otherProps
 }: StructureTreeNodeProps) {
   const parentCtx = useContext(StructureTreeContext);
@@ -522,6 +524,19 @@ export function StructureTreeNode({
     rowElement
   );
 
+  const previewWrappedRow = hoverPreviewDocId ? (
+    <DocumentHoverPreview
+      pageId={hoverPreviewDocId}
+      position="right"
+      openDelay={450}
+      disabled={dragging || menuOpen || renaming}
+    >
+      {linkedOrPlainRow}
+    </DocumentHoverPreview>
+  ) : (
+    linkedOrPlainRow
+  );
+
   const showDropIndicator =
     Boolean(treeInstruction) &&
     !(treeInstruction?.type !== "reparent" && isSelfHover) &&
@@ -544,7 +559,7 @@ export function StructureTreeNode({
       selfDraggedOver={isSelfHover}
       treeInstruction={treeInstruction}
     >
-      {linkedOrPlainRow}
+      {previewWrappedRow}
       {renameable && renaming ? (
         <StructureTreeNodeRenameModal
           customIcon={customIcon ?? undefined}

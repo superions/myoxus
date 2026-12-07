@@ -27,6 +27,7 @@ type CardComponent = "a" | "article" | "button" | "div" | "section";
 
 export type CardProps = HTMLAttributes<HTMLElement> & {
   component?: CardComponent;
+  disabled?: ButtonHTMLAttributes<HTMLButtonElement>["disabled"];
   display?: CSSProperties["display"];
   flexDirection?: CSSProperties["flexDirection"];
   fullHeight?: boolean;
@@ -53,6 +54,7 @@ export const Card = forwardRef<HTMLElement, CardProps>(function Card(
     children,
     className,
     component = "div",
+    disabled,
     display,
     flexDirection,
     fullHeight = false,
@@ -111,6 +113,7 @@ export const Card = forwardRef<HTMLElement, CardProps>(function Card(
       <MantineCard
         {...props}
         component="button"
+        disabled={disabled}
         ref={ref as ForwardedRef<HTMLButtonElement>}
         className={className}
         p={CARD_PADDING_BY_SIZE[padding]}

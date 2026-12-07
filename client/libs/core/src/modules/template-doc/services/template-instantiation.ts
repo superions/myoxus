@@ -10,7 +10,11 @@ import {
 } from "../../doc/services/template-variables";
 import type { RegionalFormatPreferences } from "../../i18n";
 import type { TemplateTitlePolicy } from "./source-metadata";
-import type { TemplateDocService } from "./template-doc";
+import type {
+  TemplateDocService,
+  WorkspacePresentationTemplateDescriptor,
+} from "./template-doc";
+import { materializeInitialPresentationDeck } from "./presentation-template-materializer";
 import {
   TemplateInstantiationError,
   waitForTemplateOperation,
@@ -168,5 +172,38 @@ export class TemplateInstantiationService extends Service {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * Instantiates an external workspace-assigned presentation template into a
+   * fresh Edgeless document (`primary_mode = "edgeless"`, bound
+   * `presentationDeckMeta`, initial Title + Content slides).
+   */
+  async instantiatePresentationTemplate(
+    template: WorkspacePresentationTemplateDescriptor,
+    options?: { title?: string; signal?: AbortSignal },
+  ): Promise<string> {
+    const signal = AbortSignal.any([
+      this.abort.signal,
+      AbortSignal.timeout(30_000),
+      ...(options?.signal ? [options.signal] : []),
+    ]);
+    const payload = await waitForTemplateOperation(
+      this.templateDocService.fetchPresentationLayoutsPayload(
+        template.layoutsUrl,
+        signal,
+      ),
+      signal,
+    );
+    const materialized = materializeInitialPresentationDeck(payload, template, {
+      title: options?.title,
+    });
+    const record = await this.docsService.createPresentationDocFromYjsUpdate({
+      title: options?.title?.trim() || template.title,
+      update: materialized.update,
+      assets: materialized.assets,
+      signal,
+    });
+    return record.id;
   }
 }

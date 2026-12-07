@@ -425,6 +425,8 @@ async fn graph_read_materializes_distinct_nodes_once_and_keeps_target_redaction(
           ..Default::default()
         }),
         include_occurrences: false,
+        depth: 1,
+        include_orphans: false,
       },
     )
     .await
@@ -480,4 +482,143 @@ async fn graph_read_materializes_distinct_nodes_once_and_keeps_target_redaction(
   assert_eq!(projection_reads.get(&foreign_denied), None);
   assert_eq!(node_reads.get(&denied_target), None);
   assert_eq!(projection_reads.get(&denied_target), None);
+}
+
+#[tokio::test]
+async fn focused_graph_depth_two_traverses_readable_hops_and_blocks_acl_bridge() {
+  let user_id = Uuid::new_v4();
+  let auth = Arc::new(InMemoryAuthStore::default());
+  auth.insert_user(AuthUser {
+    id: user_id,
+    email: "graph-depth@example.invalid".to_string(),
+    name: Some("Graph depth reader".to_string()),
+    avatar_url: None,
+    password_hash: None,
+    is_admin: false,
+    disabled: false,
+    email_verified_at: None,
+    registered: true,
+  });
+  let workspace = auth
+    .create_workspace(user_id, WorkspaceName::parse("Depth fixture").expect("workspace name"))
+    .await
+    .expect("create in-memory workspace");
+
+  let focus = Uuid::new_v4();
+  let hop1_readable = Uuid::new_v4();
+  let hop2_readable = Uuid::new_v4();
+  let hop1_denied = Uuid::new_v4();
+  let hop2_behind_denied = Uuid::new_v4();
+  let isolated_focus = Uuid::new_v4();
+
+  for doc_id in [focus, hop1_readable, hop2_readable, hop2_behind_denied, isolated_focus] {
+    auth.set_doc_role(user_id, doc_id, DocRole::Reader);
+  }
+
+  let all_doc_ids = [
+    focus,
+    hop1_readable,
+    hop2_readable,
+    hop1_denied,
+    hop2_behind_denied,
+    isolated_focus,
+  ];
+  let nodes = all_doc_ids
+    .iter()
+    .copied()
+    .map(|doc_id| (doc_id, node(workspace.id, doc_id)))
+    .collect::<HashMap<_, _>>();
+  let edges = vec![
+    edge(workspace.id, focus, hop1_readable),
+    edge(workspace.id, hop1_readable, hop2_readable),
+    edge(workspace.id, focus, hop1_denied),
+    edge(workspace.id, hop1_denied, hop2_behind_denied),
+  ];
+
+  let graph_repo = Arc::new(CountingGraphRepository {
+    workspace_id: workspace.id,
+    user_id,
+    auth: auth.clone(),
+    revoke_workspace_membership: AtomicBool::new(false),
+    edges,
+    nodes,
+    node_reads: Mutex::new(HashMap::new()),
+  });
+  let projections = [focus, hop1_readable, hop2_readable, hop2_behind_denied, isolated_focus]
+    .into_iter()
+    .map(|doc_id| (doc_id, projection(doc_id, workspace.id, None)))
+    .collect();
+  let metadata_repo = Arc::new(CountingMetadataRepository {
+    projections,
+    projection_reads: Mutex::new(HashMap::new()),
+  });
+  let service = DocumentGraphService::new(
+    graph_repo.clone(),
+    Arc::new(DocService::new(Arc::new(PanicDocStore))),
+    Arc::new(PermissionService::new(auth.clone() as Arc<dyn AuthStore>)),
+    Arc::new(DocumentMetadataService::new(metadata_repo)),
+    None,
+    None,
+    None,
+    DocumentGraphLimits::default(),
+  );
+
+  let isolated = service
+    .read_workspace_graph(
+      user_id,
+      workspace.id,
+      DocumentGraphQuery {
+        focus_doc_id: Some(isolated_focus),
+        direction: DocumentGraphDirection::Both,
+        page: DocumentGraphPage { first: 20, offset: 0 },
+        metadata_filter: None,
+        include_occurrences: false,
+        depth: 2,
+        include_orphans: false,
+      },
+    )
+    .await
+    .expect("read isolated focused graph");
+
+  assert!(isolated.edges.is_empty());
+  assert_eq!(isolated.nodes.len(), 1);
+  assert_eq!(isolated.nodes[0].doc_id, Some(isolated_focus));
+
+  graph_repo.revoke_workspace_membership.store(true, Ordering::SeqCst);
+
+  let depth_two = service
+    .read_workspace_graph(
+      user_id,
+      workspace.id,
+      DocumentGraphQuery {
+        focus_doc_id: Some(focus),
+        direction: DocumentGraphDirection::Both,
+        page: DocumentGraphPage { first: 20, offset: 0 },
+        metadata_filter: None,
+        include_occurrences: false,
+        depth: 2,
+        include_orphans: false,
+      },
+    )
+    .await
+    .expect("read 2-hop focused graph");
+
+  let returned_doc_ids: std::collections::HashSet<Uuid> = depth_two.nodes.iter().filter_map(|n| n.doc_id).collect();
+  assert!(returned_doc_ids.contains(&focus));
+  assert!(returned_doc_ids.contains(&hop1_readable));
+  assert!(returned_doc_ids.contains(&hop2_readable));
+  assert!(
+    !returned_doc_ids.contains(&hop1_denied),
+    "denied hop-1 document must stay redacted"
+  );
+  assert!(
+    !returned_doc_ids.contains(&hop2_behind_denied),
+    "denied hop-1 document must never bridge to hop-2"
+  );
+  assert_eq!(depth_two.edges.len(), 3);
+  assert!(depth_two.edges.iter().any(|e| {
+    e.source_doc_id == focus
+      && e.raw_target_doc_id == hop1_denied.to_string()
+      && e.target_state == DocumentGraphTargetState::Redacted
+  }));
 }

@@ -12,6 +12,7 @@
 pub mod compaction;
 pub mod content_mutation;
 pub mod content_projection;
+pub mod custom_properties;
 pub mod delete;
 pub mod embed_output;
 pub mod history;
@@ -36,6 +37,11 @@ pub use content_projection::{
   DocumentExportEnvelope, DocumentMutationReadback, DocumentPlainTextProjection, DocumentProjectionEnvelope,
   DocumentProjectionError, DocumentProjectionRequest, DocumentRepresentation, DocumentSelector, MutationReadbackStatus,
   MutationReadbackUnavailableReason, PrivateDocumentAsset, project_yjs_plain_text,
+};
+pub use custom_properties::{
+  DocumentCustomPropertiesRecord, DocumentCustomProperty, DocumentCustomPropertyValueType,
+  WorkspaceDocumentAliasesEntry, apply_custom_properties_to_meta, extract_aliases_from_meta,
+  extract_custom_properties_from_meta, validate_and_normalize_custom_properties,
 };
 pub use delete::{
   PermanentDeleteDocumentResult, PermanentDeleteMode, PermanentDeleteRequest, PermanentDeleteStatus,
@@ -2168,6 +2174,35 @@ impl DocService {
   /// Idempotent compensation removal for an unpublished import target.
   pub async fn hard_delete_imported_doc(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<()> {
     self.store.hard_delete_doc(workspace_id, doc_id).await
+  }
+
+  /// Validate and atomically persist custom properties and aliases for a workspace document.
+  #[instrument(skip(self, aliases, properties), fields(%workspace_id, %doc_id))]
+  pub async fn update_doc_custom_properties(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    aliases: &[String],
+    properties: &[DocumentCustomProperty],
+  ) -> AuthResult<DocumentCustomPropertiesRecord> {
+    let (normalized_aliases, normalized_properties) = validate_and_normalize_custom_properties(aliases, properties)?;
+    let (external_id, updated_at) = self
+      .store
+      .update_doc_custom_properties(workspace_id, doc_id, &normalized_aliases, &normalized_properties)
+      .await?;
+    Ok(DocumentCustomPropertiesRecord {
+      doc_id,
+      external_id,
+      aliases: normalized_aliases,
+      properties: normalized_properties,
+      updated_at,
+    })
+  }
+
+  /// List active workspace documents that define at least one alias.
+  #[instrument(skip(self), fields(%workspace_id))]
+  pub async fn list_workspace_doc_aliases(&self, workspace_id: Uuid) -> AuthResult<Vec<WorkspaceDocumentAliasesEntry>> {
+    self.store.list_workspace_doc_aliases(workspace_id).await
   }
 
   /// Delegate to [`DocWriteService::push_update_raw`].

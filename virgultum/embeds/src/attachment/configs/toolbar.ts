@@ -297,9 +297,11 @@ const builtinSurfaceToolbarConfig = {
         "com.myoxus.editor.toolbar.card-style",
         "Card style",
       ),
+      when: (ctx) =>
+        !ctx.getCurrentModelByType(AttachmentBlockModel)?.props.embed$.value,
       control(ctx) {
         const model = ctx.getCurrentModelByType(AttachmentBlockModel);
-        if (!model) return null;
+        if (!model || model.props.embed$.value) return null;
 
         const actions = this.actions.map((action) => ({
           ...action,

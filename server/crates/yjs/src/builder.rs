@@ -939,8 +939,15 @@ pub(crate) fn create_yjs_table_block(
   alignments: &[Option<String>],
   header_rows: Option<usize>,
 ) -> Option<yrs::MapRef> {
+  const MAX_YJS_TABLE_COLS: usize = 100;
+  const MAX_YJS_TABLE_CELLS: usize = 100_000;
   let column_count = rows.iter().map(Vec::len).max().unwrap_or(0);
-  if rows.is_empty() || column_count == 0 || header_rows.is_some_and(|count| count > rows.len()) {
+  if rows.is_empty()
+    || column_count == 0
+    || column_count > MAX_YJS_TABLE_COLS
+    || rows.len().saturating_mul(column_count) > MAX_YJS_TABLE_CELLS
+    || header_rows.is_some_and(|count| count > rows.len())
+  {
     return None;
   }
   let (block, _) = create_yjs_block(blocks, txn, id, "myoxus:table");

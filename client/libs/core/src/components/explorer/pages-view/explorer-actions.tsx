@@ -256,7 +256,7 @@ const REGISTRY: ReadonlyArray<
 > = [
   ["quickFavorite", "favorite", QuickFavorite],
   ["quickTrash", "trash", makeDocMutationQuick("trash")],
-  ["quickSplit", "split", makePlacement("tail"), !BUILD_CONFIG.isElectron],
+  ["quickSplit", "split", makePlacement("tail")],
   ["quickTab", "tab", makePlacement("new-tab")],
   ["quickSelect", "select", QuickSelect],
   [
@@ -333,14 +333,12 @@ export const MoreMenuContent = (props: { docId: string }) => {
       >
         {i18n["com.myoxus.workbench.tab.page-menu-open"]()}
       </UI.MenuItem>
-      {BUILD_CONFIG.isElectron ? (
-        <UI.MenuItem
-          onClick={() => openAt("tail")}
-          prefixIcon={<SplitViewIcon />}
-        >
-          {i18n["com.myoxus.workbench.split-view.page-menu-open"]()}
-        </UI.MenuItem>
-      ) : null}
+      <UI.MenuItem
+        onClick={() => openAt("tail")}
+        prefixIcon={<SplitViewIcon />}
+      >
+        {i18n["com.myoxus.workbench.split-view.page-menu-open"]()}
+      </UI.MenuItem>
       <UI.MenuItem
         onSelect={() => {
           duplicate(docId, false);

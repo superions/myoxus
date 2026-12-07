@@ -22,7 +22,7 @@ resolver = "2"
   [workspace.package]
   edition = "2024"
   license = "AGPL-3.0-or-later"
-  version = "0.42.12"
+  version = "0.42.13"
 
   [workspace.dependencies]
   aes-gcm = "0.11"
@@ -197,13 +197,16 @@ resolver = "2"
     "rust_crypto",
     "use_pem",
   ] }
-  # P-PDF-TPL-IMG-01: image-rs for the PDF render image-compression pipeline.
-  # `default-features = false` keeps the build offline-friendly; we explicitly
-  # enable only the codecs the pipeline supports today (PNG, JPEG, WebP).
+  # Image decoding/transcoding for PDF image compression and Office import
+  # (PNG, JPEG, WebP, GIF, BMP, TIFF; `default-features = false` keeps the build
+  # minimal and avoids unused exotic codecs such as EXR/AVIF).
   image = { version = "0.25", default-features = false, features = [
     "png",
     "jpeg",
     "webp",
+    "gif",
+    "bmp",
+    "tiff",
   ] }
   log = "0.4"
   mime = "0.3"
@@ -216,11 +219,26 @@ resolver = "2"
   # Share Typst/Krilla's SVG renderer family; keep resvg/usvg/tiny-skia aligned.
   # P-PDF-TPL-09-08: SVG sanitization uses the AST round-trip. Each untrusted
   # consumer must explicitly disable non-data image resolution.
+  craft-cfb = { path = "../vendor/craft-libs/crates/cfb" }
+  craft-doc-binary = { path = "../vendor/craft-libs/crates/doc-binary" }
+  craft-docx = { path = "../vendor/craft-libs/crates/docx" }
+  craft-flow = { path = "../vendor/craft-libs/crates/flow" }
+  craft-metafile = { path = "../vendor/craft-libs/crates/metafile" }
+  craft-odf = { path = "../vendor/craft-libs/crates/odf", features = ["text"] }
+  craft-rtf = { path = "../vendor/craft-libs/crates/rtf", features = ["doc"] }
+  craft-wordmodel = { path = "../vendor/craft-libs/crates/wordmodel" }
+  deckcraft-color = { path = "../vendor/deckcraft/crates/color" }
+  deckcraft-fonts = { path = "../vendor/deckcraft/crates/fonts" }
+  deckcraft-geom = { path = "../vendor/deckcraft/crates/geom" }
+  deckcraft-model = { path = "../vendor/deckcraft/crates/model" }
+  deckcraft-pptx = { path = "../vendor/deckcraft/crates/pptx" }
+  deckcraft-render = { path = "../vendor/deckcraft/crates/render" }
   usvg = { version = "0.47", default-features = false }
   wordcraft-doc = { path = "../vendor/wordcraft/crates/doc" }
   wordcraft-docx = { path = "../vendor/wordcraft/crates/docx" }
   wordcraft-geom = { path = "../vendor/wordcraft/crates/geom" }
   x509-parser = "0.18"
+  zeroize = "1"
   zip = { version = "9.8.2", default-features = false, features = [
     "deflate-flate2-zlib-rs",
   ] }

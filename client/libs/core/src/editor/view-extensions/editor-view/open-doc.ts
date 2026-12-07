@@ -29,7 +29,7 @@ export const openDocActions: Array<OpenDocAction> = (
       ),
       iconName: "SplitViewIcon",
       shortcut: "⌘ + ⌥ + click",
-      enabled: BUILD_CONFIG.isElectron,
+      enabled: true,
     },
     {
       type: "open-in-new-tab",

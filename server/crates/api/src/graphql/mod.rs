@@ -1421,6 +1421,14 @@ impl ApiMutationRoot {
     auth::MutationRoot.update_preferences(ctx, input).await
   }
 
+  async fn update_document_custom_properties(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::UpdateDocumentCustomPropertiesInput,
+  ) -> Result<auth::DocumentCustomPropertiesType> {
+    auth::MutationRoot.update_document_custom_properties(ctx, input).await
+  }
+
   async fn upload_avatar(&self, ctx: &Context<'_>, avatar: Upload) -> Result<auth::UserType> {
     auth::MutationRoot.upload_avatar(ctx, avatar).await
   }

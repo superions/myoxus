@@ -630,6 +630,17 @@ pub trait SearchRepository: Send + Sync {
   ) -> RepoResult<Vec<SearchDocument>>;
   /// Remove index rows whose source document is currently trashed.
   async fn cleanup_trashed_documents(&self) -> RepoResult<u64>;
+  /// Find live workspace documents whose indexed plain text contains at least
+  /// one of `terms` (case-insensitive substring prefilter for unlinked mentions).
+  async fn search_plain_text_any_terms(
+    &self,
+    _workspace_id: WorkspaceId,
+    _exclude_doc_id: DocId,
+    _terms: &[String],
+    _limit: i64,
+  ) -> RepoResult<Vec<SearchDocument>> {
+    Ok(Vec::new())
+  }
 }
 
 /// Optional fine-grained document anchor for a calendar event.

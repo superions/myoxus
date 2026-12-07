@@ -130,8 +130,16 @@ import {
   type ServerPdfExportResult,
 } from "../components/hooks/myoxus/page-export-actions";
 import { PDF_EXPORT_COMPLETED_EVENT } from "../modules/pdf-export/events";
-import { runServerDocxExport } from "../modules/file-export/run-server-docx-export";
-import { DOCX_MIME } from "../modules/file-export/deliver-file";
+import {
+  runServerDocxExport,
+  runServerOfficeExport,
+} from "../modules/file-export/run-server-docx-export";
+import { runServerPptxExport } from "../modules/file-export/run-server-pptx-export";
+import {
+  DOCX_MIME,
+  ODT_MIME,
+  PPTX_MIME,
+} from "../modules/file-export/deliver-file";
 import { download } from "@virgultum/editor/interchange";
 
 type GqlServiceShape = {
@@ -709,6 +717,246 @@ test("Word waits for the committed source before delivering its Unicode filename
     const delivered = vi.mocked(download).mock.lastCall;
     expect(delivered?.[1]).toBe("Überblick.docx");
     expect(new Uint8Array(await delivered![0].arrayBuffer())).toEqual(bytes);
+  } finally {
+    BUILD_CONFIG.isElectron = originalElectron;
+  }
+});
+
+test("PowerPoint export enforces Edgeless + frames gating, syncs, parses warnings, and delivers .pptx", async () => {
+  const originalElectron = BUILD_CONFIG.isElectron;
+  BUILD_CONFIG.isElectron = false;
+  try {
+    const emptyPage = {
+      id: "deck-1",
+      meta: { title: "Roadmap" },
+      getBlocksByFlavour: () => [],
+    };
+    const framedPage = {
+      id: "deck-1",
+      meta: { title: "Roadmap" },
+      getBlocksByFlavour: (flavour: string) =>
+        flavour === "myoxus:frame" ? [{ id: "frame-1" }] : [],
+    };
+    const waitForSynced = vi.fn().mockResolvedValue(undefined);
+    const workspace = {
+      id: "ws-deck",
+      flavour: "myoxus",
+      engine: { doc: { waitForSynced } },
+    };
+
+    await expect(
+      runServerPptxExport(
+        {
+          page: framedPage as never,
+          pageMode: "page",
+          workspace: workspace as never,
+          fetchService: { fetch: vi.fn() },
+        },
+        () => {},
+      ),
+    ).rejects.toMatchObject({ reason: "mode" });
+
+    await expect(
+      runServerPptxExport(
+        {
+          page: emptyPage as never,
+          pageMode: "edgeless",
+          workspace: workspace as never,
+          fetchService: { fetch: vi.fn() },
+        },
+        () => {},
+      ),
+    ).rejects.toMatchObject({ reason: "empty" });
+
+    const bytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 7, 8]);
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(bytes, {
+        headers: {
+          "content-type": PPTX_MIME,
+          "content-disposition":
+            "attachment; filename*=UTF-8''Pr%C3%A4sentation.pptx",
+          "x-myoxus-conversion-warnings": JSON.stringify([
+            { code: "chart_rendered_as_image", count: 1 },
+          ]),
+        },
+      }),
+    );
+    const progress = vi.fn();
+    const result = await runServerPptxExport(
+      {
+        page: framedPage as never,
+        pageMode: "edgeless",
+        workspace: workspace as never,
+        fetchService: { fetch },
+      },
+      progress,
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/workspaces/ws-deck/docs/deck-1/export/pptx",
+      {
+        method: "POST",
+        credentials: "include",
+        timeout: 130_000,
+        throwOnHttpError: false,
+      },
+    );
+    expect(result).toEqual({
+      filename: "Präsentation.pptx",
+      warnings: [{ code: "chart_rendered_as_image", count: 1 }],
+      outcome: "provided",
+    });
+    expect(progress.mock.calls.map(([phase]) => phase)).toEqual([
+      "sync",
+      "prepare",
+    ]);
+
+    // Implicit bound `presentationDeckMeta.templateId` is resolved server-side from
+    // the synced Yjs snapshot so retired/unassigned templates degrade gracefully;
+    // explicit caller overrides still serialize into the JSON body.
+    const boundPage = {
+      ...framedPage,
+      getModelsByFlavour: (flavour: string) =>
+        flavour === "myoxus:surface"
+          ? [
+              {
+                props: {
+                  presentationDeckMeta: { templateId: "myoxus-clean-16x9" },
+                },
+              },
+            ]
+          : [],
+    };
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(
+      new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+        status: 200,
+        headers: {
+          "content-type": PPTX_MIME,
+          "content-disposition":
+            "attachment; filename*=UTF-8''Pr%C3%A4sentation.pptx",
+          "x-myoxus-conversion-warnings": "[]",
+        },
+      }),
+    );
+    await runServerPptxExport(
+      {
+        page: boundPage as never,
+        pageMode: "edgeless",
+        workspace: workspace as never,
+        fetchService: { fetch },
+      },
+      vi.fn(),
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/workspaces/ws-deck/docs/deck-1/export/pptx",
+      {
+        method: "POST",
+        credentials: "include",
+        timeout: 130_000,
+        throwOnHttpError: false,
+      },
+    );
+
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(
+      new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+        status: 200,
+        headers: {
+          "content-type": PPTX_MIME,
+          "content-disposition":
+            "attachment; filename*=UTF-8''Pr%C3%A4sentation.pptx",
+          "x-myoxus-conversion-warnings": "[]",
+        },
+      }),
+    );
+    await runServerPptxExport(
+      {
+        page: boundPage as never,
+        pageMode: "edgeless",
+        workspace: workspace as never,
+        fetchService: { fetch },
+        templateId: "myoxus-clean-16x9",
+      },
+      vi.fn(),
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/workspaces/ws-deck/docs/deck-1/export/pptx",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ templateId: "myoxus-clean-16x9" }),
+      }),
+    );
+  } finally {
+    BUILD_CONFIG.isElectron = originalElectron;
+  }
+});
+
+test("OpenDocument (.odt) export syncs, calls /export/odt, parses warnings, and delivers .odt", async () => {
+  const originalElectron = BUILD_CONFIG.isElectron;
+  BUILD_CONFIG.isElectron = false;
+  try {
+    const waitForSynced = vi.fn().mockResolvedValue(undefined);
+    const bytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 3, 4]);
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(bytes, {
+        headers: {
+          "content-type": ODT_MIME,
+          "content-disposition":
+            "attachment; filename*=UTF-8''Architektur%202026.odt",
+          "x-myoxus-conversion-warnings": JSON.stringify([
+            { code: "font_embedding_omitted", count: 2 },
+          ]),
+        },
+      }),
+    );
+    const workspace = {
+      id: "ws-odt",
+      flavour: "myoxus",
+      engine: { doc: { waitForSynced } },
+    };
+    await expect(
+      runServerOfficeExport(
+        {
+          format: "odt",
+          page: { id: "doc-odt", meta: { title: "Architektur" } } as never,
+          pageMode: "edgeless",
+          workspace: workspace as never,
+          fetchService: { fetch },
+        },
+        () => {},
+      ),
+    ).rejects.toMatchObject({ reason: "mode" });
+
+    const progress = vi.fn();
+    const result = await runServerOfficeExport(
+      {
+        format: "odt",
+        page: { id: "doc-odt", meta: { title: "Architektur" } } as never,
+        pageMode: "page",
+        workspace: workspace as never,
+        fetchService: { fetch },
+      },
+      progress,
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/workspaces/ws-odt/docs/doc-odt/export/odt",
+      {
+        method: "POST",
+        credentials: "include",
+        timeout: 130_000,
+        throwOnHttpError: false,
+      },
+    );
+    expect(result).toEqual({
+      filename: "Architektur 2026.odt",
+      warnings: [{ code: "font_embedding_omitted", count: 2 }],
+      outcome: "provided",
+    });
+    expect(progress.mock.calls.map(([phase]) => phase)).toEqual([
+      "sync",
+      "prepare",
+    ]);
   } finally {
     BUILD_CONFIG.isElectron = originalElectron;
   }

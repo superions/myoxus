@@ -7,7 +7,14 @@ export interface TemplateImportWarning {
 
 export interface TemplateImportResult {
   entry: { id: string; slug: string; title: string } | null;
-  revision: { id: string; version: string; state: string } | null;
+  revision: {
+    id: string;
+    version: string;
+    state: string;
+    kind?: string | null;
+    coverUrl?: string | null;
+    manifest?: unknown;
+  } | null;
   documents?: {
     entry: { id: string; slug: string; title: string };
     revision: { id: string; version: string; state: string };

@@ -9,8 +9,18 @@ export class EdgelessClipboardAttachmentConfig extends EdgelessClipboardConfig {
   ): Promise<string | null> {
     if (!this.surface) return null;
 
-    const { xywh, rotate, sourceId, name, size, type, embed, style } =
-      attachment.props;
+    const {
+      xywh,
+      rotate,
+      sourceId,
+      name,
+      size,
+      type,
+      embed,
+      style,
+      deckRole,
+      morphKey,
+    } = attachment.props;
 
     if (!(await this.std.workspace.blobSync.get(sourceId as string))) {
       return null;
@@ -26,6 +36,8 @@ export class EdgelessClipboardAttachmentConfig extends EdgelessClipboardConfig {
         type,
         embed,
         style,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

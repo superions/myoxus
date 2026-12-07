@@ -18,6 +18,7 @@ enum NativeKind {
   Result,
   Context,
   Document,
+  Presentation,
   Workflow,
   Artwork,
   Group,
@@ -339,7 +340,10 @@ fn native_reference<'a>(
         _ => return Err("unsupported native assistant export key".into()),
       }
     }
-    FeatureComponentKind::TaskCore | FeatureComponentKind::DocumentTemplate | FeatureComponentKind::Workflow => {
+    FeatureComponentKind::TaskCore
+    | FeatureComponentKind::DocumentTemplate
+    | FeatureComponentKind::PresentationTemplate
+    | FeatureComponentKind::Workflow => {
       resolved.digest = Some(component.sha256.clone());
       let identity = component
         .native_identity
@@ -348,12 +352,11 @@ fn native_reference<'a>(
       if reference.export != format!("{}@{}", identity.id, identity.version) || reference.key.is_some() {
         return Err("native source export identity/key mismatch".into());
       }
-      resolved.kind = if component.kind == FeatureComponentKind::TaskCore {
-        NativeKind::TaskCore
-      } else if component.kind == FeatureComponentKind::Workflow {
-        NativeKind::Workflow
-      } else {
-        NativeKind::Document
+      resolved.kind = match component.kind {
+        FeatureComponentKind::TaskCore => NativeKind::TaskCore,
+        FeatureComponentKind::Workflow => NativeKind::Workflow,
+        FeatureComponentKind::PresentationTemplate => NativeKind::Presentation,
+        _ => NativeKind::Document,
       };
     }
     FeatureComponentKind::Artwork => {
@@ -403,7 +406,7 @@ pub fn validate_feature_references(
   for export in &bundle.manifest.exports {
     let native =
       native_reference(bundle, &export.source).map_err(|message| format!("export {}: {message}", export.id))?;
-    if export.document.is_some() && native.kind != NativeKind::Document {
+    if export.document.is_some() && !matches!(native.kind, NativeKind::Document | NativeKind::Presentation) {
       return Err(format!(
         "export {} declares document policy on a foreign native kind",
         export.id

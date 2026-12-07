@@ -11,6 +11,7 @@ import {
   publishRevisionMutation,
   type SelectionModeType,
   setTemplateDefaultPolicyMutation,
+  setWorkspaceTemplateOverrideMutation,
   templateAssignmentsQuery,
   templateCatalogQuery,
   templateDefaultPoliciesQuery,
@@ -50,7 +51,7 @@ export function useWorkspaceTemplateSourcesQuery(
 }
 
 export function useTemplateCatalogQuery(
-  variables: PaginationVars & { status?: TemplateStatusType },
+  variables: PaginationVars & { status?: TemplateStatusType; kind?: string },
   config?: Parameters<typeof useQuery<typeof templateCatalogQuery>>[1],
 ) {
   const response = useQuery(
@@ -133,6 +134,12 @@ export function useAssignTemplateToWorkspaceMutation() {
   });
 }
 
+export function useSetWorkspaceTemplateOverrideMutation() {
+  return useMutation({
+    mutation: setWorkspaceTemplateOverrideMutation,
+  });
+}
+
 export function useRemoveTemplateAssignmentMutation() {
   return useMutation({
     mutation: adminRetireTemplateAssignmentMutation,
@@ -155,7 +162,8 @@ export function useTemplateRegistryRevalidate() {
   const revalidate = useMutateQueryResource();
 
   const revalidateCatalog = useCallback(
-    () => revalidate(templateCatalogQuery),
+    () =>
+      revalidate(templateCatalogQuery, () => true, { clearCachedData: true }),
     [revalidate],
   );
   const revalidateAssignments = useCallback(
@@ -167,15 +175,17 @@ export function useTemplateRegistryRevalidate() {
               String((vars as { workspaceId?: unknown })?.workspaceId) ===
               workspaceId
           : () => true,
+        { clearCachedData: true },
       ),
     [revalidate],
   );
   const revalidateRevisions = useCallback(
-    () => revalidate(templateRevisionsQuery),
+    () =>
+      revalidate(templateRevisionsQuery, () => true, { clearCachedData: true }),
     [revalidate],
   );
   const revalidateJobs = useCallback(
-    () => revalidate(templateJobsQuery),
+    () => revalidate(templateJobsQuery, () => true, { clearCachedData: true }),
     [revalidate],
   );
   const revalidateWorkspaceInstances = useCallback(
@@ -187,11 +197,15 @@ export function useTemplateRegistryRevalidate() {
               String((vars as { workspaceId?: unknown })?.workspaceId) ===
               workspaceId
           : () => true,
+        { clearCachedData: true },
       ),
     [revalidate],
   );
   const revalidateDefaultPolicies = useCallback(
-    () => revalidate(templateDefaultPoliciesQuery),
+    () =>
+      revalidate(templateDefaultPoliciesQuery, () => true, {
+        clearCachedData: true,
+      }),
     [revalidate],
   );
 
@@ -203,6 +217,17 @@ export function useTemplateRegistryRevalidate() {
     revalidateWorkspaceInstances,
     revalidateDefaultPolicies,
   };
+}
+
+export async function fetchTemplateRevisions(
+  templateId: string,
+  variables: PaginationVars = { skip: 0, take: 50 },
+) {
+  const data = await gqlFetcher({
+    query: templateRevisionsQuery,
+    variables: { templateId, ...variables },
+  });
+  return data.admin.templateRevisions ?? [];
 }
 
 export async function archiveTemplate(templateId: string) {
@@ -246,20 +271,22 @@ export async function assignTemplateToWorkspace(args: {
   });
 }
 
+export async function setWorkspaceTemplateOverride(args: {
+  workspaceId: string;
+  templateId: string;
+  isEnabled: boolean;
+  provisioningMode?: ProvisioningModeType;
+}) {
+  return gqlFetcher({
+    query: setWorkspaceTemplateOverrideMutation,
+    variables: args,
+  });
+}
+
 export async function removeTemplateAssignment(assignmentId: string) {
   return gqlFetcher({
     query: adminRetireTemplateAssignmentMutation,
     variables: { policyId: assignmentId },
-  });
-}
-
-export async function triggerTemplateReconcile(args: {
-  workspaceId: string;
-  templateId: string;
-}) {
-  return gqlFetcher({
-    query: triggerReconcileMutation,
-    variables: args,
   });
 }
 

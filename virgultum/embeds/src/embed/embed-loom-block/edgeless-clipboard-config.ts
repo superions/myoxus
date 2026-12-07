@@ -6,8 +6,18 @@ export class EdgelessClipboardEmbedLoomConfig extends EdgelessClipboardConfig {
 
   override createBlock(loomEmbed: BlockSnapshot): string | null {
     if (!this.surface) return null;
-    const { xywh, style, url, caption, videoId, image, title, description } =
-      loomEmbed.props;
+    const {
+      xywh,
+      style,
+      url,
+      caption,
+      videoId,
+      image,
+      title,
+      description,
+      deckRole,
+      morphKey,
+    } = loomEmbed.props;
 
     const embedLoomId = this.crud.addBlock(
       "myoxus:embed-loom",
@@ -20,6 +30,8 @@ export class EdgelessClipboardEmbedLoomConfig extends EdgelessClipboardConfig {
         image,
         title,
         description,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

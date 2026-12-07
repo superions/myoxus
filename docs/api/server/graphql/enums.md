@@ -1165,6 +1165,17 @@ A single history snapshot entry.
 | `structure_changed` |  |
 | `unsupported_content` |  |
 
+## DocumentCustomPropertyValueType
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Checkbox` |  |
+| `Date` |  |
+| `List` |  |
+| `Number` |  |
+| `Text` |  |
+
 ## DocumentFieldPresentationState
 
 <!-- prettier-ignore -->
@@ -2225,6 +2236,8 @@ Stable product tool identifiers. Arbitrary client-defined IDs are rejected by th
 | `FindReplace` |  |
 | `Frame` |  |
 | `GraphDetails` |  |
+| `Links` |  |
+| `LocalGraph` |  |
 | `Outline` |  |
 | `Presence` |  |
 | `Tags` |  |

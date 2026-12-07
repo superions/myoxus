@@ -1,4 +1,8 @@
 import {
+  EdgelessFrameManagerIdentifier,
+  isFrameBlock,
+} from "@virgultum/canvas/blocks";
+import {
   type ClipboardConfigCreationContext,
   EdgelessClipboardConfigIdentifier,
   EdgelessCRUDIdentifier,
@@ -12,6 +16,7 @@ import {
 import { assertType } from "@virgultum/core/primitives/utils";
 import type { BlockStdScope, Command } from "@virgultum/core/runtime";
 import {
+  getTopElements,
   type GfxBlockElementModel,
   type GfxCompatibleProps,
   GfxControllerIdentifier,
@@ -22,7 +27,11 @@ import {
 } from "@virgultum/core/runtime/gfx";
 import { type BlockSnapshot, BlockSnapshotSchema } from "@virgultum/core/store";
 
-import { createCanvasElement } from "./canvas";
+import type { FrameBlockModel } from "@virgultum/core/models";
+import {
+  createCanvasElement,
+  type PendingConnectorEndpointRemap,
+} from "./canvas";
 import {
   createNewPresentationIndexes,
   edgelessElementsBoundFromRawData,
@@ -88,83 +97,139 @@ export const createElementsFromClipboardDataCommand: Command<Input, Output> = (
     const blockModels: GfxBlockElementModel[] = [];
     const canvasElements: GfxPrimitiveElementModel[] = [];
     const allElements: GfxModel[] = [];
+    const pendingConnectorRemaps: PendingConnectorEndpointRemap[] = [];
+    const frameManager = std.getOptional(EdgelessFrameManagerIdentifier);
+    const resumeAutoAttach = frameManager?.suspendAutoFrameAttachment();
 
-    for (const data of elementsRawData) {
-      const { data: blockSnapshot } = BlockSnapshotSchema.safeParse(data);
-      if (blockSnapshot) {
-        const oldId = blockSnapshot.id;
+    try {
+      for (const data of elementsRawData) {
+        const { data: blockSnapshot } = BlockSnapshotSchema.safeParse(data);
+        if (blockSnapshot) {
+          const oldId = blockSnapshot.id;
 
-        const config = std.getOptional(
-          EdgelessClipboardConfigIdentifier(blockSnapshot.flavour),
-        );
-        if (!config) continue;
+          const config = std.getOptional(
+            EdgelessClipboardConfigIdentifier(blockSnapshot.flavour),
+          );
+          if (!config) continue;
 
-        if (typeof blockSnapshot.props.index !== "string") {
-          console.error(`Block(id: ${oldId}) does not have index property`);
-          continue;
+          if (typeof blockSnapshot.props.index !== "string") {
+            console.error(`Block(id: ${oldId}) does not have index property`);
+            continue;
+          }
+          const originalIndex = (blockSnapshot.props as GfxCompatibleProps)
+            .index;
+
+          if (typeof blockSnapshot.props.xywh !== "string") {
+            console.error(`Block(id: ${oldId}) does not have xywh property`);
+            continue;
+          }
+
+          assertType<GfxCompatibleProps>(blockSnapshot.props);
+
+          blockSnapshot.props.xywh = getNewXYWH(
+            blockSnapshot.props.xywh as SerializedXYWH,
+          );
+          blockSnapshot.props.lockedBySelf = false;
+
+          const created = config.createBlock(blockSnapshot, context);
+          // Synchronous compound owners and their final layer indices belong to
+          // one creation turn. An unnecessary await lets mounted consumers close
+          // history before the trailing index writes, requiring a second Undo.
+          const newId = created instanceof Promise ? await created : created;
+          if (!newId) continue;
+
+          const block = std.store.getBlock(newId);
+          if (!block) continue;
+
+          assertType<GfxBlockElementModel>(block.model);
+          blockModels.push(block.model);
+          allElements.push(block.model);
+          context.oldToNewIdMap.set(oldId, newId);
+          context.originalIndexes.set(oldId, originalIndex);
+        } else {
+          assertType<SerializedElement>(data);
+          const oldId = data.id;
+
+          const element = createCanvasElement(
+            std,
+            data,
+            context,
+            getNewXYWH(data.xywh),
+            pendingConnectorRemaps,
+          );
+
+          if (!element) continue;
+
+          canvasElements.push(element);
+          allElements.push(element);
+
+          context.oldToNewIdMap.set(oldId, element.id);
+          context.originalIndexes.set(oldId, element.index);
         }
-        const originalIndex = (blockSnapshot.props as GfxCompatibleProps).index;
-
-        if (typeof blockSnapshot.props.xywh !== "string") {
-          console.error(`Block(id: ${oldId}) does not have xywh property`);
-          continue;
-        }
-
-        assertType<GfxCompatibleProps>(blockSnapshot.props);
-
-        blockSnapshot.props.xywh = getNewXYWH(
-          blockSnapshot.props.xywh as SerializedXYWH,
-        );
-        blockSnapshot.props.lockedBySelf = false;
-
-        const created = config.createBlock(blockSnapshot, context);
-        // Synchronous compound owners and their final layer indices belong to
-        // one creation turn. An unnecessary await lets mounted consumers close
-        // history before the trailing index writes, requiring a second Undo.
-        const newId = created instanceof Promise ? await created : created;
-        if (!newId) continue;
-
-        const block = std.store.getBlock(newId);
-        if (!block) continue;
-
-        assertType<GfxBlockElementModel>(block.model);
-        blockModels.push(block.model);
-        allElements.push(block.model);
-        context.oldToNewIdMap.set(oldId, newId);
-        context.originalIndexes.set(oldId, originalIndex);
-      } else {
-        assertType<SerializedElement>(data);
-        const oldId = data.id;
-
-        const element = createCanvasElement(
-          std,
-          data,
-          context,
-          getNewXYWH(data.xywh),
-        );
-
-        if (!element) continue;
-
-        canvasElements.push(element);
-        allElements.push(element);
-
-        context.oldToNewIdMap.set(oldId, element.id);
-        context.originalIndexes.set(oldId, element.index);
       }
+
+      // Resolve connectors whose endpoint (such as an enclosing Frame or Group)
+      // was created after the connector in topological order.
+      if (pendingConnectorRemaps.length > 0) {
+        const crud = std.get(EdgelessCRUDIdentifier);
+        for (const {
+          connectorId,
+          oldSource,
+          oldTarget,
+        } of pendingConnectorRemaps) {
+          const patch: Record<string, unknown> = {};
+          if (oldSource?.id) {
+            const mapped = context.oldToNewIdMap.get(oldSource.id);
+            if (mapped) patch.source = { ...oldSource, id: mapped };
+          }
+          if (oldTarget?.id) {
+            const mapped = context.oldToNewIdMap.get(oldTarget.id);
+            if (mapped) patch.target = { ...oldTarget, id: mapped };
+          }
+          if (Object.keys(patch).length > 0) {
+            crud.updateElement(connectorId, patch);
+          }
+        }
+      }
+
+      // remap old id to new id for the original index
+      const oldIds = [...context.originalIndexes.keys()];
+      oldIds.forEach((oldId) => {
+        const newId = context.oldToNewIdMap.get(oldId);
+        const originalIndex = context.originalIndexes.get(oldId);
+        if (newId && originalIndex) {
+          context.originalIndexes.set(newId, originalIndex);
+          context.originalIndexes.delete(oldId);
+        }
+      });
+
+      updatePastedElementsIndex(std, allElements, context.originalIndexes);
+    } finally {
+      resumeAutoAttach?.();
     }
 
-    // remap old id to new id for the original index
-    const oldIds = [...context.originalIndexes.keys()];
-    oldIds.forEach((oldId) => {
-      const newId = context.oldToNewIdMap.get(oldId);
-      const originalIndex = context.originalIndexes.get(oldId);
-      if (newId && originalIndex) {
-        context.originalIndexes.set(newId, originalIndex);
-        context.originalIndexes.delete(oldId);
+    // Attach standalone top-level pasted elements (not frames and not already
+    // owned by a pasted frame/group) to their containing frame once all
+    // clipboard containers exist. Resolve per element so multi-frame pastes
+    // attach each spatial child to its own duplicated slide.
+    if (frameManager && !std.store.readonly) {
+      const topNonFrames = getTopElements(allElements).filter(
+        (el) => !isFrameBlock(el) && !el.group,
+      );
+      if (topNonFrames.length > 0) {
+        const byFrame = new Map<FrameBlockModel, GfxModel[]>();
+        for (const el of topNonFrames) {
+          const targetFrame = frameManager.getTargetFrameForElements([el]);
+          if (!targetFrame) continue;
+          const grouped = byFrame.get(targetFrame);
+          if (grouped) grouped.push(el);
+          else byFrame.set(targetFrame, [el]);
+        }
+        for (const [targetFrame, grouped] of byFrame) {
+          frameManager.addElementsToFrame(targetFrame, grouped);
+        }
       }
-    });
-
-    updatePastedElementsIndex(std, allElements, context.originalIndexes);
+    }
 
     return {
       canvasElements: canvasElements,

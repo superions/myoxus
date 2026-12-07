@@ -4,6 +4,7 @@
 export * from "./base";
 export * from "./gfx-block-model";
 export * from "./model";
+export * from "./presentation-types";
 export * from "./surface/decorators/index";
 export * from "./surface/element-model";
 export * from "./surface/local-element-model";

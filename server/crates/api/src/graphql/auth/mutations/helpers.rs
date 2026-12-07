@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Shared input-normalization, rate-limit, audit, and mail helpers for auth mutations.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use async_graphql::{Context, ID, MaybeUndefined, Result};
@@ -21,7 +21,7 @@ use crate::state::ApiState;
 
 use super::super::{
   DeleteDocumentPermanentlyResultType, DeleteDocumentPermanentlyStatusType, DeleteDocumentsPermanentlyPayload,
-  TemplateCatalogViewInput, WorkbenchToolLayoutInput, WorkspaceDashboardLayoutInput,
+  HotkeyOverrideInput, TemplateCatalogViewInput, WorkbenchToolLayoutInput, WorkspaceDashboardLayoutInput,
   WorkspaceDocumentMetadataVisibilityInput,
 };
 
@@ -406,6 +406,26 @@ pub(super) fn optional_template_catalog_views_patch(
     if result.insert(id, entry.view).is_some() {
       return Err(map_gql_error(AuthError::InvalidInput(
         "duplicate templateCatalogViews workspace".into(),
+      )));
+    }
+  }
+  Ok(Some(Some(result)))
+}
+
+pub(super) fn optional_hotkey_overrides_patch(
+  value: MaybeUndefined<Option<Vec<HotkeyOverrideInput>>>,
+) -> Result<Option<Option<BTreeMap<String, Option<String>>>>> {
+  let MaybeUndefined::Value(Some(entries)) = value else {
+    return Ok(match value {
+      MaybeUndefined::Undefined => None,
+      _ => Some(None),
+    });
+  };
+  let mut result = BTreeMap::new();
+  for entry in entries {
+    if result.insert(entry.command_id, entry.binding).is_some() {
+      return Err(map_gql_error(AuthError::InvalidInput(
+        "duplicate hotkeyOverrides commandId".into(),
       )));
     }
   }

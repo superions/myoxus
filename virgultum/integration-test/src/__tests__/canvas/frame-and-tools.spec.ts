@@ -595,4 +595,120 @@ describe("frame geometry and DefaultTool pointer actions", () => {
       frameManager.getChildElementsInFrame(importedFrame).map((el) => el.id),
     ).toHaveLength(3);
   });
+
+  test("supports DECK-02 slide props, deckRole/morphKey, table inside edgeless-text, and shape opacity/contour", async () => {
+    // 1. Frame slide defaults and additive presentation props.
+    const defaultFrameId = service.doc.addBlock(
+      "myoxus:frame",
+      { xywh: "[0,0,960,540]", title: new Text("Default Slide") },
+      service.surface.id,
+    );
+    const richFrameId = service.doc.addBlock(
+      "myoxus:frame",
+      {
+        xywh: "[1040,0,960,540]",
+        title: new Text("Speaker Slide"),
+        notes: new Text("Speak calmly on Q3 growth"),
+        hidden: true,
+        slideLayout: "two-column",
+        transition: { type: "push", durationMs: 450, direction: "left" },
+      },
+      service.surface.id,
+    );
+    service.doc.updateBlock(service.surface, {
+      presentationDeckMeta: {
+        templateId: "myoxus-clean-16x9",
+        templateVersion: "1.0.0",
+        aspectRatio: "16:9",
+        slideSize: { width: 960, height: 540 },
+      },
+    });
+
+    // 2. Mount a native myoxus:table directly inside myoxus:edgeless-text.
+    const edgelessTextId = service.doc.addBlock(
+      "myoxus:edgeless-text",
+      {
+        xywh: "[40,120,480,220]",
+        hasMaxWidth: true,
+        deckRole: "master-chrome",
+        morphKey: "slide-table-1",
+      },
+      service.surface.id,
+    );
+    const tableId = service.doc.addBlock(
+      "myoxus:table",
+      {
+        rows: { r1: { rowId: "r1", order: "a0" } },
+        columns: {
+          c1: { columnId: "c1", order: "a0" },
+          c2: { columnId: "c2", order: "a1" },
+        },
+        cells: {
+          "r1:c1": { text: new Text("Metric") },
+          "r1:c2": { text: new Text("42%") },
+        },
+        headerRows: 1,
+      },
+      edgelessTextId,
+    );
+
+    // 3. ShapeElementModel persisted opacity, contour, deckRole and morphKey.
+    const shapeId = service.crud.addElement("shape", {
+      shapeType: "rect",
+      xywh: "[600,120,180,120]",
+      filled: true,
+      fillColor: "blue",
+      opacity: 0.45,
+      contour: [
+        [0, 0],
+        [0.8, 0],
+        [1, 0.5],
+        [0.8, 1],
+        [0, 1],
+      ],
+      deckRole: "master-backdrop",
+      morphKey: "hero-chevron",
+    })!;
+    await flushFrame();
+
+    const defaultFrame = service.crud.getElementById(
+      defaultFrameId,
+    ) as FrameBlockModel;
+    const richFrame = service.crud.getElementById(
+      richFrameId,
+    ) as FrameBlockModel;
+    expect(defaultFrame.props.hidden).toBe(false);
+    expect(defaultFrame.props.notes).toBeUndefined();
+    expect(defaultFrame.normalizedTransition).toBeUndefined();
+    expect(richFrame.props.hidden).toBe(true);
+    expect(richFrame.props.notes?.toString()).toBe("Speak calmly on Q3 growth");
+    expect(richFrame.props.slideLayout).toBe("two-column");
+    expect(richFrame.normalizedTransition).toEqual({
+      type: "push",
+      durationMs: 450,
+      direction: "left",
+    });
+    expect(service.surface.props.presentationDeckMeta?.templateId).toBe(
+      "myoxus-clean-16x9",
+    );
+
+    const textBlock = service.doc.getBlock(edgelessTextId)!.model as any;
+    expect(textBlock.deckRole).toBe("master-chrome");
+    expect(textBlock.morphKey).toBe("slide-table-1");
+    expect(textBlock.children.map((c: { id: string }) => c.id)).toContain(
+      tableId,
+    );
+    const textEl = service.std.view.getBlock(
+      edgelessTextId,
+    ) as HTMLElement | null;
+    expect(textEl?.querySelector("myoxus-table")).not.toBeNull();
+
+    const shape = service.crud.getElementById(shapeId) as any;
+    expect(shape.opacity).toBeCloseTo(0.45, 4);
+    expect(shape.contour).toHaveLength(5);
+    expect(shape.deckRole).toBe("master-backdrop");
+    expect(shape.morphKey).toBe("hero-chevron");
+    expect(shape.serialize().deckRole).toBe("master-backdrop");
+    expect(shape.serialize().morphKey).toBe("hero-chevron");
+  });
 });

@@ -156,7 +156,10 @@ describe("PanTool middle mouse behavior", () => {
 
     expect(result).toBe(false);
     expect(pointerState.raw.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setTool).toHaveBeenNthCalledWith(1, PanTool, { panning: true });
+    expect(setTool).toHaveBeenNthCalledWith(1, PanTool, {
+      panning: true,
+      returnToTool: "default",
+    });
     expect(pointerUpHandlers).toHaveLength(1);
 
     selection.surfaceSelections[0] = {
@@ -189,9 +192,11 @@ describe("PanTool middle mouse behavior", () => {
     } = createPanToolHarness("frameNavigator", frameOptions);
 
     pointerDownHandler(createPointerEventState());
-    expect(navigatorSettingUpdated.next).toHaveBeenCalledWith({
-      blackBackground: false,
+    expect(setTool).toHaveBeenNthCalledWith(1, PanTool, {
+      panning: true,
+      returnToTool: "frameNavigator",
     });
+    expect(navigatorSettingUpdated.next).not.toHaveBeenCalled();
 
     const frameNavigatorPointerUpHandler = pointerUpHandlers[0]! as (
       event: Pick<PointerEvent, "button">,

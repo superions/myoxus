@@ -83,6 +83,8 @@ pub(super) fn ensure_same_stored_revision_content(
   if incoming.content_bytes != stored.content_bytes
     || incoming.localized_contents != stored.localized_contents
     || incoming.preview_bytes != stored.preview_bytes
+    || incoming.layout_previews != stored.layout_previews
+    || incoming.master_potx_bytes != stored.master_potx_bytes
     || Some(&incoming_manifest) != revision.manifest.as_ref()
   {
     return Err(AuthError::InvalidInput(format!(
@@ -97,13 +99,8 @@ pub(super) fn ensure_same_stored_revision_content(
 /// attest a historical publication only against an admitted native identity,
 /// complete manifest and canonical content, never an absent author alone.
 pub fn attest_shipped_revision(revision: &TemplateRevision, parsed: &bundle::ParsedBundle) -> AuthResult<()> {
-  let canonical = bundle::create_export_bundle(
-    &parsed.manifest,
-    &parsed.content_bytes,
-    parsed.preview_bytes.as_deref(),
-    &parsed.localized_contents,
-  )
-  .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
+  let canonical =
+    bundle::create_export_bundle_from_parsed(parsed).map_err(|error| AuthError::InvalidInput(error.to_string()))?;
   if revision.created_by.is_some() || revision.version != parsed.manifest.version {
     return Err(AuthError::InvalidInput(
       "publication is not the admitted system revision".into(),
@@ -158,6 +155,15 @@ pub(crate) fn revision_is_guide(revision: &TemplateRevision) -> bool {
     .and_then(|manifest| manifest.get("purpose"))
     .and_then(Value::as_str)
     == Some("guide")
+}
+
+pub(crate) fn revision_is_presentation(revision: &TemplateRevision) -> bool {
+  revision
+    .manifest
+    .as_ref()
+    .and_then(|manifest| manifest.get("kind"))
+    .and_then(Value::as_str)
+    == Some("presentation")
 }
 
 /// Release defaults manage reusable sources, not independent reader copies.
@@ -653,12 +659,7 @@ impl TemplateRegistryService {
     if parsed.manifest.template_id != slug || parsed.manifest.version != version {
       return Err(AuthError::InvalidInput("document delivery identity mismatch".into()));
     }
-    let canonical = bundle::create_export_bundle(
-      &parsed.manifest,
-      &parsed.content_bytes,
-      parsed.preview_bytes.as_deref(),
-      &parsed.localized_contents,
-    )?;
+    let canonical = bundle::create_export_bundle_from_parsed(&parsed)?;
     self
       .ensure_revision_content(revision, &parsed, &compute_content_hash(&canonical))
       .await?;

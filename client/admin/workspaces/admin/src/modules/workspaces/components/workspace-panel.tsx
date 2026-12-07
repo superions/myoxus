@@ -33,6 +33,8 @@ import {
   SettingsDetailHeader,
   SettingsListItemMeta,
   SettingsListItemTitle,
+  SettingsNotice,
+  SettingsSkeleton,
   notify,
   SettingsHeadingGroup,
   SettingsSectionDescription,
@@ -54,17 +56,7 @@ import {
   TableCell,
   TableScrollContainer,
 } from "@myoxus/ui-facade";
-import {
-  Component,
-  type ErrorInfo,
-  type ReactNode,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { OuPicker } from "../../../components/domain-pickers";
 import { AdminConfirmModal } from "../../../components/shared/admin-confirm-modal";
@@ -78,13 +70,16 @@ import {
 import { eventLabel } from "../../audit-log/audit-labels";
 import { useServerConfig } from "../../common";
 import {
+  useTemplateAssignmentsQuery,
   useTemplateCatalogQuery,
   useWorkspaceTemplateInstancesQuery,
 } from "../../templates/api";
 import {
   type TemplateInstanceState,
   TemplateInstanceStateBadge,
+  TemplateKindBadge,
 } from "../../templates/badges";
+import { templateDisplayTitle } from "../../templates/localized-builtins";
 import {
   adminEditableWorkspaceFeatures,
   mergeEditableWorkspaceFeatureSelection,
@@ -131,7 +126,7 @@ export function WorkspacePanel({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const i18n = useI18n();
-  const { data } = useQuery({
+  const { data, error, isLoading, mutate } = useQuery({
     query: adminWorkspaceQuery,
     variables: {
       id: workspaceId,
@@ -153,7 +148,39 @@ export function WorkspacePanel({
     </Button>
   );
 
-  if (!data) {
+  if (error) {
+    return (
+      <Stack component="section">
+        <SettingsDetailHeader
+          title={i18n.t("admin.workspaces.panel.title")}
+          actions={closeAction}
+        />
+        <SettingsNotice
+          tone="error"
+          title={i18n.t("com.myoxus.settings.common.load-error")}
+        >
+          <Stack>
+            <span>
+              {error instanceof Error ? error.message : String(error)}
+            </span>
+            <Group>
+              <Button
+                type="button"
+                variant="plain"
+                onClick={() =>
+                  void mutate?.(undefined, { throwOnError: false })
+                }
+              >
+                {i18n.t("admin.error.retry")}
+              </Button>
+            </Group>
+          </Stack>
+        </SettingsNotice>
+      </Stack>
+    );
+  }
+
+  if (isLoading || !data) {
     return (
       <Stack component="section">
         <SettingsDetailHeader
@@ -217,36 +244,34 @@ function WorkspacePanelContent({
   const [reindexDialogOpen, setReindexDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
-  const handleReindex = useCallback(() => {
-    triggerReindex({ workspaceId: workspace.id })
-      .then(() => {
-        notify.success({ title: i18n.t("admin.workspace.reindex-success") });
-        setReindexDialogOpen(false);
-      })
-      .catch((e) => {
-        notify.error({
-          title: i18n.t("admin.workspace.reindex-error", {
-            message: (e as Error).message,
-          }),
-        });
+  const handleReindex = useCallback(async () => {
+    try {
+      await triggerReindex({ workspaceId: workspace.id });
+      notify.success({ title: i18n.t("admin.workspace.reindex-success") });
+      setReindexDialogOpen(false);
+    } catch (e) {
+      notify.error({
+        title: i18n.t("admin.workspace.reindex-error", {
+          message: (e as Error).message,
+        }),
       });
+    }
   }, [triggerReindex, workspace.id, i18n]);
 
-  const handleDeleteWorkspace = useCallback(() => {
-    triggerDeleteWorkspace({ id: workspace.id })
-      .then(async () => {
-        notify.success({ title: i18n.t("admin.workspace.delete-success") });
-        setDeleteDialogOpen(false);
-        await revalidate(adminWorkspacesListQuery);
-        onClose();
-      })
-      .catch((e) => {
-        notify.error({
-          title: i18n.t("admin.workspace.delete-error", {
-            message: (e as Error).message,
-          }),
-        });
+  const handleDeleteWorkspace = useCallback(async () => {
+    try {
+      await triggerDeleteWorkspace({ id: workspace.id });
+      notify.success({ title: i18n.t("admin.workspace.delete-success") });
+      setDeleteDialogOpen(false);
+      await revalidate(adminWorkspacesListQuery);
+      onClose();
+    } catch (e) {
+      notify.error({
+        title: i18n.t("admin.workspace.delete-error", {
+          message: (e as Error).message,
+        }),
       });
+    }
   }, [triggerDeleteWorkspace, workspace.id, i18n, revalidate, onClose]);
 
   // Storage quota: bytes from server, displayed as MB in the UI
@@ -360,7 +385,13 @@ function WorkspacePanelContent({
     [editableWorkspaceFeatures],
   );
 
+  const savingRef = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
+
   const handleSave = useCallback(() => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setIsSaving(true);
     const update = async () => {
       try {
         await updateWorkspace({
@@ -401,6 +432,9 @@ function WorkspacePanelContent({
             message: (e as Error).message,
           }),
         });
+      } finally {
+        savingRef.current = false;
+        setIsSaving(false);
       }
     };
     update().catch(() => {});
@@ -415,6 +449,7 @@ function WorkspacePanelContent({
     updateWorkspace,
     workspace.id,
   ]);
+  const saveBusy = isMutating || isSaving;
   const drawerTabItems = useMemo(
     () =>
       DRAWER_TABS.map((tab) => ({
@@ -439,7 +474,7 @@ function WorkspacePanelContent({
               <Button
                 variant="secondary"
                 onClick={discardChanges}
-                disabled={isMutating}
+                disabled={saveBusy}
               >
                 {i18n.t("admin.common.discard-changes")}
               </Button>
@@ -449,13 +484,13 @@ function WorkspacePanelContent({
               aria-label={i18n.t("admin.common.close")}
               tooltip={i18n.t("admin.common.close")}
               onClick={onClose}
-              disabled={isMutating}
+              disabled={saveBusy}
             />
             <Button
               variant="primary"
               onClick={handleSave}
-              disabled={!hasChanges || isMutating}
-              loading={isMutating}
+              disabled={!hasChanges || saveBusy}
+              loading={saveBusy}
             >
               {i18n.t("admin.common.save")}
             </Button>
@@ -615,6 +650,10 @@ function WorkspaceOuLinkSection({
     useState<OrganizationUnitWorkspaceRelationshipEnum>(
       OrganizationUnitWorkspaceRelationshipEnum.Managed,
     );
+  const assigningRef = useRef(false);
+  const [isAssigningPending, setIsAssigningPending] = useState(false);
+  const unassigningRef = useRef(false);
+  const [isUnassigningPending, setIsUnassigningPending] = useState(false);
   const links = data?.admin?.workspaceOrganizationUnitWorkspaces ?? [];
 
   const refreshLinks = useCallback(
@@ -628,7 +667,9 @@ function WorkspaceOuLinkSection({
   );
 
   const handleAssign = useCallback(async () => {
-    if (!selectedUnitId) return;
+    if (!selectedUnitId || assigningRef.current) return;
+    assigningRef.current = true;
+    setIsAssigningPending(true);
     try {
       await assignWorkspace({
         input: {
@@ -648,6 +689,9 @@ function WorkspaceOuLinkSection({
           message: (e as Error).message,
         }),
       });
+    } finally {
+      assigningRef.current = false;
+      setIsAssigningPending(false);
     }
   }, [
     assignWorkspace,
@@ -663,6 +707,9 @@ function WorkspaceOuLinkSection({
       unitId: string,
       linkRelationship: OrganizationUnitWorkspaceRelationshipEnum,
     ) => {
+      if (unassigningRef.current) return;
+      unassigningRef.current = true;
+      setIsUnassigningPending(true);
       try {
         await unassignWorkspace({
           unitId,
@@ -679,6 +726,9 @@ function WorkspaceOuLinkSection({
             message: (e as Error).message,
           }),
         });
+      } finally {
+        unassigningRef.current = false;
+        setIsUnassigningPending(false);
       }
     },
     [i18n, refreshLinks, unassignWorkspace, workspaceId],
@@ -689,6 +739,9 @@ function WorkspaceOuLinkSection({
       unitId: string,
       nextRelationship: OrganizationUnitWorkspaceRelationshipEnum,
     ) => {
+      if (assigningRef.current) return;
+      assigningRef.current = true;
+      setIsAssigningPending(true);
       try {
         await assignWorkspace({
           input: {
@@ -707,10 +760,15 @@ function WorkspaceOuLinkSection({
             message: (e as Error).message,
           }),
         });
+      } finally {
+        assigningRef.current = false;
+        setIsAssigningPending(false);
       }
     },
     [assignWorkspace, i18n, refreshLinks, workspaceId],
   );
+  const assignBusy = isAssigning || isAssigningPending;
+  const unassignBusy = isUnassigning || isUnassigningPending;
 
   const relationshipLabel = useCallback(
     (value: OrganizationUnitWorkspaceRelationshipEnum) =>
@@ -763,7 +821,7 @@ function WorkspaceOuLinkSection({
       <Group justify="flex-end">
         <Button
           type="button"
-          disabled={!selectedUnitId || isAssigning}
+          disabled={!selectedUnitId || assignBusy}
           onClick={handleAssign}
           data-testid="workspace-ou-assign-btn"
         >
@@ -820,7 +878,7 @@ function WorkspaceOuLinkSection({
                         value,
                         label: relationshipLabel(value),
                       }))}
-                      disabled={isAssigning}
+                      disabled={assignBusy}
                       data-testid={`workspace-ou-link-relationship-${link.unitId}`}
                     />
                   </TableCell>
@@ -833,7 +891,7 @@ function WorkspaceOuLinkSection({
                       tooltip={i18n.t("admin.workspaces.drawer.ou-link.remove")}
                       type="button"
                       variant="plain"
-                      disabled={isUnassigning}
+                      disabled={unassignBusy}
                       onClick={() =>
                         handleUnassign(link.unitId, link.relationship)
                       }
@@ -970,60 +1028,11 @@ function StorageQuotaSection({
 }
 
 /**
- * Lightweight error boundary to catch GraphQL errors when the template
- * registry feature is disabled on the server. Falls back to a hidden state
- * instead of crashing the entire workspace panel.
- */
-class TemplateErrorBoundary extends Component<
-  { children: ReactNode },
-  { hasError: boolean }
-> {
-  constructor(props: { children: ReactNode }) {
-    super(props);
-    this.state = { hasError: false };
-  }
-
-  static getDerivedStateFromError(_error: Error) {
-    return { hasError: true };
-  }
-
-  override componentDidCatch(_error: Error, _info: ErrorInfo) {
-    // Template registry disabled or unavailable — silently hide the section
-  }
-
-  override render() {
-    if (this.state.hasError) {
-      return null;
-    }
-    return this.props.children;
-  }
-}
-
-/**
  * Templates section for the workspace detail panel.
- * Wraps the data-fetching content in Suspense + ErrorBoundary so that
- * loading, error, and disabled-registry states are handled gracefully.
+ * Loading and error states are handled inline via SWR query state.
  */
 function WorkspaceTemplatesSection({ workspaceId }: { workspaceId: string }) {
-  const i18n = useI18n();
-  return (
-    <TemplateErrorBoundary>
-      <Suspense
-        fallback={
-          <Stack>
-            <SettingsSectionHeading level={3}>
-              {i18n.t("admin.workspaces.panel.templates")}
-            </SettingsSectionHeading>
-            <SettingsEmptyState
-              title={i18n.t("admin.workspaces.panel.templates-loading")}
-            />
-          </Stack>
-        }
-      >
-        <WorkspaceTemplatesSectionContent workspaceId={workspaceId} />
-      </Suspense>
-    </TemplateErrorBoundary>
-  );
+  return <WorkspaceTemplatesSectionContent workspaceId={workspaceId} />;
 }
 
 /**
@@ -1039,20 +1048,92 @@ function WorkspaceTemplatesSectionContent({
   const i18n = useI18n();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const { instances } = useWorkspaceTemplateInstancesQuery(workspaceId);
-  const { entries: catalogEntries } = useTemplateCatalogQuery({
+  const instanceQuery = useWorkspaceTemplateInstancesQuery(workspaceId);
+  const assignmentQuery = useTemplateAssignmentsQuery(workspaceId, {
     skip: 0,
-    take: 100,
+    take: 500,
+  });
+  const catalogQuery = useTemplateCatalogQuery({
+    skip: 0,
+    take: 500,
   });
 
-  // Build a lookup map: template ID → title
-  const catalogMap = useMemo(() => {
-    const map = new Map<string, string>();
+  const { instances } = instanceQuery;
+  const { assignments } = assignmentQuery;
+  const { entries: catalogEntries } = catalogQuery;
+
+  const catalogById = useMemo(() => {
+    const map = new Map<string, { title: string; kind: string }>();
     for (const entry of catalogEntries) {
-      map.set(String(entry.id), entry.title);
+      map.set(String(entry.id), {
+        title: templateDisplayTitle(i18n, entry),
+        kind: String(entry.kind ?? "page"),
+      });
     }
     return map;
-  }, [catalogEntries]);
+  }, [catalogEntries, i18n]);
+
+  // Merge active policy assignments with materialized workspace template
+  // instances so enabled presentation templates (which intentionally have no
+  // instance row) appear alongside document templates, while disabled/archived
+  // policies are excluded from the active workspace summary.
+  const mergedTemplates = useMemo(() => {
+    type InstanceRow = {
+      id: string;
+      templateId: string;
+      revisionId: string;
+      state: string;
+      lastSyncedAt: string | null;
+      lastErrorMessage: string | null;
+    };
+    const instanceByTemplate = new Map<string, InstanceRow>();
+    for (const inst of instances as InstanceRow[]) {
+      instanceByTemplate.set(String(inst.templateId), inst);
+    }
+
+    const coveredTemplateIds = new Set<string>();
+    const rows: Array<{
+      key: string;
+      templateId: string;
+      instance: InstanceRow | null;
+    }> = [];
+
+    for (const assignment of assignments as Array<{
+      id: string;
+      templateId: string;
+      isEnabled?: boolean;
+    }>) {
+      const tid = String(assignment.templateId);
+      coveredTemplateIds.add(tid);
+      if (assignment.isEnabled === false) continue;
+      rows.push({
+        key: assignment.id,
+        templateId: tid,
+        instance: instanceByTemplate.get(tid) ?? null,
+      });
+    }
+
+    for (const inst of instances as InstanceRow[]) {
+      const tid = String(inst.templateId);
+      if (String(inst.state ?? "").toLowerCase() === "retired") continue;
+      if (!coveredTemplateIds.has(tid)) {
+        rows.push({
+          key: inst.id,
+          templateId: tid,
+          instance: inst,
+        });
+      }
+    }
+
+    return rows;
+  }, [assignments, instances]);
+
+  const queryError =
+    assignmentQuery.error ?? instanceQuery.error ?? catalogQuery.error;
+  const isInitialLoading =
+    (assignmentQuery.isLoading && !assignmentQuery.data) ||
+    (instanceQuery.isLoading && !instanceQuery.data) ||
+    (catalogQuery.isLoading && !catalogQuery.data);
 
   return (
     <Stack>
@@ -1061,7 +1142,9 @@ function WorkspaceTemplatesSectionContent({
           <SettingsSectionHeading level={3}>
             {i18n.t("admin.workspaces.panel.templates")}
           </SettingsSectionHeading>
-          <Badge tone="neutral">{instances.length}</Badge>
+          {!queryError && !isInitialLoading && (
+            <Badge tone="neutral">{mergedTemplates.length}</Badge>
+          )}
         </Group>
         <Button
           type="button"
@@ -1077,57 +1160,92 @@ function WorkspaceTemplatesSectionContent({
         onOpenChange={setDrawerOpen}
       />
       <Stack>
-        {instances.length === 0 ? (
+        {queryError ? (
+          <SettingsNotice
+            tone="error"
+            title={i18n.t("com.myoxus.settings.common.load-error")}
+          >
+            <Stack>
+              <span>
+                {queryError instanceof Error
+                  ? queryError.message
+                  : String(queryError)}
+              </span>
+              <Group>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    void assignmentQuery.mutate?.(undefined, {
+                      throwOnError: false,
+                    });
+                    void instanceQuery.mutate?.(undefined, {
+                      throwOnError: false,
+                    });
+                    void catalogQuery.mutate?.(undefined, {
+                      throwOnError: false,
+                    });
+                  }}
+                >
+                  {i18n.t("admin.error.retry")}
+                </Button>
+              </Group>
+            </Stack>
+          </SettingsNotice>
+        ) : isInitialLoading ? (
+          <SettingsSkeleton
+            aria-label={i18n.t("admin.workspaces.panel.templates-loading")}
+          />
+        ) : mergedTemplates.length === 0 ? (
           <SettingsEmptyState
             title={i18n.t("admin.workspaces.panel.templates-none")}
           />
         ) : (
-          instances.map(
-            (inst: {
-              id: string;
-              templateId: string;
-              revisionId: string;
-              state: string;
-              lastSyncedAt: string | null;
-              lastErrorMessage: string | null;
-            }) => {
-              const templateName =
-                catalogMap.get(String(inst.templateId)) ??
-                String(inst.templateId);
-              return (
-                <SettingsToolbar key={inst.id} justify="space-between">
-                  <SurfaceListItemMain grow>
-                    <SettingsListItemTitle truncate>
-                      {templateName}
-                    </SettingsListItemTitle>
+          mergedTemplates.map(({ key, templateId, instance }) => {
+            const catalogEntry = catalogById.get(templateId);
+            const templateName = catalogEntry?.title ?? templateId;
+            return (
+              <SettingsToolbar key={key} justify="space-between">
+                <SurfaceListItemMain grow>
+                  <SettingsListItemTitle truncate>
+                    {templateName}
+                  </SettingsListItemTitle>
+                  {instance && (
                     <SettingsStatusText>
                       <SettingsListItemMeta>
-                        {String(inst.revisionId).slice(0, 8)}
+                        {String(instance.revisionId).slice(0, 8)}
                       </SettingsListItemMeta>
-                      {inst.lastSyncedAt && (
+                      {instance.lastSyncedAt && (
                         <SettingsListItemMeta>
                           {i18n.t("admin.workspaces.panel.template-synced", {
                             date: formatAdminDate(
                               i18n.language,
-                              inst.lastSyncedAt,
+                              instance.lastSyncedAt,
                             ),
                           })}
                         </SettingsListItemMeta>
                       )}
                     </SettingsStatusText>
-                    {inst.lastErrorMessage && (
-                      <SettingsStatusText tone="error">
-                        {inst.lastErrorMessage}
-                      </SettingsStatusText>
-                    )}
-                  </SurfaceListItemMain>
-                  <TemplateInstanceStateBadge
-                    state={(inst.state ?? "OK") as TemplateInstanceState}
-                  />
-                </SettingsToolbar>
-              );
-            },
-          )
+                  )}
+                  {instance?.lastErrorMessage && (
+                    <SettingsStatusText tone="error">
+                      {instance.lastErrorMessage}
+                    </SettingsStatusText>
+                  )}
+                </SurfaceListItemMain>
+                <Group>
+                  {catalogEntry?.kind === "presentation" && (
+                    <TemplateKindBadge kind="presentation" />
+                  )}
+                  {instance && (
+                    <TemplateInstanceStateBadge
+                      state={(instance.state ?? "Ok") as TemplateInstanceState}
+                    />
+                  )}
+                </Group>
+              </SettingsToolbar>
+            );
+          })
         )}
       </Stack>
     </Stack>

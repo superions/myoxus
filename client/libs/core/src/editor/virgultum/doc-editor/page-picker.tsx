@@ -1,19 +1,41 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useService } from "@myoxus/infra";
-import { computed, signal } from "@preact/signals-core";
+import { useI18n } from "@myoxus/i18n";
+import { useService, useServiceOptional } from "@myoxus/infra";
+import { notify } from "@myoxus/ui-facade";
+import { computed, effect, signal } from "@preact/signals-core";
+import {
+  listSelectableEmbedTargets,
+  type SelectableEmbedTarget,
+} from "@virgultum/core/adapters";
+import type { ReferenceParams } from "@virgultum/core/models";
 import type {
   EditorDocumentPickerControls,
   EditorDocumentPickerState,
 } from "@virgultum/core/services";
 import type { BlockModel } from "@virgultum/core/store";
-import type { LinkedMenuGroup } from "@virgultum/editor/widgets/linked-doc";
+import type {
+  LinkedMenuGroup,
+  LinkedMenuItem,
+} from "@virgultum/editor/widgets/linked-doc";
+import { nanoid } from "nanoid";
 import { useLayoutEffect, useRef, useState } from "react";
 import { AtMenuConfigService } from "../../../modules/at-menu-config/services";
+import { CoreDocEmbedProvider, DocsService } from "../../../modules/doc";
+import { DocumentCustomPropertiesService } from "../../../modules/document-custom-properties";
+import { GuardService } from "../../../modules/permissions";
+import { TagService } from "../../../modules/tag";
+import { WorkspaceService } from "../../../modules/workspace";
+import { fuzzyMatchText } from "../../../utils/fuzzy-match";
 import { EditorDocumentPicker } from "../../view-extensions/editor-view/editor-chrome/document-picker";
 import { EmbedSectionInsertModal } from "../../view-extensions/editor-view/embed-target-picker";
 import { bindFloatingAnchor } from "./page-floating-anchor";
 import type { PageInteraction, PickerStart } from "./page-interaction";
 import { resolveInsertParent } from "./page-slash-registry";
+import {
+  filterEmbedTargets,
+  iconForEmbedTarget,
+  parseWikilinkQuery,
+} from "./wikilink-query";
 
 export default function PagePicker({
   owner,
@@ -26,7 +48,15 @@ export default function PagePicker({
   root: HTMLElement;
   close: () => void;
 }) {
+  const t = useI18n();
   const config = useService(AtMenuConfigService);
+  const guardService = useService(GuardService);
+  const docsService = useService(DocsService);
+  const customPropertiesService = useServiceOptional(
+    DocumentCustomPropertiesService,
+  );
+  const tagService = useServiceOptional(TagService);
+  const workspace = useService(WorkspaceService).workspace;
   const [controls, setControls] = useState<EditorDocumentPickerControls>();
   const [embedAnchor, setEmbedAnchor] = useState<BlockModel | null>(null);
   const holdingModalRef = useRef(false);
@@ -97,6 +127,163 @@ export default function PagePicker({
         if (!holdingModalRef.current) close();
       }
     };
+    const isWikilinkTrigger =
+      start.trigger === "[[" ||
+      start.trigger === "【【" ||
+      start.trigger === "![[";
+    const isEmbedTrigger = start.trigger === "![[";
+    const isTagTrigger = start.trigger === "#";
+
+    const resolveDocIdForQualifier = (docQuery: string): string | null => {
+      if (!docQuery) return owner.store.id;
+      void customPropertiesService?.ensureWorkspaceAliasesLoaded();
+      const metas = workspace.docCollection.meta.docMetas;
+      let bestId: string | null = null;
+      let bestScore = -1;
+      for (const meta of metas) {
+        if (meta.trash) continue;
+        if (guardService.can$("Doc_Read", meta.id).value === false) continue;
+        const title = meta.title || "";
+        const hit = fuzzyMatchText(title, docQuery);
+        if (hit.matched && hit.score > bestScore) {
+          bestScore = hit.score;
+          bestId = meta.id;
+        }
+        const aliases = customPropertiesService?.getAliasesForDoc(meta.id) ?? [];
+        for (const alias of aliases) {
+          const aliasHit = fuzzyMatchText(alias, docQuery);
+          if (aliasHit.matched && aliasHit.score > bestScore) {
+            bestScore = aliasHit.score;
+            bestId = meta.id;
+          }
+        }
+      }
+      return bestId;
+    };
+
+    const buildSubTargetGroup = (
+      targetDocId: string,
+      targetKind: "section" | "subtree",
+      targetQuery: string,
+      alias: string | undefined,
+      capturedQuery: string,
+      abortSignal: AbortSignal,
+    ): LinkedMenuGroup => {
+      const loading = signal(true);
+      const targetsSignal = signal<SelectableEmbedTarget[]>([]);
+      const provider = new CoreDocEmbedProvider(
+        guardService,
+        docsService,
+        workspace,
+      );
+      const binding = provider.openReference(undefined, targetDocId);
+      let releaseDoc: (() => void) | undefined;
+      const stopEffect = effect(() => {
+        const target = binding.target.value;
+        const allowed = target?.access.readable(target.docId).value;
+        if (!target || allowed !== true) {
+          if (target === null || allowed === false) {
+            loading.value = false;
+            targetsSignal.value = [];
+          }
+          return;
+        }
+        void target.access
+          .waitForLoaded(target.docId, abortSignal)
+          .then(() => {
+            if (abortSignal.aborted) return;
+            const doc = target.collection.getDoc(target.docId);
+            if (!doc) {
+              loading.value = false;
+              targetsSignal.value = [];
+              return;
+            }
+            const storeOptions = { id: nanoid(), readonly: true };
+            const readonlyStore = doc.getStore(storeOptions);
+            releaseDoc = () => doc.removeStore(storeOptions);
+            const snapshot = readonlyStore
+              .getTransformer([])
+              .docToSnapshot(readonlyStore);
+            targetsSignal.value = snapshot?.blocks
+              ? listSelectableEmbedTargets(snapshot.blocks)
+              : [];
+            loading.value = false;
+          })
+          .catch(() => {
+            if (!abortSignal.aborted) {
+              loading.value = false;
+              targetsSignal.value = [];
+            }
+          });
+      });
+
+      const disposeSubTarget = () => {
+        stopEffect();
+        releaseDoc?.();
+        releaseDoc = undefined;
+        binding.dispose();
+        provider.dispose();
+      };
+      if (abortSignal.aborted) disposeSubTarget();
+      else
+        abortSignal.addEventListener("abort", disposeSubTarget, { once: true });
+
+      const items = computed<LinkedMenuItem[]>(() => {
+        const ranked = filterEmbedTargets(
+          targetsSignal.value,
+          targetKind,
+          targetQuery,
+        );
+        return ranked.slice(0, 20).map(({ target, highlights }) => {
+          const params: ReferenceParams = {
+            mode: "page",
+            blockIds: [target.blockId],
+            blockSelection: target.selectionKind,
+          };
+          const displayLabel = alias
+            ? `${target.label} → ${alias}`
+            : target.label;
+          return {
+            key: `sub:${target.selectionKind}:${target.blockId}`,
+            name: displayLabel,
+            icon: iconForEmbedTarget(target),
+            highlights: alias ? undefined : highlights,
+            action: () => {
+              if (stop.signal.aborted) return;
+              if (isEmbedTrigger) {
+                owner.consumeEmbedPicker(
+                  start,
+                  capturedQuery,
+                  targetDocId,
+                  params,
+                  alias,
+                );
+                cancel();
+                return;
+              }
+              const insertFn = owner.consumePicker(start, capturedQuery);
+              cancel();
+              insertFn?.(targetDocId, "reference", {
+                params,
+                ...(alias ? { title: alias } : {}),
+              });
+            },
+          };
+        });
+      });
+
+      return {
+        name:
+          targetKind === "section"
+            ? t["com.myoxus.wiki.embed.scope-sections"]()
+            : t["com.myoxus.wiki.embed.scope-blocks"](),
+        loading,
+        items,
+        maxDisplay: 12,
+        emptyMessage: t["com.myoxus.cmdk.no-results"](),
+      };
+    };
+
     const refresh = () => {
       if (
         stop.signal.aborted ||
@@ -107,7 +294,11 @@ export default function PagePicker({
       )
         return;
       const current = owner.pickerRange(start);
-      if (!current || current.query.startsWith(" ")) {
+      if (
+        !current ||
+        current.query.startsWith(" ") ||
+        (isTagTrigger && /\s/.test(current.query))
+      ) {
         cancel();
         return;
       }
@@ -117,18 +308,178 @@ export default function PagePicker({
       request = new AbortController();
       expanded.value = [];
       const captured = query;
+
+      if (isTagTrigger) {
+        if (!tagService) {
+          cancel();
+          return;
+        }
+        const docId = owner.store.id;
+        const activeMetas = tagService.tagList.tagMetas$.value.filter(
+          (meta) => !meta.archived && meta.name.trim().length > 0,
+        );
+        const assignedIds = new Set(
+          docsService.list.doc$(docId).value?.tagIds$.value ?? [],
+        );
+        const trimmed = captured.trim();
+        const ranked = activeMetas
+          .flatMap((meta) => {
+            if (!trimmed) {
+              return [
+                {
+                  meta,
+                  score: assignedIds.has(meta.id) ? 0 : 1,
+                  highlights: undefined as
+                    readonly (readonly [number, number])[] | undefined,
+                },
+              ];
+            }
+            const hit = fuzzyMatchText(meta.name, trimmed);
+            if (!hit.matched) return [];
+            return [
+              {
+                meta,
+                score: hit.score + (assignedIds.has(meta.id) ? 0 : 10),
+                highlights: hit.ranges,
+              },
+            ];
+          })
+          .sort(
+            (a, b) =>
+              b.score - a.score || a.meta.name.localeCompare(b.meta.name),
+          );
+
+        const tagItems: LinkedMenuItem[] = ranked.slice(0, 18).map((entry) => ({
+          key: `tag:${entry.meta.id}`,
+          name: `#${entry.meta.name}`,
+          icon: "TagsIcon",
+          highlights: entry.highlights?.map(([s, e]) => [s + 1, e + 1]),
+          action: () => {
+            if (stop.signal.aborted) return;
+            owner.consumeTagPicker(start, captured);
+            cancel();
+            const entity = tagService.tagList.tags$.value.find(
+              (candidate) => candidate.id === entry.meta.id,
+            );
+            if (!entity) return;
+            void entity
+              .tag(docId)
+              .then(() => {
+                notify({
+                  title: t["com.myoxus.editor.inline-tag.added"]({
+                    name: entry.meta.name,
+                  }),
+                });
+              })
+              .catch(() => {
+                notify({ title: t["com.myoxus.no-permission"]() });
+              });
+          },
+        }));
+
+        const hasExactMatch = activeMetas.some(
+          (meta) => meta.name.trim().toLowerCase() === trimmed.toLowerCase(),
+        );
+        const canCreateTag =
+          trimmed.length > 0 &&
+          !hasExactMatch &&
+          guardService.can$("Doc_Update", docId).value !== false;
+
+        const groups: LinkedMenuGroup[] = [];
+        if (tagItems.length > 0 || !canCreateTag) {
+          groups.push({
+            name: t["Tags"](),
+            items: tagItems,
+            maxDisplay: 12,
+            emptyMessage: t["com.myoxus.cmdk.no-results"](),
+          });
+        }
+        if (canCreateTag) {
+          groups.push({
+            name: t["Create"](),
+            items: [
+              {
+                key: `tag:create:${trimmed}`,
+                name: t["com.myoxus.editor.inline-tag.create"]({
+                  name: trimmed,
+                }),
+                icon: "PlusIcon",
+                action: () => {
+                  if (stop.signal.aborted) return;
+                  owner.consumeTagPicker(start, captured);
+                  cancel();
+                  void tagService.tagList
+                    .createTag(trimmed, "tag.blue")
+                    .then((created) => created.tag(docId))
+                    .then(() => {
+                      notify({
+                        title: t["com.myoxus.editor.inline-tag.added"]({
+                          name: trimmed,
+                        }),
+                      });
+                    })
+                    .catch(() => {
+                      notify({ title: t["com.myoxus.no-permission"]() });
+                    });
+                },
+              },
+            ],
+          });
+        }
+        source.value = { query: trimmed, groups };
+        return;
+      }
+
+      const parsed = isWikilinkTrigger ? parseWikilinkQuery(captured) : null;
+
+      if (parsed?.hasTargetQualifier && parsed.targetKind !== "whole") {
+        const targetDocId = resolveDocIdForQualifier(parsed.docQuery);
+        if (targetDocId) {
+          const subGroup = buildSubTargetGroup(
+            targetDocId,
+            parsed.targetKind,
+            parsed.targetQuery,
+            parsed.alias,
+            captured,
+            request.signal,
+          );
+          source.value = { query: parsed.targetQuery, groups: [subGroup] };
+          return;
+        }
+      }
+
+      const effectiveDocQuery = parsed ? parsed.docQuery : captured;
+      const alias = parsed?.alias;
       let insert: ReturnType<PageInteraction["consumePicker"]>;
       const accept = () => {
         if (stop.signal.aborted) return;
-        insert = owner.consumePicker(start, captured);
+        if (!isEmbedTrigger) {
+          insert = owner.consumePicker(start, captured);
+        }
         cancel();
       };
       const groups = config.pageGroups(
-        captured,
+        effectiveDocQuery,
         accept,
         {
           anchorRect: rect,
-          insertDocument: (id) => insert?.(id),
+          insertDocument: (id, options) => {
+            if (isEmbedTrigger) {
+              owner.consumeEmbedPicker(
+                start,
+                captured,
+                id,
+                options?.params,
+                options?.title ?? alias,
+              );
+              return;
+            }
+            const mergedTitle = options?.title ?? alias;
+            return insert?.(id, "reference", {
+              ...options,
+              ...(mergedTitle ? { title: mergedTitle } : {}),
+            });
+          },
           openEmbedSection: () => {
             if (stop.signal.aborted) return;
             const currentRange = owner.pickerRange(start);
@@ -151,7 +502,7 @@ export default function PagePicker({
         request.signal,
         start.trigger,
       );
-      source.value = { query: captured, groups };
+      source.value = { query: effectiveDocQuery, groups };
     };
     const later = () => queueMicrotask(refresh);
     const opts = { signal: stop.signal };
@@ -238,7 +589,19 @@ export default function PagePicker({
       releaseAnchor?.();
       keys.clear();
     };
-  }, [owner, start, root, close, config]);
+  }, [
+    owner,
+    start,
+    root,
+    close,
+    config,
+    customPropertiesService,
+    docsService,
+    guardService,
+    t,
+    tagService,
+    workspace,
+  ]);
   if (embedAnchor) {
     const store = embedAnchor.store;
     return (

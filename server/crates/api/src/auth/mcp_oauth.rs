@@ -85,7 +85,9 @@ fn sso_provider_label(provider: &str) -> String {
 
 async fn resolve_brand_logo_url(state: &ApiState) -> Option<String> {
   let pool = state.metrics_pool()?;
-  let branding = myoxus_infrastructure::branding::load_app_server_branding(&pool).await.ok()?;
+  let branding = myoxus_infrastructure::branding::load_app_server_branding(&pool)
+    .await
+    .ok()?;
   let url = branding.logo.and_then(|asset| asset.public_url)?;
   // Admit only same-origin relative paths so `img-src 'self' data:` holds and
   // untrusted external origins can never enter the OAuth page.
@@ -808,7 +810,8 @@ async fn render_error_state(
       error_message: Some(description),
       status_notice: None,
     },
-  ).await
+  )
+  .await
 }
 
 pub async fn authorize_handler(
@@ -829,7 +832,8 @@ pub async fn authorize_handler(
       Some(&origin),
       "temporarily_unavailable",
       "MCP OAuth store is unavailable",
-    ).await;
+    )
+    .await;
   };
 
   let locale = detect_request_locale(&headers);
@@ -852,7 +856,8 @@ pub async fn authorize_handler(
         Some(&origin),
         "invalid_request",
         "Invalid authorization request identifier",
-      ).await;
+      )
+      .await;
     };
     let record = match store.find_authorization_request(request_id).await {
       Ok(Some(rec)) if rec.consumed_at.is_none() && rec.code_issued_at.is_none() && rec.expires_at > Utc::now() => rec,
@@ -865,7 +870,8 @@ pub async fn authorize_handler(
           Some(&origin),
           "invalid_request",
           "Authorization request is invalid or has expired",
-        ).await;
+        )
+        .await;
       }
     };
 
@@ -883,49 +889,53 @@ pub async fn authorize_handler(
         Some(&origin),
         "invalid_request",
         "Missing or mismatched authorization flow cookie; restart authorization from the client",
-      ).await;
+      )
+      .await;
     };
 
     let req_id_str = record.id.to_string();
     return match active_session {
-      None => render_authorize_or_json(
-        &state,
-        &headers,
-        StatusCode::OK,
-        myoxus_public_render::McpOAuthPageState::Login,
-        &origin,
-        serde_json::json!({
-          "state": "login",
-          "request_id": record.id,
-          "csrf_token": csrf_token,
-          "instance_origin": origin.issuer(),
-          "client_name": record.client_name,
-          "client_origin": record.client_origin,
-          "sso_providers": sso_providers,
-          "auth_error": query.auth_error,
-        }),
-        myoxus_public_render::McpOAuthPageContext {
-          state: myoxus_public_render::McpOAuthPageState::Login,
-          locale,
-          brand_logo_url: None,
-          instance_origin: Some(origin.issuer()),
-          request_id: Some(&req_id_str),
-          csrf_token: Some(&csrf_token),
-          login_target: Some("authorize"),
-          account_email: None,
-          account_name: None,
-          client_name: Some(&record.client_name),
-          client_origin: Some(&record.client_origin),
-          requested_scopes: Vec::new(),
-          can_offer_optional_write: false,
-          can_issue_refresh_token: record.refresh_allowed,
-          captcha_enabled,
-          sso_providers: sso_views,
-          grants: Vec::new(),
-          error_message: query.auth_error.as_deref(),
-          status_notice: None,
-        },
-      ).await,
+      None => {
+        render_authorize_or_json(
+          &state,
+          &headers,
+          StatusCode::OK,
+          myoxus_public_render::McpOAuthPageState::Login,
+          &origin,
+          serde_json::json!({
+            "state": "login",
+            "request_id": record.id,
+            "csrf_token": csrf_token,
+            "instance_origin": origin.issuer(),
+            "client_name": record.client_name,
+            "client_origin": record.client_origin,
+            "sso_providers": sso_providers,
+            "auth_error": query.auth_error,
+          }),
+          myoxus_public_render::McpOAuthPageContext {
+            state: myoxus_public_render::McpOAuthPageState::Login,
+            locale,
+            brand_logo_url: None,
+            instance_origin: Some(origin.issuer()),
+            request_id: Some(&req_id_str),
+            csrf_token: Some(&csrf_token),
+            login_target: Some("authorize"),
+            account_email: None,
+            account_name: None,
+            client_name: Some(&record.client_name),
+            client_origin: Some(&record.client_origin),
+            requested_scopes: Vec::new(),
+            can_offer_optional_write: false,
+            can_issue_refresh_token: record.refresh_allowed,
+            captcha_enabled,
+            sso_providers: sso_views,
+            grants: Vec::new(),
+            error_message: query.auth_error.as_deref(),
+            status_notice: None,
+          },
+        )
+        .await
+      }
       Some(active) => {
         let bound_record = if record.user_id.is_none() {
           match store
@@ -942,7 +952,8 @@ pub async fn authorize_handler(
                 Some(&origin),
                 "account_changed",
                 "Signed-in account changed; start a fresh authorization request",
-              ).await;
+              )
+              .await;
             }
           }
         } else if record.user_id != Some(active.user.id)
@@ -956,7 +967,8 @@ pub async fn authorize_handler(
             Some(&origin),
             "account_changed",
             "Signed-in account or session changed; start a fresh authorization request",
-          ).await;
+          )
+          .await;
         } else {
           record
         };
@@ -1005,7 +1017,8 @@ pub async fn authorize_handler(
             error_message: None,
             status_notice: None,
           },
-        ).await
+        )
+        .await
       }
     };
   }
@@ -1021,7 +1034,8 @@ pub async fn authorize_handler(
       Some(&origin),
       "invalid_request",
       "Missing client_id parameter",
-    ).await;
+    )
+    .await;
   };
   let Some(redirect_uri) = query.redirect_uri.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
     return render_error_state(
@@ -1032,7 +1046,8 @@ pub async fn authorize_handler(
       Some(&origin),
       "invalid_request",
       "Missing redirect_uri parameter",
-    ).await;
+    )
+    .await;
   };
   let client = match state.mcp_oauth_cimd_resolver().resolve_client(client_id).await {
     Ok(client) => client,
@@ -1045,7 +1060,8 @@ pub async fn authorize_handler(
         Some(&origin),
         "invalid_client",
         "Client metadata document could not be verified",
-      ).await;
+      )
+      .await;
     }
   };
   if validate_redirect_uri_against_cimd(redirect_uri, &client.redirect_uris).is_err() {
@@ -1057,7 +1073,8 @@ pub async fn authorize_handler(
       Some(&origin),
       "invalid_request",
       "redirect_uri does not match verified client metadata",
-    ).await;
+    )
+    .await;
   }
 
   // From here `redirect_uri` is verified against the client's CIMD; protocol
@@ -1148,49 +1165,53 @@ pub async fn authorize_handler(
         Some(&origin),
         "server_error",
         "Could not create authorization request",
-      ).await;
+      )
+      .await;
     }
   };
 
   let req_id_str = record.id.to_string();
   let mut resp = match active_session {
-    None => render_authorize_or_json(
-      &state,
-      &headers,
-      StatusCode::OK,
-      myoxus_public_render::McpOAuthPageState::Login,
-      &origin,
-      serde_json::json!({
-        "state": "login",
-        "request_id": record.id,
-        "csrf_token": csrf_material.plaintext,
-        "instance_origin": origin.issuer(),
-        "client_name": record.client_name,
-        "client_origin": record.client_origin,
-        "sso_providers": sso_providers,
-      }),
-      myoxus_public_render::McpOAuthPageContext {
-        state: myoxus_public_render::McpOAuthPageState::Login,
-        locale,
-        brand_logo_url: None,
-        instance_origin: Some(origin.issuer()),
-        request_id: Some(&req_id_str),
-        csrf_token: Some(&csrf_material.plaintext),
-        login_target: Some("authorize"),
-        account_email: None,
-        account_name: None,
-        client_name: Some(&record.client_name),
-        client_origin: Some(&record.client_origin),
-        requested_scopes: Vec::new(),
-        can_offer_optional_write: false,
-        can_issue_refresh_token: record.refresh_allowed,
-        captcha_enabled,
-        sso_providers: sso_views,
-        grants: Vec::new(),
-        error_message: None,
-        status_notice: None,
-      },
-    ).await,
+    None => {
+      render_authorize_or_json(
+        &state,
+        &headers,
+        StatusCode::OK,
+        myoxus_public_render::McpOAuthPageState::Login,
+        &origin,
+        serde_json::json!({
+          "state": "login",
+          "request_id": record.id,
+          "csrf_token": csrf_material.plaintext,
+          "instance_origin": origin.issuer(),
+          "client_name": record.client_name,
+          "client_origin": record.client_origin,
+          "sso_providers": sso_providers,
+        }),
+        myoxus_public_render::McpOAuthPageContext {
+          state: myoxus_public_render::McpOAuthPageState::Login,
+          locale,
+          brand_logo_url: None,
+          instance_origin: Some(origin.issuer()),
+          request_id: Some(&req_id_str),
+          csrf_token: Some(&csrf_material.plaintext),
+          login_target: Some("authorize"),
+          account_email: None,
+          account_name: None,
+          client_name: Some(&record.client_name),
+          client_origin: Some(&record.client_origin),
+          requested_scopes: Vec::new(),
+          can_offer_optional_write: false,
+          can_issue_refresh_token: record.refresh_allowed,
+          captcha_enabled,
+          sso_providers: sso_views,
+          grants: Vec::new(),
+          error_message: None,
+          status_notice: None,
+        },
+      )
+      .await
+    }
     Some(active) => {
       let scope_views = build_scope_views(&state, locale, &record.requested_scopes);
       render_authorize_or_json(
@@ -1235,7 +1256,8 @@ pub async fn authorize_handler(
           error_message: None,
           status_notice: None,
         },
-      ).await
+      )
+      .await
     }
   };
 
@@ -1304,7 +1326,8 @@ pub async fn login_handler(
       None,
       "invalid_request",
       "Invalid form submission",
-    ).await;
+    )
+    .await;
   }
 
   let request_uuid = if !is_connections_target {
@@ -1317,7 +1340,8 @@ pub async fn login_handler(
         None,
         "temporarily_unavailable",
         "MCP OAuth store is unavailable",
-      ).await;
+      )
+      .await;
     };
     let Some(req_id) = form.request_id.as_deref().and_then(|s| Uuid::parse_str(s.trim()).ok()) else {
       return render_error_state(
@@ -1328,7 +1352,8 @@ pub async fn login_handler(
         None,
         "invalid_request",
         "Missing or invalid request_id",
-      ).await;
+      )
+      .await;
     };
     let Ok(Some(record)) = store.find_authorization_request(req_id).await else {
       return render_error_state(
@@ -1339,7 +1364,8 @@ pub async fn login_handler(
         None,
         "invalid_request",
         "Authorization request not found",
-      ).await;
+      )
+      .await;
     };
     if record.consumed_at.is_some() || record.code_issued_at.is_some() || record.expires_at <= Utc::now() {
       return render_error_state(
@@ -1350,7 +1376,8 @@ pub async fn login_handler(
         None,
         "invalid_request",
         "Authorization request expired",
-      ).await;
+      )
+      .await;
     }
     let csrf = form.csrf_token.as_deref().unwrap_or("");
     if !verify_mcp_oauth_csrf(&headers, csrf, &record.csrf_token_hash) {
@@ -1362,7 +1389,8 @@ pub async fn login_handler(
         None,
         "invalid_request",
         "Invalid CSRF token",
-      ).await;
+      )
+      .await;
     }
     Some(req_id)
   } else {
@@ -1376,7 +1404,8 @@ pub async fn login_handler(
         None,
         "invalid_request",
         "Invalid CSRF token",
-      ).await;
+      )
+      .await;
     }
     None
   };
@@ -1408,7 +1437,8 @@ pub async fn login_handler(
               None,
               "account_changed",
               "Authorization request is already bound to another session",
-            ).await;
+            )
+            .await;
           }
           let mut resp = if want_json {
             (
@@ -1466,7 +1496,8 @@ pub async fn login_handler(
               None,
               "account_changed",
               "Authorization request is already bound to another session",
-            ).await;
+            )
+            .await;
           }
           let mut resp = if want_json {
             (
@@ -1547,7 +1578,8 @@ pub async fn consent_handler(
       Some(&origin),
       "temporarily_unavailable",
       "MCP OAuth store is unavailable",
-    ).await;
+    )
+    .await;
   };
 
   let active = match resolve_active_cookie_session(&state, &headers).await {
@@ -1561,7 +1593,8 @@ pub async fn consent_handler(
         Some(&origin),
         "login_required",
         "Sign in before submitting authorization consent",
-      ).await;
+      )
+      .await;
     }
   };
 
@@ -1574,7 +1607,8 @@ pub async fn consent_handler(
       Some(&origin),
       "invalid_request",
       "Invalid request_id",
-    ).await;
+    )
+    .await;
   };
 
   let record = match store.find_authorization_request(request_id).await {
@@ -1588,7 +1622,8 @@ pub async fn consent_handler(
         Some(&origin),
         "invalid_request",
         "Authorization request is invalid or has expired",
-      ).await;
+      )
+      .await;
     }
   };
 
@@ -1601,7 +1636,8 @@ pub async fn consent_handler(
       Some(&origin),
       "invalid_request",
       "Invalid CSRF token",
-    ).await;
+    )
+    .await;
   }
 
   // Account/cookie switch between `GET /authorize` and `POST /consent` must
@@ -1615,7 +1651,8 @@ pub async fn consent_handler(
       Some(&origin),
       "account_changed",
       "Authenticated account or session changed before consent submission",
-    ).await;
+    )
+    .await;
   }
 
   // Re-verify CIMD and redirect URI at decision time.
@@ -1630,7 +1667,8 @@ pub async fn consent_handler(
         Some(&origin),
         "invalid_client",
         "Client metadata document could not be re-verified",
-      ).await;
+      )
+      .await;
     }
   };
   if validate_redirect_uri_against_cimd(&record.redirect_uri, &client.redirect_uris).is_err() {
@@ -1642,7 +1680,8 @@ pub async fn consent_handler(
       Some(&origin),
       "invalid_request",
       "redirect_uri is no longer authorized by client metadata",
-    ).await;
+    )
+    .await;
   }
 
   if form.decision.trim().eq_ignore_ascii_case("deny") {
@@ -1667,7 +1706,8 @@ pub async fn consent_handler(
       Some(&origin),
       "invalid_request",
       "Consent decision must be allow or deny",
-    ).await;
+    )
+    .await;
   }
 
   let allow_write_docs = parse_bool_form_flag(form.allow_write_docs.as_deref());
@@ -1841,7 +1881,8 @@ pub async fn connections_get_handler(
       None,
       "temporarily_unavailable",
       "MCP OAuth store is unavailable",
-    ).await;
+    )
+    .await;
   };
 
   let effective = state.effective_config().await;
@@ -1901,7 +1942,8 @@ pub async fn connections_get_handler(
             error_message: query.auth_error.as_deref(),
             status_notice: None,
           },
-        ).await
+        )
+        .await
       }
     }
     Some(active) => {
@@ -1917,7 +1959,8 @@ pub async fn connections_get_handler(
             None,
             "server_error",
             "Could not load connected MCP clients",
-          ).await;
+          )
+          .await;
         }
       };
 
@@ -1998,7 +2041,8 @@ pub async fn connections_get_handler(
             error_message: None,
             status_notice: disconnected_notice.as_deref(),
           },
-        ).await
+        )
+        .await
       }
     }
   };
@@ -2024,7 +2068,8 @@ pub async fn connections_post_handler(
       None,
       "temporarily_unavailable",
       "MCP OAuth store is unavailable",
-    ).await;
+    )
+    .await;
   };
 
   let active = match resolve_active_cookie_session(&state, &headers).await {
@@ -2038,7 +2083,8 @@ pub async fn connections_post_handler(
         None,
         "login_required",
         "Sign in before disconnecting a client",
-      ).await;
+      )
+      .await;
     }
   };
 
@@ -2051,7 +2097,8 @@ pub async fn connections_post_handler(
       None,
       "invalid_request",
       "Invalid CSRF token",
-    ).await;
+    )
+    .await;
   }
 
   let Ok(grant_id) = Uuid::parse_str(form.grant_id.trim()) else {
@@ -2063,7 +2110,8 @@ pub async fn connections_post_handler(
       None,
       "invalid_request",
       "Invalid grant identifier",
-    ).await;
+    )
+    .await;
   };
 
   let revoked = match store.revoke_grant_for_user(grant_id, active.user.id).await {
@@ -2078,7 +2126,8 @@ pub async fn connections_post_handler(
         None,
         "server_error",
         "Could not disconnect MCP client",
-      ).await;
+      )
+      .await;
     }
   };
 

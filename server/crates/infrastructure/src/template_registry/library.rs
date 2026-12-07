@@ -129,6 +129,8 @@ impl SqlxTemplateRegistryStore {
           AND NOT (c.source='builtin' AND c.category IS NOT DISTINCT FROM 'onboarding')
           AND COALESCE(target.manifest->>'purpose','template')<>'guide'
           AND COALESCE(applied.manifest_json->>'purpose','template')<>'guide'
+          AND COALESCE(target.manifest->>'kind','page')<>'presentation'
+          AND COALESCE(applied.manifest_json->>'kind','page')<>'presentation'
           AND ($2::text IS NULL OR i.workspace_doc_key=$2 OR i.workspace_doc_id=exact_doc.id OR i.workspace_doc_key=exact_doc.id::text)
       ), source_candidates AS (
         SELECT * FROM assigned

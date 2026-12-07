@@ -95,6 +95,9 @@ pub fn compose_source_export(
     localized_contents: BTreeMap::new(),
     title_policy: metadata.title_policy,
     purpose: Some(TemplatePurpose::Template),
+    localized_titles: BTreeMap::new(),
+    localized_descriptions: BTreeMap::new(),
+    presentation: None,
   };
   let findings = bundle::validate_manifest(&manifest);
   if findings

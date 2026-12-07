@@ -1,6 +1,7 @@
 import {
   EdgelessFrameManager,
   EdgelessFrameManagerIdentifier,
+  isFrameBlock,
 } from "@virgultum/canvas/blocks";
 import { Bound, getBoundWithRotation } from "@virgultum/core/primitives/gfx";
 import type { FrameBlockProps } from "@virgultum/core/models";
@@ -14,7 +15,12 @@ import {
 import { type BlockSnapshot, BlockSnapshotSchema } from "@virgultum/core/store";
 import DOMPurify from "dompurify";
 
-import { serializeElement } from "../utils/clone-utils";
+import {
+  collectFrameMorphChildIds,
+  getSortedCloneElements,
+  serializeElement,
+  stampMorphKeyOnSerializedData,
+} from "../utils/clone-utils";
 import { isAttachmentBlock, isImageBlock } from "../utils/query";
 
 type FrameSnapshot = BlockSnapshot & {
@@ -32,9 +38,13 @@ export function createNewPresentationIndexes(
     })
     .sort((a, b) => EdgelessFrameManager.framePresentationComparator(a, b));
 
+  const result = new Map<string, string>();
+  if (frames.length === 0) {
+    return result;
+  }
+
   const frameMgr = std.get(EdgelessFrameManagerIdentifier);
   let before = frameMgr.generatePresentationIndex();
-  const result = new Map<string, string>();
   frames.forEach((frame) => {
     result.set(frame.id, before);
     before = generateKeyBetweenV2(before, null);
@@ -47,17 +57,24 @@ export async function prepareClipboardData(
   selectedAll: GfxModel[],
   std: BlockStdScope,
 ) {
+  const hasFrames = selectedAll.some(isFrameBlock);
+  const elements = hasFrames
+    ? getSortedCloneElements(selectedAll, std)
+    : selectedAll;
+  const frameChildIds = hasFrames
+    ? collectFrameMorphChildIds(elements, std)
+    : new Set<string>();
   const job = std.store.getTransformer();
   const selected = await Promise.all(
-    selectedAll.map(async (selected) => {
-      const data = serializeElement(selected, selectedAll, job);
+    elements.map(async (selected) => {
+      const data = serializeElement(selected, elements, job);
       if (!data) {
         return;
       }
       if (isAttachmentBlock(selected) || isImageBlock(selected)) {
         await job.assetsManager.readFromBlob(data.props.sourceId as string);
       }
-      return data;
+      return stampMorphKeyOnSerializedData(data, selected, frameChildIds);
     }),
   );
   const blobs = await encodeClipboardBlobs(job.assetsManager.getAssets());

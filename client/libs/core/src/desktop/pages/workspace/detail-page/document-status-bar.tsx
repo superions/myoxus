@@ -1,0 +1,317 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { useDocumentLinkCounts } from "@myoxus/core/components/document-links/document-links-content";
+import { AppSidebarService } from "@myoxus/core/modules/app-sidebar";
+import { DocService } from "@myoxus/core/modules/doc";
+import { EditorService } from "@myoxus/core/modules/editor";
+import { EditorSettingService } from "@myoxus/core/modules/editor-setting";
+import { WorkbenchService } from "@myoxus/core/modules/workbench";
+import { useI18n } from "@myoxus/i18n";
+import {
+  EditIcon,
+  ExpandFullIcon,
+  ExpandWideIcon,
+  EyeIcon,
+  LinkedPageIcon,
+} from "@myoxus/icons/react";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
+import {
+  Button,
+  DocumentStatusBarSurface,
+  Group,
+  IconButton,
+  MyoxusText,
+} from "@myoxus/ui-facade";
+import type { Store } from "@virgultum/editor/store";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+export interface DocumentTextStats {
+  readonly words: number;
+  readonly characters: number;
+  readonly readingMinutes: number;
+}
+
+const STATS_DEBOUNCE_MS = 250;
+const WORDS_PER_MINUTE = 200;
+
+function readStringValue(value: unknown): string {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "object" && "toString" in value) {
+    const str = String(value);
+    return str === "[object Object]" ? "" : str;
+  }
+  return "";
+}
+
+function extractBlockTextSegments(block: {
+  role?: string;
+  text?: { toString(): string } | null;
+  props?: Record<string, unknown>;
+}): string[] {
+  const segments: string[] = [];
+  if (block.role === "content" && block.text) {
+    const raw = block.text.toString().trim();
+    if (raw) segments.push(raw);
+  }
+  const props = block.props;
+  if (!props) return segments;
+
+  // Table blocks store cell text inside `props.cells[key].text`
+  const cells = props.cells;
+  if (cells && typeof cells === "object") {
+    for (const cell of Object.values(cells as Record<string, unknown>)) {
+      if (!cell || typeof cell !== "object") continue;
+      const cellText = readStringValue(
+        (cell as { text?: unknown }).text,
+      ).trim();
+      if (cellText) segments.push(cellText);
+    }
+  }
+
+  // Callout / frame / embed titles and media captions
+  for (const field of ["caption", "description"] as const) {
+    const value = readStringValue(props[field]).trim();
+    if (value) segments.push(value);
+  }
+  if (block.role === "content" && !block.text && props.title) {
+    const titleText = readStringValue(props.title).trim();
+    if (titleText) segments.push(titleText);
+  }
+
+  return segments;
+}
+
+/**
+ * Computes word count, character count, and estimated reading time across the
+ * textual content blocks (including tables and captions) of a Virgultum page
+ * store, excluding canvas surfaces.
+ */
+export function computeDocumentStats(store: Store): DocumentTextStats {
+  const root = store.root;
+  if (!root) {
+    return { words: 0, characters: 0, readingMinutes: 0 };
+  }
+
+  let words = 0;
+  let characters = 0;
+  const stack = [...root.children];
+
+  while (stack.length > 0) {
+    const block = stack.pop();
+    if (!block || block.flavour === "myoxus:surface") continue;
+    if (block.children?.length) {
+      for (let i = block.children.length - 1; i >= 0; i -= 1) {
+        stack.push(block.children[i]!);
+      }
+    }
+    const segments = extractBlockTextSegments(
+      block as unknown as {
+        role?: string;
+        text?: { toString(): string } | null;
+        props?: Record<string, unknown>;
+      },
+    );
+    for (const raw of segments) {
+      characters += raw.length;
+      const tokens = raw.split(/\s+/).filter(Boolean);
+      words += tokens.length;
+    }
+  }
+
+  const readingMinutes =
+    words > 0 ? Math.max(1, Math.ceil(words / WORDS_PER_MINUTE)) : 0;
+  return { words, characters, readingMinutes };
+}
+
+function useDocumentTextStats(store: Store): DocumentTextStats {
+  const [stats, setStats] = useState<DocumentTextStats>(() =>
+    computeDocumentStats(store),
+  );
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        setStats(computeDocumentStats(store));
+      }, STATS_DEBOUNCE_MS);
+    };
+
+    setStats(computeDocumentStats(store));
+    const readySub = store.slots.ready.subscribe(schedule);
+    const updateSub = store.slots.blockUpdated.subscribe(schedule);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      readySub.unsubscribe();
+      updateSub.unsubscribe();
+    };
+  }, [store]);
+
+  return stats;
+}
+
+/**
+ * Quiet bottom document status bar displaying live word/character counts,
+ * reading time, clickable backlinks counter, and quick Reading/Width/Focus toggles.
+ */
+export function DocumentStatusBar({
+  permissionReadonly,
+}: {
+  permissionReadonly: boolean;
+}) {
+  const t = useI18n();
+  const doc = useService(DocService).doc;
+  const editor = useService(EditorService).editor;
+  const workbench = useService(WorkbenchService).workbench;
+  const appSidebar = useServiceOptional(AppSidebarService)?.sidebar;
+  const editorSetting = useService(EditorSettingService).editorSetting;
+
+  const stats = useDocumentTextStats(doc.virgultumDoc);
+  const { backlinkCount } = useDocumentLinkCounts(true);
+  const readingMode = useLiveData(editor.readingMode$);
+  const focusMode = useLiveData(workbench.focusMode$);
+  const pageWidth = useLiveData(doc.pageWidth$);
+  const defaultFullWidth = useLiveData(
+    editorSetting.settings$.selector((s) => s.fullWidthLayout),
+  );
+  const isFullWidth = pageWidth
+    ? pageWidth === "fullWidth"
+    : Boolean(defaultFullWidth);
+
+  const numberFormatter = useMemo(
+    () => new Intl.NumberFormat(t.language),
+    [t.language],
+  );
+
+  const handleOpenLinks = useCallback(() => {
+    workbench.openContextPanel();
+    workbench.activeView$.value?.showTool("links");
+  }, [workbench]);
+
+  const handleToggleReadingMode = useCallback(() => {
+    editor.toggleReadingMode();
+  }, [editor]);
+
+  const handleTogglePageWidth = useCallback(() => {
+    void doc.setPageWidth(isFullWidth ? "standard" : "fullWidth");
+  }, [doc, isFullWidth]);
+
+  const handleToggleFocusMode = useCallback(() => {
+    workbench.toggleFocusMode(appSidebar);
+  }, [appSidebar, workbench]);
+
+  const wordsLabel = t["com.myoxus.editor.status-bar.words"]({
+    count: numberFormatter.format(stats.words),
+  });
+  const charsLabel = t["com.myoxus.editor.status-bar.characters"]({
+    count: numberFormatter.format(stats.characters),
+  });
+  const readingTimeLabel =
+    stats.readingMinutes > 0
+      ? t["com.myoxus.editor.status-bar.reading-time"]({
+          minutes: numberFormatter.format(stats.readingMinutes),
+        })
+      : null;
+
+  return (
+    <DocumentStatusBarSurface data-testid="document-status-bar">
+      <Group justify="space-between" wrap="wrap">
+        <Group wrap="wrap" miw={0}>
+          <MyoxusText
+            component="span"
+            tone="secondary"
+            typographySlot="caption"
+            data-testid="document-status-words"
+          >
+            {wordsLabel}
+          </MyoxusText>
+          <MyoxusText
+            component="span"
+            tone="secondary"
+            typographySlot="caption"
+            data-testid="document-status-characters"
+          >
+            {charsLabel}
+          </MyoxusText>
+          {readingTimeLabel ? (
+            <MyoxusText
+              component="span"
+              tone="secondary"
+              typographySlot="caption"
+              data-testid="document-status-reading-time"
+            >
+              {readingTimeLabel}
+            </MyoxusText>
+          ) : null}
+          <Button
+            size="compact"
+            variant="plain"
+            prefix={<LinkedPageIcon />}
+            onClick={handleOpenLinks}
+            data-testid="document-status-backlinks"
+          >
+            {`${t["com.myoxus.page-properties.backlinks"]()} · ${numberFormatter.format(backlinkCount ?? 0)}`}
+          </Button>
+        </Group>
+
+        <Group wrap="nowrap">
+          {!permissionReadonly ? (
+            <Button
+              size="compact"
+              variant={readingMode ? "secondary" : "plain"}
+              prefix={readingMode ? <EyeIcon /> : <EditIcon />}
+              onClick={handleToggleReadingMode}
+              aria-pressed={readingMode}
+              data-testid="document-status-reading-mode"
+            >
+              {readingMode
+                ? t["com.myoxus.editor.reading-mode.label"]()
+                : t["com.myoxus.editor.editing-mode.label"]()}
+            </Button>
+          ) : null}
+          {!permissionReadonly ? (
+            <Button
+              size="compact"
+              variant={isFullWidth ? "secondary" : "plain"}
+              prefix={<ExpandWideIcon />}
+              onClick={handleTogglePageWidth}
+              aria-pressed={isFullWidth}
+              data-testid="document-status-page-width"
+            >
+              {isFullWidth
+                ? t[
+                    "com.myoxus.settings.editorSettings.page.default-page-width.full-width"
+                  ]()
+                : t[
+                    "com.myoxus.settings.editorSettings.page.default-page-width.standard"
+                  ]()}
+            </Button>
+          ) : null}
+          <IconButton
+            size="xs"
+            variant={focusMode ? "soft" : "plain"}
+            aria-pressed={focusMode}
+            aria-label={
+              focusMode
+                ? t["com.myoxus.editor.focus-mode.exit"]()
+                : t["com.myoxus.editor.focus-mode.enter"]()
+            }
+            tooltip={
+              focusMode
+                ? t["com.myoxus.editor.focus-mode.exit"]()
+                : t["com.myoxus.editor.focus-mode.enter"]()
+            }
+            tooltipShortcut={["$mod", "Shift", "\\"]}
+            onClick={handleToggleFocusMode}
+            data-testid="document-status-focus-mode"
+          >
+            <ExpandFullIcon />
+          </IconButton>
+        </Group>
+      </Group>
+    </DocumentStatusBarSurface>
+  );
+}

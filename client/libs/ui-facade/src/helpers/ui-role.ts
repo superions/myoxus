@@ -20,6 +20,7 @@ export type RoleBoxProps = PropsWithChildren<{
   onKeyDown?: HTMLAttributes<HTMLElement>["onKeyDown"];
   onMouseDown?: HTMLAttributes<HTMLElement>["onMouseDown"];
   onPointerDown?: HTMLAttributes<HTMLElement>["onPointerDown"];
+  onWheel?: HTMLAttributes<HTMLElement>["onWheel"];
   role?: HTMLAttributes<HTMLElement>["role"];
   tabIndex?: HTMLAttributes<HTMLElement>["tabIndex"];
   [key: `data-${string}`]: unknown;

@@ -13,7 +13,7 @@
  *    `agy plugin validate --strict <zip>`.
  * 2. `myoxus-codex-plugin-<version>.zip` + `.sha256`
  *    Assembled from `plugins/codex/{plugin.json,skills/setup/SKILL.md}` plus
- *    shared `plugins/myoxus/{skills/myoxus-documents/SKILL.md,assets/logo.svg,LICENSE}`
+ *    shared `plugins/myoxus/{skills/myoxus-documents/SKILL.md,skills/myoxus-okf-documentation/**,assets/logo.svg,LICENSE}`
  *    (explicitly excluding Antigravity's `plugin.json`, `mcp_config.json`, and
  *    `README.md`).
  *
@@ -53,6 +53,22 @@ export const ANTIGRAVITY_ALLOWLIST = Object.freeze([
     "skills/myoxus-documents/SKILL.md",
     "plugins/myoxus/skills/myoxus-documents/SKILL.md",
   ],
+  [
+    "skills/myoxus-okf-documentation/SKILL.md",
+    "plugins/myoxus/skills/myoxus-okf-documentation/SKILL.md",
+  ],
+  [
+    "skills/myoxus-okf-documentation/references/native-formatting.md",
+    "plugins/myoxus/skills/myoxus-okf-documentation/references/native-formatting.md",
+  ],
+  [
+    "skills/myoxus-okf-documentation/references/okf-projection.md",
+    "plugins/myoxus/skills/myoxus-okf-documentation/references/okf-projection.md",
+  ],
+  [
+    "skills/myoxus-okf-documentation/references/okf-v03-reference.md",
+    "plugins/myoxus/skills/myoxus-okf-documentation/references/okf-v03-reference.md",
+  ],
 ]);
 
 export const CODEX_ALLOWLIST = Object.freeze([
@@ -62,6 +78,22 @@ export const CODEX_ALLOWLIST = Object.freeze([
   [
     "skills/myoxus-documents/SKILL.md",
     "plugins/myoxus/skills/myoxus-documents/SKILL.md",
+  ],
+  [
+    "skills/myoxus-okf-documentation/SKILL.md",
+    "plugins/myoxus/skills/myoxus-okf-documentation/SKILL.md",
+  ],
+  [
+    "skills/myoxus-okf-documentation/references/native-formatting.md",
+    "plugins/myoxus/skills/myoxus-okf-documentation/references/native-formatting.md",
+  ],
+  [
+    "skills/myoxus-okf-documentation/references/okf-projection.md",
+    "plugins/myoxus/skills/myoxus-okf-documentation/references/okf-projection.md",
+  ],
+  [
+    "skills/myoxus-okf-documentation/references/okf-v03-reference.md",
+    "plugins/myoxus/skills/myoxus-okf-documentation/references/okf-v03-reference.md",
   ],
   ["skills/setup/SKILL.md", "plugins/codex/skills/setup/SKILL.md"],
 ]);

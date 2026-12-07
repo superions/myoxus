@@ -754,3 +754,731 @@ fn workspace_root_obeys_doc_action_without_prefix_bypass() {
     helpers::cleanup_users(&pool, &[owner_id, external_id]).await;
   });
 }
+
+#[test]
+fn office_blocks_and_from_blob_enforce_acls_partition_blocks_and_fanout_leaf_before_root() {
+  helpers::block_on_large_stack("office-blocks-from-blob-acl", || async {
+    let (app, pool, auth_store, state) = helpers::setup_app_with_config_override_and_state(|_| {}).await;
+    let (owner, owner_session) = helpers::seed_user(&pool, &auth_store, "office_blocks_owner").await;
+    let (reader, reader_session) = helpers::seed_user(&pool, &auth_store, "office_blocks_reader").await;
+    let workspace = helpers::create_workspace(&pool, owner).await;
+    helpers::create_workspace_root_doc(&pool, workspace, owner).await;
+    add_workspace_role(&pool, workspace, reader, "Reader").await;
+
+    // Seed one existing target Page for `/docs/import/office/blocks`.
+    let target_doc_key = format!("target-page-{}", Uuid::new_v4());
+    let target_doc_id = Uuid::new_v4();
+    sqlx::query(
+      "INSERT INTO docs (id, external_id, workspace_id, title, is_workspace_root, created_by, updated_by) VALUES ($1, $2, $3, 'Target Page', FALSE, $4, $4)",
+    )
+    .bind(target_doc_id)
+    .bind(&target_doc_key)
+    .bind(workspace)
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Build a real DOCX containing body text and a footnote.
+    let mut source = wordcraft_doc::Document::new();
+    source.core.title = "Inserted Office Section".into();
+    let mut p = wordcraft_doc::Paragraph::with_text("Inserted office body", wordcraft_doc::CharProps::default());
+    p.insert_object(
+      p.text.len(),
+      wordcraft_doc::InlineObject::NoteRef {
+        id: 1,
+        kind: wordcraft_doc::para::NoteKind::Footnote,
+        custom: String::new(),
+      },
+      &wordcraft_doc::CharProps::default(),
+    )
+    .unwrap();
+    source.body = vec![wordcraft_doc::para_block(p)];
+    source.parts.insert(
+      1,
+      wordcraft_doc::Part {
+        kind: wordcraft_doc::PartKind::Footnote,
+        blocks: vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(
+          "Inserted footnote detail",
+          wordcraft_doc::CharProps::default(),
+        ))],
+        body: Default::default(),
+      },
+    );
+    let docx_bytes = wordcraft_docx::write(&source).unwrap();
+
+    let boundary = "myoxus-office-blocks-boundary";
+    let build_blocks_body = |target: &str| {
+      let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"targetDocId\"\r\n\r\n{target}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"section.docx\"\r\nContent-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document\r\n\r\n"
+      )
+      .into_bytes();
+      body.extend_from_slice(&docx_bytes);
+      body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+      body
+    };
+
+    // Read-only user receives 403 on `/docs/import/office/blocks`.
+    let denied_blocks = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace}/docs/import/office/blocks"))
+          .header("cookie", format!("affine_session={reader_session}"))
+          .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+          .body(Body::from(build_blocks_body(&target_doc_key)))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(denied_blocks.status(), StatusCode::FORBIDDEN);
+
+    // Owner extracts stripped blocks without creating a new Page.
+    let ok_blocks = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace}/docs/import/office/blocks"))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+          .body(Body::from(build_blocks_body(&target_doc_key)))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(ok_blocks.status(), StatusCode::OK);
+    let blocks_json: serde_json::Value =
+      serde_json::from_slice(&ok_blocks.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(blocks_json["title"], "Inserted Office Section");
+    assert_eq!(blocks_json["bestEffort"], true);
+    assert!(!blocks_json["contentRootIds"].as_array().unwrap().is_empty());
+    assert_eq!(blocks_json["footnoteDefinitionIds"].as_array().unwrap().len(), 1);
+    assert!(
+      blocks_json["blocks"].as_array().unwrap().iter().all(|b| !matches!(
+        b["flavour"].as_str(),
+        Some("myoxus:page" | "myoxus:surface" | "myoxus:note")
+      )),
+      "wrapper shells must never appear in /blocks response: {blocks_json}"
+    );
+    let docs_before_blob: i64 =
+      sqlx::query_scalar("SELECT count(*) FROM docs WHERE workspace_id = $1 AND is_workspace_root = false")
+        .bind(workspace)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(docs_before_blob, 1, "/blocks must not create a new Page");
+
+    // Upload the DOCX as a workspace attachment blob for `/docs/import/office/from-blob`.
+    let blob_key = format!("attachments/test-{}.docx", Uuid::new_v4());
+    state
+      .blob()
+      .upload_single_part_blob(
+        workspace,
+        &blob_key,
+        bytes::Bytes::from(docx_bytes.clone()),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        None,
+        None,
+      )
+      .await
+      .unwrap();
+
+    // Read-only user receives 403 on `/docs/import/office/from-blob`.
+    let denied_from_blob = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace}/docs/import/office/from-blob"))
+          .header("cookie", format!("affine_session={reader_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            json!({ "blobKey": blob_key, "filename": "attached.docx" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(denied_from_blob.status(), StatusCode::FORBIDDEN);
+
+    // Subscribe to Redis broadcast to confirm leaf-before-root fan-out order.
+    let redis_url = std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://localhost:6380".into());
+    let mut broadcasts = redis::Client::open(redis_url)
+      .unwrap()
+      .get_async_pubsub()
+      .await
+      .unwrap();
+    broadcasts
+      .psubscribe(format!("*:ws:broadcast:{workspace}"))
+      .await
+      .unwrap();
+
+    let created = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace}/docs/import/office/from-blob"))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            json!({ "blobKey": blob_key, "filename": "attached.docx" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created_json: serde_json::Value =
+      serde_json::from_slice(&created.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let new_doc_key = created_json["id"].as_str().expect("created doc id").to_string();
+    assert_eq!(created_json["title"], "Inserted Office Section");
+
+    use futures_util::StreamExt as _;
+    let mut stream = broadcasts.on_message();
+    let mut seen_doc_keys = Vec::new();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+      while seen_doc_keys.len() < 2 {
+        let Some(message) = stream.next().await else {
+          break;
+        };
+        if let Ok(payload) = message.get_payload::<String>()
+          && let Ok(env) =
+            serde_json::from_str::<myoxus_infrastructure::redis::workspace_broadcast::CrossInstanceBroadcast>(&payload)
+          && let Some(doc_id) = env.payload.get("docId").and_then(|v| v.as_str())
+          && !seen_doc_keys.iter().any(|seen| seen == doc_id)
+        {
+          seen_doc_keys.push(doc_id.to_string());
+        }
+      }
+    })
+    .await;
+    drop(stream);
+    drop(broadcasts);
+    assert_eq!(
+      seen_doc_keys,
+      vec![new_doc_key.clone(), workspace.to_string()],
+      "from-blob must publish committed leaf before workspace root on Redis"
+    );
+
+    // Original attachment blob must remain completely untouched.
+    let still_there = state.blob().get_blob(workspace, &blob_key).await.unwrap();
+    assert_eq!(still_there.data.as_ref(), docx_bytes.as_slice());
+
+    for key in state.blob().list_all_workspace_blob_keys(workspace).await.unwrap() {
+      let _ = state.blob().hard_delete_blob(workspace, &key).await;
+    }
+    helpers::cleanup_users(&pool, &[owner, reader]).await;
+  });
+}
+
+#[test]
+fn pptx_import_and_export_roundtrip_enforces_acl_and_transcodes_webp() {
+  helpers::block_on_large_stack("pptx-import-export-acl", || async {
+    let (app, pool, auth_store, state) = helpers::setup_app_with_config_override_and_state(|config| {
+      config.cors.allowed_origins.push("https://pptx-client.example".into());
+    })
+    .await;
+    let (owner, owner_session) = helpers::seed_user(&pool, &auth_store, "pptx_import_owner").await;
+    let (reader, reader_session) = helpers::seed_user(&pool, &auth_store, "pptx_import_reader").await;
+    let workspace = helpers::create_workspace(&pool, owner).await;
+    helpers::create_workspace_root_doc(&pool, workspace, owner).await;
+    add_workspace_role(&pool, workspace, reader, "Reader").await;
+
+    // Build a real 2-slide .pptx package containing a chart (rendered to WebP on import and
+    // transcoded back to PNG on export), speaker notes, hidden slide, and transition.
+    let mut pres = deckcraft_model::Presentation::default();
+    pres.props.title = "Board Deck Q4".into();
+    let layout_id = pres.slides[0].layout;
+    {
+      let s1 = std::sync::Arc::make_mut(&mut pres.slides[0]);
+      s1.shapes.clear();
+      s1.notes = deckcraft_model::TextBody::from_text("Opening remarks for Q4");
+      s1.transition = Some(deckcraft_model::Transition {
+        kind: "fade".into(),
+        duration_ms: 500,
+        ..Default::default()
+      });
+      s1.shapes.push(deckcraft_model::Shape {
+        id: deckcraft_model::ShapeId(10),
+        name: "!!cover-title".into(),
+        xfrm: Some(deckcraft_geom::Xfrm::new(40.0, 40.0, 840.0, 72.0)),
+        ph: Some(deckcraft_model::Placeholder {
+          kind: deckcraft_model::PhType::Title,
+          idx: 0,
+          ..Default::default()
+        }),
+        text: Some(deckcraft_model::TextBody::from_text("Board Deck Q4")),
+        ..Default::default()
+      });
+      s1.shapes.push(deckcraft_model::Shape {
+        id: deckcraft_model::ShapeId(11),
+        name: "KPI Chart".into(),
+        xfrm: Some(deckcraft_geom::Xfrm::new(60.0, 140.0, 400.0, 260.0)),
+        kind: deckcraft_model::ShapeKind::Chart(Box::new(deckcraft_model::chart::Chart::sample(
+          deckcraft_model::chart::ChartType::Bar,
+        ))),
+        ..Default::default()
+      });
+    }
+    let mut s2 = deckcraft_model::Slide {
+      id: deckcraft_model::SlideId(200),
+      layout: layout_id,
+      hidden: true,
+      notes: deckcraft_model::TextBody::from_text("Backup Q&A notes"),
+      ..Default::default()
+    };
+    s2.shapes.push(deckcraft_model::Shape {
+      id: deckcraft_model::ShapeId(20),
+      name: "Appendix Title".into(),
+      xfrm: Some(deckcraft_geom::Xfrm::new(40.0, 40.0, 840.0, 72.0)),
+      text_box: true,
+      fill: Some(deckcraft_model::Fill::None),
+      text: Some(deckcraft_model::TextBody::from_text("Appendix Details")),
+      ..Default::default()
+    });
+    pres.slides.push(std::sync::Arc::new(s2));
+    pres.fix_next_id();
+    let pptx_bytes = deckcraft_pptx::export(&pres).expect("real pptx package");
+
+    let boundary = "myoxus-pptx-import-boundary";
+    let upload = |filename: &str, content: &[u8]| {
+      let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: application/vnd.openxmlformats-officedocument.presentationml.presentation\r\n\r\n"
+      )
+      .into_bytes();
+      body.extend_from_slice(content);
+      body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+      body
+    };
+    let import_req = |session, body: Vec<u8>| {
+      Request::builder()
+        .method("POST")
+        .uri(format!("/api/workspaces/{workspace}/docs/import/pptx"))
+        .header("cookie", format!("affine_session={session}"))
+        .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+        .body(Body::from(body))
+        .unwrap()
+    };
+
+    // Reader cannot import into workspace.
+    let denied = app
+      .clone()
+      .oneshot(import_req(reader_session, upload("deck.pptx", &pptx_bytes)))
+      .await
+      .unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+
+    // Corrupt archive is rejected cleanly with 422.
+    let invalid = app
+      .clone()
+      .oneshot(import_req(owner_session, upload("broken.pptx", b"not a valid pptx")))
+      .await
+      .unwrap();
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Owner imports valid presentation.
+    let created = app
+      .clone()
+      .oneshot(import_req(owner_session, upload("board.pptx", &pptx_bytes)))
+      .await
+      .unwrap();
+    let status = created.status();
+    let json: serde_json::Value =
+      serde_json::from_slice(&created.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    assert_eq!(json["title"], "Board Deck Q4");
+    assert_eq!(json["slideCount"], 2);
+    assert_eq!(json["bestEffort"], true);
+    let key = json["id"].as_str().expect("created presentation doc id");
+
+    // Verify primary_mode = 'edgeless' was persisted in document_presentation_state.
+    let primary_mode: Option<String> = sqlx::query_scalar(
+      "SELECT p.primary_mode FROM docs d LEFT JOIN document_presentation_state p ON p.doc_id = d.id WHERE d.workspace_id = $1 AND d.external_id = $2",
+    )
+    .bind(workspace)
+    .bind(key)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(primary_mode.as_deref(), Some("edgeless"));
+
+    // Reader can export the imported presentation as valid .pptx with WebP -> PNG transcode.
+    let exported = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace}/docs/{key}/export/pptx"))
+          .header("origin", "https://pptx-client.example")
+          .header("cookie", format!("affine_session={reader_session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    let export_status = exported.status();
+    let export_headers = exported.headers().clone();
+    let exported_bytes = exported.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+      export_status,
+      StatusCode::OK,
+      "{}",
+      String::from_utf8_lossy(&exported_bytes)
+    );
+    assert_eq!(
+      export_headers["content-type"],
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    );
+    assert!(
+      export_headers["content-disposition"]
+        .to_str()
+        .unwrap()
+        .contains("Board%20Deck%20Q4.pptx")
+    );
+    assert_eq!(
+      export_headers["access-control-allow-origin"],
+      "https://pptx-client.example"
+    );
+
+    let reparsed = deckcraft_pptx::import(&exported_bytes).expect("exported bytes must parse as valid pptx");
+    assert_eq!(reparsed.slides.len(), 2);
+    assert!(!reparsed.slides[0].hidden);
+    assert!(reparsed.slides[1].hidden);
+    assert_eq!(reparsed.slides[0].notes_text().trim(), "Opening remarks for Q4");
+    assert_eq!(reparsed.slides[1].notes_text().trim(), "Backup Q&A notes");
+    // Chart was rasterized to WebP on import and transcoded to PNG on export!
+    assert_eq!(reparsed.media.len(), 1);
+    assert_eq!(reparsed.media[0].content_type, "image/png");
+    assert_eq!(&reparsed.media[0].data[0..4], b"\x89PNG");
+
+    // Exporting a plain Page doc with 0 Edgeless frames returns 422 empty_pptx.
+    let page_doc_id = Uuid::new_v4();
+    let page_snapshot = yjs::YjsDocumentBuilder::new("Plain Page Only").encode();
+    let (plain_doc, _) = state
+      .doc()
+      .create_page_from_snapshot_with_sync_updates(workspace, owner, Some("Plain Page Only".into()), page_snapshot)
+      .await
+      .unwrap();
+    let _ = page_doc_id;
+    let empty_export = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!(
+            "/api/workspaces/{workspace}/docs/{}/export/pptx",
+            plain_doc.external_id
+          ))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(empty_export.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let err_json: serde_json::Value =
+      serde_json::from_slice(&empty_export.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(err_json["code"], "empty_pptx");
+
+    for blob_key in state.blob().list_all_workspace_blob_keys(workspace).await.unwrap() {
+      let _ = state.blob().delete_imported_blob(workspace, &blob_key).await;
+    }
+    let media_directory = std::path::Path::new("test-storage").join(workspace.to_string());
+    if media_directory.exists() {
+      let _ = std::fs::remove_dir_all(media_directory);
+    }
+    helpers::cleanup_users(&pool, &[owner, reader]).await;
+  });
+}
+
+#[test]
+fn office_import_endpoint_accepts_multi_format_and_unlocks_password_protected_files() {
+  helpers::block_on_large_stack("office-import-multi-format", || async {
+    let (app, pool, auth_store, state) = helpers::setup_app_with_config_override_and_state(|_| {}).await;
+    let (owner, owner_session) = helpers::seed_user(&pool, &auth_store, "office_multi_owner").await;
+    let workspace = helpers::create_workspace(&pool, owner).await;
+    helpers::create_workspace_root_doc(&pool, workspace, owner).await;
+    let owner_cookie = format!("affine_session={owner_session}");
+
+    let build_multipart = |filename: &str, bytes: &[u8], password: Option<&str>| {
+      let boundary = "----myoxus-office-multi-test";
+      let mut body = Vec::new();
+      body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+      body.extend_from_slice(
+        format!("Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n").as_bytes(),
+      );
+      body.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
+      body.extend_from_slice(bytes);
+      body.extend_from_slice(b"\r\n");
+      if let Some(pw) = password {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(b"Content-Disposition: form-data; name=\"password\"\r\n\r\n");
+        body.extend_from_slice(pw.as_bytes());
+        body.extend_from_slice(b"\r\n");
+      }
+      body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+      (boundary, body)
+    };
+
+    let post_office = |filename: &str, bytes: &[u8], password: Option<&str>| {
+      let (boundary, body) = build_multipart(filename, bytes, password);
+      Request::builder()
+        .method("POST")
+        .uri(format!("/api/workspaces/{workspace}/docs/import/office"))
+        .header("cookie", &owner_cookie)
+        .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+        .body(Body::from(body))
+        .unwrap()
+    };
+
+    // 1. Multi-format happy path: `.odt`, `.rtf`, `.doc`
+    let mut shared = craft_wordmodel::Document::new();
+    shared.core.title = "Multi Format Sample".into();
+    shared.body = vec![
+      craft_wordmodel::Block::Para(craft_wordmodel::Paragraph::with_text(
+        "Hello multi-format Office",
+        craft_wordmodel::CharProps::default(),
+      ))
+      .into(),
+    ];
+    let odt_bytes = craft_odf::text::export(&shared).expect("export odt");
+    let doc_bytes = craft_doc_binary::write(&shared).expect("write doc");
+    let rtf_bytes = br"{\rtf1\ansi\pard Hello RTF Office\par}";
+
+    for (name, bytes) in [
+      ("sample.odt", odt_bytes.as_slice()),
+      ("sample.doc", doc_bytes.as_slice()),
+      ("sample.rtf", rtf_bytes.as_slice()),
+    ] {
+      let res = app.clone().oneshot(post_office(name, bytes, None)).await.unwrap();
+      assert_eq!(res.status(), StatusCode::CREATED, "expected 201 for {name}");
+    }
+
+    // 2. Password-protected `.odt` -> 422 password_required -> 422 invalid_password -> 201 Created
+    let locked_odt = craft_odf::text::encrypt(&odt_bytes, "secret-pass").expect("encrypt odt");
+
+    let missing_pw = app
+      .clone()
+      .oneshot(post_office("locked.odt", &locked_odt, None))
+      .await
+      .unwrap();
+    assert_eq!(missing_pw.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let missing_json: serde_json::Value =
+      serde_json::from_slice(&missing_pw.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(missing_json["code"], "password_required");
+
+    let wrong_pw = app
+      .clone()
+      .oneshot(post_office("locked.odt", &locked_odt, Some("nope")))
+      .await
+      .unwrap();
+    assert_eq!(wrong_pw.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let wrong_json: serde_json::Value =
+      serde_json::from_slice(&wrong_pw.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(wrong_json["code"], "invalid_password");
+
+    let unlocked = app
+      .clone()
+      .oneshot(post_office("locked.odt", &locked_odt, Some("secret-pass")))
+      .await
+      .unwrap();
+    assert_eq!(unlocked.status(), StatusCode::CREATED);
+
+    for key in state.blob().list_all_workspace_blob_keys(workspace).await.unwrap() {
+      let _ = state.blob().hard_delete_blob(workspace, &key).await;
+    }
+    helpers::cleanup_users(&pool, &[owner]).await;
+  });
+}
+
+#[test]
+fn office_preview_allows_readonly_blobs_read_mutates_nothing_and_rejects_outsiders() {
+  helpers::block_on_large_stack("office-preview-acl-zero-mutation", || async {
+    let (app, pool, auth_store, state) = helpers::setup_app_with_config_override_and_state(|_| {}).await;
+    let (owner, _owner_session) = helpers::seed_user(&pool, &auth_store, "office_preview_owner").await;
+    let (reader, reader_session) = helpers::seed_user(&pool, &auth_store, "office_preview_reader").await;
+    let (outsider, outsider_session) = helpers::seed_user(&pool, &auth_store, "office_preview_outsider").await;
+    let workspace = helpers::create_workspace(&pool, owner).await;
+    helpers::create_workspace_root_doc(&pool, workspace, owner).await;
+    add_workspace_role(&pool, workspace, reader, "Reader").await;
+
+    let mut shared = craft_wordmodel::Document::new();
+    shared.core.title = "Read-Only Preview Spec".into();
+    shared.body = vec![
+      craft_wordmodel::Block::Para(craft_wordmodel::Paragraph::with_text(
+        "Read-only preview body paragraph",
+        craft_wordmodel::CharProps::default(),
+      ))
+      .into(),
+    ];
+    let odt_bytes = craft_odf::text::export(&shared).expect("export odt");
+    let blob_key = "attachments/readonly-preview.odt";
+    state
+      .blob()
+      .upload_single_part_blob(
+        workspace,
+        blob_key,
+        bytes::Bytes::from(odt_bytes),
+        "application/vnd.oasis.opendocument.text",
+        None,
+        None,
+      )
+      .await
+      .expect("seed odt blob");
+
+    let blobs_before = state.blob().list_all_workspace_blob_keys(workspace).await.unwrap();
+    let docs_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM docs WHERE workspace_id = $1")
+      .bind(workspace)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+
+    // Outsider receives 403.
+    let outsider_res = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace}/docs/office-preview"))
+          .header("cookie", format!("affine_session={outsider_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            serde_json::json!({ "blobKey": blob_key, "filename": "readonly-preview.odt" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(outsider_res.status(), StatusCode::FORBIDDEN);
+
+    // Read-only viewer succeeds with 200 OK and zero mutations.
+    let reader_res = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace}/docs/office-preview"))
+          .header("cookie", format!("affine_session={reader_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            serde_json::json!({ "blobKey": blob_key, "filename": "readonly-preview.odt" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(reader_res.status(), StatusCode::OK);
+    let preview_json: serde_json::Value =
+      serde_json::from_slice(&reader_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(preview_json["format"], "odt");
+    assert_eq!(preview_json["truncated"], false);
+    assert_eq!(preview_json["bestEffort"], true);
+    assert!(
+      serde_json::to_string(&preview_json["blocks"])
+        .unwrap()
+        .contains("Read-only preview body paragraph")
+    );
+
+    let blobs_after = state.blob().list_all_workspace_blob_keys(workspace).await.unwrap();
+    let docs_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM docs WHERE workspace_id = $1")
+      .bind(workspace)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(blobs_before, blobs_after, "preview must not create or alter blobs");
+    assert_eq!(docs_before, docs_after, "preview must not create docs");
+
+    for key in blobs_after {
+      let _ = state.blob().hard_delete_blob(workspace, &key).await;
+    }
+    helpers::cleanup_users(&pool, &[owner, reader, outsider]).await;
+  });
+}
+
+#[test]
+fn office_export_odt_returns_strict_odt_for_reader_and_rejects_outsiders() {
+  helpers::block_on_large_stack("office-export-odt-acl", || async {
+    let (app, pool, auth_store, state) = helpers::setup_app_with_config_override_and_state(|_| {}).await;
+    let (owner, _owner_session) = helpers::seed_user(&pool, &auth_store, "office_odt_owner").await;
+    let (reader, reader_session) = helpers::seed_user(&pool, &auth_store, "office_odt_reader").await;
+    let (outsider, outsider_session) = helpers::seed_user(&pool, &auth_store, "office_odt_outsider").await;
+    let workspace = helpers::create_workspace(&pool, owner).await;
+    helpers::create_workspace_root_doc(&pool, workspace, owner).await;
+    add_workspace_role(&pool, workspace, reader, "Reader").await;
+
+    let mut builder = yjs::YjsDocumentBuilder::new("Quarterly ODT Report");
+    builder.push_heading(1, &[yjs::YjsTextSegment::plain("Executive Summary")]);
+    builder.push_paragraph(&[yjs::YjsTextSegment::plain("Exported as OpenDocument Text.")]);
+    let snapshot = builder.encode();
+    let (doc, _) = state
+      .doc()
+      .create_page_from_snapshot_with_sync_updates(workspace, owner, Some("Quarterly ODT Report".into()), snapshot)
+      .await
+      .expect("seed page doc");
+    let doc_key = doc.external_id;
+
+    // Outsider receives 403 Forbidden.
+    let denied = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace}/docs/{doc_key}/export/odt"))
+          .header("cookie", format!("affine_session={outsider_session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+
+    // Read-only workspace member receives 200 OK with strict ODT ZIP & headers.
+    let response = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{workspace}/docs/{doc_key}/export/odt"))
+          .header("cookie", format!("affine_session={reader_session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+      response.headers()[axum::http::header::CONTENT_TYPE],
+      "application/vnd.oasis.opendocument.text"
+    );
+    let disposition = response.headers()[axum::http::header::CONTENT_DISPOSITION]
+      .to_str()
+      .unwrap();
+    assert!(disposition.contains(".odt"), "disposition={disposition}");
+    assert!(
+      response.headers().contains_key("x-myoxus-conversion-warnings"),
+      "ODT export must return conversion warnings header"
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert!(
+      bytes.starts_with(b"PK\x03\x04"),
+      "ODT payload must start with ZIP signature"
+    );
+    let mut pkg = craft_odf::Package::open(&bytes, &craft_odf::Limits::default()).expect("open returned ODT package");
+    pkg
+      .manifest_strict()
+      .expect("returned ODT must have strict ODF 1.3 manifest");
+    let imported = craft_odf::text::import(&bytes).expect("re-read exported ODT");
+    let all_text: String = imported
+      .body
+      .iter()
+      .filter_map(|b| b.as_para().map(|p| p.final_text()))
+      .collect();
+    assert!(all_text.contains("Executive Summary"));
+    assert!(all_text.contains("Exported as OpenDocument Text."));
+
+    helpers::cleanup_users(&pool, &[owner, reader, outsider]).await;
+  });
+}

@@ -12,14 +12,29 @@ import { isConnectable } from "./query.js";
  * Use deleteElementsV2 instead.
  * @deprecated
  */
+function hasFixedTextInModels(
+  edgeless: EdgelessRootBlockComponent,
+  elements: GfxModel[],
+): boolean {
+  for (const element of elements) {
+    if (edgeless.store.hasFixedText(element.id)) return true;
+    if (
+      isGfxGroupCompatibleModel(element) &&
+      element.descendantElements.some((child) =>
+        edgeless.store.hasFixedText(child.id),
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function deleteElements(
   edgeless: EdgelessRootBlockComponent,
   elements: GfxModel[],
 ) {
-  if (
-    edgeless.store.readonly ||
-    elements.some((element) => edgeless.store.hasFixedText(element.id))
-  )
+  if (edgeless.store.readonly || hasFixedTextInModels(edgeless, elements))
     return;
   const set = new Set(elements);
   const { service } = edgeless;

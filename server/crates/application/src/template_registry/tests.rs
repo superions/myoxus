@@ -108,6 +108,43 @@ impl TemplateRegistryStore for RecordingTemplateRegistryStore {
     Ok(())
   }
 
+  async fn update_builtin_catalog_metadata(
+    &self,
+    id: TemplateCatalogEntryId,
+    category: Option<&str>,
+    tags: Option<&[String]>,
+    updated_at: chrono::DateTime<Utc>,
+  ) -> AuthResult<TemplateCatalogEntry> {
+    let mut entries = self.catalog_entries_by_id.lock().await;
+    let entry = entries
+      .get_mut(&id)
+      .ok_or_else(|| AuthError::InvalidInput(format!("template not found: {id}")))?;
+    if entry.source != TemplateSource::Builtin {
+      return Err(AuthError::InvalidInput(
+        "updateBuiltinTemplateMetadata can only be called on builtin templates".to_string(),
+      ));
+    }
+    if let Some(cat) = category {
+      entry.category = Some(cat.to_string());
+    }
+    if let Some(t) = tags {
+      entry.tags = t.to_vec();
+    }
+    entry.updated_at = updated_at;
+    Ok(entry.clone())
+  }
+
+  async fn is_bundle_blob_referenced(&self, bundle_blob_id: &str) -> AuthResult<bool> {
+    Ok(
+      self
+        .revisions_by_id
+        .lock()
+        .await
+        .values()
+        .any(|rev| rev.bundle_blob_id.as_deref() == Some(bundle_blob_id)),
+    )
+  }
+
   async fn create_audit_event(&self, event: &TemplateRegistryAuditEvent) -> AuthResult<()> {
     self.audit_events_by_id.lock().await.insert(event.id, event.clone());
     Ok(())
@@ -560,6 +597,9 @@ fn test_manifest(template_id: &str) -> bundle::Manifest {
     localized_contents: std::collections::BTreeMap::new(),
     title_policy: None,
     purpose: None,
+    localized_titles: std::collections::BTreeMap::new(),
+    localized_descriptions: std::collections::BTreeMap::new(),
+    presentation: None,
   }
 }
 
@@ -599,6 +639,9 @@ fn valid_template_bundle(slug: &str) -> Vec<u8> {
     localized_contents: std::collections::BTreeMap::new(),
     title_policy: None,
     purpose: None,
+    localized_titles: std::collections::BTreeMap::new(),
+    localized_descriptions: std::collections::BTreeMap::new(),
+    presentation: None,
   };
   bundle::create_export_bundle(
     &manifest,
@@ -765,6 +808,20 @@ async fn import_from_bundle_creates_and_completes_import_job() {
     vec!["detect", "unpack", "normalize", "validate", "persist"]
   );
   assert_eq!(report["warnings"].as_array().unwrap().len(), 0);
+
+  // Simulate an interrupted validation pass leaving the committed revision in Draft:
+  // re-importing the identical bundle must recover and transition it to Validated.
+  {
+    let mut revisions = store.revisions_by_id.lock().await;
+    let rev = revisions.get_mut(&outcome.revision.id).expect("stored revision");
+    rev.state = RevisionState::Draft;
+  }
+  let recovered = service
+    .import_from_bundle_with_filename_detailed(&bundle, "weekly-standup.zip", user_id)
+    .await
+    .expect("idempotent retry must recover Draft revision");
+  assert_eq!(recovered.revision.id, outcome.revision.id);
+  assert_eq!(recovered.revision.state, RevisionState::Validated);
 }
 
 #[tokio::test]

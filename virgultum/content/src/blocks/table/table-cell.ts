@@ -74,6 +74,9 @@ export class TableCell extends NativeViewElement {
   private readonly _rowIndex$ = signal(0);
   private readonly _columnIndex$ = signal(0);
   private readonly _isHeader$ = signal(false);
+  private readonly _isHeaderColumn$ = signal(false);
+  private readonly _colSpan$ = signal(1);
+  private readonly _rowSpan$ = signal(1);
   private readonly _row$ = signal<TableRow | undefined>(undefined);
   private readonly _column$ = signal<TableColumn | undefined>(undefined);
   private readonly _height$ = signal<number | undefined>(undefined);
@@ -126,6 +129,27 @@ export class TableCell extends NativeViewElement {
   }
   set isHeader(value: boolean) {
     this._isHeader$.value = value;
+  }
+
+  get isHeaderColumn() {
+    return this._isHeaderColumn$.value;
+  }
+  set isHeaderColumn(value: boolean) {
+    this._isHeaderColumn$.value = value;
+  }
+
+  get colSpan() {
+    return this._colSpan$.value;
+  }
+  set colSpan(value: number) {
+    this._colSpan$.value = Math.max(1, value);
+  }
+
+  get rowSpan() {
+    return this._rowSpan$.value;
+  }
+  set rowSpan(value: number) {
+    this._rowSpan$.value = Math.max(1, value);
   }
 
   get row() {
@@ -633,19 +657,23 @@ export class TableCell extends NativeViewElement {
     e.preventDefault();
     e.stopPropagation();
     const current = this.selectionController.selected$.value;
+    const r0 = this.rowIndex;
+    const r1 = r0 + Math.max(1, this.rowSpan) - 1;
+    const c0 = this.columnIndex;
+    const c1 = c0 + Math.max(1, this.colSpan) - 1;
     const selected: TableAreaSelection =
       current?.type === "area" &&
-      this.rowIndex >= current.rowStartIndex &&
-      this.rowIndex <= current.rowEndIndex &&
-      this.columnIndex >= current.columnStartIndex &&
-      this.columnIndex <= current.columnEndIndex
+      r1 >= current.rowStartIndex &&
+      r0 <= current.rowEndIndex &&
+      c1 >= current.columnStartIndex &&
+      c0 <= current.columnEndIndex
         ? current
         : {
             type: "area",
-            rowStartIndex: this.rowIndex,
-            rowEndIndex: this.rowIndex,
-            columnStartIndex: this.columnIndex,
-            columnEndIndex: this.columnIndex,
+            rowStartIndex: r0,
+            rowEndIndex: r1,
+            columnStartIndex: c0,
+            columnEndIndex: c1,
           };
     if (selected !== current)
       this.selectionController.setSelected(selected, false);
@@ -679,13 +707,17 @@ export class TableCell extends NativeViewElement {
     const column = this.column;
     const row = this.row;
     const columnWidth = this.virtualWidth$.value ?? column?.width;
-    const backgroundColor =
+    const explicitBackground =
       (row && column
         ? this.dataManager.getCell(row.rowId, column.columnId)?.backgroundColor
         : undefined) ??
       column?.backgroundColor ??
-      row?.backgroundColor ??
-      (this.isHeader ? cssVar("backgroundSecondaryColor") : undefined);
+      row?.backgroundColor;
+    const backgroundColor =
+      explicitBackground ??
+      (this.isHeader || this.isHeaderColumn
+        ? cssVar("backgroundSecondaryColor")
+        : undefined);
     const theme =
       this.closest<TableBlockComponent>("myoxus-table")?.std.get(ThemeProvider);
     const appearance = this.dataManager.appearance$.value ?? "grid";
@@ -694,16 +726,39 @@ export class TableCell extends NativeViewElement {
         ? resolveTableColors(theme, backgroundColor)
         : { backgroundColor: backgroundColor ?? "", color: "" };
 
+    if (explicitBackground) {
+      cellEl.dataset.customBg = "true";
+    } else {
+      delete cellEl.dataset.customBg;
+    }
+    if (this.isHeaderColumn) {
+      cellEl.dataset.headerColumn = "true";
+    } else {
+      delete cellEl.dataset.headerColumn;
+    }
+
+    const colSpan = this._colSpan$.value;
+    const rowSpan = this._rowSpan$.value;
+    if (colSpan > 1) cellEl.colSpan = colSpan;
+    else cellEl.removeAttribute("colspan");
+    if (rowSpan > 1) cellEl.rowSpan = rowSpan;
+    else cellEl.removeAttribute("rowspan");
+
     cellEl.style.backgroundColor = colors.backgroundColor ?? "";
     cellEl.style.color = colors.color ?? "";
     cellEl.style.borderWidth =
-      appearance === "grid" ? "" : appearance === "ruled" ? "1px 0" : "0";
-    cellEl.style.minWidth = columnWidth
-      ? `${columnWidth}px`
-      : `${DefaultColumnWidth}px`;
-    cellEl.style.maxWidth = columnWidth
-      ? `${columnWidth}px`
-      : `${ColumnMaxWidth}px`;
+      appearance === "grid" ? "" : appearance === "ruled" ? "0 0 1px 0" : "0";
+    if (colSpan > 1) {
+      cellEl.style.minWidth = "";
+      cellEl.style.maxWidth = "";
+    } else {
+      cellEl.style.minWidth = columnWidth
+        ? `${columnWidth}px`
+        : `${DefaultColumnWidth}px`;
+      cellEl.style.maxWidth = columnWidth
+        ? `${columnWidth}px`
+        : `${ColumnMaxWidth}px`;
+    }
   }
 
   showColumnIndicator$ = computed(() => {
@@ -712,7 +767,10 @@ export class TableCell extends NativeViewElement {
     if (indicatorIndex === 0 && this.columnIndex === 0) {
       return "left";
     }
-    if (indicatorIndex - 1 === this.columnIndex) {
+    if (
+      indicatorIndex - 1 ===
+      this.columnIndex + Math.max(1, this.colSpan) - 1
+    ) {
       return "right";
     }
     return;
@@ -723,7 +781,7 @@ export class TableCell extends NativeViewElement {
     if (indicatorIndex === 0 && this.rowIndex === 0) {
       return "top";
     }
-    if (indicatorIndex - 1 === this.rowIndex) {
+    if (indicatorIndex - 1 === this.rowIndex + Math.max(1, this.rowSpan) - 1) {
       return "bottom";
     }
     return;
@@ -767,6 +825,7 @@ export class TableCell extends NativeViewElement {
       this.dataManager.rows$.value.length - 1,
     );
     table.store.captureSync();
+    if (!rowId) return;
     this.tabRowPending = true;
     // A new row has no inline editor until its cells and rich-text children
     // finish mounting. Keep repeated keydowns from adding duplicate rows.
@@ -912,7 +971,8 @@ export class TableCell extends NativeViewElement {
     const colRight = doc.createElement("div");
     colRight.className = columnRightIndicatorStyle;
     const onColRightEnter = () => {
-      this.dataManager.hoverDragHandleColumnId$.value = this.column?.columnId;
+      this.dataManager.hoverDragHandleColumnId$.value =
+        colRight.dataset.widthAdjustColumnId ?? this.column?.columnId;
     };
     const onColRightLeave = () => {
       this.dataManager.hoverDragHandleColumnId$.value = undefined;
@@ -942,14 +1002,17 @@ export class TableCell extends NativeViewElement {
       effect(() => {
         const colIdx = this.columnIndex;
         const rowIdx = this.rowIndex;
+        const colEndIdx = colIdx + Math.max(1, this.colSpan) - 1;
+        const rowEndIdx = rowIdx + Math.max(1, this.rowSpan) - 1;
         const uiRows = this.dataManager.uiRows$.value;
         const uiCols = this.dataManager.uiColumns$.value;
         const isFirstRow = rowIdx === 0;
-        const isLastRow = rowIdx === uiRows.length - 1;
+        const isLastRow = rowEndIdx >= uiRows.length - 1;
         const isFirstCol = colIdx === 0;
-        const isLastCol = colIdx === uiCols.length - 1;
+        const isLastCol = colEndIdx >= uiCols.length - 1;
 
-        const columnId = this.column?.columnId;
+        // Right-edge resize handle belongs to the rightmost spanned column.
+        const columnId = uiCols[colEndIdx]?.columnId ?? this.column?.columnId;
         if (columnId !== undefined) {
           colRight.dataset.widthAdjustColumnId = columnId;
         } else {
@@ -1063,11 +1126,17 @@ export class TableCell extends NativeViewElement {
     this.disposables.add(
       effect(() => {
         const isHeader = this._isHeader$.value;
+        const isHeaderColumn = this._isHeaderColumn$.value;
+        const isTh = isHeader || isHeaderColumn;
         const hasText = Boolean(this._text$.value);
         const doc = this.ownerDocument;
-        const cellEl = doc.createElement(isHeader ? "th" : "td");
+        const cellEl = doc.createElement(isTh ? "th" : "td");
         cellEl.setAttribute("data-table-cell", "");
         if (isHeader) cellEl.setAttribute("scope", "col");
+        else if (isHeaderColumn) {
+          cellEl.setAttribute("scope", "row");
+          cellEl.dataset.headerColumn = "true";
+        }
         cellEl.className = cellContainerStyle;
 
         if (!hasText) {
@@ -1215,26 +1284,30 @@ export class TableCell extends NativeViewElement {
 
         inner.add(
           effect(() => {
-            if (
-              this.readonly ||
-              !this.row ||
-              !this.column ||
-              this.rowIndex !== 0
-            )
-              return;
+            if (this.readonly || !this.row || !this.column) return;
+            const mergeMap = this.dataManager.mergeMap$.value;
+            const rowIndex = this.rowIndex;
+            const columnIndex = this.columnIndex;
+            for (let r = 0; r < rowIndex; r++) {
+              if (!mergeMap.coveredBy.has(`${r}:${columnIndex}`)) {
+                return;
+              }
+            }
             return untracked(() => this.mountOptionControl(cellEl, "column"));
           }),
         );
 
         inner.add(
           effect(() => {
-            if (
-              this.readonly ||
-              !this.row ||
-              !this.column ||
-              this.columnIndex !== 0
-            )
-              return;
+            if (this.readonly || !this.row || !this.column) return;
+            const mergeMap = this.dataManager.mergeMap$.value;
+            const rowIndex = this.rowIndex;
+            const columnIndex = this.columnIndex;
+            for (let c = 0; c < columnIndex; c++) {
+              if (!mergeMap.coveredBy.has(`${rowIndex}:${c}`)) {
+                return;
+              }
+            }
             return untracked(() => this.mountOptionControl(cellEl, "row"));
           }),
         );

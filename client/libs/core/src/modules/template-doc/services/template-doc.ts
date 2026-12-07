@@ -1,3 +1,4 @@
+import { desktopServerRequestUrl } from "@myoxus/desktop-api-contract";
 import {
   type TemplateSuggestionInput,
   type TemplateLibraryFilterInput,
@@ -8,6 +9,7 @@ import {
   assistantDocumentSourceQuery,
   type AssistantDocumentSourceInput,
   TemplateSuggestionSurface,
+  workspacePresentationTemplatesQuery,
 } from "@myoxus/graphql";
 import { LiveData, Service } from "@myoxus/infra";
 import { DocumentMetadataCacheService } from "../../document-metadata/services/document-metadata-cache";
@@ -15,6 +17,7 @@ import { DocumentMetadataCacheService } from "../../document-metadata/services/d
 import type { DocRecord } from "../../doc";
 import {
   DefaultServerService,
+  FetchService,
   GraphQLService,
   WorkspaceServerService,
 } from "../../server";
@@ -55,6 +58,76 @@ export interface TemplateSuggestionMenuItem {
   protectedSource: boolean;
   /** Materialized Registry revision, not the latest available publication. */
   sourceRevisionId?: string | null;
+}
+
+export interface PresentationLayoutDescriptor {
+  id: string;
+  role: string;
+  title: string;
+  previewUrl: string;
+}
+
+export interface WorkspacePresentationTemplateDescriptor {
+  templateId: string;
+  slug: string;
+  revisionId: string;
+  version: string;
+  title: string;
+  description: string | null;
+  category: string | null;
+  tags: readonly string[];
+  aspectRatio: string;
+  slideSize: { width: number; height: number };
+  theme: {
+    primaryFont: string;
+    headingFont: string | null;
+    background: string;
+    foreground: string;
+    accent: string;
+    palette: readonly string[];
+  };
+  coverUrl: string;
+  layoutsUrl: string;
+  layouts: readonly PresentationLayoutDescriptor[];
+  updatedAt: number | null;
+}
+
+export interface PresentationLayoutsPayload {
+  templateId: string;
+  slug: string;
+  revisionId: string;
+  version: string;
+  title: string;
+  presentation: {
+    aspectRatio: string;
+    slideSize: { width: number; height: number };
+    theme: {
+      primaryFont: string;
+      headingFont?: string | null;
+      background: string;
+      foreground: string;
+      accent: string;
+      palette?: string[];
+    };
+    layouts: Array<{
+      id: string;
+      role: string;
+      title: string;
+      previewPath: string;
+    }>;
+    defaultTransition?: {
+      type: string;
+      durationMs: number;
+      direction?: string | null;
+    } | null;
+  };
+  yjsUpdateBase64: string;
+  assets: Array<{
+    key: string;
+    sha256: string;
+    mime: string;
+    dataBase64: string;
+  }>;
 }
 
 export type TemplateSourceOrigin =
@@ -952,6 +1025,109 @@ export class TemplateDocService extends Service {
     this.suggestionGeneration++;
     this.activeSuggestionRequest = undefined;
     this.templateSuggestions$.setValue(emptySuggestionState());
+  }
+
+  /** Lists workspace-authorized external presentation templates with authenticated WebP preview URLs. */
+  public async listPresentationTemplates(
+    locale?: string,
+  ): Promise<WorkspacePresentationTemplateDescriptor[]> {
+    const workspace = this.workspaceService.workspace;
+    if (workspace.flavour === "local") {
+      return [];
+    }
+    const graphql = this.graphqlService;
+    if (!graphql) {
+      return [];
+    }
+    const response = await graphql.gql({
+      query: workspacePresentationTemplatesQuery,
+      variables: {
+        workspaceId: workspace.id,
+        locale: locale ?? "en",
+      },
+    });
+    const list = response.workspace?.presentationTemplates ?? [];
+    const server = this.serverService;
+    const baseUrl = server?.baseUrl ?? "";
+    const resolveServerUrl = (path: string) =>
+      path.startsWith("http://") || path.startsWith("https://") || !baseUrl
+        ? path
+        : `${baseUrl.replace(/\/$/, "")}${path.startsWith("/") ? path : `/${path}`}`;
+    const resolveImageUrl = (path: string) => {
+      if (BUILD_CONFIG.isElectron && server?.id && baseUrl) {
+        try {
+          const target = new URL(path, baseUrl);
+          if (target.origin === new URL(baseUrl).origin) {
+            return desktopServerRequestUrl(
+              server.id,
+              target.pathname + target.search,
+            );
+          }
+        } catch {
+          // Fall through to standard resolution when URL parsing fails.
+        }
+      }
+      return resolveServerUrl(path);
+    };
+
+    return list.map((item) => ({
+      templateId: item.templateId,
+      slug: item.slug,
+      revisionId: item.revisionId,
+      version: item.version,
+      title: item.title,
+      description: item.description ?? null,
+      category: item.category ?? null,
+      tags: item.tags,
+      aspectRatio: item.aspectRatio,
+      slideSize: {
+        width: item.slideSize.width,
+        height: item.slideSize.height,
+      },
+      theme: {
+        primaryFont: item.theme.primaryFont,
+        headingFont: item.theme.headingFont ?? null,
+        background: item.theme.background,
+        foreground: item.theme.foreground,
+        accent: item.theme.accent,
+        palette: item.theme.palette,
+      },
+      coverUrl: resolveImageUrl(item.coverUrl),
+      layoutsUrl: resolveServerUrl(item.layoutsUrl),
+      layouts: item.layouts.map((layout) => ({
+        id: layout.id,
+        role: layout.role,
+        title: layout.title,
+        previewUrl: resolveImageUrl(layout.previewUrl),
+      })),
+      updatedAt: Number.isNaN(Date.parse(item.updatedAt))
+        ? null
+        : Date.parse(item.updatedAt),
+    }));
+  }
+
+  /** Fetches the authorized layout snapshot payload for a presentation template revision. */
+  public async fetchPresentationLayoutsPayload(
+    layoutsUrl: string,
+    signal?: AbortSignal,
+  ): Promise<PresentationLayoutsPayload> {
+    const fetchService = this.serverService?.scope.get(FetchService);
+    const response = fetchService
+      ? await fetchService.fetch(layoutsUrl, {
+          credentials: "include",
+          signal,
+          throwOnHttpError: false,
+        })
+      : await fetch(layoutsUrl, {
+          credentials: "include",
+          signal,
+        });
+    if (!response.ok) {
+      throw new Error(
+        `Failed to load presentation template layouts (${response.status})`,
+      );
+    }
+    return (await response.json()) as PresentationLayoutsPayload;
   }
 
   private localSuggestionState(

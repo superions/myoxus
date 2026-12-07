@@ -1782,16 +1782,31 @@ Input for deleting one or more Copilot chat sessions.
 | `timezone` | `String` |  |  |
 | `windowDays` | `Int` |  |  |
 
+## DocumentCustomPropertyInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `boolValue` | `Boolean` |  |  |
+| `dateValue` | `String` |  |  |
+| `key` | `String`! |  |  |
+| `listValues` | \[`String`!\]! |  = \[\] |  |
+| `numberValue` | `Float` |  |  |
+| `textValue` | `String` |  |  |
+| `valueType` | [DocumentCustomPropertyValueType](./enums.md#documentcustompropertyvaluetype)! |  |  |
+
 ## DocumentGraphInput
 
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `after` | `String` |  |  |
+| `depth` | `Int` |  |  |
 | `direction` | [DocumentGraphDirection](./enums.md#documentgraphdirection)! |  |  |
 | `first` | `Int` |  |  |
 | `focusDocId` | `ID` |  |  |
 | `includeOccurrences` | `Boolean` |  |  |
+| `includeOrphans` | `Boolean` |  |  |
 | `metadataFilter` | [DocumentGraphMetadataFilterInput](./inputs.md#documentgraphmetadatafilterinput) |  |  |
 
 ## DocumentGraphMetadataFilterInput
@@ -1937,6 +1952,14 @@ Input for creating or updating a Git Sync profile. Contains the repository URL, 
 | `role` | [DocRole](./enums.md#docrole)! |  |  |
 | `userIds` | \[`String`!\]! |  |  |
 | `workspaceId` | `String`! |  |  |
+
+## HotkeyOverrideInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `binding` | `String` |  |  |
+| `commandId` | `String`! |  |  |
 
 ## ImportDatabaseCsvInput
 
@@ -3070,6 +3093,16 @@ Input for updating an existing Copilot chat session.
 | `userId` | `String`! |  |  |
 | `workspaceId` | `String`! |  |  |
 
+## UpdateDocumentCustomPropertiesInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `aliases` | \[`String`!\]! |  = \[\] |  |
+| `docId` | `ID`! |  |  |
+| `properties` | \[[DocumentCustomPropertyInput](./inputs.md#documentcustompropertyinput)!\]! |  = \[\] |  |
+| `workspaceId` | `ID`! |  |  |
+
 ## UpdateEventTagInput
 
 Input for updating an existing workspace event tag.
@@ -3193,9 +3226,11 @@ Tri-state preference patch. Omitted leaves a field unchanged; null removes its o
 | `editorFontFamily` | `String` |  |  |
 | `editorFontSize` | `Int` |  |  |
 | `fullWidthLayout` | `Boolean` |  |  |
+| `hotkeyOverrides` | \[[HotkeyOverrideInput](./inputs.md#hotkeyoverrideinput)!\] |  |  |
 | `imageAntialiasing` | `Boolean` |  |  |
 | `journalFirstDayOfWeek` | `String` |  |  |
 | `journalShowCalendarWeeks` | `Boolean` |  |  |
+| `keymapPreset` | `String` |  |  |
 | `locale` | `String` |  |  |
 | `newDocumentMode` | `String` |  |  |
 | `noisyBackground` | `Boolean` |  |  |

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! DOCX encoding of one complete private native projection; never a renderer response page.
+//! Word (DOCX) and OpenDocument Text (ODT) encoding of one complete private native projection;
+//! never a renderer response page.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -62,11 +63,21 @@ fn word_font_size(size_px: f64) -> f32 {
   ((points / step).round() * step) as f32
 }
 
-pub struct ExportedDocx {
+/// Target serialization container for server-side Office document export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfficeExportFormat {
+  Docx,
+  Odt,
+}
+
+/// Encoded Office export bytes alongside display title and observed conversion diagnostics.
+pub struct ExportedOfficeFile {
   pub bytes: Vec<u8>,
   pub title: String,
   pub warnings: Vec<ConversionWarning>,
 }
+
+pub type ExportedDocx = ExportedOfficeFile;
 
 pub struct ExportSource {
   ir: PublicDocIr,
@@ -110,7 +121,7 @@ pub async fn resolve_export_assets(
     };
     if !matches!(
       metadata.mime.as_str(),
-      "image/png" | "image/jpeg" | "image/webp" | "image/svg+xml"
+      "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/svg+xml"
     ) {
       continue;
     }
@@ -133,7 +144,11 @@ pub async fn resolve_export_assets(
   })
 }
 
-pub fn encode_export(source: ExportSource, fonts: ExportFonts) -> Result<ExportedDocx, ImportError> {
+fn encode_word_document(
+  source: ExportSource,
+  fonts: ExportFonts,
+  target: OfficeExportFormat,
+) -> Result<(Document, ExportFonts, String, BTreeMap<&'static str, usize>), ImportError> {
   let mut encoder = Encoder {
     source: source.ir,
     references: source.references,
@@ -142,6 +157,7 @@ pub fn encode_export(source: ExportSource, fonts: ExportFonts) -> Result<Exporte
     warnings: source.warnings,
     document: Document::new(),
     fonts,
+    target,
     usable: 0,
     figures: BTreeMap::new(),
     notes: BTreeMap::new(),
@@ -359,10 +375,12 @@ pub fn encode_export(source: ExportSource, fonts: ExportFonts) -> Result<Exporte
   }
   // Word requires a final paragraph after a table; a Normal-sized synthetic
   // mark can spill onto an otherwise empty page. Keep this structural mark tiny.
-  if matches!(
-    encoder.document.body.last().map(|b| &**b),
-    Some(wordcraft_doc::Block::Table(_))
-  ) {
+  if target == OfficeExportFormat::Docx
+    && matches!(
+      encoder.document.body.last().map(|b| &**b),
+      Some(wordcraft_doc::Block::Table(_))
+    )
+  {
     let mut end = Paragraph::new();
     end.props.space_before = Some(0.0);
     end.props.space_after = Some(0.0);
@@ -370,23 +388,61 @@ pub fn encode_export(source: ExportSource, fonts: ExportFonts) -> Result<Exporte
     end.mark.size = Some(1.0);
     encoder.document.body.push(para_block(end));
   }
-  embed_theme_fonts(&mut encoder.document, &encoder.fonts.assets)?;
-  let bytes = wordcraft_docx::write(&encoder.document).map_err(|_| ImportError::Conversion)?;
+  Ok((
+    encoder.document,
+    encoder.fonts,
+    encoder.source.document.title,
+    encoder.warnings,
+  ))
+}
+
+pub fn encode_export(source: ExportSource, fonts: ExportFonts) -> Result<ExportedDocx, ImportError> {
+  let (mut document, fonts, title, warnings) = encode_word_document(source, fonts, OfficeExportFormat::Docx)?;
+  embed_theme_fonts(&mut document, &fonts.assets)?;
+  let bytes = wordcraft_docx::write(&document).map_err(|_| ImportError::Conversion)?;
   if bytes.len() as u64 > myoxus_workspace_import::WorkspaceImportLimits::default().max_document_bytes {
     return Err(ImportError::TooLarge);
   }
-  Ok(ExportedDocx {
+  Ok(ExportedOfficeFile {
     bytes,
-    title: encoder.source.document.title,
-    warnings: encoder
-      .warnings
+    title,
+    warnings: warnings
       .into_iter()
       .map(|(code, count)| ConversionWarning { code, count })
       .collect(),
   })
 }
 
-fn embed_theme_fonts(document: &mut Document, assets: &[wordcraft_docx::FontToEmbed]) -> Result<(), ImportError> {
+/// Encode one private Page projection as an ODF 1.3 OpenDocument Text (`.odt`)
+/// package via the shared `wordcraft_doc` -> `craft_wordmodel` -> `craft_odf`
+/// pipeline, preserving SVG and Mermaid figures directly as `Pictures/*.svg`.
+pub fn encode_odt_export(source: ExportSource, fonts: ExportFonts) -> Result<ExportedOfficeFile, ImportError> {
+  let (document, fonts, title, mut warnings) = encode_word_document(source, fonts, OfficeExportFormat::Odt)?;
+  let used_fonts = collect_used_fonts(&document);
+  let omitted_fonts = fonts
+    .assets
+    .iter()
+    .filter(|font| used_fonts.contains(&font.name))
+    .count();
+  if omitted_fonts > 0 {
+    *warnings.entry("font_embedding_omitted").or_default() += omitted_fonts;
+  }
+  let shared = wordcraft_docx::to_shared_model(&document).map_err(|_| ImportError::Conversion)?;
+  let bytes = craft_odf::text::export(&shared).map_err(|_| ImportError::Conversion)?;
+  if bytes.len() as u64 > myoxus_workspace_import::WorkspaceImportLimits::default().max_document_bytes {
+    return Err(ImportError::TooLarge);
+  }
+  Ok(ExportedOfficeFile {
+    bytes,
+    title,
+    warnings: warnings
+      .into_iter()
+      .map(|(code, count)| ConversionWarning { code, count })
+      .collect(),
+  })
+}
+
+fn collect_used_fonts(document: &Document) -> BTreeSet<String> {
   let mut used = BTreeSet::new();
   for story in document.shown_stories() {
     for path in document.para_paths(story) {
@@ -399,6 +455,11 @@ fn embed_theme_fonts(document: &mut Document, assets: &[wordcraft_docx::FontToEm
       }
     }
   }
+  used
+}
+
+fn embed_theme_fonts(document: &mut Document, assets: &[wordcraft_docx::FontToEmbed]) -> Result<(), ImportError> {
+  let used = collect_used_fonts(document);
   let fonts: Vec<_> = assets
     .iter()
     .filter(|font| used.contains(&font.name))
@@ -420,6 +481,28 @@ fn embed_theme_fonts(document: &mut Document, assets: &[wordcraft_docx::FontToEm
   wordcraft_docx::embed_fonts(document, &fonts).map_err(|_| ImportError::Conversion)
 }
 
+/// Measure intrinsic SVG dimensions directly via `usvg` (with external/local
+/// image href resolution disabled) so ODT vector export never rasterizes to PNG
+/// just to obtain figure bounds.
+fn svg_intrinsic_dimensions_px(svg: &[u8]) -> Option<(f32, f32)> {
+  let options = usvg::Options {
+    image_href_resolver: usvg::ImageHrefResolver {
+      resolve_string: Box::new(|_, _| None),
+      ..usvg::ImageHrefResolver::default()
+    },
+    ..usvg::Options::default()
+  };
+  let tree = usvg::Tree::from_data(svg, &options).ok()?;
+  let size = tree.size();
+  let width = size.width();
+  let height = size.height();
+  if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
+    Some((width, height))
+  } else {
+    None
+  }
+}
+
 struct Encoder {
   source: PublicDocIr,
   references: super::ExportReferencePresentation,
@@ -428,6 +511,7 @@ struct Encoder {
   warnings: BTreeMap<&'static str, usize>,
   document: Document,
   fonts: ExportFonts,
+  target: OfficeExportFormat,
   usable: usize,
   figures: BTreeMap<String, (String, f32, f32)>,
   notes: BTreeMap<String, (u32, wordcraft_doc::para::NoteKind, u32)>,
@@ -1083,12 +1167,18 @@ impl Encoder {
                 .and_then(|identity| identity.column_ids.get(column))
                 .and_then(|id| properties.get("columns")?.get(id)?.get("width")?.as_f64())
                 .filter(|width| width.is_finite() && *width > 0.0)
+                .map(|width| width.clamp(1.0, 100_000.0))
                 .unwrap_or(160.0) as f32
             })
             .collect::<Vec<_>>();
           let total = widths.iter().sum::<f32>();
+          let grid = if total.is_finite() && total > 0.0 {
+            widths.into_iter().map(|width| width / total * available).collect()
+          } else {
+            vec![available / columns.max(1) as f32; columns]
+          };
           let mut table = Table {
-            grid: widths.into_iter().map(|width| width / total * available).collect(),
+            grid,
             ..Default::default()
           };
           table.props.width = Some(available);
@@ -1151,6 +1241,10 @@ impl Encoder {
           if self.indent > 0.0 || self.list_level > 0 {
             table.props.indent = Some(self.indent + self.list_level as f32 * super::CONTENT_INDENT);
           }
+          let field_by_cell: std::collections::HashMap<(&str, &str), _> = fields
+            .iter()
+            .filter_map(|f| Some(((f.row_id.as_deref()?, f.column_id.as_deref()?), f)))
+            .collect();
           for (row_index, row) in rows.iter().enumerate() {
             let mut output = Row::default();
             output.props.header = row_index < header_rows.unwrap_or(0);
@@ -1160,11 +1254,9 @@ impl Encoder {
             output.props.cant_split = true;
             for (column_index, cell) in row.iter().enumerate() {
               let native = identity.as_ref().and_then(|identity| {
-                let r = identity.row_ids.get(row_index)?;
-                let c = identity.column_ids.get(column_index)?;
-                fields
-                  .iter()
-                  .find(|f| f.row_id.as_ref() == Some(r) && f.column_id.as_ref() == Some(c))
+                let r = identity.row_ids.get(row_index)?.as_str();
+                let c = identity.column_ids.get(column_index)?.as_str();
+                field_by_cell.get(&(r, c)).copied()
               });
               let mut paragraph = Paragraph::new();
               if let Some(field) = native {
@@ -1238,6 +1330,28 @@ impl Encoder {
             continue;
           }
           if let Some(source) = self.images.get(asset.source.trim().trim_start_matches('/')) {
+            if self.target == OfficeExportFormat::Odt && image::guess_format(source).is_err() {
+              let outlined = self
+                .fonts
+                .visuals
+                .as_ref()
+                .and_then(|(context, policy)| context.outline_svg(source, policy).ok());
+              let Some(svg) = outlined else {
+                self.image_fallback("unsupported_image_omitted", &asset.alt);
+                continue;
+              };
+              let Some((svg_width, svg_height)) = svg_intrinsic_dimensions_px(&svg) else {
+                self.image_fallback("unsupported_image_omitted", &asset.alt);
+                continue;
+              };
+              let width = (svg_width * 0.75).min(468.0);
+              let height = width * svg_height / svg_width;
+              let name = self.document.add_media(svg, "svg");
+              self.figures.insert(asset.source.clone(), (name.clone(), width, height));
+              let (width, height) = self.image_dimensions(block_id, width, height);
+              self.figure(name, width, height, &asset.alt)?;
+              continue;
+            }
             let Some((bytes, format, pixel_width, pixel_height)) = self.document_image(source) else {
               self.image_fallback("unsupported_image_omitted", &asset.alt);
               continue;
@@ -1255,12 +1369,16 @@ impl Encoder {
             let height = width * pixel_height as f32 / pixel_width.max(1) as f32;
             self.document.media.insert(name.clone(), Arc::new(bytes));
             let name = if image::guess_format(source).is_err() {
-              let (context, policy) = self.fonts.visuals.as_ref().ok_or(ImportError::Conversion)?;
-              let svg = context
-                .outline_svg(source, policy)
-                .map_err(|_| ImportError::Conversion)?;
-              let vector = self.document.add_media(svg, "svg");
-              self.document.pair_svg(name, vector)
+              if let Some((context, policy)) = self.fonts.visuals.as_ref()
+                && let Ok(svg) = context.outline_svg(source, policy)
+              {
+                let vector = self.document.add_media(svg, "svg");
+                self.document.pair_svg(name, vector)
+              } else {
+                // Keep the already-validated PNG fallback rather than aborting the whole DOCX export.
+                self.warn("vector_image_fallback_normalized");
+                name
+              }
             } else {
               name
             };
@@ -1352,32 +1470,52 @@ impl Encoder {
           caption,
         } => {
           use myoxus_pdf_export::mermaid::{MermaidExportRenderer, MermanSvgRenderer};
-          let figure = self.fonts.visuals.as_ref().and_then(|(context, policy)| {
-            if source.len() > policy.max_mermaid_source_bytes {
-              return None;
-            }
-            let svg = MermanSvgRenderer.render_svg(source, block_id).ok()?;
-            Some((
-              context.rasterize_svg(svg.as_bytes(), policy).ok()?,
-              context.outline_svg(svg.as_bytes(), policy).ok()?,
-            ))
-          });
           let label = [title.as_str(), caption.as_str()]
             .into_iter()
             .filter(|label| !label.is_empty())
             .collect::<Vec<_>>()
             .join("\n");
-          if let Some((png, svg)) = figure {
-            let image = image::load_from_memory(&png).map_err(|_| ImportError::Conversion)?;
-            let width = (image.width() as f32 * 0.75).min(468.0);
-            let height = width * image.height() as f32 / image.width().max(1) as f32;
-            let name = format!("diagram-{}.png", self.document.media.len());
-            self.document.media.insert(name.clone(), Arc::new(png));
-            let vector = self.document.add_media(svg, "svg");
-            let name = self.document.pair_svg(name, vector);
-            self.figure(name, width, height, &label)?;
-            self.warn("diagram_normalized");
-            continue;
+          if self.target == OfficeExportFormat::Odt {
+            let vector = self.fonts.visuals.as_ref().and_then(|(context, policy)| {
+              if source.len() > policy.max_mermaid_source_bytes {
+                return None;
+              }
+              let svg = MermanSvgRenderer.render_svg(source, block_id).ok()?;
+              let outlined = context.outline_svg(svg.as_bytes(), policy).ok()?;
+              let (svg_width, svg_height) = svg_intrinsic_dimensions_px(&outlined)?;
+              Some((outlined, svg_width, svg_height))
+            });
+            if let Some((svg, svg_width, svg_height)) = vector {
+              let width = (svg_width * 0.75).min(468.0);
+              let height = width * svg_height / svg_width;
+              let name = self.document.add_media(svg, "svg");
+              self.figure(name, width, height, &label)?;
+              self.warn("diagram_normalized");
+              continue;
+            }
+          } else {
+            let figure = self.fonts.visuals.as_ref().and_then(|(context, policy)| {
+              if source.len() > policy.max_mermaid_source_bytes {
+                return None;
+              }
+              let svg = MermanSvgRenderer.render_svg(source, block_id).ok()?;
+              Some((
+                context.rasterize_svg(svg.as_bytes(), policy).ok()?,
+                context.outline_svg(svg.as_bytes(), policy).ok()?,
+              ))
+            });
+            if let Some((png, svg)) = figure {
+              let image = image::load_from_memory(&png).map_err(|_| ImportError::Conversion)?;
+              let width = (image.width() as f32 * 0.75).min(468.0);
+              let height = width * image.height() as f32 / image.width().max(1) as f32;
+              let name = format!("diagram-{}.png", self.document.media.len());
+              self.document.media.insert(name.clone(), Arc::new(png));
+              let vector = self.document.add_media(svg, "svg");
+              let name = self.document.pair_svg(name, vector);
+              self.figure(name, width, height, &label)?;
+              self.warn("diagram_normalized");
+              continue;
+            }
           }
           self.warn("diagram_image_omitted");
           self.push(Paragraph::with_text(
@@ -1559,6 +1697,12 @@ impl Encoder {
       if u64::from(width) * u64::from(height) > 32_000_000 {
         return None;
       }
+      if format == image::ImageFormat::WebP
+        && myoxus_public_render::preview::validate_webp_dimensions(source, 32_000_000)
+          .is_none_or(|(ww, wh)| ww != width || wh != height)
+      {
+        return None;
+      }
       let mut reader = image::ImageReader::with_format(std::io::Cursor::new(source), format);
       let mut limits = image::Limits::default();
       limits.max_alloc = Some(128 * 1024 * 1024);
@@ -1627,6 +1771,127 @@ fn safe_link(value: Option<&str>) -> Option<String> {
   value
     .filter(|value| url::Url::parse(value).is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "mailto")))
     .map(str::to_string)
+}
+
+#[cfg(test)]
+pub(super) fn assert_valid_docx_package(bytes: &[u8]) {
+  use std::collections::BTreeSet;
+  use std::io::Read;
+
+  fn parse_xml_entries<F: FnMut(&quick_xml::events::BytesStart<'_>)>(xml: &[u8], label: &str, mut on_start: F) {
+    let mut reader = quick_xml::Reader::from_reader(xml);
+    let mut buf = Vec::new();
+    loop {
+      match reader.read_event_into(&mut buf) {
+        Ok(quick_xml::events::Event::Start(e)) | Ok(quick_xml::events::Event::Empty(e)) => on_start(&e),
+        Ok(quick_xml::events::Event::Eof) => break,
+        Ok(_) => {}
+        Err(err) => panic!("malformed XML in {label}: {err}"),
+      }
+      buf.clear();
+    }
+  }
+
+  fn resolve_rel_target(rels_path: &str, target: &str) -> String {
+    let base_dir = rels_path
+      .strip_suffix(".rels")
+      .and_then(|p| p.rsplit_once("/_rels/").map(|(dir, _)| dir))
+      .unwrap_or("");
+    let raw = if let Some(abs) = target.strip_prefix('/') {
+      abs.to_string()
+    } else if base_dir.is_empty() {
+      target.to_string()
+    } else {
+      format!("{base_dir}/{target}")
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for segment in raw.split('/') {
+      match segment {
+        "" | "." => {}
+        ".." => {
+          parts.pop().expect("relationship target escaped package root");
+        }
+        other => parts.push(other),
+      }
+    }
+    parts.join("/")
+  }
+
+  let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("valid OOXML ZIP archive");
+  let mut entries = BTreeSet::new();
+  for idx in 0..archive.len() {
+    let entry = archive.by_index(idx).expect("readable ZIP entry");
+    let name = entry.name().expect("valid UTF-8 ZIP entry name").into_owned();
+    assert!(
+      !name.starts_with('/') && !name.split('/').any(|s| s == ".."),
+      "unsafe ZIP path: {name}"
+    );
+    entries.insert(name);
+  }
+  for required in [
+    "[Content_Types].xml",
+    "_rels/.rels",
+    "word/document.xml",
+    "word/_rels/document.xml.rels",
+  ] {
+    assert!(entries.contains(required), "missing required OOXML part: {required}");
+  }
+
+  let mut read_part = |name: &str| -> Vec<u8> {
+    let mut file = archive
+      .by_name(name)
+      .unwrap_or_else(|e| panic!("cannot open {name}: {e}"));
+    let mut out = Vec::new();
+    file.read_to_end(&mut out).expect("readable part bytes");
+    out
+  };
+
+  let content_types = read_part("[Content_Types].xml");
+  parse_xml_entries(&content_types, "[Content_Types].xml", |e| {
+    if e.local_name().as_ref() == b"Override" {
+      for attr in e.attributes().flatten() {
+        if attr.key.local_name().as_ref() == b"PartName" {
+          let part = String::from_utf8_lossy(&attr.value);
+          let normalized = part.trim_start_matches('/');
+          assert!(
+            entries.contains(normalized),
+            "Content_Types Override points to missing part: {normalized}"
+          );
+        }
+      }
+    }
+  });
+
+  let document_xml = read_part("word/document.xml");
+  parse_xml_entries(&document_xml, "word/document.xml", |_| {});
+
+  let rels_paths: Vec<String> = entries.iter().filter(|name| name.ends_with(".rels")).cloned().collect();
+  for rels_path in rels_paths {
+    let rels_xml = read_part(&rels_path);
+    parse_xml_entries(&rels_xml, &rels_path, |e| {
+      if e.local_name().as_ref() != b"Relationship" {
+        return;
+      }
+      let mut target = None;
+      let mut external = false;
+      for attr in e.attributes().flatten() {
+        match attr.key.local_name().as_ref() {
+          b"Target" => target = Some(String::from_utf8_lossy(&attr.value).into_owned()),
+          b"TargetMode" => external = attr.value.as_ref().eq_ignore_ascii_case(b"External"),
+          _ => {}
+        }
+      }
+      if !external && let Some(target) = target {
+        let resolved = resolve_rel_target(&rels_path, &target);
+        assert!(
+          entries.contains(&resolved),
+          "dangling relationship in {rels_path}: target `{target}` -> `{resolved}` missing from ZIP"
+        );
+      }
+    });
+  }
+
+  wordcraft_docx::read(bytes).expect("exported DOCX must roundtrip cleanly through wordcraft_docx::read");
 }
 
 #[cfg(test)]
@@ -1736,6 +2001,7 @@ mod figure_tests {
       },
     )
     .unwrap();
+    assert_valid_docx_package(&output.bytes);
     let word = wordcraft_docx::read(&output.bytes).unwrap();
     let embedded = wordcraft_docx::embedded_fonts(&word);
     assert_eq!(embedded.len(), 2, "Theme faces must survive the actual DOCX package");
@@ -1965,6 +2231,7 @@ mod figure_tests {
       },
     )
     .unwrap();
+    assert_valid_docx_package(&output.bytes);
     let word = wordcraft_docx::read(&output.bytes).unwrap();
     let images = word
       .body
@@ -2036,6 +2303,634 @@ mod figure_tests {
     );
     assert_eq!(reimported.markdown.matches("Diagram caption").count(), 1);
   }
+
+  #[test]
+  fn odt_export_preserves_strict_manifest_svg_vectors_mathml_footnotes_and_acl_redaction() {
+    let font = include_bytes!("../../../../static/fonts/inter-vf.ttf");
+    let policy = PreviewPolicy {
+      projection: PreviewProjectionLimits {
+        max_input_bytes: 1_000_000,
+        max_source_blocks: 100,
+        max_projected_blocks: 30,
+        max_text_chars: 4_000,
+        max_depth: 16,
+        max_table_rows: 4,
+        max_table_columns: 4,
+        max_visuals: 4,
+      },
+      max_font_bytes: font.len() + 1,
+      max_media_bytes: 2_000_000,
+      max_decoded_image_pixels: 4_000_000,
+      max_svg_input_bytes: 2_000_000,
+      max_mermaid_source_bytes: 20_000,
+      max_mermaid_elements: 500,
+      max_outlined_paths: 20_000,
+      max_output_svg_bytes: 4_000_000,
+      max_png_pixels: 4_000_000,
+    };
+    let context = PreparedPreviewContext::prepare(
+      "test-odt",
+      PreviewTheme {
+        background: "#ffffff".into(),
+        surface: "#eeeeee".into(),
+        text: "#222222".into(),
+        muted: "#555555".into(),
+        border: "#777777".into(),
+        accent: "#336699".into(),
+        body_font_family: "Inter".into(),
+        heading_font_family: "Inter".into(),
+        mono_font_family: "Inter".into(),
+      },
+      vec![PreviewFont { bytes: font.to_vec() }],
+      &policy,
+    )
+    .unwrap();
+    let mut builder = yjs::YjsDocumentBuilder::new("ODT Export Spec");
+    builder.push_heading(1, &[yjs::YjsTextSegment::plain("Vector Architecture")]);
+    builder.push_list_item(&[yjs::YjsTextSegment::plain("Bullet entry")], false, 0, None);
+    builder.push_table_with_header_rows(
+      &[
+        vec![
+          vec![yjs::YjsTextSegment::plain("Format")],
+          vec![yjs::YjsTextSegment::plain("Status")],
+        ],
+        vec![
+          vec![yjs::YjsTextSegment::plain("ODT 1.3")],
+          vec![yjs::YjsTextSegment::plain("Vector-first")],
+        ],
+      ],
+      1,
+    );
+    builder.push_latex_under("E = mc^2", None);
+    builder.push_mermaid("flowchart LR\n A[Doc] --> B[ODT]", "Flow", "Mermaid flow");
+    builder.push_image("native-svg", "Direct SVG figure");
+    let fn_def_id = builder.reserve_footnote_definition("1");
+    let mut fn_marker = yjs::YjsTextSegment::plain(" ");
+    fn_marker.footnote = Some(serde_json::json!({ "label": "1", "definitionId": fn_def_id }));
+    builder.push_paragraph(&[yjs::YjsTextSegment::plain("Anchored sentence"), fn_marker]);
+    builder
+      .begin_footnote_body(&fn_def_id, yjs::footnote::FootnotePlacement::Footnote)
+      .unwrap();
+    builder.push_paragraph(&[yjs::YjsTextSegment::plain("ODT footnote body")]);
+    builder.end_footnote_body();
+    // Storage-key-only bookmark card simulates an unauthorized/unadmitted target.
+    builder.push_bookmark("secret-internal-key", "Secret internal filename");
+    let snapshot = builder.encode();
+    let ir = crate::doc::content_projection::project_snapshot_for_export(
+      uuid::Uuid::nil(),
+      uuid::Uuid::new_v4(),
+      "ODT Export Spec",
+      &snapshot,
+    )
+    .unwrap();
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#336699"/><circle cx="100" cy="50" r="30" fill="#ffffff"/></svg>"##.to_vec();
+    let output = encode_odt_export(
+      ExportSource {
+        ir,
+        images: BTreeMap::from([("native-svg".into(), svg)]),
+        warnings: BTreeMap::new(),
+        references: Default::default(),
+      },
+      ExportFonts {
+        assets: vec![wordcraft_docx::FontToEmbed {
+          name: "Inter".into(),
+          bold: false,
+          italic: false,
+          data: Arc::new(include_bytes!("../../../../static/fonts/inter-word-400.ttf").to_vec()),
+        }],
+        body: "Inter".into(),
+        heading: "Inter".into(),
+        mono: "Inter".into(),
+        visuals: Some((Arc::new(context), policy)),
+        typography: BTreeMap::new(),
+        table_fill: None,
+        table_ink: None,
+        table_rule: None,
+        colors: BTreeMap::new(),
+      },
+    )
+    .unwrap();
+
+    // 1. ODF 1.3 strict manifest & ZIP integrity.
+    let mut pkg = craft_odf::Package::open(&output.bytes, &craft_odf::Limits::default()).expect("valid ODT package");
+    let manifest = pkg.manifest_strict().expect("strict ODF 1.3 manifest must pass");
+    let svg_entries: Vec<_> = manifest
+      .entries
+      .iter()
+      .filter(|entry| entry.path.starts_with("Pictures/") && entry.path.ends_with(".svg"))
+      .collect();
+    assert_eq!(
+      svg_entries.len(),
+      2,
+      "both Mermaid and authored SVG figures must be embedded as Pictures/*.svg"
+    );
+    assert!(
+      svg_entries.iter().all(|entry| entry.media_type == "image/svg+xml"),
+      "manifest must declare image/svg+xml for SVG figures"
+    );
+    let png_entries: Vec<_> = manifest
+      .entries
+      .iter()
+      .filter(|entry| entry.path.starts_with("Pictures/") && entry.path.ends_with(".png"))
+      .collect();
+    assert!(
+      png_entries.is_empty(),
+      "ODT export must never rasterize vector SVG/Mermaid figures into PNGs"
+    );
+    assert!(
+      manifest
+        .entries
+        .iter()
+        .any(|entry| entry.media_type == "application/vnd.oasis.opendocument.formula"),
+      "LaTeX equation must be written as an embedded ODF MathML formula object"
+    );
+    assert!(
+      output
+        .warnings
+        .iter()
+        .any(|warning| warning.code == "font_embedding_omitted" && warning.count >= 1),
+      "ODT export must report omitted OOXML font embedding explicitly"
+    );
+
+    // 2. Structural survival through craft_odf::text::import.
+    let imported_doc = craft_odf::text::import(&output.bytes).expect("craft_odf import roundtrip");
+    let mut saw_heading = false;
+    let mut saw_table = false;
+    let mut saw_list = false;
+    let mut saw_equation = false;
+    let mut saw_footnote_ref = false;
+    let mut saw_redacted_ref = false;
+    let mut leaked_secret = false;
+    for block in &imported_doc.body {
+      match &**block {
+        craft_wordmodel::Block::Para(p) => {
+          let text = p.final_text();
+          if text.contains("Vector Architecture") && p.props.style.as_deref() == Some("Heading1") {
+            saw_heading = true;
+          }
+          if text.contains("Bullet entry") && p.props.numbering.is_some() {
+            saw_list = true;
+          }
+          if text.contains("[Reference unavailable]") {
+            saw_redacted_ref = true;
+          }
+          if text.contains("Secret internal filename") || text.contains("secret-internal-key") {
+            leaked_secret = true;
+          }
+          for obj in &p.objects {
+            match obj {
+              craft_wordmodel::para::InlineObject::Equation { .. } => saw_equation = true,
+              craft_wordmodel::para::InlineObject::NoteRef { .. } => saw_footnote_ref = true,
+              _ => {}
+            }
+          }
+        }
+        craft_wordmodel::Block::Table(table) => {
+          let table_text: String = table
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .flat_map(|cell| &cell.blocks)
+            .filter_map(|b| b.as_para().map(|p| p.final_text()))
+            .collect();
+          if table_text.contains("ODT 1.3") && table_text.contains("Vector-first") {
+            saw_table = true;
+          }
+        }
+      }
+    }
+    assert!(saw_heading, "Heading1 must survive ODT roundtrip");
+    assert!(saw_table, "Table cells must survive ODT roundtrip");
+    assert!(saw_list, "Bulleted list must survive ODT roundtrip");
+    assert!(saw_equation, "MathML equation must survive ODT roundtrip");
+    assert!(saw_footnote_ref, "Footnote reference must survive ODT roundtrip");
+    assert!(
+      imported_doc.parts.values().any(|part| {
+        part.blocks.iter().any(|b| {
+          b.as_para()
+            .is_some_and(|p| p.final_text().contains("ODT footnote body"))
+        })
+      }),
+      "Footnote body must survive ODT roundtrip"
+    );
+    assert!(saw_redacted_ref, "Unauthorized bookmark target must be redacted");
+    assert!(!leaked_secret, "Unauthorized target label/key must never leak into ODT");
+
+    // 3. Re-import through Myoxus Office pipeline keeps SVG vectors as image/svg+xml
+    //    and preserves native `myoxus:latex` equations (never degrading to `[Formula: ...]`).
+    let reimported = super::super::prepare_office_with_visuals(&output.bytes, "exported.odt", None, None)
+      .expect("re-import exported ODT through Myoxus");
+    let svg_assets: Vec<_> = reimported
+      .assets
+      .iter()
+      .filter(|asset| asset.mime == "image/svg+xml")
+      .collect();
+    assert_eq!(svg_assets.len(), 2, "re-imported ODT must retain both vector SVGs");
+    assert!(
+      !reimported
+        .warnings
+        .iter()
+        .any(|w| w.code == "formula_structure_normalized"),
+      "re-imported ODT equations must parse linear math into native LaTeX: {:?}",
+      reimported.warnings
+    );
+    let reimported_snap = yjs::native_snapshot::document_to_snapshot(&reimported.snapshot, "re-odt", "ODT").unwrap();
+    let reimported_json = serde_json::to_string(&reimported_snap).unwrap();
+    assert!(
+      reimported_json.contains("myoxus:latex"),
+      "re-imported ODT must preserve native myoxus:latex block: {reimported_json}"
+    );
+    assert!(
+      !reimported_json.contains("[Formula:"),
+      "re-imported ODT must not degrade formulas to plain-text placeholders: {reimported_json}"
+    );
+  }
+
+  #[test]
+  fn docx_svg_export_degrades_to_png_with_warning_when_outline_svg_exceeds_output_cap() {
+    // B6-5: When an SVG rasterizes cleanly but `outline_svg` exceeds `max_output_svg_bytes`,
+    // DOCX export must retain the validated PNG fallback and warn rather than aborting with HTTP 500.
+    let font = include_bytes!("../../../../static/fonts/inter-vf.ttf");
+    let tight_policy = PreviewPolicy {
+      projection: PreviewProjectionLimits {
+        max_input_bytes: 1_000_000,
+        max_source_blocks: 100,
+        max_projected_blocks: 30,
+        max_text_chars: 4_000,
+        max_depth: 16,
+        max_table_rows: 4,
+        max_table_columns: 4,
+        max_visuals: 4,
+      },
+      max_font_bytes: font.len() + 1,
+      max_media_bytes: 2_000_000,
+      max_decoded_image_pixels: 4_000_000,
+      max_svg_input_bytes: 2_000_000,
+      max_mermaid_source_bytes: 20_000,
+      max_mermaid_elements: 500,
+      max_outlined_paths: 20_000,
+      max_output_svg_bytes: 32,
+      max_png_pixels: 4_000_000,
+    };
+    let context = PreparedPreviewContext::prepare(
+      "test-svg-fallback",
+      PreviewTheme {
+        background: "#ffffff".into(),
+        surface: "#eeeeee".into(),
+        text: "#222222".into(),
+        muted: "#555555".into(),
+        border: "#777777".into(),
+        accent: "#336699".into(),
+        body_font_family: "Inter".into(),
+        heading_font_family: "Inter".into(),
+        mono_font_family: "Inter".into(),
+      },
+      vec![PreviewFont { bytes: font.to_vec() }],
+      &tight_policy,
+    )
+    .expect("preview context");
+    let mut builder = yjs::YjsDocumentBuilder::new("SVG Fallback Export");
+    builder.push_paragraph(&[yjs::YjsTextSegment::plain("Document body survives")]);
+    builder.push_image("svg-cap-asset", "Architecture vector");
+    let snapshot = builder.encode();
+    let ir = crate::doc::content_projection::project_snapshot_for_export(
+      uuid::Uuid::new_v4(),
+      uuid::Uuid::new_v4(),
+      "SVG Fallback Export",
+      &snapshot,
+    )
+    .expect("project snapshot");
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#2563eb"/><circle cx="60" cy="40" r="24" fill="#ffffff"/></svg>"##;
+    let exported = encode_export(
+      ExportSource {
+        ir,
+        images: BTreeMap::from([("svg-cap-asset".to_string(), svg.to_vec())]),
+        warnings: BTreeMap::new(),
+        references: Default::default(),
+      },
+      ExportFonts {
+        assets: Vec::new(),
+        body: "Test Body".into(),
+        heading: "Test Heading".into(),
+        mono: "Test Mono".into(),
+        visuals: Some((Arc::new(context), tight_policy)),
+        typography: BTreeMap::new(),
+        table_fill: None,
+        table_ink: None,
+        table_rule: None,
+        colors: BTreeMap::new(),
+      },
+    )
+    .expect("DOCX export must fall back cleanly to PNG instead of aborting");
+    assert!(
+      exported
+        .warnings
+        .iter()
+        .any(|w| w.code == "vector_image_fallback_normalized"),
+      "expected vector_image_fallback_normalized warning: {:?}",
+      exported.warnings
+    );
+    assert!(!exported.bytes.is_empty());
+  }
+
+  #[test]
+  fn odt_callout_with_nested_table_and_nested_callout_roundtrips_without_data_loss() {
+    // B6-2: Export a Myoxus page containing a callout with a nested data table and nested callout
+    // to ODT, then re-import and verify the callout hierarchy and nested table survive intact.
+    let mut builder = yjs::YjsDocumentBuilder::new("Callout ODT Roundtrip");
+    let outer = builder.push_callout_under("info", "Outer callout heading", false, true, None);
+    let inner_table_rows = vec![
+      vec![
+        vec![yjs::YjsTextSegment::plain("Metric")],
+        vec![yjs::YjsTextSegment::plain("Value")],
+      ],
+      vec![
+        vec![yjs::YjsTextSegment::plain("Latency")],
+        vec![yjs::YjsTextSegment::plain("12ms")],
+      ],
+    ];
+    builder.push_table_under(&inner_table_rows, &[], Some(&outer), Some(1));
+    let nested = builder.push_callout_under("tip", "Nested callout note", false, true, Some(&outer));
+    builder.push_paragraph_under(&[yjs::YjsTextSegment::plain("Deep child prose")], Some(&nested));
+    let snapshot = builder.encode();
+
+    let ir = crate::doc::content_projection::project_snapshot_for_export(
+      uuid::Uuid::nil(),
+      uuid::Uuid::nil(),
+      "Callout ODT Roundtrip",
+      &snapshot,
+    )
+    .expect("project snapshot");
+    let exported = encode_odt_export(
+      ExportSource {
+        ir,
+        images: BTreeMap::new(),
+        warnings: BTreeMap::new(),
+        references: Default::default(),
+      },
+      ExportFonts {
+        assets: Vec::new(),
+        body: "Test Body".into(),
+        heading: "Test Heading".into(),
+        mono: "Test Mono".into(),
+        visuals: None,
+        typography: BTreeMap::new(),
+        table_fill: None,
+        table_ink: None,
+        table_rule: None,
+        colors: BTreeMap::new(),
+      },
+    )
+    .expect("encode ODT with nested callout & table");
+    let reimported =
+      super::super::prepare_office_with_visuals(&exported.bytes, "callout.odt", None, None).expect("reimport ODT");
+    assert!(
+      !reimported.warnings.iter().any(|w| w.code == "nested_table_omitted"),
+      "nested table inside ODT callout must not be omitted: {:?}",
+      reimported.warnings
+    );
+    let projected = crate::doc::content_projection::project_snapshot_for_export(
+      uuid::Uuid::nil(),
+      uuid::Uuid::nil(),
+      "Callout ODT Roundtrip",
+      &reimported.snapshot,
+    )
+    .expect("project reimported snapshot");
+    let json = serde_json::to_string(&projected).unwrap();
+    assert!(json.contains("\"kind\":\"callout\""), "{json}");
+    assert!(json.contains("Outer callout heading"), "{json}");
+    assert!(json.contains("Nested callout note"), "{json}");
+    assert!(json.contains("Deep child prose"), "{json}");
+    assert!(json.contains("Latency") && json.contains("12ms"), "{json}");
+  }
+
+  #[test]
+  fn cycle7_nested_adjacent_callouts_stay_inside_parent_across_docx_and_odt() {
+    let mut builder = yjs::YjsDocumentBuilder::new("Adjacent Nested Callouts");
+    let outer = builder.push_callout_under("note", "Outer container", false, true, None);
+    let child1 = builder.push_callout_under("tip", "First nested callout", false, true, Some(&outer));
+    builder.push_paragraph_under(&[yjs::YjsTextSegment::plain("Child one body")], Some(&child1));
+    let child2 = builder.push_callout_under("warning", "Second nested callout", false, true, Some(&outer));
+    builder.push_paragraph_under(&[yjs::YjsTextSegment::plain("Child two body")], Some(&child2));
+    builder.push_paragraph_under(&[yjs::YjsTextSegment::plain("Trailing outer child")], Some(&outer));
+    let snapshot = builder.encode();
+
+    let mut ir = crate::doc::content_projection::project_snapshot_for_export(
+      uuid::Uuid::nil(),
+      uuid::Uuid::nil(),
+      "Adjacent Nested Callouts",
+      &snapshot,
+    )
+    .expect("project snapshot");
+    let native = yjs::native_snapshot::document_to_export_snapshot(&snapshot, "doc", "Adjacent Nested Callouts").ok();
+    enrich_presentation(&mut ir, native.as_ref());
+
+    for (fmt, ext) in [(OfficeExportFormat::Docx, "docx"), (OfficeExportFormat::Odt, "odt")] {
+      let exported = match fmt {
+        OfficeExportFormat::Docx => {
+          encode_export(
+            ExportSource {
+              ir: ir.clone(),
+              images: BTreeMap::new(),
+              warnings: BTreeMap::new(),
+              references: Default::default(),
+            },
+            ExportFonts {
+              assets: Vec::new(),
+              body: "Inter".into(),
+              heading: "Inter".into(),
+              mono: "Inter".into(),
+              visuals: None,
+              typography: BTreeMap::new(),
+              table_fill: None,
+              table_ink: None,
+              table_rule: None,
+              colors: BTreeMap::new(),
+            },
+          )
+          .expect("export docx")
+          .bytes
+        }
+        OfficeExportFormat::Odt => {
+          encode_odt_export(
+            ExportSource {
+              ir: ir.clone(),
+              images: BTreeMap::new(),
+              warnings: BTreeMap::new(),
+              references: Default::default(),
+            },
+            ExportFonts {
+              assets: Vec::new(),
+              body: "Inter".into(),
+              heading: "Inter".into(),
+              mono: "Inter".into(),
+              visuals: None,
+              typography: BTreeMap::new(),
+              table_fill: None,
+              table_ink: None,
+              table_rule: None,
+              colors: BTreeMap::new(),
+            },
+          )
+          .expect("export odt")
+          .bytes
+        }
+      };
+      let reimported = super::super::prepare_office_with_visuals(&exported, &format!("adj.{ext}"), None, None)
+        .expect("reimport adjacent nested callouts");
+      let projected = crate::doc::content_projection::project_snapshot_for_export(
+        uuid::Uuid::nil(),
+        uuid::Uuid::nil(),
+        "Adjacent Nested Callouts",
+        &reimported.snapshot,
+      )
+      .expect("project reimported");
+      let non_empty_top: Vec<_> = projected
+        .document
+        .blocks
+        .iter()
+        .filter(|block| !matches!(block, myoxus_public_render::Block::Paragraph { text, .. } if text.is_empty()))
+        .collect();
+      assert_eq!(
+        non_empty_top.len(),
+        1,
+        "{ext}: second nested callout or trailing child must stay inside outer callout: {:?}",
+        non_empty_top
+      );
+      let outer_json = serde_json::to_string(non_empty_top[0]).unwrap();
+      assert!(outer_json.contains("First nested callout"), "{ext}: {outer_json}");
+      assert!(outer_json.contains("Second nested callout"), "{ext}: {outer_json}");
+      assert!(outer_json.contains("Trailing outer child"), "{ext}: {outer_json}");
+    }
+  }
+
+  #[test]
+  fn cycle8_odt_preserves_nested_table_indent_inside_callout() {
+    let mut builder = yjs::YjsDocumentBuilder::new("Nested Table Indent");
+    let callout = builder.push_callout_under("note", "Outer callout", false, true, None);
+    let rows = vec![
+      vec![
+        vec![yjs::YjsTextSegment::plain("Col A")],
+        vec![yjs::YjsTextSegment::plain("Col B")],
+      ],
+      vec![
+        vec![yjs::YjsTextSegment::plain("Val 1")],
+        vec![yjs::YjsTextSegment::plain("Val 2")],
+      ],
+    ];
+    builder.push_table_under(&rows, &[], Some(&callout), Some(1));
+    builder.push_paragraph_under(&[yjs::YjsTextSegment::plain("After nested table")], Some(&callout));
+    let snapshot = builder.encode();
+
+    let ir = crate::doc::content_projection::project_snapshot_for_export(
+      uuid::Uuid::nil(),
+      uuid::Uuid::nil(),
+      "Nested Table Indent",
+      &snapshot,
+    )
+    .expect("project snapshot");
+    let exported = encode_odt_export(
+      ExportSource {
+        ir,
+        images: BTreeMap::new(),
+        warnings: BTreeMap::new(),
+        references: Default::default(),
+      },
+      ExportFonts {
+        assets: Vec::new(),
+        body: "Inter".into(),
+        heading: "Inter".into(),
+        mono: "Inter".into(),
+        visuals: None,
+        typography: BTreeMap::new(),
+        table_fill: None,
+        table_ink: None,
+        table_rule: None,
+        colors: BTreeMap::new(),
+      },
+    )
+    .expect("export odt");
+
+    // Verify `fo:margin-left` is written onto the indented table style inside `content.xml`.
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&exported.bytes)).expect("open odt zip");
+    let mut content_xml = String::new();
+    std::io::Read::read_to_string(
+      &mut archive.by_name("content.xml").expect("content.xml"),
+      &mut content_xml,
+    )
+    .expect("read content.xml");
+    assert!(
+      content_xml.contains("fo:margin-left="),
+      "indented ODT table must emit fo:margin-left: {content_xml}"
+    );
+
+    // Re-importing the ODT must keep the nested table AND trailing paragraph inside the outer callout.
+    let reimported = super::super::prepare_office_with_visuals(&exported.bytes, "indent.odt", None, None)
+      .expect("reimport indented odt");
+    let projected = crate::doc::content_projection::project_snapshot_for_export(
+      uuid::Uuid::nil(),
+      uuid::Uuid::nil(),
+      "Nested Table Indent",
+      &reimported.snapshot,
+    )
+    .expect("project reimported");
+    let non_empty_top: Vec<_> = projected
+      .document
+      .blocks
+      .iter()
+      .filter(|block| !matches!(block, myoxus_public_render::Block::Paragraph { text, .. } if text.is_empty()))
+      .collect();
+    assert_eq!(
+      non_empty_top.len(),
+      1,
+      "indented nested table must stay inside outer callout on ODT roundtrip: {:?}",
+      non_empty_top
+    );
+    let outer_json = serde_json::to_string(non_empty_top[0]).unwrap();
+    assert!(outer_json.contains("Val 1"), "{outer_json}");
+    assert!(outer_json.contains("After nested table"), "{outer_json}");
+  }
+}
+
+#[cfg(test)]
+pub(super) fn encode_test_snapshot_with_visuals(
+  snapshot: &[u8],
+  assets: &[super::Asset],
+  visuals: super::PreviewVisuals,
+) -> ExportedDocx {
+  let mut ir = crate::doc::content_projection::project_snapshot_for_export(
+    uuid::Uuid::new_v4(),
+    uuid::Uuid::new_v4(),
+    "Fallback",
+    snapshot,
+  )
+  .unwrap();
+  let native = yjs::native_snapshot::document_to_export_snapshot(snapshot, "test", "Fallback").unwrap();
+  enrich_presentation(&mut ir, Some(&native));
+  encode_export(
+    ExportSource {
+      ir,
+      images: assets
+        .iter()
+        .map(|asset| (asset.key.clone(), asset.bytes.to_vec()))
+        .collect(),
+      warnings: BTreeMap::new(),
+      references: Default::default(),
+    },
+    ExportFonts {
+      assets: Vec::new(),
+      body: "Inter".into(),
+      heading: "Inter".into(),
+      mono: "Inter".into(),
+      visuals: Some(visuals),
+      typography: BTreeMap::new(),
+      table_fill: None,
+      table_ink: None,
+      table_rule: None,
+      colors: BTreeMap::new(),
+    },
+  )
+  .unwrap()
 }
 
 #[cfg(test)]

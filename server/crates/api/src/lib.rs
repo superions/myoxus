@@ -172,6 +172,7 @@ impl Default for RouterRuntimeOptions {
 }
 
 // Re-export handler functions for the router.
+use crate::handlers::pptx::{export_pptx_handler, import_pptx_handler};
 use handlers::blob::{
   blob_upload_part_handler, comment_attachment_handler, download_blob_handler, storage_multipart_part_handler,
   storage_upload_handler,
@@ -189,7 +190,10 @@ use handlers::calendar::{
 use handlers::captcha_admin::captcha_status;
 use handlers::config::{check_production_readiness, export_config, import_config};
 use handlers::copilot::{copilot_blob_handler, copilot_chat_sse_handler, copilot_unsplash_photos_handler};
-use handlers::docx::{export_docx_handler, import_docx_handler};
+use handlers::docx::{
+  export_docx_handler, export_odt_handler, import_docx_handler, import_office_blocks_handler,
+  import_office_from_blob_handler, import_office_handler, office_preview_handler,
+};
 use handlers::fonts::{fonts_file_handler, fonts_list_handler};
 use handlers::git_sync::git_sync_webhook_handler;
 use handlers::health::{health, info_handler, live, ready};
@@ -213,7 +217,8 @@ use handlers::rpc::{
 };
 use handlers::search::search_docs_handler;
 use handlers::template_export::{
-  MAX_WORKSPACE_SOURCE_EXPORT_REQUEST_BYTES, template_export_handler, workspace_template_source_export_handler,
+  MAX_WORKSPACE_SOURCE_EXPORT_REQUEST_BYTES, template_export_handler, template_revision_layout_preview_handler,
+  template_revision_layouts_handler, template_revision_preview_handler, workspace_template_source_export_handler,
 };
 use handlers::workspace_doc::{
   workspace_doc_handler, workspace_doc_history_by_id_handler, workspace_doc_history_handler,
@@ -624,8 +629,36 @@ fn build_router_with_options(
       post(import_docx_handler).layer(DefaultBodyLimit::max(104_858_624)),
     )
     .route(
+      "/api/workspaces/{workspace_id}/docs/import/office",
+      post(import_office_handler).layer(DefaultBodyLimit::max(104_858_624)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/import/office/blocks",
+      post(import_office_blocks_handler).layer(DefaultBodyLimit::max(104_858_624)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/import/office/from-blob",
+      post(import_office_from_blob_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/office-preview",
+      post(office_preview_handler),
+    )
+    .route(
       "/api/workspaces/{workspace_id}/docs/{guid}/export/docx",
       post(export_docx_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/export/odt",
+      post(export_odt_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/import/pptx",
+      post(import_pptx_handler).layer(DefaultBodyLimit::max(104_858_624)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/export/pptx",
+      post(export_pptx_handler),
     )
     .route(
       "/api/workspaces/{workspace_id}/docs/preview-excerpts",
@@ -717,6 +750,18 @@ fn build_router_with_options(
     .route(
       "/api/admin/templates/export/{revision_id}",
       get(template_export_handler),
+    )
+    .route(
+      "/api/templates/revisions/{revision_id}/preview",
+      get(template_revision_preview_handler),
+    )
+    .route(
+      "/api/templates/revisions/{revision_id}/layouts/{layout_id}/preview",
+      get(template_revision_layout_preview_handler),
+    )
+    .route(
+      "/api/templates/revisions/{revision_id}/layouts",
+      get(template_revision_layouts_handler),
     )
     .route(
       "/api/admin/templates/workspace-source/export",

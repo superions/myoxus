@@ -42,6 +42,20 @@ export function TemplateSourceBadge({
   return <Badge tone="info">{templateSourceLabel(i18n, source)}</Badge>;
 }
 
+export function TemplateKindBadge({
+  kind,
+}: {
+  kind: "presentation" | "document";
+}) {
+  const i18n = useI18n();
+  if (kind !== "presentation") {
+    return null;
+  }
+  return (
+    <Badge tone="info">{i18n.t("admin.templates.badge.presentation")}</Badge>
+  );
+}
+
 type I18nLike = {
   t: (key: string, args?: Record<string, unknown>) => string;
 };
@@ -145,6 +159,44 @@ export function templateProvisioningModeKind(
   }
 }
 
+export function presentationAspectRatioLabel(
+  i18n: I18nLike,
+  ratio: string | null | undefined,
+): string {
+  const normalized = String(ratio ?? "").trim();
+  if (!normalized) return "\u2014";
+  if (normalized.toLowerCase() === "custom") {
+    return i18n.t("admin.documents.custom");
+  }
+  return normalized;
+}
+
+export function presentationLayoutRoleLabel(
+  i18n: I18nLike,
+  role: string | null | undefined,
+): string {
+  switch (normalizedEnumToken(role)) {
+    case "title":
+      return i18n.t("admin.templates.presentation.layout-role.title");
+    case "section":
+      return i18n.t("admin.templates.presentation.layout-role.section");
+    case "content":
+      return i18n.t("admin.templates.presentation.layout-role.content");
+    case "two_column":
+      return i18n.t("admin.templates.presentation.layout-role.two-column");
+    case "media_text":
+      return i18n.t("admin.templates.presentation.layout-role.media-text");
+    case "table":
+      return i18n.t("admin.templates.presentation.layout-role.table");
+    case "blank":
+      return i18n.t("admin.templates.presentation.layout-role.blank");
+    case "custom":
+      return i18n.t("admin.documents.custom");
+    default:
+      return String(role ?? "\u2014");
+  }
+}
+
 export function templateStatusLabel(
   i18n: I18nLike,
   status: string | null | undefined,
@@ -223,34 +275,52 @@ export function TemplateStatusBadge({
   }
 }
 
+export function templateRevisionStateLabel(
+  i18n: I18nLike,
+  state: string | null | undefined,
+) {
+  switch (templateRevisionStateKind(state)) {
+    case "published":
+      return i18n.t("admin.templates.badge.published");
+    case "validated":
+      return i18n.t("admin.templates.badge.validated");
+    case "draft":
+      return i18n.t("admin.templates.badge.draft");
+    case "deprecated":
+      return i18n.t("admin.templates.badge.deprecated");
+    case "archived":
+      return i18n.t("admin.templates.badge.archived");
+    default:
+      return String(state ?? "\u2014");
+  }
+}
+
 export function TemplateRevisionStateBadge({
   state,
 }: {
-  state: TemplateRevisionState;
+  state: TemplateRevisionState | string;
 }) {
   const i18n = useI18n();
   switch (templateRevisionStateKind(state)) {
     case "published":
       return (
-        <Badge tone="success">
-          {i18n.t("admin.templates.badge.published")}
-        </Badge>
+        <Badge tone="success">{templateRevisionStateLabel(i18n, state)}</Badge>
       );
     case "validated":
       return (
-        <Badge tone="info">{i18n.t("admin.templates.badge.validated")}</Badge>
+        <Badge tone="info">{templateRevisionStateLabel(i18n, state)}</Badge>
       );
     case "draft":
       return (
-        <Badge tone="warning">{i18n.t("admin.templates.badge.draft")}</Badge>
+        <Badge tone="warning">{templateRevisionStateLabel(i18n, state)}</Badge>
       );
     case "deprecated":
       return (
-        <Badge tone="error">{i18n.t("admin.templates.badge.deprecated")}</Badge>
+        <Badge tone="error">{templateRevisionStateLabel(i18n, state)}</Badge>
       );
     case "archived":
       return (
-        <Badge tone="neutral">{i18n.t("admin.templates.badge.archived")}</Badge>
+        <Badge tone="neutral">{templateRevisionStateLabel(i18n, state)}</Badge>
       );
     default:
       return <Badge tone="neutral">{state}</Badge>;
@@ -314,28 +384,89 @@ export function TemplateEnabledBadge({ enabled }: { enabled: boolean }) {
   );
 }
 
-export function TemplateJobStateBadge({ state }: { state: TemplateJobState }) {
+export type TemplateJobStateKind =
+  "completed" | "running" | "pending" | "failed" | "cancelled" | "unknown";
+export type TemplateJobKindNormalized = "import" | "reconcile" | "unknown";
+export type TemplateInstanceStateKind =
+  "ok" | "updateAvailable" | "detached" | "retired" | "error" | "unknown";
+
+export function templateJobStateKind(
+  state: string | null | undefined,
+): TemplateJobStateKind {
+  switch (normalizedEnumToken(state)) {
+    case "completed":
+      return "completed";
+    case "running":
+      return "running";
+    case "pending":
+      return "pending";
+    case "failed":
+      return "failed";
+    case "cancelled":
+      return "cancelled";
+    default:
+      return "unknown";
+  }
+}
+
+export function templateJobKind(
+  kind: string | null | undefined,
+): TemplateJobKindNormalized {
+  switch (normalizedEnumToken(kind)) {
+    case "import":
+      return "import";
+    case "reconcile":
+      return "reconcile";
+    default:
+      return "unknown";
+  }
+}
+
+export function templateInstanceStateKind(
+  state: string | null | undefined,
+): TemplateInstanceStateKind {
+  switch (normalizedEnumToken(state)) {
+    case "ok":
+      return "ok";
+    case "update_available":
+      return "updateAvailable";
+    case "detached":
+      return "detached";
+    case "retired":
+      return "retired";
+    case "error":
+      return "error";
+    default:
+      return "unknown";
+  }
+}
+
+export function TemplateJobStateBadge({
+  state,
+}: {
+  state: TemplateJobState | string;
+}) {
   const i18n = useI18n();
-  switch (state) {
-    case "COMPLETED":
+  switch (templateJobStateKind(state)) {
+    case "completed":
       return (
         <Badge tone="success">
           {i18n.t("admin.templates.badge.completed")}
         </Badge>
       );
-    case "RUNNING":
+    case "running":
       return (
         <Badge tone="info">{i18n.t("admin.templates.badge.running")}</Badge>
       );
-    case "PENDING":
+    case "pending":
       return (
         <Badge tone="warning">{i18n.t("admin.templates.badge.pending")}</Badge>
       );
-    case "FAILED":
+    case "failed":
       return (
         <Badge tone="error">{i18n.t("admin.templates.badge.failed")}</Badge>
       );
-    case "CANCELLED":
+    case "cancelled":
       return (
         <Badge tone="neutral">
           {i18n.t("admin.templates.badge.cancelled")}
@@ -346,13 +477,34 @@ export function TemplateJobStateBadge({ state }: { state: TemplateJobState }) {
   }
 }
 
-export function TemplateJobKindBadge({ kind }: { kind: TemplateJobKind }) {
+export function templateJobKindLabel(
+  i18n: I18nLike,
+  kind: string | null | undefined,
+) {
+  switch (templateJobKind(kind)) {
+    case "import":
+      return i18n.t("admin.templates.badge.import");
+    case "reconcile":
+      return i18n.t("admin.templates.badge.reconcile");
+    default:
+      return String(kind ?? "");
+  }
+}
+
+export function TemplateJobKindBadge({
+  kind,
+}: {
+  kind: TemplateJobKind | string;
+}) {
   const i18n = useI18n();
-  return kind === "IMPORT" ? (
-    <Badge tone="info">{i18n.t("admin.templates.badge.import")}</Badge>
-  ) : (
-    <Badge tone="warning">{i18n.t("admin.templates.badge.reconcile")}</Badge>
-  );
+  switch (templateJobKind(kind)) {
+    case "import":
+      return <Badge tone="info">{templateJobKindLabel(i18n, kind)}</Badge>;
+    case "reconcile":
+      return <Badge tone="warning">{templateJobKindLabel(i18n, kind)}</Badge>;
+    default:
+      return <Badge tone="neutral">{kind}</Badge>;
+  }
 }
 
 export function TemplateInstanceStateBadge({
@@ -361,24 +513,24 @@ export function TemplateInstanceStateBadge({
   state: TemplateInstanceState | string;
 }) {
   const i18n = useI18n();
-  switch (state) {
-    case "OK":
+  switch (templateInstanceStateKind(state)) {
+    case "ok":
       return <Badge tone="success">{i18n.t("admin.templates.badge.ok")}</Badge>;
-    case "UPDATE_AVAILABLE":
+    case "updateAvailable":
       return (
         <Badge tone="info">
           {i18n.t("admin.templates.badge.update-available")}
         </Badge>
       );
-    case "DETACHED":
+    case "detached":
       return (
         <Badge tone="neutral">{i18n.t("admin.templates.badge.detached")}</Badge>
       );
-    case "RETIRED":
+    case "retired":
       return (
         <Badge tone="neutral">{i18n.t("admin.templates.badge.retired")}</Badge>
       );
-    case "ERROR":
+    case "error":
       return (
         <Badge tone="error">{i18n.t("admin.templates.badge.error")}</Badge>
       );

@@ -89,6 +89,7 @@ export function registerMyoxusCreationCommands({
       category: "myoxus:creation",
       icon: <JournalIcon />,
       label: t["com.myoxus.command-center.today-journal"](),
+      keyBinding: "Alt+KeyD",
       preconditionStrategy: () => canCreateDocument,
       run: openTodayJournal,
     }),

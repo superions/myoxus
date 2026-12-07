@@ -12,6 +12,8 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mockRevalidate = vi.fn().mockResolvedValue(undefined);
+const mockRevalidateRevisions = vi.fn().mockResolvedValue(undefined);
+const mockRevalidateJobs = vi.fn().mockResolvedValue(undefined);
 const mockImportTemplateBundle = vi.fn();
 const notifyMock = vi.hoisted(() => ({
   error: vi.fn(),
@@ -23,6 +25,8 @@ vi.mock("./api", () => ({
   importTemplateBundle: (...args: any[]) => mockImportTemplateBundle(...args),
   useTemplateRegistryRevalidate: () => ({
     revalidateCatalog: mockRevalidate,
+    revalidateRevisions: mockRevalidateRevisions,
+    revalidateJobs: mockRevalidateJobs,
   }),
 }));
 
@@ -43,6 +47,10 @@ describe("ImportTab", () => {
     mockImportTemplateBundle.mockReset();
     mockRevalidate.mockReset();
     mockRevalidate.mockResolvedValue(undefined);
+    mockRevalidateRevisions.mockReset();
+    mockRevalidateRevisions.mockResolvedValue(undefined);
+    mockRevalidateJobs.mockReset();
+    mockRevalidateJobs.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -179,5 +187,100 @@ describe("ImportTab", () => {
     expect(notifyMock.success).toHaveBeenCalledWith({
       title: "Imported 5 guides",
     });
+  });
+
+  test("accepts .potx uploads and renders authenticated WebP cover and detected slide layouts", async () => {
+    mockImportTemplateBundle.mockResolvedValue({
+      admin: {
+        importTemplate: {
+          entry: {
+            id: "tpl-pres-1",
+            slug: "corporate-deck",
+            title: "Corporate Deck",
+          },
+          revision: {
+            id: "rev-pres-1",
+            version: "1.0.0",
+            state: "VALIDATED",
+            kind: "presentation",
+            coverUrl: "/api/templates/revisions/rev-pres-1/preview",
+            manifest: {
+              kind: "presentation",
+              presentation: {
+                aspect_ratio: "16:9",
+                layouts: [
+                  {
+                    id: "title",
+                    role: "title",
+                    title: "Title Slide",
+                    preview_path: "previews/title.webp",
+                  },
+                  {
+                    id: "content",
+                    role: "content",
+                    title: "Content Slide",
+                    preview_path: "previews/content.webp",
+                  },
+                ],
+              },
+            },
+          },
+          detectedFormat: "potx_presentation_template",
+          normalized: true,
+          ignoredEntriesCount: 0,
+          warnings: [],
+        },
+      },
+    });
+
+    const { container } = renderWithFacade(<ImportTab />);
+    const input = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    expect(input.getAttribute("accept")).toContain(".potx");
+
+    const file = new File(["potx-bytes"], "corporate-deck.potx", {
+      type: "application/vnd.openxmlformats-officedocument.presentationml.template",
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload & Validate" }));
+
+    await waitFor(() => {
+      expect(mockImportTemplateBundle).toHaveBeenCalledWith(file);
+      expect(
+        screen.getByTestId("templates-import-presentation-preview"),
+      ).not.toBeNull();
+    });
+    expect(
+      screen.getByText("PowerPoint presentation template (.potx / .pptx)"),
+    ).not.toBeNull();
+    expect(screen.getByText("Detected slide layouts (2)")).not.toBeNull();
+    const coverImg = screen.getByAltText("Corporate Deck") as HTMLImageElement;
+    expect(coverImg.getAttribute("src")).toBe(
+      "/api/templates/revisions/rev-pres-1/preview",
+    );
+    const titleLayoutImg = screen.getByAltText(
+      "Title Slide",
+    ) as HTMLImageElement;
+    expect(titleLayoutImg.getAttribute("src")).toBe(
+      "/api/templates/revisions/rev-pres-1/layouts/title/preview",
+    );
+    expect(
+      screen.getByTestId("templates-import-layout-content"),
+    ).not.toBeNull();
+  });
+
+  test("rejects unsupported file extensions before uploading", () => {
+    const { container } = renderWithFacade(<ImportTab />);
+    const input = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const file = new File(["doc"], "notes.docx");
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(
+      screen.getByText("Only .zip, .potx, or .pptx files can be imported."),
+    ).not.toBeNull();
+    expect(mockImportTemplateBundle).not.toHaveBeenCalled();
   });
 });

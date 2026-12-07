@@ -19,6 +19,7 @@ export {
   edgelessTextSizeOptions,
   EditorSettingSchema,
   formatEdgelessTextSizeLabel,
+  type HoverPreviewMode,
 } from "./schema";
 export { EditorSettingService } from "./services/editor-setting";
 

@@ -32,6 +32,7 @@ import {
 } from "@myoxus/graphql";
 import {
   Alert,
+  Badge,
   Card,
   CardTitle,
   CardDescription,
@@ -48,6 +49,8 @@ import {
   ListPaginationBar,
   ListViewToolbar,
   Loading,
+  MediaPreviewFrame,
+  MediaPreviewImage,
   Modal,
   MultiSelect,
   MyoxusSegmentedControl,
@@ -82,13 +85,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDocumentOperations } from "../../../components/hooks/myoxus/use-document-operations";
 import { DocsService } from "../../doc";
 import { GuardService } from "../../permissions";
-import type { TemplateSourceOrigin } from "../services/template-doc";
+import type {
+  TemplateSourceOrigin,
+  WorkspacePresentationTemplateDescriptor,
+} from "../services/template-doc";
 import {
   type LoadTemplateSuggestionsOptions,
   TemplateDocService,
   mapTemplateSuggestionItem,
   TemplateSuggestionSurface,
 } from "../services/template-doc";
+import { TemplateInstantiationService } from "../services/template-instantiation";
 import { BuiltinTemplateReconcilerService } from "../services/builtin-reconciler";
 import {
   mergeTemplateCatalogRows,
@@ -97,6 +104,7 @@ import {
   parseAssistantLibraryRoute,
   type AssistantLibraryAssociation,
   parseTemplateCatalogRouteState,
+  selectPresentationTemplates,
   selectTemplateCatalogRows,
   templateCatalogRouteSearch,
   type TemplateCatalogOrigin,
@@ -216,15 +224,24 @@ export function useTemplateCatalogInventory(state: TemplateCatalogRouteState) {
   }, [request, templateDocService]);
 
   useEffect(() => {
+    if (state.type === "presentations") return;
     void templateDocService.loadTemplateSuggestions(request);
-  }, [request, templateDocService]);
+  }, [request, state.type, templateDocService]);
 
   useEffect(() => {
+    if (state.type === "presentations") return;
     if (!active || !location.pathname.endsWith("/templates")) return;
     // Returning from source editing must refresh the server inventory even
     // when this Library filter already has a cached result.
     void templateDocService.loadTemplateSuggestions(request, true);
-  }, [request, templateDocService, active, location.key, location.pathname]);
+  }, [
+    request,
+    state.type,
+    templateDocService,
+    active,
+    location.key,
+    location.pathname,
+  ]);
 
   useEffect(() => {
     if (observedBindings.current === bindings) return;
@@ -393,7 +410,7 @@ function TemplateCatalogHeader() {
         </WorkbenchHeaderTitle>
       }
       right={
-        canCreate ? (
+        canCreate && state.type !== "presentations" ? (
           <Button
             ref={triggerRef}
             data-testid="template-catalog-create"
@@ -966,6 +983,194 @@ function TemplateCatalogSourceName({
   );
 }
 
+function usePresentationTemplatesInventory(enabled: boolean, locale: string) {
+  const templateDocService = useService(TemplateDocService);
+  const workspace = useService(WorkspaceService).workspace;
+  const [state, setState] = useState<{
+    status: "idle" | "loading" | "ready" | "error";
+    items: WorkspacePresentationTemplateDescriptor[];
+  }>({ status: "idle", items: [] });
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const refresh = useCallback(async () => {
+    setReloadTick((value) => value + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    if (workspace.flavour === "local") {
+      setState({ status: "ready", items: [] });
+      return;
+    }
+    let active = true;
+    setState((previous) => ({ ...previous, status: "loading" }));
+    void templateDocService
+      .listPresentationTemplates(locale)
+      .then((items) => {
+        if (active) {
+          setState({ status: "ready", items });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setState({ status: "error", items: [] });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    enabled,
+    locale,
+    reloadTick,
+    templateDocService,
+    workspace.flavour,
+    workspace.id,
+  ]);
+
+  return { ...state, refresh };
+}
+
+function PresentationTemplateCatalogGrid({
+  templates,
+  inventoryItems,
+  canCreate,
+}: {
+  templates: readonly WorkspacePresentationTemplateDescriptor[];
+  inventoryItems: readonly WorkspacePresentationTemplateDescriptor[];
+  canCreate: boolean;
+}) {
+  const t = useI18n();
+  const instantiation = useService(TemplateInstantiationService);
+  const workbench = useService(WorkbenchService).workbench;
+  const [pendingSlug, setPendingSlug] = useState<string | null>(null);
+  const [failedPreviewUrls, setFailedPreviewUrls] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const markPreviewFailed = useCallback((url: string) => {
+    setFailedPreviewUrls((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  }, []);
+  const applying = useRef(false);
+
+  // Reset failed preview cache only when the underlying server inventory
+  // refreshes, never when client-side search/sort creates a new `templates` array.
+  useEffect(() => {
+    setFailedPreviewUrls(new Set());
+  }, [inventoryItems]);
+
+  const handleUseTemplate = useCallback(
+    async (
+      template: WorkspacePresentationTemplateDescriptor,
+      event: MouseEvent<HTMLButtonElement>,
+    ) => {
+      if (applying.current) return;
+      applying.current = true;
+      setPendingSlug(template.slug);
+      try {
+        const docId =
+          await instantiation.instantiatePresentationTemplate(template);
+        workbench.openDoc(
+          { docId, mode: "edgeless" },
+          { at: inferOpenMode(event) },
+        );
+      } catch (cause) {
+        if (
+          cause instanceof TemplateInstantiationError &&
+          cause.reason === "cancelled"
+        ) {
+          return;
+        }
+        notify.error({
+          title: t["Template"](),
+          message: t["com.myoxus.template-application.error.failed"](),
+        });
+      } finally {
+        applying.current = false;
+        setPendingSlug(null);
+      }
+    },
+    [instantiation, t, workbench],
+  );
+
+  return (
+    <SimpleGrid
+      cols={{ base: 1, sm: 2, lg: 3 }}
+      data-testid="template-catalog-presentations-grid"
+    >
+      {templates.map((template) => {
+        const isPending = pendingSlug === template.slug;
+        return (
+          <Card
+            key={template.revisionId}
+            withBorder
+            fullHeight
+            padding="default"
+            data-testid={`presentation-template-card-${template.slug}`}
+          >
+            <Stack h="100%" justify="space-between">
+              <Stack>
+                <MediaPreviewFrame aspectRatio="16 / 9" fit="cover">
+                  {failedPreviewUrls.has(template.coverUrl) ? (
+                    <MyoxusText
+                      tone="secondary"
+                      typographySlot="caption"
+                      truncate
+                    >
+                      {template.title}
+                    </MyoxusText>
+                  ) : (
+                    <MediaPreviewImage
+                      src={template.coverUrl}
+                      alt={template.title}
+                      fit="cover"
+                      onError={() => markPreviewFailed(template.coverUrl)}
+                    />
+                  )}
+                </MediaPreviewFrame>
+                <Stack gap="xs">
+                  <CardTitle>{template.title}</CardTitle>
+                  {template.description ? (
+                    <CardDescription>{template.description}</CardDescription>
+                  ) : null}
+                  <Group justify="space-between" wrap="wrap">
+                    <Badge tone="info">
+                      {t[
+                        "com.myoxus.templates.library.presentations.layouts-count"
+                      ]({
+                        count: new Intl.NumberFormat(t.language).format(
+                          template.layouts.length,
+                        ),
+                      })}
+                    </Badge>
+                    <MyoxusText tone="secondary">
+                      {template.aspectRatio}
+                    </MyoxusText>
+                  </Group>
+                </Stack>
+              </Stack>
+              <Group justify="flex-end">
+                <Button
+                  variant="secondary"
+                  loading={isPending}
+                  disabled={!canCreate || pendingSlug !== null}
+                  onClick={(event) => void handleUseTemplate(template, event)}
+                >
+                  {t["com.myoxus.templates.library.use"]()}
+                </Button>
+              </Group>
+            </Stack>
+          </Card>
+        );
+      })}
+    </SimpleGrid>
+  );
+}
+
 /** Presentation only: inventory, source permissions and commands keep their existing owners. */
 function TemplateCatalogGallery({
   rows,
@@ -1204,6 +1409,14 @@ export function TemplateCatalogInventoryContent({
 
   const { refresh, loadMore, rows, suggestions } =
     useTemplateCatalogInventory(state);
+  const presentationInventory = usePresentationTemplatesInventory(
+    !picker && state.type === "presentations",
+    t.language,
+  );
+  const selectedPresentations = useMemo(
+    () => selectPresentationTemplates(presentationInventory.items, state),
+    [presentationInventory.items, state],
+  );
   const templateDocService = useService(TemplateDocService);
   const reconciler = useService(BuiltinTemplateReconcilerService);
   // Only an explicit Library recovery action may provision a missing source.
@@ -1303,16 +1516,29 @@ export function TemplateCatalogInventoryContent({
       updateState({ search: "", origin: "all", sort: "name-asc", tag: null }),
     [updateState],
   );
-  const isLoading =
-    selectedRows.length === 0 &&
-    (suggestions.status === "idle" || suggestions.status === "loading");
-  const isError = suggestions.status === "error";
-  const noResults =
-    selectedRows.length === 0 &&
-    (typeRows.length > 0 ||
-      Boolean(state.search || state.tag || state.origin !== "all"));
-  const empty =
-    !noResults && suggestions.status === "ready" && typeRows.length === 0;
+  const isPresentations = state.type === "presentations";
+  const isLoading = isPresentations
+    ? selectedPresentations.length === 0 &&
+      (presentationInventory.status === "idle" ||
+        presentationInventory.status === "loading")
+    : selectedRows.length === 0 &&
+      (suggestions.status === "idle" || suggestions.status === "loading");
+  const isError = isPresentations
+    ? presentationInventory.status === "error"
+    : suggestions.status === "error";
+  const noResults = isPresentations
+    ? presentationInventory.status === "ready" &&
+      selectedPresentations.length === 0 &&
+      (presentationInventory.items.length > 0 || Boolean(state.search))
+    : suggestions.status === "ready" &&
+      selectedRows.length === 0 &&
+      (typeRows.length > 0 ||
+        Boolean(state.search || state.tag || state.origin !== "all"));
+  const empty = isPresentations
+    ? !noResults &&
+      presentationInventory.status === "ready" &&
+      presentationInventory.items.length === 0
+    : !noResults && suggestions.status === "ready" && typeRows.length === 0;
   const sourceInInventory = selectedRows.some(
     (row) => row.docId === selectedSource,
   );
@@ -1455,7 +1681,9 @@ export function TemplateCatalogInventoryContent({
         <MyoxusText tone="secondary">
           {state.type === "building-blocks"
             ? t["com.myoxus.templates.library.blocks.purpose"]()
-            : t["com.myoxus.templates.library.purpose"]()}
+            : state.type === "presentations"
+              ? t["com.myoxus.templates.library.presentations.purpose"]()
+              : t["com.myoxus.templates.library.purpose"]()}
         </MyoxusText>
       ) : null}
       <ListViewToolbar
@@ -1466,12 +1694,16 @@ export function TemplateCatalogInventoryContent({
             aria-label={
               state.type === "building-blocks"
                 ? t["com.myoxus.templates.library.blocks.search"]()
-                : t["com.myoxus.templates.library.search"]()
+                : state.type === "presentations"
+                  ? t["com.myoxus.templates.library.presentations.search"]()
+                  : t["com.myoxus.templates.library.search"]()
             }
             placeholder={
               state.type === "building-blocks"
                 ? t["com.myoxus.templates.library.blocks.search"]()
-                : t["com.myoxus.templates.library.search"]()
+                : state.type === "presentations"
+                  ? t["com.myoxus.templates.library.presentations.search"]()
+                  : t["com.myoxus.templates.library.search"]()
             }
             value={state.search}
             onChange={(value) => updateState({ search: value }, false)}
@@ -1492,6 +1724,10 @@ export function TemplateCatalogInventoryContent({
                   label:
                     t["com.myoxus.templates.library.type.building-blocks"](),
                 },
+                {
+                  value: "presentations",
+                  label: t["com.myoxus.templates.library.type.presentations"](),
+                },
               ]}
               value={state.type}
               onChange={(value) =>
@@ -1501,53 +1737,58 @@ export function TemplateCatalogInventoryContent({
           ) : undefined
         }
         filters={
-          <>
-            {state.type === "building-blocks" ? (
+          state.type === "presentations" ? undefined : (
+            <>
+              {state.type === "building-blocks" ? (
+                <Select
+                  contentSized
+                  aria-label={t[
+                    "com.myoxus.templates.library.work-area.label"
+                  ]()}
+                  data={[
+                    {
+                      value: "",
+                      label: t["com.myoxus.templates.library.work-area.all"](),
+                    },
+                    ...workAreas,
+                  ]}
+                  value={state.tag ?? ""}
+                  onChange={(value) => updateState({ tag: value || null })}
+                />
+              ) : null}
               <Select
                 contentSized
-                aria-label={t["com.myoxus.templates.library.work-area.label"]()}
+                aria-label={t["com.myoxus.templates.library.origin.filter"]()}
                 data={[
                   {
-                    value: "",
-                    label: t["com.myoxus.templates.library.work-area.all"](),
+                    value: "all",
+                    label: t["com.myoxus.templates.library.origin.all"](),
                   },
-                  ...workAreas,
+                  {
+                    value: "builtin",
+                    label: t["com.myoxus.templates.library.origin.builtin"](),
+                  },
+                  {
+                    value: "imported",
+                    label: t["com.myoxus.templates.library.origin.imported"](),
+                  },
+                  {
+                    value: "custom",
+                    label: t["com.myoxus.templates.library.origin.custom"](),
+                  },
+                  {
+                    value: "unknown",
+                    label: t["com.myoxus.templates.library.origin.unknown"](),
+                  },
                 ]}
-                value={state.tag ?? ""}
-                onChange={(value) => updateState({ tag: value || null })}
+                value={state.origin}
+                onChange={(value) =>
+                  value &&
+                  updateState({ origin: value as TemplateCatalogOrigin })
+                }
               />
-            ) : null}
-            <Select
-              contentSized
-              aria-label={t["com.myoxus.templates.library.origin.filter"]()}
-              data={[
-                {
-                  value: "all",
-                  label: t["com.myoxus.templates.library.origin.all"](),
-                },
-                {
-                  value: "builtin",
-                  label: t["com.myoxus.templates.library.origin.builtin"](),
-                },
-                {
-                  value: "imported",
-                  label: t["com.myoxus.templates.library.origin.imported"](),
-                },
-                {
-                  value: "custom",
-                  label: t["com.myoxus.templates.library.origin.custom"](),
-                },
-                {
-                  value: "unknown",
-                  label: t["com.myoxus.templates.library.origin.unknown"](),
-                },
-              ]}
-              value={state.origin}
-              onChange={(value) =>
-                value && updateState({ origin: value as TemplateCatalogOrigin })
-              }
-            />
-          </>
+            </>
+          )
         }
         sort={
           <Select
@@ -1586,19 +1827,26 @@ export function TemplateCatalogInventoryContent({
           title={t["com.myoxus.template-list.load-error"]()}
           data-testid="template-catalog-error"
         >
-          <Button variant="secondary" onClick={() => void refresh()}>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void (isPresentations
+                ? presentationInventory.refresh()
+                : refresh())
+            }
+          >
             {t["Retry"]()}
           </Button>
         </Alert>
       ) : null}
-      {suggestions.reconcileRequired && !picker ? (
+      {!isPresentations && suggestions.reconcileRequired && !picker ? (
         <Alert title={t["com.myoxus.template-list.reconcile-required"]()}>
           <Button variant="secondary" onClick={() => void recover()}>
             {t["Retry"]()}
           </Button>
         </Alert>
       ) : null}
-      {suggestions.stale ? (
+      {!isPresentations && suggestions.stale ? (
         <Alert title={t["com.myoxus.templates.library.stale"]()}>
           <Button variant="secondary" onClick={() => void refresh()}>
             {t["Retry"]()}
@@ -1616,7 +1864,9 @@ export function TemplateCatalogInventoryContent({
                 ? t["com.myoxus.templates.library.no-results"]()
                 : state.type === "building-blocks"
                   ? t["com.myoxus.templates.library.blocks.empty"]()
-                  : t["com.myoxus.templates.library.empty"]()}
+                  : state.type === "presentations"
+                    ? t["com.myoxus.templates.library.presentations.empty"]()
+                    : t["com.myoxus.templates.library.empty"]()}
             </EmptyStateTitle>
           }
           description={
@@ -1624,7 +1874,11 @@ export function TemplateCatalogInventoryContent({
               ? t["com.myoxus.templates.library.no-results-description"]()
               : state.type === "building-blocks"
                 ? t["com.myoxus.templates.library.blocks.empty-description"]()
-                : t["com.myoxus.templates.library.empty-description"]()
+                : state.type === "presentations"
+                  ? t[
+                      "com.myoxus.templates.library.presentations.empty-description"
+                    ]()
+                  : t["com.myoxus.templates.library.empty-description"]()
           }
           cta={
             noResults ? (
@@ -1637,6 +1891,12 @@ export function TemplateCatalogInventoryContent({
               </MyoxusText>
             ) : null
           }
+        />
+      ) : state.type === "presentations" ? (
+        <PresentationTemplateCatalogGrid
+          templates={selectedPresentations}
+          inventoryItems={presentationInventory.items}
+          canCreate={Boolean(canCreate)}
         />
       ) : state.type === "building-blocks" ? (
         <Flex flex={1} mih={0} gap="md">
@@ -1728,7 +1988,7 @@ export function TemplateCatalogInventoryContent({
           recover={recover}
         />
       )}
-      {state.type !== "building-blocks" ? loadMoreControl : null}
+      {state.type === "documents" ? loadMoreControl : null}
     </Stack>
   );
   return picker ? (

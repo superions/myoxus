@@ -1,8 +1,5 @@
 import { Signal } from "@preact/signals-core";
-import {
-  DefaultTool,
-  EdgelessLegacySlotIdentifier,
-} from "@virgultum/canvas-runtime/surface";
+import { DefaultTool } from "@virgultum/canvas-runtime/surface";
 import { on } from "@virgultum/core/utils";
 import type { PointerEventState } from "@virgultum/core/runtime";
 import {
@@ -19,7 +16,28 @@ interface RestorablePresentToolOptions {
 
 export type PanToolOption = {
   panning: boolean;
+  /** Tool name that initiated a temporary pan so chrome can stay mounted. */
+  returnToTool?: string;
 };
+
+/**
+ * True when the active tool is Presentation mode (`frameNavigator`) or a
+ * temporary pan gesture initiated from Presentation mode.
+ */
+export function isPresentationToolOption(
+  option:
+    { toolType?: { toolName?: string }; options?: unknown } | null | undefined,
+): boolean {
+  const toolName = option?.toolType?.toolName;
+  if (toolName === "frameNavigator") return true;
+  if (toolName === PanTool.toolName) {
+    return (
+      (option?.options as PanToolOption | undefined)?.returnToTool ===
+      "frameNavigator"
+    );
+  }
+  return false;
+}
 
 export class PanTool extends BaseTool<PanToolOption> {
   static override toolName = "pan";
@@ -27,8 +45,16 @@ export class PanTool extends BaseTool<PanToolOption> {
   private readonly pan = cameraPan(this.gfx.viewport);
 
   private _restoreAfterTemporaryPan: (() => void) | null = null;
+  private _disposeTemporaryPanListeners: (() => void) | null = null;
 
   readonly panning$ = new Signal<boolean>(false);
+
+  private _clearTemporaryPan(): void {
+    this._restoreAfterTemporaryPan = null;
+    const dispose = this._disposeTemporaryPanListeners;
+    this._disposeTemporaryPanListeners = null;
+    dispose?.();
+  }
 
   override get allowDragWithRightButton(): boolean {
     return true;
@@ -37,8 +63,9 @@ export class PanTool extends BaseTool<PanToolOption> {
   override dragEnd(_: PointerEventState): void {
     this.pan.end();
     this.panning$.value = false;
-    this._restoreAfterTemporaryPan?.();
-    this._restoreAfterTemporaryPan = null;
+    const restore = this._restoreAfterTemporaryPan;
+    this._clearTemporaryPan();
+    restore?.();
   }
 
   override dragMove(e: PointerEventState): void {
@@ -48,6 +75,17 @@ export class PanTool extends BaseTool<PanToolOption> {
   override dragStart(e: PointerEventState): void {
     this.pan.start(e.x, e.y);
     this.panning$.value = true;
+  }
+
+  flushPendingPan(): void {
+    this.pan.end();
+    this.panning$.value = false;
+  }
+
+  override deactivate(): void {
+    this.pan.cancel();
+    this.panning$.value = false;
+    this._clearTemporaryPan();
   }
 
   override mounted(): void {
@@ -70,6 +108,12 @@ export class PanTool extends BaseTool<PanToolOption> {
       const selectionToRestore = this.gfx.selection.surfaceSelections.slice();
 
       const restoreToPrevious = () => {
+        if (
+          this.gfx.tool.currentTool$ &&
+          this.gfx.tool.currentTool$.peek() !== this
+        ) {
+          return;
+        }
         if (!toolType) {
           this.gfx.selection.set(selectionToRestore);
           return;
@@ -97,27 +141,43 @@ export class PanTool extends BaseTool<PanToolOption> {
         this.controller.setTool(toolType, finalOptions);
         this.gfx.selection.set(selectionToRestore);
       };
-      this._restoreAfterTemporaryPan = restoreToPrevious;
 
-      // If in presentation mode, disable black background after middle mouse drag
-      if (toolType?.toolName === "frameNavigator") {
-        const slots = this.std.get(EdgelessLegacySlotIdentifier);
-        slots.navigatorSettingUpdated.next({
-          blackBackground: false,
-        });
-      }
-
+      this._clearTemporaryPan();
       this.controller.setTool(PanTool, {
         panning: true,
+        ...(toolType?.toolName ? { returnToTool: toolType.toolName } : {}),
       });
+      this._restoreAfterTemporaryPan = restoreToPrevious;
 
-      const dispose = on(document, "pointerup", (evt) => {
-        if (evt.button === MouseButton.MIDDLE) {
-          this._restoreAfterTemporaryPan?.();
-          this._restoreAfterTemporaryPan = null;
+      const finishTemporaryPan = (flush: boolean) => {
+        if (flush) {
+          this.pan.end();
+        } else {
+          this.pan.cancel();
         }
-        dispose();
+        this.panning$.value = false;
+        const restore = this._restoreAfterTemporaryPan;
+        this._clearTemporaryPan();
+        restore?.();
+      };
+
+      const disposePointerUp = on(document, "pointerup", (upEvt) => {
+        if (upEvt.button === MouseButton.MIDDLE) {
+          finishTemporaryPan(true);
+        }
       });
+      const disposePointerCancel = on(document, "pointercancel", () => {
+        finishTemporaryPan(false);
+      });
+      const onWindowBlur = () => {
+        finishTemporaryPan(false);
+      };
+      window.addEventListener("blur", onWindowBlur);
+      this._disposeTemporaryPanListeners = () => {
+        disposePointerUp();
+        disposePointerCancel();
+        window.removeEventListener("blur", onWindowBlur);
+      };
 
       return false;
     });
@@ -125,6 +185,7 @@ export class PanTool extends BaseTool<PanToolOption> {
 
   override unmounted(): void {
     this.pan.cancel();
-    this._restoreAfterTemporaryPan = null;
+    this.panning$.value = false;
+    this._clearTemporaryPan();
   }
 }

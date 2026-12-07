@@ -13,7 +13,9 @@ description: >-
 
 Use this skill whenever the user asks to find, inspect, summarize, create, or
 update documents, pages, metadata, or versions in their connected Myoxus
-workspace.
+workspace. For OKF v0.3 metadata projection, canonical workspace tags, folders,
+native document references, rich formatting/tables, or OKF bundle import/export,
+also load `myoxus-okf-documentation`.
 
 ## 1. Resolve the active workspace and target first
 

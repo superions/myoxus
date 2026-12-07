@@ -1,3 +1,4 @@
+import { useGuard } from "@myoxus/core/components/guard";
 import { AttachmentViewerView } from "@myoxus/core/editor/attachment-viewer";
 import { type Doc, DocsService } from "@myoxus/core/modules/doc";
 import { useI18n } from "@myoxus/i18n";
@@ -22,7 +23,11 @@ import {
 
 type AttachmentLoadStatus = "loading" | "ready" | "not-found" | "error";
 
-function useLoadAttachment(pageId: string, attachmentId: string) {
+function useLoadAttachment(
+  pageId: string,
+  attachmentId: string,
+  enabled: boolean,
+) {
   const [status, setStatus] = useState<AttachmentLoadStatus>("loading");
   const [attempt, setAttempt] = useState(0);
   const [doc, setDoc] = useState<Doc | null>(null);
@@ -37,7 +42,7 @@ function useLoadAttachment(pageId: string, attachmentId: string) {
     setDoc(null);
     setModel(null);
 
-    if (!docListReady) {
+    if (!enabled || !docListReady) {
       return;
     }
     if (!docRecord) {
@@ -45,7 +50,7 @@ function useLoadAttachment(pageId: string, attachmentId: string) {
       return;
     }
 
-    const opened = docsService.open(pageId);
+    const opened = docsService.open(pageId, { readonly: true });
     if (!opened) {
       setStatus("not-found");
       return;
@@ -60,16 +65,18 @@ function useLoadAttachment(pageId: string, attachmentId: string) {
     }
     const disposePriority = loadedDoc.addPriorityLoad(10);
 
+    const abortController = new AbortController();
     loadedDoc
-      .waitForSyncReady()
+      .waitForSyncReady(abortController.signal)
       .then(() => {
         if (disposed) {
           return;
         }
+        const candidate = loadedDoc.virgultumDoc.getModelById(attachmentId);
         const block =
-          loadedDoc.virgultumDoc.getModelById<AttachmentBlockModel>(
-            attachmentId,
-          );
+          candidate && candidate.flavour === "myoxus:attachment"
+            ? (candidate as AttachmentBlockModel)
+            : null;
         setModel(block);
         setStatus(block ? "ready" : "not-found");
       })
@@ -81,10 +88,19 @@ function useLoadAttachment(pageId: string, attachmentId: string) {
 
     return () => {
       disposed = true;
+      abortController.abort();
       release();
       disposePriority();
     };
-  }, [attempt, attachmentId, docListReady, docRecord, docsService, pageId]);
+  }, [
+    attempt,
+    attachmentId,
+    docListReady,
+    docRecord,
+    docsService,
+    enabled,
+    pageId,
+  ]);
 
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
   return { doc, model, retry, status };
@@ -98,7 +114,20 @@ export function AttachmentPage({
   attachmentId: string;
 }): ReactElement {
   const t = useI18n();
-  const { doc, model, retry, status } = useLoadAttachment(pageId, attachmentId);
+  const canRead = useGuard("Doc_Read", pageId);
+  const { doc, model, retry, status } = useLoadAttachment(
+    pageId,
+    attachmentId,
+    canRead === true,
+  );
+
+  if (canRead === undefined) {
+    return <WorkbenchRouteLoading />;
+  }
+
+  if (canRead !== true) {
+    return <WorkbenchRouteNotFound />;
+  }
 
   if (status === "loading") {
     return <WorkbenchRouteLoading />;
@@ -107,9 +136,9 @@ export function AttachmentPage({
   if (status === "ready" && doc && model) {
     return (
       <FrameworkScope scope={doc.scope}>
-        <ViewTitle title={model.props.name} />
+        <ViewTitle title={model.props.name ?? ""} />
         <ViewIcon
-          icon={model.props.type.endsWith("pdf") ? "pdf" : "attachment"}
+          icon={(model.props.type ?? "").endsWith("pdf") ? "pdf" : "attachment"}
         />
         <AttachmentViewerView model={model} />
       </FrameworkScope>

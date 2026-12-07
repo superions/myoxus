@@ -59,16 +59,29 @@ const projectEffectiveValues = (
 ): EffectiveUserPreferenceValues => {
   const projected = { ...confirmed };
   for (const [key, value] of Object.entries(patch)) {
-    if (
-      value !== undefined &&
-      (value !== null ||
+    if (value === undefined || !(key in projected)) continue;
+    if (value === null) {
+      if (
         key === "workbenchToolLayouts" ||
         key === "workspaceDashboardLayouts" ||
-        key === "templateCatalogViews") &&
-      key in projected
-    ) {
-      (projected as Record<string, unknown>)[key] = value;
+        key === "templateCatalogViews"
+      ) {
+        (projected as Record<string, unknown>)[key] = null;
+      } else if (key === "hotkeyOverrides") {
+        (projected as Record<string, unknown>)[key] = [];
+      } else if (key === "keymapPreset") {
+        (projected as Record<string, unknown>)[key] = "default";
+      }
+      continue;
     }
+    if (key === "hotkeyOverrides" && Array.isArray(value)) {
+      (projected as Record<string, unknown>)[key] = value.map((entry) => ({
+        commandId: (entry as { commandId: string }).commandId,
+        binding: (entry as { binding?: string | null }).binding ?? null,
+      }));
+      continue;
+    }
+    (projected as Record<string, unknown>)[key] = value;
   }
   return projected;
 };
@@ -197,6 +210,13 @@ export class UserPreferencesService extends Service {
                 favoritesSort: layout.favoritesSort ?? null,
               })) ?? null)
             : cached.confirmedValues.workspaceDashboardLayouts,
+        hotkeyOverrides:
+          cached.pendingPatch.hotkeyOverrides !== undefined
+            ? (cached.pendingPatch.hotkeyOverrides?.map((entry) => ({
+                commandId: entry.commandId,
+                binding: entry.binding ?? null,
+              })) ?? null)
+            : cached.confirmedValues.hotkeyOverrides,
       },
       effectiveValues: projectEffectiveValues(
         cached.confirmedEffectiveValues,

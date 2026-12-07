@@ -2532,6 +2532,24 @@ export enum DocumentComparisonNoticeKindType {
   unsupported_content = "unsupported_content",
 }
 
+export interface DocumentCustomPropertyInput {
+  boolValue?: InputMaybe<Scalars["Boolean"]["input"]>;
+  dateValue?: InputMaybe<Scalars["String"]["input"]>;
+  key: Scalars["String"]["input"];
+  listValues?: Array<Scalars["String"]["input"]>;
+  numberValue?: InputMaybe<Scalars["Float"]["input"]>;
+  textValue?: InputMaybe<Scalars["String"]["input"]>;
+  valueType: DocumentCustomPropertyValueType;
+}
+
+export enum DocumentCustomPropertyValueType {
+  Checkbox = "Checkbox",
+  Date = "Date",
+  List = "List",
+  Number = "Number",
+  Text = "Text",
+}
+
 export enum DocumentFieldPresentationState {
   UNAVAILABLE = "UNAVAILABLE",
   UNSET = "UNSET",
@@ -2546,10 +2564,12 @@ export enum DocumentGraphDirection {
 
 export interface DocumentGraphInput {
   after?: InputMaybe<Scalars["String"]["input"]>;
+  depth?: InputMaybe<Scalars["Int"]["input"]>;
   direction: DocumentGraphDirection;
   first?: InputMaybe<Scalars["Int"]["input"]>;
   focusDocId?: InputMaybe<Scalars["ID"]["input"]>;
   includeOccurrences?: InputMaybe<Scalars["Boolean"]["input"]>;
+  includeOrphans?: InputMaybe<Scalars["Boolean"]["input"]>;
   metadataFilter?: InputMaybe<DocumentGraphMetadataFilterInput>;
 }
 
@@ -2952,6 +2972,11 @@ export interface GrantDocUserRolesInput {
   role: DocRole;
   userIds: Array<Scalars["String"]["input"]>;
   workspaceId: Scalars["String"]["input"];
+}
+
+export interface HotkeyOverrideInput {
+  binding?: InputMaybe<Scalars["String"]["input"]>;
+  commandId: Scalars["String"]["input"];
 }
 
 export interface ImportDatabaseCsvInput {
@@ -4145,6 +4170,13 @@ export interface UpdateDocUserRoleInput {
   workspaceId: Scalars["String"]["input"];
 }
 
+export interface UpdateDocumentCustomPropertiesInput {
+  aliases?: Array<Scalars["String"]["input"]>;
+  docId: Scalars["ID"]["input"];
+  properties?: Array<DocumentCustomPropertyInput>;
+  workspaceId: Scalars["ID"]["input"];
+}
+
 export interface UpdateEventTagInput {
   color?: InputMaybe<Scalars["String"]["input"]>;
   name?: InputMaybe<Scalars["String"]["input"]>;
@@ -4231,9 +4263,11 @@ export interface UpdateUserPreferencesInput {
   editorFontFamily?: InputMaybe<Scalars["String"]["input"]>;
   editorFontSize?: InputMaybe<Scalars["Int"]["input"]>;
   fullWidthLayout?: InputMaybe<Scalars["Boolean"]["input"]>;
+  hotkeyOverrides?: InputMaybe<Array<HotkeyOverrideInput>>;
   imageAntialiasing?: InputMaybe<Scalars["Boolean"]["input"]>;
   journalFirstDayOfWeek?: InputMaybe<Scalars["String"]["input"]>;
   journalShowCalendarWeeks?: InputMaybe<Scalars["Boolean"]["input"]>;
+  keymapPreset?: InputMaybe<Scalars["String"]["input"]>;
   locale?: InputMaybe<Scalars["String"]["input"]>;
   newDocumentMode?: InputMaybe<Scalars["String"]["input"]>;
   noisyBackground?: InputMaybe<Scalars["Boolean"]["input"]>;
@@ -4383,6 +4417,8 @@ export enum WorkbenchToolId {
   FindReplace = "FindReplace",
   Frame = "Frame",
   GraphDetails = "GraphDetails",
+  Links = "Links",
+  LocalGraph = "LocalGraph",
   Outline = "Outline",
   Presence = "Presence",
   Tags = "Tags",

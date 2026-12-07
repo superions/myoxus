@@ -254,6 +254,10 @@ pub struct DocumentGraphPage {
   pub offset: i64,
 }
 
+fn default_graph_depth() -> u8 {
+  1
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentGraphQuery {
@@ -262,6 +266,10 @@ pub struct DocumentGraphQuery {
   pub page: DocumentGraphPage,
   pub metadata_filter: Option<DocumentGraphMetadataFilter>,
   pub include_occurrences: bool,
+  #[serde(default = "default_graph_depth")]
+  pub depth: u8,
+  #[serde(default)]
+  pub include_orphans: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

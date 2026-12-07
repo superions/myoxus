@@ -451,7 +451,7 @@ export function EdgelessEmbedSyncedDocHeader({
         id: "open-in-split-view",
         label: t["com.myoxus.peek-view-controls.open-doc-in-split-view"](),
         icon: <SplitViewIcon />,
-        enabled: BUILD_CONFIG.isElectron,
+        enabled: true,
         trigger: () => workbench.openDoc(targetPageId, { at: "beside" }),
       },
       {

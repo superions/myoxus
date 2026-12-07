@@ -1,27 +1,59 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ViewBody, ViewHeader } from "@myoxus/core/modules/workbench";
+import { NavigateContext } from "@myoxus/core/components/hooks/use-navigate-helper";
+import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online";
+import { showDocxImportNotification } from "@myoxus/core/desktop/dialogs/import/docx-result";
+import { DocsService } from "@myoxus/core/modules/doc/services/docs";
+import { PeekViewService } from "@myoxus/core/modules/peek-view";
+import { GuardService } from "@myoxus/core/modules/permissions";
+import { WorkspaceServerService } from "@myoxus/core/modules/server";
+import {
+  ViewBody,
+  ViewHeader,
+  WorkbenchService,
+} from "@myoxus/core/modules/workbench";
+import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
-import { DownloadIcon, MoreHorizontalIcon } from "@myoxus/icons/react";
+import {
+  DownloadIcon,
+  EditIcon,
+  MoreHorizontalIcon,
+} from "@myoxus/icons/react";
+import { LiveData, useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
   AttachmentViewerContainer,
   AttachmentViewerMeta,
   AttachmentViewerTitle,
   AttachmentViewerTitlebar,
   AttachmentViewerTitlebarGroup,
+  Badge,
+  Button,
   Group,
   HeaderMenuButton,
   IconButton,
   Menu,
   MenuItem,
   MenuPanel,
+  Tooltip,
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitleCluster,
 } from "@myoxus/ui-facade";
 import type { AttachmentBlockModel } from "@virgultum/editor/model";
-import { useCallback } from "react";
+import {
+  type MutableRefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
+import {
+  normalizeOfficeFilename,
+  officeFileFormatBadge,
+} from "../virgultum/doc-editor/office-block-insert";
 import {
   classifyAttachment,
   download,
@@ -29,17 +61,267 @@ import {
   splitAttachmentFilename,
 } from "./attachment-actions";
 import type { AttachmentViewerProps } from "./contracts";
+import { OfficeAttachmentPreview } from "./office/office-preview";
 import { PDFViewer } from "./pdf/viewer";
 import {
   AttachmentPreviewErrorBoundary,
   UnsupportedAttachmentPreview,
 } from "./unsupported-preview";
 
+export interface UnlockedOfficePassword {
+  readonly modelId: string;
+  readonly sourceId: string;
+  readonly password: string;
+}
+
 export interface AttachmentHeaderProps {
   readonly model: AttachmentBlockModel;
   readonly name: string;
   readonly ext: string;
   readonly size: string;
+  readonly unlockedPasswordRef?: MutableRefObject<UnlockedOfficePassword | null>;
+}
+
+function useOfficeConvertAction(
+  model: AttachmentBlockModel,
+  unlockedPasswordRef?: MutableRefObject<UnlockedOfficePassword | null>,
+) {
+  const t = useI18n();
+  const isOffice = classifyAttachment(model) === "office";
+  const workspace = useServiceOptional(WorkspaceService)?.workspace;
+  const workspaceServer = useServiceOptional(WorkspaceServerService);
+  const server = useLiveData(workspaceServer?.server$);
+  const docsService = useServiceOptional(DocsService);
+  const guardService = useServiceOptional(GuardService);
+  const peekView = useServiceOptional(PeekViewService)?.peekView;
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+  const navigate = useContext(NavigateContext);
+  const online = useSystemOnline();
+  const [converting, setConverting] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const canCreateDoc$ = useMemo(
+    () => (guardService ? guardService.can$("Workspace_CreateDoc") : undefined),
+    [guardService],
+  );
+  const canCreateDoc = useLiveData(canCreateDoc$);
+  useEffect(() => {
+    if (isOffice && online && guardService) {
+      guardService.revalidateWorkspacePermissionIfMissing?.(
+        "Workspace_CreateDoc",
+      );
+    }
+  }, [guardService, isOffice, online]);
+
+  const sourceId$ = useMemo(
+    () =>
+      model.props?.sourceId$
+        ? LiveData.fromSignal(model.props.sourceId$)
+        : null,
+    [model],
+  );
+  const name$ = useMemo(
+    () => (model.props?.name$ ? LiveData.fromSignal(model.props.name$) : null),
+    [model],
+  );
+  const liveSourceId = useLiveData(sourceId$);
+  const liveName = useLiveData(name$);
+  const sourceId = liveSourceId ?? model.props?.sourceId;
+  const filename = liveName ?? model.props?.name ?? "";
+  const formatBadge = isOffice
+    ? officeFileFormatBadge(filename, model.props?.type)
+    : null;
+
+  const [blobSync, setBlobSync] = useState<{
+    readonly model: AttachmentBlockModel;
+    readonly sourceId: string | undefined;
+    readonly ready: boolean;
+    readonly uploading: boolean;
+  }>(() => ({
+    model,
+    sourceId,
+    ready: !sourceId || !model.store?.blobSync?.blobState$,
+    uploading: false,
+  }));
+  const hasBlobState$ = Boolean(sourceId && model.store?.blobSync?.blobState$);
+  const blobSyncMatches =
+    blobSync.model === model && blobSync.sourceId === sourceId;
+  const blobStateReady = blobSyncMatches ? blobSync.ready : !hasBlobState$;
+  const blobUploading = blobSyncMatches ? blobSync.uploading : false;
+
+  useEffect(() => {
+    if (!sourceId || !model.store?.blobSync?.blobState$) {
+      setBlobSync({ model, sourceId, ready: true, uploading: false });
+      return;
+    }
+    const obs = model.store.blobSync.blobState$(sourceId);
+    if (!obs) {
+      setBlobSync({ model, sourceId, ready: true, uploading: false });
+      return;
+    }
+    setBlobSync({ model, sourceId, ready: false, uploading: false });
+    let active = true;
+    let emitted = false;
+    const sub = obs.subscribe({
+      next: (blobState) => {
+        if (!active) return;
+        emitted = true;
+        setBlobSync({
+          model,
+          sourceId,
+          ready: true,
+          uploading: Boolean(blobState?.needUpload || blobState?.uploading),
+        });
+      },
+      error: () => {
+        if (!active) return;
+        setBlobSync({ model, sourceId, ready: true, uploading: false });
+      },
+      complete: () => {
+        // Only empty-completing observables (e.g. combineLatest([])) resolve to
+        // non-uploading; preserve the last emitted state if `next` already ran.
+        if (!active || emitted) return;
+        setBlobSync({ model, sourceId, ready: true, uploading: false });
+      },
+    });
+    return () => {
+      active = false;
+      sub.unsubscribe();
+    };
+  }, [model, sourceId]);
+
+  const disabledReason = useMemo(() => {
+    if (!isOffice) return null;
+    if (!sourceId || !blobStateReady || blobUploading) {
+      return t["com.myoxus.office.convert-to-page.uploading"]();
+    }
+    if (!online || workspace?.flavour === "local" || !server) {
+      return t["com.myoxus.import.word.unavailable"]();
+    }
+    if (!docsService || canCreateDoc === false) {
+      return t["com.myoxus.import.word.permission"]();
+    }
+    if (canCreateDoc === undefined) {
+      return t["Loading"]();
+    }
+    return null;
+  }, [
+    blobStateReady,
+    blobUploading,
+    canCreateDoc,
+    docsService,
+    isOffice,
+    online,
+    server,
+    sourceId,
+    t,
+    workspace?.flavour,
+  ]);
+
+  const handleConvert = useCallback(() => {
+    if (
+      !isOffice ||
+      disabledReason ||
+      !docsService ||
+      !sourceId ||
+      converting
+    ) {
+      return;
+    }
+    const origin = workbench?.location$?.value?.pathname ?? "/";
+    const originView = workbench?.activeView$?.value;
+    const jump = (workspaceId: string, docId: string) => {
+      peekView?.close();
+      if (navigate) {
+        void navigate(`/workspace/${workspaceId}/${docId}`);
+      } else {
+        workbench?.open(`/${docId}`);
+      }
+    };
+    // If another import is already running or awaiting confirmation, surface
+    // its notification without wiping this preview's unlocked password.
+    const existingAttempt = docsService.docxImport$?.value ?? null;
+    if (
+      existingAttempt?.status === "selecting" ||
+      existingAttempt?.status === "importing" ||
+      (existingAttempt?.status === "error" &&
+        existingAttempt.reason === "unknown")
+    ) {
+      if (docsService.docxImport$) {
+        showDocxImportNotification(docsService, jump);
+      }
+      return;
+    }
+
+    setConverting(true);
+    const unlockedEntry = unlockedPasswordRef?.current ?? null;
+    const unlockedPassword =
+      unlockedEntry &&
+      unlockedEntry.modelId === model.id &&
+      unlockedEntry.sourceId === sourceId
+        ? unlockedEntry.password
+        : undefined;
+    if (unlockedPasswordRef) {
+      unlockedPasswordRef.current = null;
+    }
+    const priorAttemptId = existingAttempt?.attemptId;
+    const request = docsService.convertBlobToDoc({
+      blobKey: sourceId,
+      filename: normalizeOfficeFilename(filename, model.props?.type),
+      origin,
+      ...(unlockedPassword !== undefined ? { password: unlockedPassword } : {}),
+    });
+    if (docsService.docxImport$) {
+      showDocxImportNotification(docsService, jump);
+    }
+    void request
+      .then((result) => {
+        if (
+          mountedRef.current &&
+          result &&
+          result.attemptId !== priorAttemptId &&
+          result.status === "complete" &&
+          result.ready &&
+          !result.detached &&
+          workbench?.activeView$?.value === originView &&
+          (workbench?.location$?.value?.pathname ?? "/") === origin
+        ) {
+          jump(result.workspaceId, result.id);
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current) setConverting(false);
+      });
+  }, [
+    converting,
+    disabledReason,
+    docsService,
+    filename,
+    isOffice,
+    model.id,
+    model.props?.type,
+    navigate,
+    peekView,
+    sourceId,
+    unlockedPasswordRef,
+    workbench,
+  ]);
+
+  return {
+    isOffice,
+    formatBadge,
+    converting,
+    disabled: Boolean(disabledReason) || converting,
+    disabledReason,
+    label: isOffice ? t["com.myoxus.office.preview.edit-as-page"]() : "",
+    handleConvert,
+  };
 }
 
 /**
@@ -51,10 +333,12 @@ export function AttachmentWorkbenchHeader({
   name,
   ext,
   size,
+  unlockedPasswordRef,
 }: AttachmentHeaderProps) {
   const t = useI18n();
   const downloadLabel = t["com.myoxus.attachment.download"]();
   const menuLabel = t["com.myoxus.common.open-menu"]();
+  const office = useOfficeConvertAction(model, unlockedPasswordRef);
 
   const handleDownload = useCallback(() => {
     void download(model);
@@ -65,11 +349,32 @@ export function AttachmentWorkbenchHeader({
       title={
         <WorkbenchHeaderTitleCluster>
           <AttachmentViewerTitle name={name} extension={ext} />
+          {office.formatBadge ? (
+            <Badge data-testid="office-attachment-format-badge">
+              {office.formatBadge}
+            </Badge>
+          ) : null}
         </WorkbenchHeaderTitleCluster>
       }
       right={
         <Group gap="xs" wrap="nowrap">
           {size ? <AttachmentViewerMeta>{size}</AttachmentViewerMeta> : null}
+          {office.isOffice ? (
+            <Tooltip content={office.disabledReason ?? undefined}>
+              <span>
+                <Button
+                  variant="primary"
+                  prefix={<EditIcon />}
+                  disabled={office.disabled}
+                  loading={office.converting}
+                  data-testid="office-attachment-edit-as-page"
+                  onClick={office.handleConvert}
+                >
+                  {office.label}
+                </Button>
+              </span>
+            </Tooltip>
+          ) : null}
           <IconButton
             aria-label={downloadLabel}
             tooltip={downloadLabel}
@@ -81,6 +386,15 @@ export function AttachmentWorkbenchHeader({
             ariaLabel={menuLabel}
             items={
               <MenuPanel>
+                {office.isOffice ? (
+                  <MenuItem
+                    prefixIcon={<EditIcon />}
+                    disabled={office.disabled}
+                    onSelect={office.handleConvert}
+                  >
+                    {office.label}
+                  </MenuItem>
+                ) : null}
                 <MenuItem
                   prefixIcon={<DownloadIcon />}
                   onSelect={handleDownload}
@@ -100,10 +414,17 @@ export function AttachmentWorkbenchHeader({
  * Contextual titlebar for peek-modal attachment viewing that preserves a local
  * overflow menu distinct from the global Workbench header burger role.
  */
-export function Titlebar({ model, name, ext, size }: AttachmentHeaderProps) {
+export function Titlebar({
+  model,
+  name,
+  ext,
+  size,
+  unlockedPasswordRef,
+}: AttachmentHeaderProps) {
   const t = useI18n();
   const downloadLabel = t["com.myoxus.attachment.download"]();
   const menuLabel = t["com.myoxus.common.open-menu"]();
+  const office = useOfficeConvertAction(model, unlockedPasswordRef);
 
   const handleDownload = useCallback(() => {
     void download(model);
@@ -113,9 +434,30 @@ export function Titlebar({ model, name, ext, size }: AttachmentHeaderProps) {
     <AttachmentViewerTitlebar>
       <AttachmentViewerTitlebarGroup>
         <AttachmentViewerTitle name={name} extension={ext} />
+        {office.formatBadge ? (
+          <Badge data-testid="office-attachment-format-badge">
+            {office.formatBadge}
+          </Badge>
+        ) : null}
         {size ? <AttachmentViewerMeta>{size}</AttachmentViewerMeta> : null}
       </AttachmentViewerTitlebarGroup>
       <Group gap="xs" wrap="nowrap">
+        {office.isOffice ? (
+          <Tooltip content={office.disabledReason ?? undefined}>
+            <span>
+              <Button
+                variant="primary"
+                prefix={<EditIcon />}
+                disabled={office.disabled}
+                loading={office.converting}
+                data-testid="office-attachment-edit-as-page"
+                onClick={office.handleConvert}
+              >
+                {office.label}
+              </Button>
+            </span>
+          </Tooltip>
+        ) : null}
         <IconButton
           aria-label={downloadLabel}
           tooltip={downloadLabel}
@@ -126,6 +468,15 @@ export function Titlebar({ model, name, ext, size }: AttachmentHeaderProps) {
         <Menu
           items={
             <MenuPanel>
+              {office.isOffice ? (
+                <MenuItem
+                  prefixIcon={<EditIcon />}
+                  disabled={office.disabled}
+                  onSelect={office.handleConvert}
+                >
+                  {office.label}
+                </MenuItem>
+              ) : null}
               <MenuItem prefixIcon={<DownloadIcon />} onSelect={handleDownload}>
                 {downloadLabel}
               </MenuItem>
@@ -144,12 +495,22 @@ export function Titlebar({ model, name, ext, size }: AttachmentHeaderProps) {
   );
 }
 
-function AttachmentViewerBody({ model }: AttachmentViewerProps) {
+function AttachmentViewerBody({
+  model,
+  onUnlockedPassword,
+}: AttachmentViewerProps & {
+  readonly onUnlockedPassword?: (password: string | null) => void;
+}) {
   const kind = classifyAttachment(model);
   return (
     <AttachmentPreviewErrorBoundary>
       {kind === "pdf" ? (
         <PDFViewer model={model} />
+      ) : kind === "office" ? (
+        <OfficeAttachmentPreview
+          model={model}
+          onUnlockedPassword={onUnlockedPassword}
+        />
       ) : (
         <UnsupportedAttachmentPreview model={model} />
       )}
@@ -157,12 +518,76 @@ function AttachmentViewerBody({ model }: AttachmentViewerProps) {
   );
 }
 
+function useAttachmentHeaderState(model: AttachmentBlockModel) {
+  const sourceId$ = useMemo(
+    () =>
+      model.props?.sourceId$
+        ? LiveData.fromSignal(model.props.sourceId$)
+        : null,
+    [model],
+  );
+  const name$ = useMemo(
+    () => (model.props?.name$ ? LiveData.fromSignal(model.props.name$) : null),
+    [model],
+  );
+  const size$ = useMemo(
+    () => (model.props?.size$ ? LiveData.fromSignal(model.props.size$) : null),
+    [model],
+  );
+  const liveSourceId = useLiveData(sourceId$);
+  const liveName = useLiveData(name$);
+  const liveSize = useLiveData(size$);
+  const sourceId = liveSourceId ?? model.props?.sourceId;
+  const { stem, extension } = splitAttachmentFilename(
+    liveName ?? model.props?.name ?? "",
+  );
+  const formattedSize = formatAttachmentSize(liveSize ?? model.props?.size);
+  const unlockedPasswordRef = useRef<UnlockedOfficePassword | null>(null);
+
+  // Synchronously drop any cached password whenever the model identity or blob
+  // source changes, before sibling render/click handlers can observe it.
+  if (
+    unlockedPasswordRef.current &&
+    (unlockedPasswordRef.current.modelId !== model.id ||
+      unlockedPasswordRef.current.sourceId !== (sourceId ?? ""))
+  ) {
+    unlockedPasswordRef.current = null;
+  }
+
+  useEffect(() => {
+    return () => {
+      unlockedPasswordRef.current = null;
+    };
+  }, [model.id, sourceId]);
+
+  const handleUnlockedPassword = useCallback(
+    (password: string | null) => {
+      unlockedPasswordRef.current =
+        password && sourceId ? { modelId: model.id, sourceId, password } : null;
+    },
+    [model.id, sourceId],
+  );
+
+  return {
+    stem,
+    extension,
+    formattedSize,
+    unlockedPasswordRef,
+    handleUnlockedPassword,
+  };
+}
+
 /**
  * Peek-modal attachment viewer with contextual titlebar and body dispatch.
  */
 export function AttachmentViewer({ model }: AttachmentViewerProps) {
-  const { stem, extension } = splitAttachmentFilename(model.props.name ?? "");
-  const formattedSize = formatAttachmentSize(model.props.size);
+  const {
+    stem,
+    extension,
+    formattedSize,
+    unlockedPasswordRef,
+    handleUnlockedPassword,
+  } = useAttachmentHeaderState(model);
 
   return (
     <AttachmentViewerContainer>
@@ -171,8 +596,12 @@ export function AttachmentViewer({ model }: AttachmentViewerProps) {
         name={stem}
         ext={extension}
         size={formattedSize}
+        unlockedPasswordRef={unlockedPasswordRef}
       />
-      <AttachmentViewerBody model={model} />
+      <AttachmentViewerBody
+        model={model}
+        onUnlockedPassword={handleUnlockedPassword}
+      />
     </AttachmentViewerContainer>
   );
 }
@@ -182,8 +611,13 @@ export function AttachmentViewer({ model }: AttachmentViewerProps) {
  * `AttachmentWorkbenchHeader` (`WorkbenchHeaderFrame`) and `ViewBody`.
  */
 export function AttachmentViewerView({ model }: AttachmentViewerProps) {
-  const { stem, extension } = splitAttachmentFilename(model.props.name ?? "");
-  const formattedSize = formatAttachmentSize(model.props.size);
+  const {
+    stem,
+    extension,
+    formattedSize,
+    unlockedPasswordRef,
+    handleUnlockedPassword,
+  } = useAttachmentHeaderState(model);
 
   return (
     <>
@@ -193,11 +627,15 @@ export function AttachmentViewerView({ model }: AttachmentViewerProps) {
           name={stem}
           ext={extension}
           size={formattedSize}
+          unlockedPasswordRef={unlockedPasswordRef}
         />
       </ViewHeader>
       <ViewBody>
         <AttachmentViewerContainer>
-          <AttachmentViewerBody model={model} />
+          <AttachmentViewerBody
+            model={model}
+            onUnlockedPassword={handleUnlockedPassword}
+          />
         </AttachmentViewerContainer>
       </ViewBody>
     </>

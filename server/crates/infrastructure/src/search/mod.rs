@@ -558,6 +558,64 @@ impl SearchRepository for SqlxSearchRepository {
     .map(|result| result.rows_affected())
     .map_err(Self::map_db_err)
   }
+
+  #[instrument(skip(self, terms), fields(%workspace_id, %exclude_doc_id, term_count = terms.len(), limit))]
+  async fn search_plain_text_any_terms(
+    &self,
+    workspace_id: Uuid,
+    exclude_doc_id: Uuid,
+    terms: &[String],
+    limit: i64,
+  ) -> RepoResult<Vec<SearchDocument>> {
+    if terms.is_empty() {
+      return Ok(Vec::new());
+    }
+    let patterns: Vec<String> = terms
+      .iter()
+      .map(|term| format!("%{}%", Self::escape_like(term.trim())))
+      .filter(|pat| pat.len() > 2)
+      .collect();
+    if patterns.is_empty() {
+      return Ok(Vec::new());
+    }
+    let rows = sqlx::query(
+      r#"
+      SELECT
+          d.workspace_id,
+          d.id AS doc_id,
+          COALESCE(NULLIF(sc.title, ''), d.title, '') AS title,
+          COALESCE(sc.plain_text, d.meta->>'plain_text', '') AS plain_text,
+          COALESCE(sc.workspace_tags, '[]'::jsonb) AS workspace_tags,
+          COALESCE(sc.updated_at, d.updated_at) AS updated_at
+      FROM docs d
+      LEFT JOIN search_content sc
+        ON sc.workspace_id = d.workspace_id
+       AND sc.doc_id = d.id
+      WHERE d.workspace_id = $1
+        AND d.id <> $2
+        AND d.deleted_at IS NULL
+        AND NOT d.blocked
+        AND NOT d.is_workspace_root
+        AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
+        AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+        AND EXISTS (
+          SELECT 1
+          FROM unnest($3::text[]) AS pat
+          WHERE COALESCE(sc.plain_text, d.meta->>'plain_text', '') ILIKE pat ESCAPE '\'
+        )
+      ORDER BY COALESCE(sc.updated_at, d.updated_at) DESC
+      LIMIT $4
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(exclude_doc_id)
+    .bind(&patterns)
+    .bind(limit.clamp(1, 200))
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok(rows.into_iter().map(Self::map_row).collect())
+  }
 }
 
 #[async_trait]

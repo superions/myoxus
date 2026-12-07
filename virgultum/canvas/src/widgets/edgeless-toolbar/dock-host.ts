@@ -86,7 +86,7 @@ export function mountCanvasDock(
   anchor.className = "edgeless-toolbar-toggle-control";
   anchor.dataset.enable = "false";
 
-  const stopEvents = ["dblclick", "mousedown", "pointerdown"] as const;
+  const stopEvents = ["dblclick", "mousedown", "pointerdown", "wheel"] as const;
   for (const event of stopEvents) {
     anchor.addEventListener(event, stopPropagation);
   }

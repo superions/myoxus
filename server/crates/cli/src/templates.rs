@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use myoxus_application::template_registry::{
   ImportTemplateBundleRequest, TemplateDefaultReplacementRequest, TemplateRegistryService,
-  bundle::{Manifest, parse_bundle_with_filename, validate_manifest},
+  bundle::Manifest,
   suggestions::{TemplateSuggestionRequest, TemplateSuggestionSurface},
 };
 use myoxus_domain::ids::{DatabaseId, UserId, WorkspaceId};
@@ -66,6 +66,8 @@ pub enum TemplatesCommand {
   List,
   /// Import a template bundle (ZIP or JSON).
   Import(TemplatesImportArgs),
+  /// Normalize and import a PowerPoint `.potx`/`.pptx` file as a presentation template bundle.
+  ImportPotx(TemplatesImportPotxArgs),
   /// Export a single template as a JSON bundle.
   Export(TemplatesExportArgs),
 
@@ -99,6 +101,34 @@ pub enum TemplatesCommand {
 pub struct TemplatesImportArgs {
   /// Path to the template bundle file (.zip or .json).
   pub bundle_path: PathBuf,
+}
+
+/// Arguments for `templates import-potx`.
+#[derive(Args, Debug)]
+pub struct TemplatesImportPotxArgs {
+  /// Path to the `.potx` or `.pptx` source file.
+  pub potx_path: PathBuf,
+  /// Optional template slug override (default: derived from filename).
+  #[arg(long)]
+  pub template_id: Option<String>,
+  /// Optional SemVer version override (default: `1.0.0`).
+  #[arg(long)]
+  pub version: Option<String>,
+  /// Optional display title override.
+  #[arg(long)]
+  pub title: Option<String>,
+  /// Optional description override.
+  #[arg(long)]
+  pub description: Option<String>,
+  /// Optional directory containing approved TTF/OTF fonts for headless preview rendering.
+  #[arg(long)]
+  pub fonts_dir: Option<PathBuf>,
+  /// Write the normalized canonical presentation `.zip` bundle offline without connecting to PostgreSQL.
+  #[arg(long, short = 'o')]
+  pub output: Option<PathBuf>,
+  /// Publish the validated revision immediately after importing into PostgreSQL.
+  #[arg(long, conflicts_with = "output")]
+  pub publish: bool,
 }
 
 /// Arguments for `templates export`.
@@ -376,7 +406,8 @@ pub async fn run(cmd: TemplatesCommand, svc: &Services, json: bool) -> anyhow::R
       Ok(())
     }
     TemplatesCommand::List => list(pool, json).await,
-    TemplatesCommand::Import(args) => import(args, pool).await,
+    TemplatesCommand::Import(args) => import(args, svc).await,
+    TemplatesCommand::ImportPotx(args) => import_potx(args, svc).await,
     TemplatesCommand::Export(args) => export(args, pool, json).await,
     TemplatesCommand::Show(args) => show(args, pool, json).await,
     TemplatesCommand::BumpBuilderVersion(args) => bump_builder_version(args, svc, json).await,
@@ -581,8 +612,120 @@ async fn row_templates(args: TemplatesRowTemplatesArgs, svc: &Services, json: bo
   Ok(())
 }
 
-#[instrument(skip(pool))]
-async fn import(args: TemplatesImportArgs, pool: &PgPool) -> anyhow::Result<()> {
+fn load_cli_fonts(fonts_dir: Option<&std::path::Path>) -> anyhow::Result<Vec<Vec<u8>>> {
+  let Some(dir) = fonts_dir else {
+    return Ok(Vec::new());
+  };
+  let entries =
+    std::fs::read_dir(dir).with_context(|| format!("could not read --fonts-dir directory: {}", dir.display()))?;
+  let mut blobs = Vec::new();
+  for entry in entries {
+    let entry = entry.with_context(|| format!("could not list entry inside {}", dir.display()))?;
+    let path = entry.path();
+    let ext = path
+      .extension()
+      .and_then(|e| e.to_str())
+      .map(|s| s.to_ascii_lowercase());
+    if matches!(ext.as_deref(), Some("ttf" | "otf")) {
+      let bytes = std::fs::read(&path).with_context(|| format!("could not read font file {}", path.display()))?;
+      blobs.push(bytes);
+    }
+  }
+  if blobs.is_empty() {
+    warn!(dir = %dir.display(), "no .ttf or .otf font files found in --fonts-dir");
+    eprintln!("Warning: no .ttf or .otf font files found in {}", dir.display());
+  }
+  Ok(blobs)
+}
+
+/// Normalize a `.potx`/`.pptx` file into a canonical presentation template `.zip` offline.
+pub fn import_potx_offline(args: &TemplatesImportPotxArgs) -> anyhow::Result<()> {
+  let output = args
+    .output
+    .as_ref()
+    .context("offline import-potx requires --output <path.zip>")?;
+  if !args.potx_path.exists() {
+    bail!("PowerPoint template file not found: {}", args.potx_path.display());
+  }
+  let filename = args
+    .potx_path
+    .file_name()
+    .and_then(|n| n.to_str())
+    .unwrap_or("template.potx");
+  let bytes = std::fs::read(&args.potx_path).with_context(|| format!("could not read {}", args.potx_path.display()))?;
+  let fonts = load_cli_fonts(args.fonts_dir.as_deref())?;
+  let overrides = myoxus_application::pptx::PotxTemplateOverrides {
+    template_id: args.template_id.clone(),
+    version: args.version.clone(),
+    title: args.title.clone(),
+    description: args.description.clone(),
+    ..Default::default()
+  };
+  let normalized =
+    myoxus_application::pptx::normalize_potx_to_presentation_bundle(&bytes, filename, &fonts, &overrides)
+      .map_err(|err| anyhow::anyhow!("failed to normalize PowerPoint template: {err}"))?;
+  if let Some(parent) = output.parent()
+    && !parent.as_os_str().is_empty()
+  {
+    std::fs::create_dir_all(parent)?;
+  }
+  std::fs::write(output, &normalized.bundle_bytes).with_context(|| format!("could not write {}", output.display()))?;
+  println!(
+    "Normalized presentation bundle {} v{} ({} layouts) -> {}",
+    normalized.manifest.template_id,
+    normalized.manifest.version,
+    normalized.layout_count,
+    output.display()
+  );
+  Ok(())
+}
+
+#[instrument(skip(svc))]
+async fn import_potx(args: TemplatesImportPotxArgs, svc: &Services) -> anyhow::Result<()> {
+  if args.output.is_some() {
+    return import_potx_offline(&args);
+  }
+  if !args.potx_path.exists() {
+    bail!("PowerPoint template file not found: {}", args.potx_path.display());
+  }
+  let filename = args
+    .potx_path
+    .file_name()
+    .and_then(|n| n.to_str())
+    .unwrap_or("template.potx");
+  let bytes = std::fs::read(&args.potx_path).with_context(|| format!("could not read {}", args.potx_path.display()))?;
+  let fonts = load_cli_fonts(args.fonts_dir.as_deref())?;
+  let overrides = myoxus_application::pptx::PotxTemplateOverrides {
+    template_id: args.template_id.clone(),
+    version: args.version.clone(),
+    title: args.title.clone(),
+    description: args.description.clone(),
+    ..Default::default()
+  };
+  let outcome = svc
+    .template_registry
+    .import_potx_template(&bytes, filename, &fonts, &overrides, None)
+    .await
+    .map_err(|err| anyhow::anyhow!("failed to import presentation template: {err}"))?;
+  let revision = if args.publish && outcome.revision.state != myoxus_domain::template_registry::RevisionState::Published
+  {
+    svc
+      .template_registry
+      .publish_revision(outcome.revision.id)
+      .await
+      .map_err(|err| anyhow::anyhow!("failed to publish imported presentation template: {err}"))?
+  } else {
+    outcome.revision
+  };
+  println!(
+    "Imported presentation template {} v{} (template_id={}, revision_id={}, state={})",
+    outcome.entry.slug, revision.version, outcome.entry.id, revision.id, revision.state
+  );
+  Ok(())
+}
+
+#[instrument(skip(svc))]
+async fn import(args: TemplatesImportArgs, svc: &Services) -> anyhow::Result<()> {
   let bundle_path = &args.bundle_path;
 
   if !bundle_path.exists() {
@@ -596,64 +739,62 @@ async fn import(args: TemplatesImportArgs, pool: &PgPool) -> anyhow::Result<()> 
   let raw_bytes =
     std::fs::read(bundle_path).with_context(|| format!("could not read bundle file: {}", bundle_path.display()))?;
 
-  // Determine if this is a JSON bundle or a ZIP bundle.
-  let (manifest_data, _content_bytes, checksum) = if filename.ends_with(".json") {
-    // JSON bundle format.
-    let bundle: TemplateBundleJson =
-      serde_json::from_slice(&raw_bytes).context("could not parse JSON bundle — invalid format")?;
+  // Route ZIP bundles (including presentationTemplate bundles with cover/layout WebP previews)
+  // through the full TemplateRegistryService pipeline so bundle & preview blobs persist to storage.
+  if !filename.ends_with(".json") {
+    let outcome = svc
+      .template_registry
+      .import_from_bundle_with_filename_detailed_as(&raw_bytes, filename, None)
+      .await
+      .map_err(|e| anyhow::anyhow!("import failed: {e}"))?;
 
-    let content = B64.decode(&bundle.ydoc).context("ydoc field is not valid base64")?;
-    let checksum = bundle.checksum.clone();
-
-    let manifest = Manifest {
-      template_id: bundle.slug.clone(),
-      version: bundle.version.clone(),
-      title: bundle.title.clone(),
-      description: bundle.description.clone(),
-      category: bundle.category.clone(),
-      tags: bundle.tags.clone(),
-      locale: None,
-      kind: None,
-      min_server_version: None,
-      checksum: Some(checksum.clone()),
-      localized_contents: std::collections::BTreeMap::new(),
-      title_policy: None,
-      purpose: None,
-    };
-
-    (manifest, content, checksum)
-  } else {
-    // ZIP bundle format.
-    let parsed = parse_bundle_with_filename(&raw_bytes, filename)
-      .map_err(|e| anyhow::anyhow!("could not parse ZIP bundle: {e}"))?;
-
-    let errors = validate_manifest(&parsed.manifest);
-    let fatal: Vec<_> = errors
-      .iter()
-      .filter(|e| e.severity == myoxus_application::template_registry::bundle::ValidationSeverity::Error)
-      .collect();
-
-    if !fatal.is_empty() {
-      for err in &fatal {
-        eprintln!("Validation error [{}]: {}", err.code, err.message);
-      }
-      bail!("bundle failed validation with {} fatal error(s)", fatal.len());
-    }
-
-    for warn_item in errors
-      .iter()
-      .filter(|e| e.severity == myoxus_application::template_registry::bundle::ValidationSeverity::Warning)
-    {
+    for warn_item in &outcome.warnings {
       warn!(code = %warn_item.code, message = %warn_item.message, "bundle validation warning");
       eprintln!("Warning [{}]: {}", warn_item.code, warn_item.message);
     }
 
-    let checksum = parsed.content_checksum.clone();
-    (parsed.manifest, parsed.content_bytes, checksum)
+    println!("Template imported successfully.");
+    println!("  Slug     : {}", outcome.entry.slug);
+    println!("  Title    : {}", outcome.entry.title);
+    println!("  Version  : {}", outcome.revision.version);
+    println!("  Revision : {}", outcome.revision.id);
+    println!("  State    : {}", outcome.revision.state);
+    info!(
+      slug = %outcome.entry.slug,
+      version = %outcome.revision.version,
+      revision_id = %outcome.revision.id,
+      "templates.import.done"
+    );
+    return Ok(());
+  }
+
+  // Legacy JSON bundle format.
+  let bundle: TemplateBundleJson =
+    serde_json::from_slice(&raw_bytes).context("could not parse JSON bundle — invalid format")?;
+
+  let _content = B64.decode(&bundle.ydoc).context("ydoc field is not valid base64")?;
+  let checksum = bundle.checksum.clone();
+
+  let manifest_data = Manifest {
+    template_id: bundle.slug.clone(),
+    version: bundle.version.clone(),
+    title: bundle.title.clone(),
+    description: bundle.description.clone(),
+    category: bundle.category.clone(),
+    tags: bundle.tags.clone(),
+    locale: None,
+    kind: None,
+    min_server_version: None,
+    checksum: Some(checksum.clone()),
+    localized_contents: std::collections::BTreeMap::new(),
+    title_policy: None,
+    purpose: None,
+    localized_titles: std::collections::BTreeMap::new(),
+    localized_descriptions: std::collections::BTreeMap::new(),
+    presentation: None,
   };
 
-  // Build service and call import_template_bundle.
-  let store = Arc::new(SqlxTemplateRegistryStore::new(pool.clone()));
+  let store = Arc::new(SqlxTemplateRegistryStore::new(svc.pool.clone()));
   let service = TemplateRegistryService::new(store);
 
   let (_entry, revision) = service
@@ -664,7 +805,7 @@ async fn import(args: TemplatesImportArgs, pool: &PgPool) -> anyhow::Result<()> 
       category: manifest_data.category.as_deref(),
       tags: manifest_data.tags.clone(),
       version: &manifest_data.version,
-      bundle_blob_id: &checksum, // use checksum as bundle_blob_id (no blob storage in CLI)
+      bundle_blob_id: &checksum,
       preview_blob_id: None,
       checksum: &checksum,
       manifest: serde_json::to_value(&manifest_data).unwrap_or_default(),

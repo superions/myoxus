@@ -27,6 +27,7 @@ import {
   EditorSelectionToolbar,
   useSelectionToolbarControls,
 } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
+import { isSupportedOfficeFile } from "./office-block-insert";
 import {
   convertCardBlockToInlineLink,
   copyOrCutPageBlock,
@@ -42,9 +43,11 @@ import { PageCitationBadge } from "./page-block-chrome";
 export default function PageBookmarkCard({
   model,
   readonly,
+  onSingleOfficeFile,
 }: {
   model: BookmarkBlockModel;
   readonly: boolean;
+  onSingleOfficeFile?: (file: File, anchorModel: BookmarkBlockModel) => boolean;
 }) {
   const t = useI18n();
   const framework = useFramework();
@@ -301,6 +304,14 @@ export default function PageBookmarkCard({
       onPaste={(e) => {
         if (document.activeElement !== blockRef.current || !writable()) return;
         e.preventDefault();
+        const files = e.clipboardData?.files;
+        if (
+          files?.length === 1 &&
+          isSupportedOfficeFile(files[0]) &&
+          onSingleOfficeFile?.(files[0], model)
+        ) {
+          return;
+        }
         void pasteAfterPageBlock(model, e.clipboardData).catch(console.error);
       }}
     >

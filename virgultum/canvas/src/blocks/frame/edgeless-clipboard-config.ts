@@ -14,7 +14,18 @@ export class EdgelessClipboardFrameConfig extends EdgelessClipboardConfig {
     if (!this.surface) return null;
 
     const { oldToNewIdMap, newPresentationIndexes } = context;
-    const { xywh, title, background, childElementIds } = frame.props;
+    const {
+      xywh,
+      title,
+      background,
+      childElementIds,
+      notes,
+      hidden,
+      slideLayout,
+      transition,
+      deckRole,
+      morphKey,
+    } = frame.props;
 
     const newChildElementIds: Record<string, boolean> = {};
 
@@ -35,6 +46,12 @@ export class EdgelessClipboardFrameConfig extends EdgelessClipboardConfig {
         title: fromJSON(title),
         childElementIds: newChildElementIds,
         presentationIndex: newPresentationIndexes.get(frame.id),
+        ...(notes !== undefined ? { notes: fromJSON(notes) } : {}),
+        ...(typeof hidden === "boolean" ? { hidden } : {}),
+        ...(typeof slideLayout === "string" ? { slideLayout } : {}),
+        ...(transition !== undefined ? { transition } : {}),
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

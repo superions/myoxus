@@ -44,6 +44,9 @@ export interface MyoxusDNDData extends DNDData {
           nodeId: string;
         }
       | {
+          at: "structure-tree:unfiled:list";
+        }
+      | {
           at: "structure-tree:collection:list";
         }
       | {

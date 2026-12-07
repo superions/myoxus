@@ -1,11 +1,12 @@
 formatVersion: 1
 id: myoxus.features.base
-version: 1.0.40
+version: 1.0.42
 capabilities:
   artwork: 1
   assistant: 1
   database: 1
   documentTemplate: 1
+  presentationTemplate: 1
   workflow: 1
 components:
   # Frozen deployed Builtin baselines. Retained migration evidence only: no
@@ -848,6 +849,18 @@ components:
   - id: document.block-technical-acceptance.1.1.0
     kind: documentTemplate
     path: documents/block-technical-acceptance/1.1.0.zip
+  - id: presentation.myoxus-clean-16x9.1.0.0
+    kind: presentationTemplate
+    path: presentations/myoxus-clean-16x9/1.0.0.zip
+  - id: presentation.myoxus-clean-16x9.1.0.1
+    kind: presentationTemplate
+    path: presentations/myoxus-clean-16x9/1.0.1.zip
+  - id: presentation.myoxus-executive-16x9.1.0.0
+    kind: presentationTemplate
+    path: presentations/myoxus-executive-16x9/1.0.0.zip
+  - id: presentation.myoxus-executive-16x9.1.0.1
+    kind: presentationTemplate
+    path: presentations/myoxus-executive-16x9/1.0.1.zip
 links:
   - kind: taskCore
     from:
@@ -3552,5 +3565,17 @@ exports:
     source:
       component: document.block-technical-acceptance.1.1.0
       export: block-technical-acceptance@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: presentation.myoxus-clean-16x9
+    source:
+      component: presentation.myoxus-clean-16x9.1.0.1
+      export: myoxus-clean-16x9@1.0.1
+    document:
+      newWorkspaceDefault: true
+  - id: presentation.myoxus-executive-16x9
+    source:
+      component: presentation.myoxus-executive-16x9.1.0.1
+      export: myoxus-executive-16x9@1.0.1
     document:
       newWorkspaceDefault: true

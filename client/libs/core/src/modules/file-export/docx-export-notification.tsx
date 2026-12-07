@@ -17,23 +17,32 @@ import type { Workspace } from "../workspace";
 import { ConversionDiagnostics } from "./conversion-diagnostics";
 import {
   DocxExportError,
-  runServerDocxExport,
+  runServerOfficeExport,
+  type DocxExportFailure,
   type DocxExportOptions,
   type DocxExportPhase,
-  type DocxExportFailure,
   type DocxExportResult,
+  type OfficeExportFormat,
 } from "./run-server-docx-export";
 
 type ExportState =
   | { phase: DocxExportPhase }
   | { phase: "complete"; result: DocxExportResult }
   | { phase: "error"; reason: DocxExportFailure };
-const phaseKeys = {
+
+const wordPhaseKeys = {
   sync: "com.myoxus.export.word.syncing",
   prepare: "com.myoxus.export.word.preparing",
   save: "com.myoxus.export.word.saving",
 } as const;
-const errorKeys = {
+
+const odtPhaseKeys = {
+  sync: "com.myoxus.export.word.syncing",
+  prepare: "com.myoxus.export.odt.preparing",
+  save: "com.myoxus.export.odt.saving",
+} as const;
+
+const wordErrorKeys = {
   unavailable: "com.myoxus.export.word.unavailable",
   mode: "com.myoxus.export.word.mode",
   permission: "com.myoxus.no-permission",
@@ -46,7 +55,21 @@ const errorKeys = {
   update: "com.myoxus.export.word.update-required",
 } as const;
 
-function DocxExportNotification({
+const odtErrorKeys = {
+  unavailable: "com.myoxus.export.odt.unavailable",
+  mode: "com.myoxus.export.odt.mode",
+  permission: "com.myoxus.no-permission",
+  sync: "com.myoxus.export.odt.sync-failed",
+  connection: "com.myoxus.export.odt.connection",
+  conversion: "com.myoxus.export.odt.conversion-failed",
+  empty: "com.myoxus.export.odt.empty",
+  size: "com.myoxus.export.word.size",
+  save: "com.myoxus.export.word.save-failed",
+  update: "com.myoxus.export.odt.update-required",
+} as const;
+
+function OfficeExportNotification({
+  format,
   state,
   title,
   workspaceName,
@@ -54,6 +77,7 @@ function DocxExportNotification({
   dismiss,
   id,
 }: {
+  format: OfficeExportFormat;
   state: LiveData<ExportState>;
   title: string;
   workspaceName: string;
@@ -63,9 +87,20 @@ function DocxExportNotification({
 }) {
   const current = useLiveData(state);
   const t = useI18n();
+  const savedLabel =
+    format === "odt"
+      ? t["com.myoxus.export.odt.saved"]()
+      : t["com.myoxus.export.word.saved"]();
+  const providedLabel = t["com.myoxus.export.word.provided"]();
+  const failedLabel =
+    format === "odt"
+      ? t["com.myoxus.export.odt.failed"]()
+      : t["com.myoxus.export.word.failed"]();
   return (
     <Stack
-      data-testid="docx-export-status"
+      data-testid={
+        format === "odt" ? "odt-export-status" : "docx-export-status"
+      }
       data-docx-export-id={id}
       role="status"
       aria-live="polite"
@@ -82,15 +117,15 @@ function DocxExportNotification({
               current.result.warnings.length
                 ? t["com.myoxus.conversion.limited"]()
                 : current.result.outcome === "saved"
-                  ? t["com.myoxus.export.word.saved"]()
-                  : t["com.myoxus.export.word.provided"]()
+                  ? savedLabel
+                  : providedLabel
             }
           >
             {current.result.warnings.length > 0 && (
               <Text>
                 {current.result.outcome === "saved"
-                  ? t["com.myoxus.export.word.saved"]()
-                  : t["com.myoxus.export.word.provided"]()}
+                  ? savedLabel
+                  : providedLabel}
               </Text>
             )}
             {current.result.warnings.length > 0 && (
@@ -103,8 +138,10 @@ function DocxExportNotification({
         </>
       ) : current.phase === "error" ? (
         <>
-          <Notice tone="error" title={t["com.myoxus.export.word.failed"]()}>
-            {t[errorKeys[current.reason]]()}
+          <Notice tone="error" title={failedLabel}>
+            {format === "odt"
+              ? t[odtErrorKeys[current.reason]]()
+              : t[wordErrorKeys[current.reason]]()}
           </Notice>
           {["unavailable", "mode", "permission", "update"].includes(
             current.reason,
@@ -121,94 +158,128 @@ function DocxExportNotification({
       ) : (
         <Group>
           <MyoxusLoader />
-          <Text>{t[phaseKeys[current.phase]]()}</Text>
+          <Text>
+            {format === "odt"
+              ? t[odtPhaseKeys[current.phase]]()
+              : t[wordPhaseKeys[current.phase]]()}
+          </Text>
         </Group>
       )}
     </Stack>
   );
 }
 
-// Menus can remount while a request runs. Key admission to the workspace and
-// document, not a transient menu hook; only active promises are retained.
-const active = new WeakMap<Workspace, Map<string, Promise<void>>>();
+// Menus can remount while a request runs. Key admission to the workspace,
+// document, and format so DOCX and ODT exports remain independent.
+const active = new WeakMap<
+  Workspace,
+  Map<string, { attempt: Promise<void>; show: () => void }>
+>();
 const notices = new WeakMap<Workspace, Map<string, string>>();
-export function startDocxExport(
+
+export function startOfficeExport(
+  format: OfficeExportFormat,
   options: DocxExportOptions,
   returnFocusRef?: RefObject<HTMLElement | null>,
 ): Promise<void> {
+  const key = `${options.page.id}:${format}`;
   let workspace = active.get(options.workspace);
   if (!workspace) {
     workspace = new Map();
     active.set(options.workspace, workspace);
   }
   const requests = workspace;
-  const previous = workspace.get(options.page.id);
-  if (previous) return previous;
-  const id = `docx-export-${nanoid()}`;
+  const previous = workspace.get(key);
+  if (previous) {
+    previous.show();
+    return previous.attempt;
+  }
+  const id = `${format}-export-${nanoid()}`;
   let ownedNotices = notices.get(options.workspace);
   if (!ownedNotices) {
     ownedNotices = new Map();
     notices.set(options.workspace, ownedNotices);
   }
   const currentNotices = ownedNotices;
-  const oldNotice = ownedNotices.get(options.page.id);
-  ownedNotices.set(options.page.id, id);
+  const oldNotice = ownedNotices.get(key);
+  ownedNotices.set(key, id);
   if (oldNotice) notify.dismiss(oldNotice);
   const state = new LiveData<ExportState>({ phase: "sync" });
   const dismiss = () => {
     notify.dismiss(id);
     if (returnFocusRef?.current?.isConnected) returnFocusRef.current.focus();
   };
-  notify(
-    {
-      message: (
-        <DocxExportNotification
-          id={id}
-          state={state}
-          title={options.page.meta?.title || "export.docx"}
-          workspaceName={options.workspace.name$.value ?? ""}
-          dismiss={dismiss}
-          retry={() => {
-            notify.dismiss(id);
-            void startDocxExport(options, returnFocusRef);
-          }}
-        />
-      ),
-      onDismiss: () => {
-        if (currentNotices.get(options.page.id) === id)
-          currentNotices.delete(options.page.id);
-        const notification = document
-          .querySelector(`[data-docx-export-id="${id}"]`)
-          ?.closest('[role="alert"]');
-        // Only a user closing the focused result returns to its trigger.
-        // Background save cancellation must not steal editor focus.
-        if (
-          notification?.contains(document.activeElement) &&
-          returnFocusRef?.current?.isConnected
-        )
-          returnFocusRef.current.focus();
+  let noticeVisible = false;
+  const showNotice = () => {
+    if (noticeVisible) return;
+    noticeVisible = true;
+    currentNotices.set(key, id);
+    notify(
+      {
+        message: (
+          <OfficeExportNotification
+            format={format}
+            id={id}
+            state={state}
+            title={options.page.meta?.title || `export.${format}`}
+            workspaceName={options.workspace.name$.value ?? ""}
+            dismiss={dismiss}
+            retry={() => {
+              notify.dismiss(id);
+              void startOfficeExport(format, options, returnFocusRef);
+            }}
+          />
+        ),
+        onDismiss: () => {
+          noticeVisible = false;
+          if (currentNotices.get(key) === id) currentNotices.delete(key);
+          const notification = document
+            .querySelector(`[data-docx-export-id="${id}"]`)
+            ?.closest('[role="alert"]');
+          // Only a user closing the focused result returns to its trigger.
+          // Background save cancellation must not steal editor focus.
+          if (
+            notification?.contains(document.activeElement) &&
+            returnFocusRef?.current?.isConnected
+          )
+            returnFocusRef.current.focus();
+        },
       },
-    },
-    { id, duration: 0 },
-  );
+      { id, duration: 0 },
+    );
+  };
+  showNotice();
   const attempt = (async () => {
     try {
-      const result = await runServerDocxExport(options, (phase) =>
-        state.next({ phase }),
+      const result = await runServerOfficeExport(
+        { ...options, format },
+        (phase) => state.next({ phase }),
       );
-      if (result.outcome === "cancelled") notify.dismiss(id);
-      else state.next({ phase: "complete", result });
+      if (result.outcome === "cancelled") {
+        notify.dismiss(id);
+      } else {
+        state.next({ phase: "complete", result });
+        if (result.warnings.length > 0) showNotice();
+      }
     } catch (cause) {
       state.next({
         phase: "error",
         reason: cause instanceof DocxExportError ? cause.reason : "conversion",
       });
+      showNotice();
     }
   })();
-  workspace.set(options.page.id, attempt);
+  const entry = { attempt, show: showNotice };
+  workspace.set(key, entry);
   void attempt.finally(() => {
-    if (requests.get(options.page.id) === attempt)
-      requests.delete(options.page.id);
+    if (requests.get(key) === entry) requests.delete(key);
   });
   return attempt;
+}
+
+export function startDocxExport(
+  options: DocxExportOptions,
+  returnFocusRef?: RefObject<HTMLElement | null>,
+): Promise<void> {
+  return startOfficeExport("docx", options, returnFocusRef);
 }

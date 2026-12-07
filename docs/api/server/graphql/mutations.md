@@ -255,6 +255,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `updateDatabaseView`<br>[DatabaseViewType](./objects.md#databaseviewtype)! | `input`: [UpdateDatabaseViewInput](./inputs.md#updatedatabaseviewinput)! |
 | `updateDocDefaultRole`<br>`Boolean`! | `input`: [UpdateDocDefaultRoleInput](./inputs.md#updatedocdefaultroleinput)! |
 | `updateDocUserRole`<br>`Boolean`! | `input`: [UpdateDocUserRoleInput](./inputs.md#updatedocuserroleinput)! |
+| `updateDocumentCustomProperties`<br>[DocumentCustomProperties](./objects.md#documentcustomproperties)! | `input`: [UpdateDocumentCustomPropertiesInput](./inputs.md#updatedocumentcustompropertiesinput)! |
 | `updateDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `description`: `String`<br>`id`: `ID`!<br>`label`: `String`!<br><br>Update a named document version's mutable label/description metadata. |
 | `updateDocumentVersioningSettings`<br>[DocumentVersioningSettingsType](./objects.md#documentversioningsettingstype)! | `autoVersionOn`: \[[AutoVersionTriggerType](./enums.md#autoversiontriggertype)!\]<br>`docId`: `ID`!<br>`enabled`: `Boolean`<br>`retentionCount`: `Int`<br>`workspaceId`: `ID`!<br><br>Update per-document versioning settings. |
 | `updateEventTag`<br>[CalendarEventTagType](./objects.md#calendareventtagtype)! | `input`: [UpdateEventTagInput](./inputs.md#updateeventtaginput)!<br>`tagId`: `String`!<br><br>Update a workspace event tag. |

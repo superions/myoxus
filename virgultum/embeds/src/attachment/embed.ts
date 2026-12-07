@@ -250,8 +250,17 @@ const embedConfig: AttachmentEmbedConfig[] = [
 
 /**
  * Turn the attachment block into an image block.
+ *
+ * When `precomputedSize` is passed (including `null` when dimensions could not
+ * be read from the uploaded `File`), conversion completes synchronously without
+ * suspending across `await`, preserving single-step Undo inside callers'
+ * transactions. When omitted, dimensions are resolved asynchronously and model
+ * liveness/ownership/readonly state is re-verified after every `await`.
  */
-async function turnIntoImageBlock(model: AttachmentBlockModel) {
+export async function turnIntoImageBlock(
+  model: AttachmentBlockModel,
+  precomputedSize?: { width: number; height: number } | null,
+) {
   if (!model.store.schema.flavourSchemaMap.has("myoxus:image")) {
     console.error("The image flavour is not supported!");
     return;
@@ -260,31 +269,44 @@ async function turnIntoImageBlock(model: AttachmentBlockModel) {
   const sourceId = model.props.sourceId;
   if (!sourceId) return;
 
+  const isCurrent = () =>
+    !model.store.readonly &&
+    model.store.getModelById(model.id) === model &&
+    model.props.sourceId === sourceId;
+  if (!isCurrent()) return;
+
   const { saveAttachmentData, getImageData } = withTempBlobData();
   saveAttachmentData(sourceId, { name: model.props.name });
 
-  let imageSize = model.props.sourceId
-    ? getImageData(model.props.sourceId)
-    : undefined;
+  let imageSize =
+    precomputedSize !== undefined
+      ? (precomputedSize ?? undefined)
+      : getImageData(sourceId);
 
   const bounds = model.xywh
     ? Bound.fromXYWH(model.deserializedXYWH)
     : undefined;
 
   if (bounds) {
-    if (!imageSize?.width || !imageSize?.height) {
+    if (
+      precomputedSize === undefined &&
+      (!imageSize?.width || !imageSize?.height)
+    ) {
       const blob = await getAttachmentBlob(model);
+      if (!isCurrent()) return;
       if (blob) {
         imageSize = await readImageSize(blob);
+        if (!isCurrent()) return;
       }
     }
 
     if (imageSize?.width && imageSize?.height) {
       const p = imageSize.height / imageSize.width;
-      imageSize.width = Math.min(imageSize.width, MAX_IMAGE_WIDTH);
-      imageSize.height = imageSize.width * p;
-      bounds.w = imageSize.width;
-      bounds.h = imageSize.height;
+      const width = Math.min(imageSize.width, MAX_IMAGE_WIDTH);
+      const height = width * p;
+      imageSize = { width, height };
+      bounds.w = width;
+      bounds.h = height;
     }
   }
 

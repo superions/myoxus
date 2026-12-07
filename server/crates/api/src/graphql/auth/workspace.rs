@@ -66,13 +66,12 @@ use super::workspace_tags::{
 use super::{
   AggregateBucketHitsObjectType, AggregateBucketObjectType, AggregateInputType, AggregateResultObjectType,
   BlobUploadPartType, CommentChangeActionType, CommentChangeObjectType, CommentChangeObjectTypeEdge, CommentObjectType,
-  CommentObjectTypeEdge, DatabaseDocumentReferenceObjectType, InviteLinkType, ListedBlobType, PageInfoType,
-  PaginatedCommentChangeObjectType, PaginatedCommentObjectType, PaginationInputType, PublicUserType, QueryRoot,
-  ReplyObjectType, SearchDocObjectType, SearchDocsInputType, SearchInputType, SearchNodeObjectType,
-  SearchResultObjectType, SearchResultPaginationType, SearchSortByType, SortDirectionType, UserQuotaType, UserType,
-  WorkspaceDocType, WorkspaceDocumentSnippetType, WorkspaceMemberType, WorkspacePermissions, WorkspaceRole,
-  WorkspaceType, compat_default_doc_role_from_domain, compat_public_doc_mode_from_db, neutral_user_quota,
-  neutral_user_quota_with_member_usage,
+  CommentObjectTypeEdge, InviteLinkType, ListedBlobType, PageInfoType, PaginatedCommentChangeObjectType,
+  PaginatedCommentObjectType, PaginationInputType, PublicUserType, ReplyObjectType, SearchDocObjectType,
+  SearchDocsInputType, SearchInputType, SearchNodeObjectType, SearchResultObjectType, SearchResultPaginationType,
+  UserQuotaType, UserType, WorkspaceDocType, WorkspaceDocumentSnippetType, WorkspaceMemberType, WorkspacePermissions,
+  WorkspaceRole, WorkspaceType, compat_default_doc_role_from_domain, compat_public_doc_mode_from_db,
+  neutral_user_quota, neutral_user_quota_with_member_usage,
 };
 use crate::config::{CompatibilityQuotaConfig, QuotaPlan};
 use crate::graphql::{DocCompatType, PublicDocModeType};
@@ -1274,6 +1273,33 @@ impl WorkspaceType {
     read_document_graph_index_status(ctx, self.id, doc_id).await
   }
 
+  /// Server-authoritative custom properties and aliases for a single document.
+  #[graphql(complexity = "5 * child_complexity")]
+  async fn document_custom_properties(
+    &self,
+    ctx: &Context<'_>,
+    doc_id: String,
+  ) -> Result<super::DocumentCustomPropertiesType> {
+    super::document_custom_properties::read_document_custom_properties(ctx, self.id, doc_id).await
+  }
+
+  /// ACL-filtered aliases across active workspace documents (for Quick Switcher & wikilinks).
+  #[graphql(complexity = "10 * child_complexity")]
+  async fn workspace_document_aliases(&self, ctx: &Context<'_>) -> Result<Vec<super::WorkspaceDocumentAliasesType>> {
+    super::document_custom_properties::read_workspace_document_aliases(ctx, self.id).await
+  }
+
+  /// ACL-safe unlinked mentions of a document's title and aliases in other readable workspace docs.
+  #[graphql(complexity = "15 * child_complexity")]
+  async fn document_unlinked_mentions(
+    &self,
+    ctx: &Context<'_>,
+    doc_id: String,
+    limit: Option<i32>,
+  ) -> Result<Vec<super::DocumentUnlinkedMentionType>> {
+    super::document_custom_properties::read_document_unlinked_mentions(ctx, self.id, doc_id, limit).await
+  }
+
   #[graphql(complexity = "10 * child_complexity")]
   async fn template_suggestions(
     &self,
@@ -1281,6 +1307,146 @@ impl WorkspaceType {
     input: TemplateSuggestionInput,
   ) -> Result<TemplateSuggestionResultObjectType> {
     read_template_suggestions(ctx, self.id, input).await
+  }
+
+  /// Workspace-authorized external presentation templates with authenticated WebP cover/layout preview URLs.
+  #[graphql(complexity = "10 * child_complexity")]
+  #[instrument(skip_all)]
+  async fn presentation_templates(
+    &self,
+    ctx: &Context<'_>,
+    locale: Option<String>,
+  ) -> Result<Vec<crate::graphql::template_registry::WorkspacePresentationTemplateType>> {
+    use myoxus_application::template_registry::bundle::Manifest;
+    use myoxus_domain::template_registry::{RevisionState, SelectionMode, TemplateStatus};
+
+    let (state, snapshot) = require_session(ctx).await?;
+    state
+      .permission_service()
+      .assert_template_catalog_read(snapshot.user.id, self.id)
+      .await
+      .map_err(map_gql_error)?;
+    let Some(registry) = crate::graphql::template_registry::optional_template_registry(&state).await else {
+      return Ok(Vec::new());
+    };
+    let policies = registry
+      .store()
+      .list_policies_for_workspace(self.id)
+      .await
+      .map_err(map_gql_error)?;
+    let requested_locale = locale
+      .as_deref()
+      .map(|s| s.trim().replace('_', "-").to_ascii_lowercase())
+      .unwrap_or_else(|| "en".to_string());
+    let base_locale = requested_locale.split('-').next().unwrap_or("en").to_string();
+
+    let mut templates = Vec::new();
+    for policy in policies.into_iter().filter(|p| p.is_enabled) {
+      let Some(entry) = registry
+        .store()
+        .get_catalog_entry(policy.template_id)
+        .await
+        .map_err(map_gql_error)?
+      else {
+        continue;
+      };
+      if entry.status != TemplateStatus::Active {
+        continue;
+      }
+      let revision = match policy.selection_mode {
+        SelectionMode::Published => registry
+          .store()
+          .get_latest_published_revision(entry.id)
+          .await
+          .map_err(map_gql_error)?,
+        SelectionMode::PinnedRevision => match policy.selected_revision_id {
+          Some(rev_id) => registry.store().get_revision(rev_id).await.map_err(map_gql_error)?,
+          None => None,
+        },
+      };
+      let Some(revision) = revision else {
+        continue;
+      };
+      if !matches!(revision.state, RevisionState::Published | RevisionState::Deprecated) {
+        continue;
+      }
+      let Some(manifest_json) = revision.manifest.as_ref() else {
+        continue;
+      };
+      let Ok(manifest) = serde_json::from_value::<Manifest>(manifest_json.clone()) else {
+        continue;
+      };
+      if manifest.kind.as_deref() != Some("presentation") {
+        continue;
+      }
+      let Some(pres) = manifest.presentation else {
+        continue;
+      };
+
+      let pick_localized = |map: &std::collections::BTreeMap<String, String>| -> Option<String> {
+        for candidate in [&requested_locale, &base_locale] {
+          if let Some((_, val)) = map
+            .iter()
+            .find(|(k, _)| k.replace('_', "-").eq_ignore_ascii_case(candidate))
+          {
+            return Some(val.clone());
+          }
+        }
+        None
+      };
+
+      let title = pick_localized(&manifest.localized_titles).unwrap_or(manifest.title);
+      let description = pick_localized(&manifest.localized_descriptions).or(manifest.description);
+      let ws_query = format!("?workspaceId={}", self.id);
+      let cover_url = format!("/api/templates/revisions/{}/preview{ws_query}", revision.id);
+      let layouts_url = format!("/api/templates/revisions/{}/layouts{ws_query}", revision.id);
+      let layouts = pres
+        .layouts
+        .into_iter()
+        .map(
+          |layout| crate::graphql::template_registry::PresentationLayoutDescriptorType {
+            preview_url: format!(
+              "/api/templates/revisions/{}/layouts/{}/preview{ws_query}",
+              revision.id, layout.id
+            ),
+            id: layout.id,
+            role: layout.role,
+            title: layout.title,
+          },
+        )
+        .collect();
+
+      templates.push(crate::graphql::template_registry::WorkspacePresentationTemplateType {
+        template_id: ID::from(entry.id),
+        slug: entry.slug,
+        revision_id: ID::from(revision.id),
+        version: revision.version,
+        title,
+        description,
+        category: entry.category,
+        tags: entry.tags,
+        aspect_ratio: pres.aspect_ratio,
+        slide_size: crate::graphql::template_registry::PresentationSlideSizeType {
+          width: pres.slide_size.width,
+          height: pres.slide_size.height,
+        },
+        theme: crate::graphql::template_registry::PresentationThemeType {
+          primary_font: pres.theme.primary_font,
+          heading_font: pres.theme.heading_font,
+          background: pres.theme.background,
+          foreground: pres.theme.foreground,
+          accent: pres.theme.accent,
+          palette: pres.theme.palette,
+        },
+        cover_url,
+        layouts_url,
+        layouts,
+        updated_at: entry.updated_at,
+      });
+    }
+
+    templates.sort_by(|a, b| a.title.cmp(&b.title).then_with(|| a.slug.cmp(&b.slug)));
+    Ok(templates)
   }
 
   /// Workspace embedding resolver — exposes files, ignoredDocs, allIgnoredDocs.
@@ -2112,7 +2278,7 @@ impl WorkspaceType {
         }),
         highlights: Some(serde_json::json!({
             "title": doc.title,
-            "plainText": doc.plain_text,
+            "plainText": myoxus_application::search::build_search_highlight_snippet(&doc.plain_text, "", &[], 240),
         })),
       })
       .collect::<Vec<_>>();
@@ -2129,137 +2295,8 @@ impl WorkspaceType {
 
   #[instrument(skip(self, ctx, input))]
   async fn search_docs(&self, ctx: &Context<'_>, input: SearchDocsInputType) -> Result<Vec<SearchDocObjectType>> {
-    let requested_limit = input.limit.unwrap_or(20).clamp(1, 100);
-    let mut scan_offset = input.offset.unwrap_or(0).max(0);
     let use_semantic = self.enable_doc_embedding && input.use_semantic_search.unwrap_or(true);
-    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
-
-    // Live-doc filtering already executes inside SQL before LIMIT/OFFSET.
-    // This bounded batch loop additionally absorbs a concurrent delete/move
-    // between candidate discovery and batched metadata hydration without
-    // losing pagination slots or aborting valid hits.
-    let mut hydrated: Vec<(crate::graphql::auth::types::SearchDocType, myoxus_domain::entities::Doc)> =
-      Vec::with_capacity(requested_limit as usize);
-    let mut seen_doc_ids = std::collections::HashSet::<Uuid>::new();
-    let mut dropped_stale_candidates = 0_usize;
-    let mut passes = 0_u8;
-
-    while (hydrated.len() as i32) < requested_limit && passes < 3 {
-      passes += 1;
-      let needed = (requested_limit - hydrated.len() as i32).clamp(1, 100);
-      let docs = QueryRoot
-        .search(
-          ctx,
-          self.id.to_string(),
-          input.keyword.clone(),
-          None,
-          Some(scan_offset),
-          Some(needed),
-          Some(SearchSortByType::Relevance),
-          Some(SortDirectionType::Desc),
-          Some(use_semantic),
-        )
-        .await?;
-      if docs.is_empty() {
-        break;
-      }
-      let fetched_count = docs.len() as i32;
-      scan_offset = scan_offset.saturating_add(fetched_count);
-
-      let doc_ids = docs.iter().map(|doc| doc.doc_id).collect::<Vec<_>>();
-      let metadata = state.doc().get_metadata_batch(&doc_ids).await.map_err(map_gql_error)?;
-
-      for doc in docs {
-        if !seen_doc_ids.insert(doc.doc_id) {
-          continue;
-        }
-        // Index refreshes must not become content creation/modification dates.
-        // Reject missing, blocked, deleted, or cross-workspace metadata.
-        let Some(meta) = metadata
-          .get(&doc.doc_id)
-          .filter(|meta| {
-            meta.workspace_id == Some(self.id) && meta.deleted_at.is_none() && !meta.blocked && !meta.is_workspace_root
-          })
-          .cloned()
-        else {
-          dropped_stale_candidates += 1;
-          warn!(
-            workspace_id = %self.id,
-            doc_id = %doc.doc_id,
-            "dropped stale search candidate without live document metadata"
-          );
-          continue;
-        };
-        hydrated.push((doc, meta));
-        if (hydrated.len() as i32) >= requested_limit {
-          break;
-        }
-      }
-
-      if fetched_count < needed {
-        break;
-      }
-    }
-
-    if dropped_stale_candidates > 0 {
-      warn!(
-        workspace_id = %self.id,
-        dropped_stale_candidates,
-        passes,
-        returned = hydrated.len(),
-        "search_docs skipped stale candidates and preserved valid hits"
-      );
-      state.metrics().record(
-        myoxus_application::metrics::MetricsCategory::Doc,
-        "search_dropped_stale_candidates",
-        &[("surface", "graphql_search_docs")],
-      );
-    }
-
-    let doc_ids = hydrated.iter().map(|(doc, _)| doc.doc_id).collect::<Vec<_>>();
-    let mut database_contexts = HashMap::<Uuid, Vec<DatabaseDocumentReferenceObjectType>>::new();
-    if !doc_ids.is_empty()
-      && let Some(database_service) = state.database_services()
-    {
-      let references = database_service
-        .projection
-        .list_document_references_for_targets(
-          self.id,
-          &doc_ids,
-          myoxus_domain::repositories::PageRequest { limit: 500, offset: 0 },
-        )
-        .await
-        .map_err(|error| async_graphql::Error::new(format!("database reference lookup failed: {error}")))?;
-      for reference in references {
-        if let Some(target_doc_id) = reference.resolved_target_doc_id {
-          database_contexts
-            .entry(target_doc_id)
-            .or_default()
-            .push(reference.into());
-        }
-      }
-    }
-
-    Ok(
-      hydrated
-        .into_iter()
-        .map(|(doc, meta)| {
-          let doc_id = doc.doc_id;
-          SearchDocObjectType {
-            doc_id,
-            external_id: meta.external_id,
-            title: doc.title,
-            block_id: doc_id.to_string(),
-            highlight: doc.plain_text,
-            created_at: meta.created_at,
-            updated_at: meta.updated_at,
-            created_by_user: None,
-            updated_by_user: None,
-            database_contexts: database_contexts.remove(&doc_id).unwrap_or_default(),
-          }
-        })
-        .collect(),
-    )
+    super::document_custom_properties::search_docs_with_operators(ctx, self.id, input, use_semantic).await
   }
 
   #[instrument(skip(self, ctx, input))]

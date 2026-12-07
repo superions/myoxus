@@ -32,20 +32,40 @@ import { CMDKQuickSearchService } from "../../modules/quicksearch";
 import { useGuard } from "../guard/use-guard";
 import { useNavigateHelper } from "./use-navigate-helper";
 
-function registerCMDKCommand(service: CMDKQuickSearchService) {
-  return registerMyoxusCommand({
+function registerCMDKCommand(
+  service: CMDKQuickSearchService,
+  t: ReturnType<typeof useI18n>,
+) {
+  const unsubQuickSearch = registerMyoxusCommand({
     id: "myoxus:show-quick-search",
     preconditionStrategy: PreconditionStrategy.Never,
     category: "myoxus:general",
     keyBinding: {
       binding: "$mod+K",
     },
-    label: "",
+    label: t["Quick Search"](),
     icon: "",
     run() {
       service.toggle();
     },
   });
+  const unsubCommandPalette = registerMyoxusCommand({
+    id: "myoxus:show-command-palette",
+    preconditionStrategy: PreconditionStrategy.Never,
+    category: "myoxus:general",
+    keyBinding: {
+      binding: "$mod+Shift+P",
+    },
+    label: t["com.myoxus.cmdk.command-palette.title"](),
+    icon: "",
+    run() {
+      service.toggle(">");
+    },
+  });
+  return () => {
+    unsubQuickSearch();
+    unsubCommandPalette();
+  };
 }
 
 export function useRegisterWorkspaceCommands() {
@@ -82,12 +102,12 @@ export function useRegisterWorkspaceCommands() {
   const quitAndInstall = desktopApiService?.handler.updater.quitAndInstall;
 
   useEffect(() => {
-    const unsub = registerCMDKCommand(cMDKQuickSearchService);
+    const unsub = registerCMDKCommand(cMDKQuickSearchService, t);
 
     return () => {
       unsub();
     };
-  }, [cMDKQuickSearchService]);
+  }, [cMDKQuickSearchService, t]);
 
   // Register Myoxus update commands.
   useEffect(() => {

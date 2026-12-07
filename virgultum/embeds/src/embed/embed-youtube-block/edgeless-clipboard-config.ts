@@ -18,6 +18,8 @@ export class EdgelessClipboardEmbedYoutubeConfig extends EdgelessClipboardConfig
       creator,
       creatorUrl,
       creatorImage,
+      deckRole,
+      morphKey,
     } = youtubeEmbed.props;
 
     const embedYoutubeId = this.crud.addBlock(
@@ -34,6 +36,8 @@ export class EdgelessClipboardEmbedYoutubeConfig extends EdgelessClipboardConfig
         creator,
         creatorUrl,
         creatorImage,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

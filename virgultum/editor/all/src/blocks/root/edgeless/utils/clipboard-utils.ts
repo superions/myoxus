@@ -15,6 +15,7 @@ import type {
 import { getElementsWithoutGroup } from "@virgultum/core/utils";
 import type { BlockComponent } from "@virgultum/core/runtime";
 import {
+  getTopElements,
   GfxControllerIdentifier,
   type GfxModel,
 } from "@virgultum/core/runtime/gfx";
@@ -39,11 +40,13 @@ export async function duplicate(
   const surface = getSurfaceComponent(edgeless.std);
   if (!surface) return;
 
-  const copyElements = getSortedCloneElements(elements);
+  const copyElements = getSortedCloneElements(elements, edgeless.std);
   const totalBound = getCommonBoundWithRotation(copyElements);
   totalBound.x += totalBound.w + offset;
 
-  const snapshot = prepareCloneData(copyElements, edgeless.std);
+  const snapshot = prepareCloneData(copyElements, edgeless.std, {
+    stampFrameMorphKeys: copyElements.some(isFrameBlock),
+  });
   const [_, { createdElementsPromise }] = edgeless.std.command.exec(
     createElementsFromClipboardDataCommand,
     {
@@ -60,7 +63,7 @@ export async function duplicate(
 
   if (select) {
     gfx.selection.set({
-      elements: newElements.map((e) => e.id),
+      elements: getTopElements(newElements).map((e) => e.id),
       editing: false,
     });
   }

@@ -7,6 +7,8 @@ query templateRevisions($templateId: ID!, $skip: Int, $take: Int) {
       state
       checksum
       manifest
+      kind
+      coverUrl
       releaseNotes
       createdAt
       publishedAt

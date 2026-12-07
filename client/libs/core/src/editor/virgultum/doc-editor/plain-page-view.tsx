@@ -77,7 +77,11 @@ import {
   DocumentMetadataSummary,
 } from "../../../modules/document-metadata";
 import { WorkspaceDialogService } from "../../../modules/dialogs";
-import { ServerService, UserFeatureService } from "../../../modules/server";
+import {
+  ServerService,
+  UserFeatureService,
+  WorkspaceServerService,
+} from "../../../modules/server";
 import { useGuard } from "../../../components/guard";
 import { DefaultEditorI18nService } from "@virgultum/core/services";
 import { BlockSelection, TextSelection } from "@virgultum/core/runtime";
@@ -89,6 +93,11 @@ import {
   type PageLine,
 } from "./plain-page-model";
 import { PageInteraction, type PickerStart } from "./page-interaction";
+import { insertFilesAfterPageBlock } from "./page-block-actions";
+import {
+  insertOfficeBlocksIntoPage,
+  isSupportedOfficeFile,
+} from "./office-block-insert";
 import {
   readPageRange,
   resolveBookmark,
@@ -1003,6 +1012,58 @@ function PageView({
   const [localFolds, setLocalFolds] = useState(
     new Map<string, { base: boolean; closed: boolean }>(),
   );
+  const foldAllRequest = useLiveData(editor?.foldAllRequest$ ?? null);
+  const lastFoldAllVersionRef = useRef(0);
+  useEffect(() => {
+    if (
+      !foldAllRequest ||
+      foldAllRequest.version === lastFoldAllVersionRef.current
+    ) {
+      return;
+    }
+    lastFoldAllVersionRef.current = foldAllRequest.version;
+    const targets: PageLine[] = [];
+    for (const line of lines) {
+      if (!line.heading && line.model.flavour !== "myoxus:list") continue;
+      const following = line.heading
+        ? calculateCollapsedSiblings(line.model as ParagraphBlockModel)
+        : [];
+      if (following.length > 0 || line.model.children.length > 0) {
+        targets.push(line);
+      }
+    }
+    if (targets.length === 0) return;
+    if (readonly || page.readonly) {
+      setLocalFolds((prev) => {
+        const next = new Map(prev);
+        for (const line of targets) {
+          const base = Boolean(
+            (line.model as ParagraphBlockModel).props.collapsed,
+          );
+          if (foldAllRequest.collapsed === base) {
+            next.delete(line.model.id);
+          } else {
+            next.set(line.model.id, {
+              base,
+              closed: foldAllRequest.collapsed,
+            });
+          }
+        }
+        return next;
+      });
+      return;
+    }
+    page.transact(() => {
+      for (const line of targets) {
+        const current = Boolean(
+          (line.model as ParagraphBlockModel).props.collapsed,
+        );
+        if (current !== foldAllRequest.collapsed) {
+          page.updateBlock(line.model, { collapsed: foldAllRequest.collapsed });
+        }
+      }
+    });
+  }, [foldAllRequest, lines, page, readonly]);
   const isFolded = (line: PageLine) => {
     const base = Boolean((line.model as ParagraphBlockModel).props.collapsed),
       override = (readonly || page.readonly) && localFolds.get(line.model.id);
@@ -1060,6 +1121,161 @@ function PageView({
   });
   const framework = useFramework();
   const templateList = useServiceOptional(TemplateDocService)?.list;
+  const officeWorkspace = useServiceOptional(WorkspaceService)?.workspace;
+  const workspaceServer = useServiceOptional(WorkspaceServerService);
+  const workspaceDialogs = useServiceOptional(WorkspaceDialogService);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const handleSingleOfficeFile = useCallback(
+    (file: File, anchorModel: PageLine["model"]): boolean => {
+      if (
+        !mountedRef.current ||
+        !page.root ||
+        props.current.readonly ||
+        page.readonly ||
+        !workspaceDialogs ||
+        officeWorkspace?.flavour === "local" ||
+        !workspaceServer?.server$.value ||
+        !navigator.onLine
+      ) {
+        return false;
+      }
+      const initialNote = page.getBlocksByFlavour("myoxus:note")[0]?.model;
+      const target =
+        resolveInsertParent(page, anchorModel, "myoxus:paragraph") ??
+        (initialNote
+          ? { parent: initialNote, index: initialNote.children.length - 1 }
+          : null);
+      if (!target) return false;
+      const anchorId = anchorModel.id;
+      const targetParentId = target.parent.id;
+      const targetIndex = target.index;
+      workspaceDialogs.open("office-file-insert", {
+        file,
+        targetDocId: page.id,
+        onInsertBlocks: (payload) => {
+          if (
+            !mountedRef.current ||
+            !page.root ||
+            props.current.readonly ||
+            page.readonly
+          ) {
+            return;
+          }
+          const liveNote = page.getBlocksByFlavour("myoxus:note")[0]?.model;
+          const currentTarget = page.getModelById(targetParentId) ?? liveNote;
+          if (!currentTarget) return;
+          const idx = Math.min(
+            Math.max(0, targetIndex + 1),
+            currentTarget.children.length,
+          );
+          insertOfficeBlocksIntoPage(page, currentTarget.id, idx, payload);
+          repaint();
+        },
+        onInsertLinkedSubPage: (pageId) => {
+          if (
+            !mountedRef.current ||
+            !page.root ||
+            props.current.readonly ||
+            page.readonly ||
+            !page.schema.flavourSchemaMap.has("myoxus:embed-linked-doc")
+          ) {
+            return;
+          }
+          const liveNote = page.getBlocksByFlavour("myoxus:note")[0]?.model;
+          const liveAnchor = page.getModelById(anchorId) ?? liveNote;
+          const linkedTarget =
+            (liveAnchor
+              ? resolveInsertParent(page, liveAnchor, "myoxus:embed-linked-doc")
+              : null) ??
+            (liveNote
+              ? { parent: liveNote, index: liveNote.children.length - 1 }
+              : null);
+          if (!linkedTarget) return;
+          const idx = Math.min(
+            Math.max(0, linkedTarget.index + 1),
+            linkedTarget.parent.children.length,
+          );
+          page.captureSync();
+          page.transact(() => {
+            page.addBlock(
+              "myoxus:embed-linked-doc",
+              { pageId, style: "horizontal" },
+              linkedTarget.parent.id,
+              idx,
+            );
+          });
+          page.captureSync();
+          repaint();
+        },
+        onKeepAttachment: async () => {
+          if (
+            !mountedRef.current ||
+            !page.root ||
+            props.current.readonly ||
+            page.readonly
+          ) {
+            return;
+          }
+          const liveNote = page.getBlocksByFlavour("myoxus:note")[0]?.model;
+          const currentAnchor = page.getModelById(anchorId) ?? liveNote;
+          if (!currentAnchor) return;
+          await insertFilesAfterPageBlock(currentAnchor, [file]);
+          if (mountedRef.current) repaint();
+        },
+      });
+      return true;
+    },
+    [page, officeWorkspace, workspaceDialogs, workspaceServer],
+  );
+  const handleSingleOfficeFileRef = useRef(handleSingleOfficeFile);
+  handleSingleOfficeFileRef.current = handleSingleOfficeFile;
+  useEffect(() => {
+    const el = root.current;
+    if (!el || readonly || page.readonly || contentOnly || embedded) return;
+    const onDragOver = (event: DragEvent) => {
+      if (props.current.readonly || page.readonly) return;
+      if (event.dataTransfer?.types?.includes("Files")) {
+        event.preventDefault();
+      }
+    };
+    const onDrop = (event: DragEvent) => {
+      if (props.current.readonly || page.readonly) return;
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (!files.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const targetEl = (event.target as Element | null)?.closest?.(
+        "[data-block-id]",
+      );
+      const targetBlockId = targetEl?.getAttribute("data-block-id");
+      const fallbackNote = page.getBlocksByFlavour("myoxus:note")[0]?.model;
+      const anchor =
+        (targetBlockId ? page.getModelById(targetBlockId) : null) ??
+        fallbackNote?.children.at(-1) ??
+        fallbackNote;
+      if (!anchor) return;
+      if (
+        files.length === 1 &&
+        isSupportedOfficeFile(files[0]) &&
+        handleSingleOfficeFileRef.current(files[0], anchor)
+      ) {
+        return;
+      }
+      void insertFilesAfterPageBlock(anchor, files).catch(console.error);
+    };
+    el.addEventListener("dragover", onDragOver);
+    el.addEventListener("drop", onDrop);
+    return () => {
+      el.removeEventListener("dragover", onDragOver);
+      el.removeEventListener("drop", onDrop);
+    };
+  }, [page, readonly, contentOnly, embedded]);
   const { openTemplateVariablePicker, templateVariablePicker } =
     useTemplateVariablePicker();
   const {
@@ -1127,6 +1343,8 @@ function PageView({
             onClose: () => controller.current?.restore(),
           });
         },
+        onSingleOfficeFile: (file, anchorModel) =>
+          handleSingleOfficeFileRef.current(file, anchorModel),
       },
     );
     controller.current = owner;
@@ -1367,26 +1585,43 @@ function PageView({
             </Suspense>
           ) : line.kind === "iframe" ? (
             <Suspense key={line.model.id} fallback={null}>
-              <Iframe model={line.model} readonly={readonly || page.readonly} />
+              <Iframe
+                model={line.model}
+                readonly={readonly || page.readonly}
+                onSingleOfficeFile={handleSingleOfficeFile}
+              />
             </Suspense>
           ) : line.kind === "document" ? (
             <Suspense key={line.model.id} fallback={null}>
               <DocumentCard
                 model={line.model}
                 readonly={readonly || page.readonly}
+                onSingleOfficeFile={handleSingleOfficeFile}
               />
             </Suspense>
           ) : line.kind === "forge" ? (
             <Suspense key={line.model.id} fallback={null}>
-              <Forge model={line.model} readonly={readonly || page.readonly} />
+              <Forge
+                model={line.model}
+                readonly={readonly || page.readonly}
+                onSingleOfficeFile={handleSingleOfficeFile}
+              />
             </Suspense>
           ) : line.kind === "html" ? (
             <Suspense key={line.model.id} fallback={null}>
-              <Html model={line.model} readonly={readonly || page.readonly} />
+              <Html
+                model={line.model}
+                readonly={readonly || page.readonly}
+                onSingleOfficeFile={handleSingleOfficeFile}
+              />
             </Suspense>
           ) : line.kind === "player" ? (
             <Suspense key={line.model.id} fallback={null}>
-              <Player model={line.model} readonly={readonly || page.readonly} />
+              <Player
+                model={line.model}
+                readonly={readonly || page.readonly}
+                onSingleOfficeFile={handleSingleOfficeFile}
+              />
             </Suspense>
           ) : line.kind === "image" ? (
             withBlockComment(
@@ -1394,6 +1629,7 @@ function PageView({
                 <PageImage
                   model={line.model}
                   readonly={readonly || page.readonly}
+                  onSingleOfficeFile={handleSingleOfficeFile}
                 />
               </Suspense>,
             )
@@ -1403,6 +1639,7 @@ function PageView({
                 <Bookmark
                   model={line.model}
                   readonly={readonly || page.readonly}
+                  onSingleOfficeFile={handleSingleOfficeFile}
                 />
               </Suspense>,
             )
@@ -1434,6 +1671,7 @@ function PageView({
                   model={line.model}
                   readonly={readonly || page.readonly}
                   onOpenLink={openDocLink}
+                  onSingleOfficeFile={handleSingleOfficeFile}
                 />
               </Suspense>,
             )
@@ -1458,6 +1696,7 @@ function PageView({
                 <Attachment
                   model={line.model}
                   readonly={readonly || page.readonly}
+                  onSingleOfficeFile={handleSingleOfficeFile}
                 />
               </Suspense>,
             )

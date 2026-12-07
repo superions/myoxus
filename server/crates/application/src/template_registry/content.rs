@@ -45,12 +45,12 @@ pub(super) fn document_update(content: &[u8], limits: TemplateRegistryZipLimits)
   Ok(prepare_document(content, limits)?.update)
 }
 
-pub(super) struct PreparedDocument {
+pub struct PreparedDocument {
   pub update: Vec<u8>,
   pub assets: Vec<PreparedAsset>,
 }
 
-pub(super) struct PreparedAsset {
+pub struct PreparedAsset {
   pub key: String,
   pub sha256: String,
   pub mime: String,
@@ -59,7 +59,7 @@ pub(super) struct PreparedAsset {
 
 /// Retain archive bytes with their validated native references. Only the
 /// mutating Registry materializer may upload these into a target workspace.
-pub(super) fn prepare_document(content: &[u8], limits: TemplateRegistryZipLimits) -> AuthResult<PreparedDocument> {
+pub(crate) fn prepare_document(content: &[u8], limits: TemplateRegistryZipLimits) -> AuthResult<PreparedDocument> {
   if !content.starts_with(b"PK") {
     yjs::validate_update_v1(content).map_err(|_| AuthError::InvalidInput("invalid template Yjs content".into()))?;
     return Ok(PreparedDocument {

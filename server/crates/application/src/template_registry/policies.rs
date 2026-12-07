@@ -521,6 +521,11 @@ impl TemplateRegistryService {
   /// Update a default policy (admin UI / CLI).
   #[instrument(skip(self, policy), fields(template_id = %policy.template_id))]
   pub async fn set_default_policy(&self, mut policy: TemplateDefaultPolicy) -> AuthResult<()> {
+    if policy.selection_mode == SelectionMode::PinnedRevision {
+      return Err(AuthError::InvalidInput(
+        "default policies must use published selection mode".to_string(),
+      ));
+    }
     let revision = self.store.get_latest_published_revision(policy.template_id).await?;
     if revision.as_ref().is_some_and(revision_is_guide) {
       policy.provisioning_mode = ProvisioningMode::SeedOnce;
@@ -551,27 +556,10 @@ impl TemplateRegistryService {
     tags: Option<Vec<String>>,
     actor: Option<UserId>,
   ) -> AuthResult<TemplateCatalogEntry> {
-    let mut entry = self
+    let entry = self
       .store
-      .get_catalog_entry(template_id)
-      .await?
-      .ok_or_else(|| AuthError::InvalidInput(format!("template not found: {template_id}")))?;
-
-    if entry.source != TemplateSource::Builtin {
-      return Err(AuthError::InvalidInput(
-        "updateBuiltinTemplateMetadata can only be called on builtin templates".to_string(),
-      ));
-    }
-
-    if let Some(cat) = category {
-      entry.category = Some(cat);
-    }
-    if let Some(t) = tags {
-      entry.tags = t;
-    }
-    entry.updated_at = Utc::now();
-
-    self.store.update_catalog_entry(&entry).await?;
+      .update_builtin_catalog_metadata(template_id, category.as_deref(), tags.as_deref(), Utc::now())
+      .await?;
 
     // Audit: metadata changed
     let audit_ctx = TemplateAuditContext {
@@ -620,6 +608,17 @@ impl TemplateRegistryService {
           "no policy for template {template_id} in workspace {workspace_id}"
         ))
       })?;
+
+    if !policy.is_enabled && is_enabled {
+      let entry = self
+        .store
+        .get_catalog_entry(template_id)
+        .await?
+        .ok_or_else(|| AuthError::NotFound(format!("template {template_id} not found")))?;
+      if let Err(err) = entry.can_assign() {
+        return Err(AuthError::InvalidInput(err.to_string()));
+      }
+    }
 
     policy.is_enabled = is_enabled;
     if let Some(mode) = provisioning_mode {

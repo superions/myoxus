@@ -81,6 +81,8 @@ pub(super) async fn document_graph_read(
           page,
           metadata_filter: None,
           include_occurrences,
+          depth: 1,
+          include_orphans: false,
         },
       )
       .await

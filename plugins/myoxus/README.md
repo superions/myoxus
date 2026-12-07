@@ -35,6 +35,15 @@ for full server setup details.
 3. When Antigravity connects to `https://${MYOXUS_HOST}/mcp`, complete sign-in
    and consent directly on your Myoxus instance in the browser.
 
+## Included skills
+
+- **`myoxus-documents`** — Workspace discovery, structured pagination,
+  revision-checked patching, untrusted-content safety, and `SCOPE_DENIED`
+  handling.
+- **`myoxus-okf-documentation`** — Native Myoxus OKF v0.3 projection,
+  canonical tags/folders/references, rich native formatting and tables, and
+  OKF v0.3 Markdown bundle import/export fidelity.
+
 ## Permissions and write opt-in
 
 - By default, Myoxus grants **read-only** access (`read:workspaces` and

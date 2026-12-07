@@ -1,0 +1,76 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/geom",
+  "crates/color",
+  "crates/model",
+  "crates/anim",
+  "crates/pptx",
+  "crates/fonts",
+  "crates/text",
+  "crates/render",
+]
+
+[workspace.package]
+version = "0.20.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/storytold/deckcraft"
+
+[workspace.dependencies]
+craft-cfb = { path = "../craft-libs/crates/cfb" }
+craft-drawingml = { path = "../craft-libs/crates/drawingml" }
+craft-font-catalog = { path = "../craft-libs/crates/font-catalog", default-features = false }
+craft-metafile = { path = "../craft-libs/crates/metafile" }
+craft-opc = { path = "../craft-libs/crates/opc" }
+craft-pptx = { path = "../craft-libs/crates/pptx" }
+craft-text = { path = "../craft-libs/crates/text", default-features = false }
+craft-xml = { path = "../craft-libs/crates/xml" }
+
+deckcraft-geom = { path = "crates/geom" }
+deckcraft-color = { path = "crates/color" }
+deckcraft-model = { path = "crates/model" }
+deckcraft-fonts = { path = "crates/fonts" }
+deckcraft-text = { path = "crates/text" }
+deckcraft-render = { path = "crates/render" }
+deckcraft-pptx = { path = "crates/pptx" }
+deckcraft-anim = { path = "crates/anim" }
+
+kurbo = { version = "0.13", features = ["serde"] }
+thiserror = "2"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+log = "0.4"
+proptest = "1"
+unicode-bidi = "0.3"
+unicode-segmentation = "1"
+unicode-linebreak = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+skrifa = "0.47"
+harfrust = "0.13"
+vello_cpu = "0.2"
+vello_common = { version = "0.2", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
+quick-xml = "0.41"
+zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
+
+[workspace.lints.clippy]
+cognitive_complexity = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "deny"
+type_complexity = "allow"
+
+[profile.dev]
+opt-level = 1
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = 0

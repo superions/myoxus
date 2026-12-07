@@ -36,7 +36,7 @@ describe("JobsTab", () => {
       {
         id: "job-1",
         jobType: "IMPORT",
-        state: "COMPLETED",
+        state: "Completed",
         templateId: "template-12345678",
         workspaceId: "workspace-87654321",
         startedAt: "2026-01-01T10:00:00Z",
@@ -49,8 +49,12 @@ describe("JobsTab", () => {
     cleanup();
   });
 
-  test("refresh button triggers job revalidation", async () => {
+  test("refresh button triggers job revalidation and renders localized job title and PascalCase badges", async () => {
     renderWithFacade(<JobsTab />);
+    expect(screen.getAllByText("Import")).toHaveLength(2);
+    expect(screen.queryByText("IMPORT")).toBeNull();
+    expect(screen.getByText("Completed")).not.toBeNull();
+    expect(screen.queryByText("Reconcile")).toBeNull();
     fireEvent.click(screen.getByText("Refresh"));
     await waitFor(() => {
       expect(mockRevalidateJobs).toHaveBeenCalledTimes(1);

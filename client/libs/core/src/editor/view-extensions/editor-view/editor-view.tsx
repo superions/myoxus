@@ -17,6 +17,7 @@ import {
 import { z } from "zod";
 
 import { patchForAudioEmbedView } from "./audio/audio-view";
+import { patchOfficeAttachmentPreview } from "./office-attachment";
 import { patchTextAttachmentPreview } from "./text-attachment";
 import { buildDocDisplayMetaExtension } from "./display-meta";
 import { patchDocEmbedService } from "./doc-embed";
@@ -134,6 +135,7 @@ export class MyoxusEditorViewExtension extends ViewExtensionProvider<MyoxusEdito
         patchTableOfContents(options.mountPortal),
         patchDocumentFieldHost(options.mountPortal),
         patchForAudioEmbedView(options.mountPortal),
+        patchOfficeAttachmentPreview(options.mountPortal),
         patchTextAttachmentPreview(options.mountPortal),
         ...(options.mountPortal
           ? [

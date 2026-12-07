@@ -4,11 +4,9 @@ import { DefaultTheme } from "@virgultum/core/models";
 import type { BoxSelectionContext } from "@virgultum/core/runtime/gfx";
 import { ThemeProvider } from "@virgultum/core/services";
 import { OverlayIdentifier } from "@virgultum/canvas-runtime/surface";
+import { isPresentationToolOption } from "@virgultum/canvas-runtime/tools";
 import { FrameBlockSchema, isTransparent } from "@virgultum/core/models";
-import {
-  getTopElements,
-  GfxViewInteractionExtension,
-} from "@virgultum/core/runtime/gfx";
+import { GfxViewInteractionExtension } from "@virgultum/core/runtime/gfx";
 
 import type { FrameBlockComponent } from "./native-frame-block";
 
@@ -50,7 +48,9 @@ export function frameBodyStyle(view: FrameBlockComponent, showBorder: boolean) {
   const backgroundColor = std
     .get(ThemeProvider)
     .generateColorProperty(model.props.background, DefaultTheme.transparent);
-  const isNavigator = gfx.tool.currentToolName$.value === "frameNavigator";
+  const isNavigator = isPresentationToolOption(
+    gfx.tool.currentToolOption$.value,
+  );
   return {
     zIndex: String(gfx.layer.getZIndex(model)),
     backgroundColor,
@@ -71,50 +71,42 @@ export const FrameBlockInteraction =
         return {
           onResizeStart(context): void {
             context.default(context);
-            model.stash("childElementIds");
           },
 
           onResizeMove(context): void {
             const { newBound } = context;
+            const overlay = std.getOptional(OverlayIdentifier("frame")) as
+              FrameOverlay | undefined;
+
+            model.xywh = newBound.serialize();
+            overlay?.highlight(model, true, false);
+          },
+
+          onResizeEnd(context): void {
+            context.default(context);
+            const overlay = std.getOptional(OverlayIdentifier("frame")) as
+              FrameOverlay | undefined;
+            overlay?.clear();
+
             const frameManager = std.getOptional(
               EdgelessFrameManagerIdentifier,
             );
-            const overlay = std.getOptional(
-              OverlayIdentifier("frame"),
-            ) as FrameOverlay;
-
-            model.xywh = newBound.serialize();
-
             if (!frameManager) {
               return;
             }
 
-            const oldChildren = frameManager.resolveFrameContents(model);
-
-            const desiredChildren = getTopElements(
-              frameManager.getContainedElementsInFrame(model),
-            ).concat(
-              oldChildren.filter((oldChild) => {
-                return model.intersectsBound(oldChild.elementBound);
-              }),
-            );
-            const desiredSet = new Set(desiredChildren);
-
-            for (const oldChild of oldChildren) {
+            // Reconcile membership once at final bounds so transient sweeps over
+            // sibling slides during drag never mutate or orphan their children.
+            for (const oldChild of frameManager.resolveFrameContents(model)) {
               if (
-                !desiredSet.has(oldChild) &&
+                !model.intersectsBound(oldChild.elementBound) &&
                 frameManager.getParentFrame(oldChild) === model
               ) {
                 frameManager.removeFromParentFrame(oldChild);
               }
             }
-            frameManager.addElementsToFrame(model, [...desiredSet]);
-
-            overlay?.highlight(model, true, false);
-          },
-          onResizeEnd(context): void {
-            context.default(context);
-            model.pop("childElementIds");
+            frameManager.reconcileFrameMembership(model);
+            frameManager.syncSlideNumberElements();
           },
         };
       },

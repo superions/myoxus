@@ -25,6 +25,7 @@ import {
   MenuSearch,
   EmptyState,
 } from "@myoxus/ui-facade";
+import { effect } from "@preact/signals-core";
 import {
   DefaultTool,
   EdgelessLegacySlotIdentifier,
@@ -269,10 +270,14 @@ export function EditorCanvasDock({
   const t = useI18n();
 
   const currentToolName = useSignalValue(gfx.tool.currentToolName$);
+  const [currentToolOption, setCurrentToolOption] = useState(() =>
+    gfx.tool.currentToolOption$.peek(),
+  );
   const readonly = useSignalValue(edgeless.store.readonly$);
   const [, bumpRevision] = useState(0);
   const [presentSettingMenuShow, setPresentSettingMenuShow] = useState(false);
   const [presentFrameMenuShow, setPresentFrameMenuShow] = useState(false);
+  const [presentNotesOpen, setPresentNotesOpen] = useState(false);
   const [presentHideToolbar, setPresentHideToolbar] = useState(() =>
     Boolean(editProps.getStorage("presentHideToolbar")),
   );
@@ -303,6 +308,9 @@ export function EditorCanvasDock({
 
   useEffect(() => {
     const refresh = () => bumpRevision((n) => n + 1);
+    const disposeToolOption = effect(() => {
+      setCurrentToolOption(gfx.tool.currentToolOption$.value);
+    });
     const viewportSub = gfx.viewport.viewportUpdated.subscribe(refresh);
     const readonlySub = slots.readonlyUpdated.subscribe(refresh);
     const storageSub = editProps.slots.storageUpdated.subscribe(({ key }) => {
@@ -317,7 +325,16 @@ export function EditorCanvasDock({
         Escape: () => {
           if (gfx.selection.editing) return;
           const activeTool = gfx.tool.currentToolName$.peek();
-          if (activeTool === "frameNavigator") return;
+          const activeToolReturn = (
+            gfx.tool.currentToolOption$.peek()?.options as
+              { returnToTool?: string } | undefined
+          )?.returnToTool;
+          if (
+            activeTool === "frameNavigator" ||
+            (activeTool === "pan" && activeToolReturn === "frameNavigator")
+          ) {
+            return;
+          }
           closeActivePopover();
           if (activeTool !== "default") {
             gfx.tool.setTool(DefaultTool);
@@ -327,6 +344,7 @@ export function EditorCanvasDock({
       { global: true },
     );
     return () => {
+      disposeToolOption();
       viewportSub.unsubscribe();
       readonlySub.unsubscribe();
       storageSub.unsubscribe();
@@ -335,12 +353,27 @@ export function EditorCanvasDock({
     };
   }, [closeActivePopover, edgeless, editProps, gfx, slots]);
 
-  const isPresentMode = currentToolName === "frameNavigator";
+  const isTemporaryPresentationPan =
+    currentToolOption?.toolType?.toolName === "pan" &&
+    (currentToolOption.options as { returnToTool?: string } | undefined)
+      ?.returnToTool === "frameNavigator";
+  const isPresentMode =
+    currentToolName === "frameNavigator" ||
+    currentToolOption?.toolType?.toolName === "frameNavigator" ||
+    isTemporaryPresentationPan;
+  useEffect(() => {
+    if (!isPresentMode) {
+      setPresentSettingMenuShow(false);
+      setPresentFrameMenuShow(false);
+      setPresentNotesOpen(false);
+    }
+  }, [isPresentMode]);
   const enableAutoHide =
     isPresentMode &&
     presentHideToolbar &&
     !presentSettingMenuShow &&
-    !presentFrameMenuShow;
+    !presentFrameMenuShow &&
+    !presentNotesOpen;
 
   useEffect(() => {
     anchor.dataset.enable = String(enableAutoHide);
@@ -381,8 +414,10 @@ export function EditorCanvasDock({
                   edgeless,
                   settingMenuShow: presentSettingMenuShow,
                   frameMenuShow: presentFrameMenuShow,
+                  notesOpen: presentNotesOpen,
                   setSettingMenuShow: setPresentSettingMenuShow,
                   setFrameMenuShow: setPresentFrameMenuShow,
+                  setNotesOpen: setPresentNotesOpen,
                 }}
               />
             </Box>

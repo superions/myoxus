@@ -64,6 +64,7 @@ pub mod organizer;
 pub mod pdf_export;
 pub mod permission;
 pub mod ports;
+pub mod pptx;
 pub mod public;
 pub mod quota;
 pub mod recurrence;

@@ -74,6 +74,7 @@ pub(super) async fn template_catalog(
   skip: i64,
   take: i64,
   status: Option<crate::graphql::template_registry::TemplateStatusType>,
+  kind: Option<String>,
 ) -> Result<Vec<crate::graphql::template_registry::TemplateCatalogEntryType>> {
   let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
   let request_id = template_registry_request_id(ctx);
@@ -84,7 +85,7 @@ pub(super) async fn template_catalog(
   let domain_status = status.map(|s| s.into());
   let entries = service
     .store()
-    .list_catalog_entries(domain_status, skip, take)
+    .list_catalog_entries_with_kind(domain_status, kind.as_deref(), skip.max(0), take.clamp(1, 500))
     .await
     .map_err(crate::graphql::utils::map_gql_error)?;
   debug!(
@@ -93,6 +94,7 @@ pub(super) async fn template_catalog(
     skip = skip,
     take = take,
     status = ?status,
+    kind = ?kind,
     count = entries.len(),
     "template catalog listed via GraphQL"
   );
@@ -107,6 +109,7 @@ pub(super) async fn template_catalog(
 pub(super) async fn template_catalog_count(
   ctx: &Context<'_>,
   status: Option<crate::graphql::template_registry::TemplateStatusType>,
+  kind: Option<String>,
 ) -> Result<i64> {
   let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
   let request_id = template_registry_request_id(ctx);
@@ -117,13 +120,14 @@ pub(super) async fn template_catalog_count(
   let domain_status = status.map(|s| s.into());
   let count = service
     .store()
-    .count_catalog_entries(domain_status)
+    .count_catalog_entries_with_kind(domain_status, kind.as_deref())
     .await
     .map_err(crate::graphql::utils::map_gql_error)?;
   debug!(
     request_id = %request_id.as_deref().unwrap_or("unavailable"),
     request_id_available = request_id.is_some(),
     status = ?status,
+    kind = ?kind,
     count = count,
     "template catalog count listed via GraphQL"
   );
@@ -186,7 +190,7 @@ pub(super) async fn template_assignments(
   let paginated: Vec<_> = policies
     .into_iter()
     .skip(skip.max(0) as usize)
-    .take(take.clamp(1, 100) as usize)
+    .take(take.clamp(1, 500) as usize)
     .map(crate::graphql::template_registry::WorkspaceTemplatePolicyType::from)
     .collect();
   debug!(
@@ -357,11 +361,64 @@ pub(super) async fn import_template(
       state.config.template_registry.import_max_bundle_size_mb
     )));
   }
-  let result = service
-    .import_from_bundle_with_filename_detailed(&data, &upload.filename, user_id)
+  // Content-first format detection: canonical template bundles always take precedence over
+  // transport filename hints, and OOXML `.potx`/`.pptx` archives are recognized by content
+  // even when uploaded with a `.zip` extension.
+  let zip_limits = myoxus_application::template_registry::bundle::TemplateBundleZipLimits {
+    max_entries: state.config.template_registry.zip_limits.max_entries as usize,
+    max_single_file_size: state.config.template_registry.zip_limits.max_entry_uncompressed_size_mb * 1024 * 1024,
+    max_total_uncompressed_size: state.config.template_registry.zip_limits.max_total_uncompressed_size_mb * 1024 * 1024,
+    max_compression_ratio: state.config.template_registry.zip_limits.max_compression_ratio,
+    max_path_length: state.config.template_registry.zip_limits.max_path_length as usize,
+  };
+  let detected_bundle =
+    myoxus_application::template_registry::bundle::detect_template_format_with_limits(&data, zip_limits).ok();
+  let is_canonical_bundle = detected_bundle.as_ref().is_some_and(|d| {
+    matches!(
+      d.format,
+      myoxus_application::template_registry::bundle::TemplateInputFormat::PresentationTemplateBundle
+        | myoxus_application::template_registry::bundle::TemplateInputFormat::TemplateBundle
+        | myoxus_application::template_registry::bundle::TemplateInputFormat::LegacyTemplateBundle
+    )
+  });
+  let is_potx_upload = !is_canonical_bundle
+    && (myoxus_application::pptx::codec::sniff(&data) || myoxus_application::pptx::codec::is_encrypted(&data));
+
+  let (result, detected_format, normalized) = if is_potx_upload {
+    let approved_fonts = crate::handlers::docx::load_global_approved_pptx_fonts(state).await;
+    let filename_owned = upload.filename.clone();
+    let max_upload_bytes = usize::try_from(max_size_bytes).unwrap_or(usize::MAX);
+    let normalized_bundle = tokio::task::spawn_blocking(move || {
+      myoxus_application::pptx::normalize_potx_to_presentation_bundle_with_limits(
+        &data,
+        &filename_owned,
+        &approved_fonts,
+        &myoxus_application::pptx::PotxTemplateOverrides::default(),
+        max_upload_bytes,
+        zip_limits,
+      )
+    })
     .await
+    .map_err(|_| async_graphql::Error::new("failed to normalize PowerPoint template"))?
     .map_err(crate::graphql::utils::map_gql_error)?;
-  let detected_format = result.detected_format.as_str();
+    let bundle_name = format!(
+      "{}-{}.zip",
+      normalized_bundle.manifest.template_id, normalized_bundle.manifest.version
+    );
+    let outcome = service
+      .import_from_bundle_with_filename_detailed(&normalized_bundle.bundle_bytes, &bundle_name, user_id)
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+    (outcome, "potx_presentation_template", true)
+  } else {
+    let outcome = service
+      .import_from_bundle_with_filename_detailed(&data, &upload.filename, user_id)
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+    let format = outcome.detected_format.as_str();
+    let norm = outcome.normalized;
+    (outcome, format, norm)
+  };
   info!(request_id = %request_id.as_deref().unwrap_or("unavailable"),
     template_id = %result.entry.id, revision_id = %result.revision.id,
     detected_format, "template document imported via GraphQL");
@@ -388,12 +445,15 @@ pub(super) async fn import_template(
       ))
       .await;
   }
+  let revision_type = crate::graphql::template_registry::TemplateRevisionType::from(result.revision);
+  let mut entry_type = crate::graphql::template_registry::TemplateCatalogEntryType::from(result.entry);
+  entry_type.kind = revision_type.kind.clone();
   Ok(crate::graphql::template_registry::TemplateImportResultType {
-    entry: Some(result.entry.clone().into()),
-    revision: Some(result.revision.clone().into()),
+    entry: Some(entry_type.clone()),
+    revision: Some(revision_type.clone()),
     documents: vec![crate::graphql::template_registry::TemplateImportedDocumentType {
-      entry: result.entry.into(),
-      revision: result.revision.into(),
+      entry: entry_type,
+      revision: revision_type,
     }],
     warnings: result
       .warnings
@@ -401,7 +461,7 @@ pub(super) async fn import_template(
       .map(crate::graphql::template_registry::ValidationErrorType::from)
       .collect(),
     detected_format: detected_format.to_string(),
-    normalized: result.normalized,
+    normalized,
     ignored_entries_count: result.ignored_entries_count as i32,
     error_catalog_version: myoxus_application::template_registry::TEMPLATE_REGISTRY_ERROR_CATALOG_VERSION.to_string(),
     package: None,
@@ -490,20 +550,37 @@ pub(super) async fn assign_template_to_workspace(
     .await
     .map_err(crate::graphql::utils::map_gql_error)?;
   if entry.is_some_and(|entry| entry.source != myoxus_domain::template_registry::TemplateSource::Builtin) {
-    // A successful bundle assignment must leave a usable source. Keep the
-    // policy when materialization fails so the existing reconcile operation
-    // can retry it, but surface the failure to the administrator.
-    let instances = service
-      .reconcile_workspace_templates(ws_id)
-      .await
-      .map_err(crate::graphql::utils::map_gql_error)?;
-    if !instances
-      .iter()
-      .any(|instance| instance.template_id == tid && instance.workspace_doc_key.is_some())
-    {
-      return Err(async_graphql::Error::new(
-        "template assignment was retained, but workspace source materialization failed; trigger reconcile to retry",
-      ));
+    let target_revision = match policy.selection_mode {
+      myoxus_domain::template_registry::SelectionMode::PinnedRevision => match policy.selected_revision_id {
+        Some(rev_id) => service.store().get_revision(rev_id).await.ok().flatten(),
+        None => None,
+      },
+      myoxus_domain::template_registry::SelectionMode::Published => {
+        service.store().get_latest_published_revision(tid).await.ok().flatten()
+      }
+    };
+    let is_presentation = target_revision
+      .as_ref()
+      .and_then(|rev| rev.manifest.as_ref())
+      .and_then(|m| m.get("kind"))
+      .and_then(serde_json::Value::as_str)
+      == Some("presentation");
+    if !is_presentation {
+      // A successful document bundle assignment must leave a usable source. Keep the
+      // policy when materialization fails so the existing reconcile operation
+      // can retry it, but surface the failure to the administrator.
+      let instances = service
+        .reconcile_workspace_templates(ws_id)
+        .await
+        .map_err(crate::graphql::utils::map_gql_error)?;
+      if !instances
+        .iter()
+        .any(|instance| instance.template_id == tid && instance.workspace_doc_key.is_some())
+      {
+        return Err(async_graphql::Error::new(
+          "template assignment was retained, but workspace source materialization failed; trigger reconcile to retry",
+        ));
+      }
     }
   }
   info!(
@@ -697,6 +774,29 @@ pub(super) async fn retire_template_assignment(ctx: &Context<'_>, policy_id: ID)
   Ok(true)
 }
 
+pub(super) async fn catalog_entry_type_with_kind(
+  service: &myoxus_application::template_registry::TemplateRegistryService,
+  entry: myoxus_domain::template_registry::TemplateCatalogEntry,
+) -> crate::graphql::template_registry::TemplateCatalogEntryType {
+  let mut out = crate::graphql::template_registry::TemplateCatalogEntryType::from(entry.clone());
+  if let Ok(revisions) = service.store().list_revisions(entry.id, 0, 20).await {
+    let preferred = revisions
+      .iter()
+      .find(|rev| rev.state == myoxus_domain::template_registry::RevisionState::Published)
+      .or_else(|| revisions.first());
+    if let Some(rev) = preferred {
+      out.kind = rev
+        .manifest
+        .as_ref()
+        .and_then(|m| m.get("kind"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+        .or_else(|| Some("page".to_string()));
+    }
+  }
+  out
+}
+
 #[instrument(skip(ctx))]
 pub(super) async fn archive_template(
   ctx: &Context<'_>,
@@ -725,7 +825,7 @@ pub(super) async fn archive_template(
     template_id = %tid,
     "template archived via GraphQL"
   );
-  Ok(entry.into())
+  Ok(catalog_entry_type_with_kind(&service, entry).await)
 }
 
 #[instrument(skip(ctx))]
@@ -756,7 +856,7 @@ pub(super) async fn disable_template(
     template_id = %tid,
     "template disabled via GraphQL"
   );
-  Ok(entry.into())
+  Ok(catalog_entry_type_with_kind(&service, entry).await)
 }
 
 #[instrument(skip(ctx))]
@@ -787,7 +887,7 @@ pub(super) async fn enable_template(
     template_id = %tid,
     "template enabled via GraphQL"
   );
-  Ok(entry.into())
+  Ok(catalog_entry_type_with_kind(&service, entry).await)
 }
 
 #[instrument(skip(ctx))]

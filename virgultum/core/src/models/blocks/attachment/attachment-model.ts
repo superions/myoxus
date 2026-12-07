@@ -74,6 +74,8 @@ export const defaultAttachmentProps: AttachmentBlockProps = {
   index: "a0",
   xywh: "[0,0,0,0]",
   lockedBySelf: false,
+  deckRole: undefined,
+  morphKey: undefined,
   rotate: 0,
   "meta:createdAt": undefined,
   "meta:updatedAt": undefined,

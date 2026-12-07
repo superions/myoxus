@@ -8,8 +8,17 @@ export class EdgelessClipboardEmbedLinkedDocConfig extends EdgelessClipboardConf
   override createBlock(linkedDocEmbed: BlockSnapshot): string | null {
     if (!this.surface) return null;
 
-    const { xywh, style, caption, pageId, params, title, description } =
-      linkedDocEmbed.props;
+    const {
+      xywh,
+      style,
+      caption,
+      pageId,
+      params,
+      title,
+      description,
+      deckRole,
+      morphKey,
+    } = linkedDocEmbed.props;
     const referenceInfo = ReferenceInfoSchema.parse({
       pageId,
       params,
@@ -24,6 +33,8 @@ export class EdgelessClipboardEmbedLinkedDocConfig extends EdgelessClipboardConf
         style,
         caption,
         ...referenceInfo,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

@@ -66,6 +66,7 @@ export {
   type GfxCompatibleProps,
 } from "./model/gfx-block-model.js";
 export { type GfxModel, isPrimitiveModel } from "./model/model.js";
+export * from "./model/presentation-types.js";
 export {
   convert,
   convertProps,

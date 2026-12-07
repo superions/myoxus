@@ -1039,6 +1039,28 @@ pub trait DocMetadataStore: Send + Sync {
   /// Count active non-root workspace documents for status projections.
   async fn count_workspace_documents(&self, workspace_id: Uuid) -> AuthResult<i64>;
 
+  /// Atomically update custom properties and aliases inside `docs.meta` JSONB,
+  /// returning `(external_id, updated_at)` on success.
+  async fn update_doc_custom_properties(
+    &self,
+    _workspace_id: Uuid,
+    _doc_id: Uuid,
+    _aliases: &[String],
+    _properties: &[super::custom_properties::DocumentCustomProperty],
+  ) -> AuthResult<(String, DateTime<Utc>)> {
+    Err(AuthError::Storage(
+      "custom properties persistence is unavailable".into(),
+    ))
+  }
+
+  /// List active non-root workspace documents that carry aliases in `docs.meta`.
+  async fn list_workspace_doc_aliases(
+    &self,
+    _workspace_id: Uuid,
+  ) -> AuthResult<Vec<super::custom_properties::WorkspaceDocumentAliasesEntry>> {
+    Ok(Vec::new())
+  }
+
   /// Return the latest modification timestamps for all documents in a workspace.
   ///
   /// Combines two sources to build the timestamp map:

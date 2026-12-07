@@ -31,8 +31,8 @@
 //!
 //! | Feature | Parser | Backend crate |
 //! |---------|--------|---------------|
-//! | `pdf`   | PDF    | `pdf_oxide`   |
-//! | `docx`  | DOCX   | `docx-rs`     |
+//! | `pdf`   | PDF    | `pdf-extract`   |
+//! | `docx`  | Office (`.docx`, `.doc`, `.odt`/`.fodt`, `.rtf`) | `craft-docx` + `craft-doc-binary` + `craft-odf` + `craft-rtf` + `craft-wordmodel` |
 //! | `html`  | HTML   | `readability` + `html2text` + `scraper` |
 //! | `code`  | Source code | `tree-sitter` + language grammars |
 //! | `splitting` | Text chunking | `text-splitter` |

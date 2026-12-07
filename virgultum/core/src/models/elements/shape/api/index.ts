@@ -17,6 +17,7 @@ for (const type of MERMAID_SHAPE_TYPES) {
 }
 
 export {
+  contourShapeMethods,
   mermaidContourPoints,
   mermaidPersonGeometry,
   mermaidSoftShapePath,

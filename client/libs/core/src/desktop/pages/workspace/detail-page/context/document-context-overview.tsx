@@ -6,6 +6,7 @@ import { DocumentVersionsSidebar } from "@myoxus/core/modules/doc-versioning/ver
 import { waitForDocumentVersionSync } from "@myoxus/core/modules/doc-versioning/document-sync";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useIsActiveView } from "@myoxus/core/modules/workbench";
+import { DocumentPropertiesPanel } from "@myoxus/core/modules/document-custom-properties";
 import {
   DocumentMetadataCacheService,
   DocumentMetadataEditorView,
@@ -132,6 +133,7 @@ export function DocumentInfoToolBody() {
         readonly={!canEdit}
         showSummary={false}
       />
+      <DocumentPropertiesPanel docId={docId} readonly={!canEdit} />
     </Stack>
   );
 }

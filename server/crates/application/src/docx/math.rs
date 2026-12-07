@@ -89,3 +89,22 @@ pub(super) fn to_latex(math: &Math) -> Option<String> {
   let source = math_latex::to_latex(&math.nodes);
   bounded_source(&source).then_some(source)
 }
+
+/// Convert an `InlineObject::Equation` (`math` AST or `linear` text fallback)
+/// into bounded LaTeX. ODT, FODT, and RTF equations constructed via `craft-flow`
+/// populate `linear` with empty `math.nodes`; parse `linear` within the same
+/// source-size and AST-complexity bounds.
+pub(super) fn equation_to_latex(math: &Math, linear: &str) -> Option<String> {
+  if !math.nodes.is_empty() {
+    return to_latex(math);
+  }
+  let trimmed = linear.trim();
+  if trimmed.is_empty() || trimmed.len() > MAX_SOURCE_BYTES {
+    return None;
+  }
+  let parsed = Math {
+    nodes: wordcraft_doc::math::parse_linear(trimmed),
+    ..Default::default()
+  };
+  to_latex(&parsed)
+}

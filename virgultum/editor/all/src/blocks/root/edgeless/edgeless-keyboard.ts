@@ -17,7 +17,7 @@ import {
   ungroupCommand,
 } from "@virgultum/canvas/gfx";
 import { NoteTool } from "@virgultum/canvas/gfx";
-import { PanTool } from "@virgultum/canvas-runtime/tools";
+import { PanTool, type PanToolOption } from "@virgultum/canvas-runtime/tools";
 import { ShapeTool } from "@virgultum/canvas/gfx";
 import { TextTool } from "@virgultum/canvas/gfx";
 import { IS_MAC } from "@virgultum/core/primitives/env";
@@ -75,6 +75,10 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
 
   constructor(override rootComponent: EdgelessRootBlockComponent) {
     super(rootComponent);
+    this.std.event.disposables.add(() => {
+      this._cleanupSpacePan?.();
+      this._cleanupSpacePan = null;
+    });
     this.rootComponent.bindHotKey(
       {
         v: () => {
@@ -454,13 +458,15 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
     }
 
     const selectedElements = edgeless.service.selection.selectedElements;
-    if (
-      edgeless.store.readonly ||
-      selectedElements.some((element) =>
-        edgeless.store.hasFixedText(element.id),
-      )
-    )
-      return;
+    const hasFixedText = selectedElements.some(
+      (element) =>
+        edgeless.store.hasFixedText(element.id) ||
+        (isGfxGroupCompatibleModel(element) &&
+          element.descendantElements.some((child) =>
+            edgeless.store.hasFixedText(child.id),
+          )),
+    );
+    if (edgeless.store.readonly || hasFixedText) return;
     if (selectedElements.some((e) => e.isLocked())) return;
 
     deleteElements(edgeless, selectedElements);
@@ -576,9 +582,28 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
 
     event.preventDefault();
 
-    const restore = () => {
+    const restore = (flush: boolean) => {
       this._cleanupSpacePan?.();
       this._cleanupSpacePan = null;
+
+      // Only restore if this temporary Space-pan session is still active; if
+      // the user switched tools or exited Presentation while holding Space,
+      // releasing Space must not hijack the new tool.
+      const activeTool = this.gfx.tool.currentToolOption$.peek();
+      if (
+        activeTool.toolType !== PanTool ||
+        (activeTool.options as PanToolOption | undefined)?.returnToTool !==
+          currentTool.toolName
+      ) {
+        return;
+      }
+
+      if (flush) {
+        const activeToolInstance = this.gfx.tool.currentTool$.peek();
+        if (activeToolInstance instanceof PanTool) {
+          activeToolInstance.flushPendingPan();
+        }
+      }
 
       const toolConstructor = currentTool.constructor as typeof DefaultTool;
       let finalOptions = currentTool.activatedOption;
@@ -597,29 +622,23 @@ export class EdgelessPageKeyboardManager extends PageKeyboardManager {
 
     const onKeyUp = (ev: KeyboardEvent) => {
       if (ev.code === "Space") {
-        restore();
+        restore(true);
       }
     };
     const onBlur = () => {
-      restore();
+      restore(false);
     };
 
-    // If in presentation mode, disable black background during space drag
-    if (currentTool.toolName === "frameNavigator") {
-      this.slots.navigatorSettingUpdated.next({
-        blackBackground: false,
-      });
-    }
-
-    this._setEdgelessTool(PanTool, { panning: false });
+    this._setEdgelessTool(PanTool, {
+      panning: false,
+      returnToTool: currentTool.toolName,
+    });
 
     document.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
-    const cleanup = () => {
+    this._cleanupSpacePan = () => {
       document.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-    this._cleanupSpacePan = cleanup;
-    this.std.event.disposables.add(cleanup);
   }
 }

@@ -29,6 +29,9 @@ use crate::document_metadata::{DocumentMetadataProjectionMode, DocumentMetadataS
 use crate::permission::{AccessController, DocResource, PermissionService, WorkspaceResource};
 use crate::worker::WorkQueuePort;
 
+pub mod unlinked_mentions;
+pub use unlinked_mentions::{DocumentUnlinkedMention, collect_mention_terms, find_unlinked_mention_in_text};
+
 pub const ERR_SERVICE_UNAVAILABLE: &str = "MIX_GRAPH_SERVICE_UNAVAILABLE";
 pub const ERR_WORKSPACE_FORBIDDEN: &str = "MIX_GRAPH_WORKSPACE_FORBIDDEN";
 pub const ERR_DOC_FORBIDDEN: &str = "MIX_GRAPH_DOC_FORBIDDEN";
@@ -613,6 +616,8 @@ impl DocumentGraphService {
           page,
           metadata_filter: None,
           include_occurrences,
+          depth: 1,
+          include_orphans: false,
         },
       )
       .await
@@ -626,23 +631,107 @@ impl DocumentGraphService {
     query: DocumentGraphQuery,
   ) -> DocumentGraphResult<DocumentGraphReadModel> {
     self.assert_workspace_read(user_id, workspace_id).await?;
+    let hop_depth = query.depth.clamp(1, 3);
     let page = PageRequest {
       limit: query.page.first.min(self.limits.max_graph_edges as i64),
       offset: query.page.offset.max(0),
     };
-    let mut edges = self
-      .repo
-      .list_workspace_edges(
-        workspace_id,
-        DocumentGraphQuery {
-          page: DocumentGraphPage {
-            first: page.limit,
-            offset: page.offset,
+    let mut read_permissions = HashMap::<(WorkspaceId, DocId), bool>::new();
+    let mut edges = if let Some(focus_id) = query.focus_doc_id
+      && hop_depth > 1
+    {
+      if !self
+        .can_doc_read_cached(user_id, workspace_id, focus_id, &mut read_permissions)
+        .await
+      {
+        Vec::new()
+      } else {
+        let workspace_edges = self
+          .repo
+          .list_workspace_edges(
+            workspace_id,
+            DocumentGraphQuery {
+              focus_doc_id: None,
+              direction: query.direction,
+              page: DocumentGraphPage {
+                first: self.limits.max_graph_edges as i64,
+                offset: 0,
+              },
+              metadata_filter: None,
+              include_occurrences: false,
+              depth: 1,
+              include_orphans: false,
+            },
+          )
+          .await?;
+        let mut visited = HashSet::<DocId>::from([focus_id]);
+        let mut frontier = HashSet::<DocId>::from([focus_id]);
+        let mut selected_indices = HashSet::<usize>::new();
+        for _ in 0..hop_depth {
+          if frontier.is_empty() {
+            break;
+          }
+          let mut next_frontier = HashSet::<DocId>::new();
+          for (idx, edge) in workspace_edges.iter().enumerate() {
+            let source_in_frontier = frontier.contains(&edge.source_doc_id);
+            let target_in_frontier = edge
+              .target_doc_id
+              .is_some_and(|tid| edge.target_workspace_id == Some(workspace_id) && frontier.contains(&tid));
+            let matches_direction = match query.direction {
+              DocumentGraphDirection::Outgoing => source_in_frontier,
+              DocumentGraphDirection::Incoming => target_in_frontier,
+              DocumentGraphDirection::Both => source_in_frontier || target_in_frontier,
+            };
+            if !matches_direction {
+              continue;
+            }
+            if !self
+              .can_doc_read_cached(user_id, workspace_id, edge.source_doc_id, &mut read_permissions)
+              .await
+            {
+              continue;
+            }
+            selected_indices.insert(idx);
+            if source_in_frontier
+              && let Some(target_id) = edge.target_doc_id
+              && edge.target_workspace_id == Some(workspace_id)
+              && !visited.contains(&target_id)
+              && self
+                .can_doc_read_cached(user_id, workspace_id, target_id, &mut read_permissions)
+                .await
+            {
+              visited.insert(target_id);
+              next_frontier.insert(target_id);
+            }
+            if target_in_frontier && !visited.contains(&edge.source_doc_id) {
+              visited.insert(edge.source_doc_id);
+              next_frontier.insert(edge.source_doc_id);
+            }
+          }
+          frontier = next_frontier;
+        }
+        workspace_edges
+          .into_iter()
+          .enumerate()
+          .filter_map(|(idx, edge)| selected_indices.contains(&idx).then_some(edge))
+          .take(page.limit as usize)
+          .collect()
+      }
+    } else {
+      self
+        .repo
+        .list_workspace_edges(
+          workspace_id,
+          DocumentGraphQuery {
+            page: DocumentGraphPage {
+              first: page.limit,
+              offset: page.offset,
+            },
+            ..query.clone()
           },
-          ..query.clone()
-        },
-      )
-      .await?;
+        )
+        .await?
+    };
     if query.include_occurrences {
       self.attach_edge_occurrences(workspace_id, &mut edges).await?;
     }
@@ -658,9 +747,20 @@ impl DocumentGraphService {
       .collect::<HashSet<_>>();
     // Both caches are request-local. Authorization is never reused across
     // reads, and only successfully materialized nodes enter the node cache.
-    let mut read_permissions = HashMap::<(WorkspaceId, DocId), bool>::with_capacity(candidate_doc_ids.len());
+    read_permissions.reserve(candidate_doc_ids.len());
     let mut readable_nodes = HashMap::<(WorkspaceId, DocId), DocumentGraphNode>::with_capacity(candidate_doc_ids.len());
     let mut nodes = HashMap::<(WorkspaceId, String), DocumentGraphNode>::new();
+    if let Some(focus_id) = query.focus_doc_id
+      && self
+        .can_doc_read_cached(user_id, workspace_id, focus_id, &mut read_permissions)
+        .await
+      && let Ok(focus_node) = self
+        .readable_node_cached(user_id, workspace_id, focus_id, &mut readable_nodes)
+        .await
+      && !focus_node.deleted
+    {
+      nodes.insert((focus_node.workspace_id, focus_node.raw_doc_id.clone()), focus_node);
+    }
     let mut filtered_edges = Vec::new();
     let mut redacted_count = 0i64;
     let mut resolved_targets = HashMap::new();
@@ -812,6 +912,47 @@ impl DocumentGraphService {
       }
       if filtered_edges.len() >= self.limits.max_graph_edges {
         break;
+      }
+    }
+    if query.include_orphans && query.focus_doc_id.is_none() && nodes.len() < self.limits.max_graph_nodes {
+      let existing_doc_ids: HashSet<DocId> = nodes.values().filter_map(|node| node.doc_id).collect();
+      if let Ok(workspace_docs) = self
+        .doc_service
+        .list_content_docs_in_workspace(workspace_id, self.limits.max_graph_nodes as i64)
+        .await
+      {
+        let orphan_candidates: Vec<DocId> = workspace_docs
+          .into_iter()
+          .filter(|doc| !doc.blocked && doc.deleted_at.is_none() && !existing_doc_ids.contains(&doc.id))
+          .map(|doc| doc.id)
+          .collect();
+        if !orphan_candidates.is_empty()
+          && let Ok(readable_ids) = self
+            .permission
+            .readable_doc_ids(user_id, workspace_id, &orphan_candidates)
+            .await
+        {
+          for doc_id in readable_ids {
+            if nodes.len() >= self.limits.max_graph_nodes {
+              break;
+            }
+            let Ok(node) = self
+              .readable_node_cached(user_id, workspace_id, doc_id, &mut readable_nodes)
+              .await
+            else {
+              continue;
+            };
+            if node.deleted {
+              continue;
+            }
+            if let Some(filter) = query.metadata_filter.as_ref()
+              && !node_matches_filter(&node, filter)
+            {
+              continue;
+            }
+            nodes.insert((node.workspace_id, node.raw_doc_id.clone()), node);
+          }
+        }
       }
     }
     let mut nodes: Vec<DocumentGraphNode> = nodes.into_values().take(self.limits.max_graph_nodes).collect();

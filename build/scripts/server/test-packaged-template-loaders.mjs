@@ -147,13 +147,34 @@ const nativeSourceSet = () =>
 // The image owns its independent expectation outside this read-only mount.
 // Mounted auxiliary metadata is deliberately not another active pointer.
 nativeSourceSet();
-for (const family of ["databases", "assistants", "documents"]) {
+for (const family of [
+  "databases",
+  "assistants",
+  "documents",
+  "presentations",
+]) {
   assert.equal(
     existsSync(join(root, "templates", family)),
     false,
     `bundled ${family} must have no loose runtime source tree`,
   );
 }
+assert(
+  baseManifest.components.some(
+    (component) =>
+      component.kind === "presentationTemplate" &&
+      component.nativeIdentity?.id === "myoxus-clean-16x9",
+  ),
+  "Basis must include myoxus-clean-16x9 presentationTemplate",
+);
+assert(
+  baseManifest.components.some(
+    (component) =>
+      component.kind === "presentationTemplate" &&
+      component.nativeIdentity?.id === "myoxus-executive-16x9",
+  ),
+  "Basis must include myoxus-executive-16x9 presentationTemplate",
+);
 const nativeComponent = async (kind) => {
   const component = baseManifest.components.find(
     (component) => component.kind === kind,

@@ -53,7 +53,7 @@ export class DatabasesQuickSearchSession
     this.controller = null;
     this.error$.next(null);
 
-    if (!query) {
+    if (!query || query.startsWith(">") || query.startsWith("#")) {
       this.items$.next([]);
       this.isLoading$.next(false);
       return;

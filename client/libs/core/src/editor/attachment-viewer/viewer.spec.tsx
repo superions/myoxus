@@ -3,7 +3,15 @@
  * @vitest-environment happy-dom
  */
 
+import { NavigateContext } from "@myoxus/core/components/hooks/use-navigate-helper";
+import { DocsService } from "@myoxus/core/modules/doc/services/docs";
 import { PDFService, PDFStatus } from "@myoxus/core/modules/pdf";
+import { PeekViewService } from "@myoxus/core/modules/peek-view";
+import { GuardService } from "@myoxus/core/modules/permissions";
+import { WorkspaceServerService } from "@myoxus/core/modules/server";
+import { FetchService } from "@myoxus/core/modules/server/services/fetch";
+import { WorkbenchService } from "@myoxus/core/modules/workbench";
+import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { FrameworkRoot, LiveData } from "@myoxus/infra";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { signal } from "@preact/signals-core";
@@ -27,14 +35,26 @@ const mocks = vi.hoisted(() => ({
   renderedScales: [] as Array<number | undefined>,
 }));
 
-vi.mock("@myoxus/i18n", () => ({
-  useI18n: () =>
-    ({
-      "com.myoxus.attachment.download": () => "Herunterladen",
-      "com.myoxus.common.open-menu": () => "Menü öffnen",
-      "com.myoxus.attachment.preview.error.title": () => "Preview failed",
-    }) as any,
-}));
+vi.mock("@myoxus/i18n", () => {
+  const overrides: Record<string, () => string> = {
+    "com.myoxus.attachment.download": () => "Herunterladen",
+    "com.myoxus.common.open-menu": () => "Menü öffnen",
+    "com.myoxus.attachment.preview.error.title": () => "Preview failed",
+    "com.myoxus.office.preview.edit-as-page": () => "Edit as Myoxus page",
+    "com.myoxus.office.preview.open": () => "Open preview",
+    "com.myoxus.office.preview.unlock": () => "Unlock preview",
+    "com.myoxus.office.password.placeholder": () => "Document password",
+  };
+  const i18nProxy = new Proxy(overrides, {
+    get(target, prop: string) {
+      if (prop === "language") return "en";
+      if (prop === "t") return (key: string) => key;
+      if (prop in target) return target[prop];
+      return () => prop;
+    },
+  });
+  return { useI18n: () => i18nProxy as any };
+});
 
 vi.mock("./attachment-actions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./attachment-actions")>();
@@ -77,12 +97,17 @@ vi.mock("@myoxus/core/modules/pdf/views", async (importOriginal) => {
 });
 
 import { classifyAttachment } from "./attachment-actions";
+import { AttachmentEmbedPreview } from "./embed-preview";
+import {
+  OfficeAttachmentPreview,
+  type OfficePreviewDocument,
+} from "./office/office-preview";
 import {
   PDFViewerEmbedded,
   PDFViewerInner,
   resolvePdfDevicePixelRatio,
 } from "./pdf/viewer";
-import { AttachmentWorkbenchHeader, Titlebar } from "./shell";
+import { AttachmentViewer, AttachmentWorkbenchHeader, Titlebar } from "./shell";
 import { AttachmentPreviewErrorBoundary } from "./unsupported-preview";
 
 const model = {} as AttachmentBlockModel;
@@ -332,5 +357,545 @@ describe("attachment classification, PDF viewer parity & error boundary (FIX-B3)
     } finally {
       consoleErrorSpy.mockRestore();
     }
+  });
+});
+
+function createOfficeFramework({
+  flavour = "myoxus-cloud",
+  fetchMock,
+  canCreateDoc = true,
+  convertBlobToDoc = vi.fn().mockResolvedValue({
+    attemptId: "att-1",
+    workspaceId: "ws-1",
+    workspaceName: "Workspace",
+    origin: "/",
+    filename: "report.docx",
+    status: "complete",
+    id: "new-doc-1",
+    title: "Report",
+    warnings: [],
+    ready: true,
+  }),
+  peekClose = vi.fn(),
+  peekOpen = vi.fn().mockResolvedValue(undefined),
+}: {
+  flavour?: string;
+  fetchMock?: ReturnType<typeof vi.fn>;
+  canCreateDoc?: boolean;
+  convertBlobToDoc?: ReturnType<typeof vi.fn>;
+  peekClose?: ReturnType<typeof vi.fn>;
+  peekOpen?: ReturnType<typeof vi.fn>;
+}) {
+  const server =
+    flavour === "local"
+      ? undefined
+      : {
+          scope: {
+            get: (service: unknown) => {
+              if (service === FetchService) {
+                return { fetch: fetchMock ?? vi.fn() };
+              }
+              throw new Error(`Unexpected server service: ${String(service)}`);
+            },
+          },
+        };
+  const services = new Map<unknown, unknown>([
+    [
+      WorkspaceService,
+      { workspace: { id: "ws-1", flavour, name$: new LiveData("Workspace") } },
+    ],
+    [WorkspaceServerService, { server$: new LiveData(server) }],
+    [
+      GuardService,
+      {
+        can$: (action: string) =>
+          new LiveData(action === "Workspace_CreateDoc" ? canCreateDoc : false),
+      },
+    ],
+    [
+      DocsService,
+      {
+        convertBlobToDoc,
+        docxImport$: new LiveData(null),
+      },
+    ],
+    [PeekViewService, { peekView: { close: peekClose, open: peekOpen } }],
+    [
+      WorkbenchService,
+      {
+        workbench: {
+          location$: new LiveData({ pathname: "/doc-1" }),
+          open: vi.fn(),
+        },
+      },
+    ],
+  ]);
+
+  return {
+    get: (service: unknown) => {
+      if (services.has(service)) return services.get(service);
+      throw new Error(`Unexpected service: ${String(service)}`);
+    },
+    getOptional: (service: unknown) => services.get(service),
+  };
+}
+
+function createOfficeAttachmentModel(
+  overrides?: Partial<{
+    id: string;
+    name: string;
+    type: string;
+    sourceId: string | undefined;
+    size: number;
+  }>,
+): AttachmentBlockModel {
+  const name = overrides?.name ?? "report.docx";
+  const type =
+    overrides?.type ??
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const sourceId =
+    overrides && "sourceId" in overrides ? overrides.sourceId : "blob-office-1";
+  return {
+    id: overrides?.id ?? "att-office-1",
+    props: {
+      name,
+      name$: signal(name),
+      type,
+      sourceId,
+      sourceId$: signal(sourceId),
+      size: overrides?.size ?? 4096,
+    },
+  } as unknown as AttachmentBlockModel;
+}
+
+describe("Office attachment preview & one-click editing (OFF-09)", () => {
+  test("classifyAttachment recognizes .docx, .doc, .odt, .fodt, and .rtf by MIME or extension", () => {
+    const cases: Array<[string, string]> = [
+      [
+        "spec.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ],
+      ["legacy.doc", "application/msword"],
+      ["notes.odt", "application/vnd.oasis.opendocument.text"],
+      ["flat.fodt", "application/octet-stream"],
+      ["memo.rtf", "application/rtf"],
+      ["plain-ext.ODT", ""],
+    ];
+    for (const [name, type] of cases) {
+      expect(
+        classifyAttachment({
+          props: { name, type },
+        } as unknown as AttachmentBlockModel),
+      ).toBe("office");
+    }
+  });
+
+  test("renders structured preview with sanitized SVG img, safe links, tables, footnotes, and truncation notice", async () => {
+    const svgUri = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"></svg>')}`;
+    const previewDoc: OfficePreviewDocument = {
+      title: "Quarterly Architecture",
+      format: "docx",
+      truncated: true,
+      bestEffort: true,
+      warnings: [{ code: "metafile_vector_converted", count: 1 }],
+      blocks: [
+        { kind: "heading", level: 2, text: [{ text: "Overview" }] },
+        {
+          kind: "paragraph",
+          text: [
+            { text: "Read " },
+            { text: "docs", link: "https://example.org/docs", bold: true },
+            { text: " and " },
+            { text: "ignored-script", link: "javascript:alert(1)" },
+          ],
+        },
+        {
+          kind: "table",
+          headerRows: 1,
+          rows: [
+            [[{ text: "Metric" }], [{ text: "Status" }]],
+            [[{ text: "Vector" }], [{ text: "Preserved" }]],
+          ],
+        },
+        {
+          kind: "image",
+          dataUri: svgUri,
+          mime: "image/svg+xml",
+          alt: "Architecture diagram",
+        },
+        {
+          kind: "image",
+          dataUri: "javascript:alert(1)",
+          mime: "image/svg+xml",
+          alt: "Blocked image fallback",
+        },
+      ],
+      footnotes: [
+        {
+          label: "1",
+          blocks: [{ kind: "paragraph", text: [{ text: "Footnote detail" }] }],
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(previewDoc), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const provider = createOfficeFramework({ fetchMock });
+    const officeModel = createOfficeAttachmentModel();
+
+    renderWithProvider(
+      <FrameworkRoot framework={provider as never}>
+        <OfficeAttachmentPreview model={officeModel} />
+      </FrameworkRoot>,
+    );
+
+    await screen.findByTestId("office-preview-content");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/workspaces/ws-1/docs/office-preview",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          blobKey: "blob-office-1",
+          filename: "report.docx",
+        }),
+      }),
+    );
+
+    expect(screen.getByText("Quarterly Architecture")).toBeTruthy();
+    expect(screen.getByText("Overview")).toBeTruthy();
+    expect(screen.getByText("Metric")).toBeTruthy();
+    expect(screen.getByText("Preserved")).toBeTruthy();
+    expect(screen.getByText("Footnote detail")).toBeTruthy();
+    expect(screen.getByTestId("office-preview-truncated")).toBeTruthy();
+    expect(screen.getByTestId("office-preview-warnings")).toBeTruthy();
+
+    const safeLink = screen.getByRole("link", { name: "docs" });
+    expect(safeLink.getAttribute("href")).toBe("https://example.org/docs");
+    // Unsafe javascript: links must be rendered as inert text, never <a>.
+    expect(screen.queryByRole("link", { name: "ignored-script" })).toBeNull();
+    expect(screen.getByText(/ignored-script/)).toBeTruthy();
+
+    // Vector SVG renders strictly via browser-isolated <img> with data:image/svg+xml.
+    const diagramImg = screen.getByRole("img", {
+      name: "Architecture diagram",
+    });
+    expect(diagramImg.getAttribute("src")).toBe(svgUri);
+    // Unsafe image URI falls back to plain alt text rather than mounting <img src="javascript:...">
+    expect(
+      screen.queryByRole("img", { name: "Blocked image fallback" }),
+    ).toBeNull();
+    expect(screen.getByText("Blocked image fallback")).toBeTruthy();
+  });
+
+  test("unlocks password-protected preview and forwards ephemeral password on one-click conversion", async () => {
+    const previewDoc: OfficePreviewDocument = {
+      title: "Secret Plan",
+      format: "docx",
+      truncated: false,
+      bestEffort: true,
+      warnings: [],
+      blocks: [
+        { kind: "paragraph", text: [{ text: "Unlocked content body" }] },
+      ],
+      footnotes: [],
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "password_required" }), {
+          status: 422,
+          headers: { "content-type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "invalid_password" }), {
+          status: 422,
+          headers: { "content-type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(previewDoc), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    const convertBlobToDoc = vi.fn().mockResolvedValue({
+      attemptId: "att-1",
+      workspaceId: "ws-1",
+      workspaceName: "Workspace",
+      origin: "/doc-1",
+      filename: "secret.docx",
+      status: "complete",
+      id: "doc-unlocked-1",
+      title: "Secret Plan",
+      warnings: [],
+      ready: true,
+    });
+    const peekClose = vi.fn();
+    const navigate = vi.fn();
+    const provider = createOfficeFramework({
+      fetchMock,
+      convertBlobToDoc,
+      peekClose,
+    });
+    const officeModel = createOfficeAttachmentModel({ name: "secret.docx" });
+
+    renderWithProvider(
+      <NavigateContext.Provider value={navigate}>
+        <FrameworkRoot framework={provider as never}>
+          <AttachmentViewer model={officeModel} />
+        </FrameworkRoot>
+      </NavigateContext.Provider>,
+    );
+
+    const passwordInput = await screen.findByTestId(
+      "office-preview-password-input",
+    );
+    fireEvent.change(passwordInput, { target: { value: "wrong-pass" } });
+    fireEvent.click(screen.getByTestId("office-preview-password-submit"));
+
+    // After invalid_password, prompt remains visible for retry.
+    const retryInput = await screen.findByTestId(
+      "office-preview-password-input",
+    );
+    fireEvent.change(retryInput, { target: { value: "correct-pass" } });
+    fireEvent.click(screen.getByTestId("office-preview-password-submit"));
+
+    await screen.findByText("Unlocked content body");
+
+    // Click sibling header CTA -> converts in one click with ephemeral password and closes Peek.
+    const editBtn = screen.getByTestId("office-attachment-edit-as-page");
+    fireEvent.click(editBtn);
+
+    await waitFor(() =>
+      expect(convertBlobToDoc).toHaveBeenCalledWith({
+        blobKey: "blob-office-1",
+        filename: "secret.docx",
+        origin: "/doc-1",
+        password: "correct-pass",
+      }),
+    );
+    await waitFor(() => expect(peekClose).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/workspace/ws-1/doc-unlocked-1"),
+    );
+  });
+
+  test("handles uploading and offline/local workspace fallback without server fetches", () => {
+    const fetchMock = vi.fn();
+    const uploadingProvider = createOfficeFramework({ fetchMock });
+    const uploadingModel = createOfficeAttachmentModel({ sourceId: undefined });
+
+    const { unmount } = renderWithProvider(
+      <FrameworkRoot framework={uploadingProvider as never}>
+        <OfficeAttachmentPreview model={uploadingModel} />
+      </FrameworkRoot>,
+    );
+    expect(screen.getByTestId("office-preview-loading")).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+    unmount();
+
+    const localProvider = createOfficeFramework({
+      flavour: "local",
+      fetchMock,
+    });
+    const localModel = createOfficeAttachmentModel({ name: "notes.odt" });
+    renderWithProvider(
+      <FrameworkRoot framework={localProvider as never}>
+        <OfficeAttachmentPreview model={localModel} />
+      </FrameworkRoot>,
+    );
+    expect(screen.getByTestId("office-preview-offline")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Herunterladen" })).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("gates Edit as Myoxus page by Workspace_CreateDoc permission and shows format badge", () => {
+    const officeModel = createOfficeAttachmentModel({
+      name: "handbook.odt",
+      type: "application/vnd.oasis.opendocument.text",
+    });
+
+    const readonlyProvider = createOfficeFramework({ canCreateDoc: false });
+    const { unmount } = renderWithProvider(
+      <FrameworkRoot framework={readonlyProvider as never}>
+        <AttachmentWorkbenchHeader
+          model={officeModel}
+          name="handbook"
+          ext="odt"
+          size="12 KB"
+        />
+      </FrameworkRoot>,
+    );
+    const readonlyBtn = screen.getByTestId(
+      "office-attachment-edit-as-page",
+    ) as HTMLButtonElement;
+    expect(readonlyBtn.disabled).toBe(true);
+    expect(
+      screen.getByTestId("office-attachment-format-badge").textContent,
+    ).toBe("ODT");
+    unmount();
+
+    const writableProvider = createOfficeFramework({ canCreateDoc: true });
+    renderWithProvider(
+      <FrameworkRoot framework={writableProvider as never}>
+        <Titlebar model={officeModel} name="handbook" ext="odt" size="12 KB" />
+      </FrameworkRoot>,
+    );
+    const writableBtn = screen.getByTestId(
+      "office-attachment-edit-as-page",
+    ) as HTMLButtonElement;
+    expect(writableBtn.disabled).toBe(false);
+  });
+
+  test("AttachmentEmbedPreview dispatches Office files to OfficeAttachmentEmbedded with Peek action", async () => {
+    const previewDoc: OfficePreviewDocument = {
+      title: "Embedded Memo",
+      format: "rtf",
+      truncated: false,
+      bestEffort: true,
+      warnings: [],
+      blocks: [{ kind: "paragraph", text: [{ text: "Inline memo text" }] }],
+      footnotes: [],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(previewDoc), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const peekOpen = vi.fn().mockResolvedValue(undefined);
+    const provider = createOfficeFramework({ fetchMock, peekOpen });
+    const rtfModel = createOfficeAttachmentModel({
+      name: "memo.rtf",
+      type: "application/rtf",
+    });
+
+    renderWithProvider(
+      <FrameworkRoot framework={provider as never}>
+        <AttachmentEmbedPreview model={rtfModel} />
+      </FrameworkRoot>,
+    );
+
+    expect(screen.getByTestId("office-attachment-embedded")).toBeTruthy();
+    await screen.findByText("Inline memo text");
+
+    fireEvent.click(screen.getByRole("button", { name: "Open preview" }));
+    expect(peekOpen).toHaveBeenCalledWith({ element: rtfModel });
+  });
+
+  test("clears ephemeral unlocked password when attachment sourceId changes before conversion", async () => {
+    const previewDoc: OfficePreviewDocument = {
+      title: "Unlocked A",
+      format: "docx",
+      truncated: false,
+      bestEffort: true,
+      warnings: [],
+      blocks: [{ kind: "paragraph", text: [{ text: "Doc A body" }] }],
+      footnotes: [],
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "password_required" }), {
+          status: 422,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(previewDoc), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...previewDoc, title: "Replaced B" }), {
+          status: 200,
+        }),
+      );
+    const convertBlobToDoc = vi.fn().mockResolvedValue({
+      attemptId: "att-2",
+      workspaceId: "ws-1",
+      workspaceName: "Workspace",
+      origin: "/doc-1",
+      filename: "secret.docx",
+      status: "complete",
+      id: "doc-b",
+      title: "Replaced B",
+      warnings: [],
+      ready: true,
+    });
+    const provider = createOfficeFramework({ fetchMock, convertBlobToDoc });
+    const officeModel = createOfficeAttachmentModel({
+      name: "secret.docx",
+      sourceId: "blob-a",
+    });
+
+    renderWithProvider(
+      <FrameworkRoot framework={provider as never}>
+        <AttachmentViewer model={officeModel} />
+      </FrameworkRoot>,
+    );
+
+    const passwordInput = await screen.findByTestId(
+      "office-preview-password-input",
+    );
+    fireEvent.change(passwordInput, { target: { value: "secret-a" } });
+    fireEvent.click(screen.getByTestId("office-preview-password-submit"));
+    await screen.findByText("Doc A body");
+
+    // Mutate attachment sourceId in place (e.g. "Replace attachment" action).
+    (officeModel.props as { sourceId: string }).sourceId = "blob-b";
+    officeModel.props.sourceId$.value = "blob-b";
+    await screen.findByText("Replaced B");
+
+    fireEvent.click(screen.getByTestId("office-attachment-edit-as-page"));
+    await waitFor(() => expect(convertBlobToDoc).toHaveBeenCalledTimes(1));
+    expect(convertBlobToDoc).toHaveBeenCalledWith({
+      blobKey: "blob-b",
+      filename: "secret.docx",
+      origin: "/doc-1",
+    });
+  });
+
+  test("preserves uploading state when a finite blobState$ completes after emitting needUpload", () => {
+    const fetchMock = vi.fn();
+    const provider = createOfficeFramework({ fetchMock, canCreateDoc: true });
+    const finiteUploadingModel = {
+      ...createOfficeAttachmentModel({ name: "syncing.docx" }),
+      store: {
+        blobSync: {
+          blobState$: () => ({
+            subscribe: (observer: {
+              next?: (value: {
+                needUpload: boolean;
+                uploading: boolean;
+              }) => void;
+              complete?: () => void;
+            }) => {
+              observer.next?.({ needUpload: true, uploading: true });
+              observer.complete?.();
+              return { unsubscribe: vi.fn() };
+            },
+          }),
+        },
+      },
+    } as unknown as AttachmentBlockModel;
+
+    renderWithProvider(
+      <FrameworkRoot framework={provider as never}>
+        <AttachmentViewer model={finiteUploadingModel} />
+      </FrameworkRoot>,
+    );
+
+    expect(screen.getByTestId("office-preview-loading")).toBeTruthy();
+    expect(
+      (
+        screen.getByTestId(
+          "office-attachment-edit-as-page",
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

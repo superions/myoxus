@@ -1,23 +1,30 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
+  Badge,
   Button,
   Group,
   MyoxusLoader,
   MyoxusText,
   Notice,
+  PasswordInput,
   Stack,
   Text,
   notify,
 } from "@myoxus/ui-facade";
 import { openFilesWith } from "@virgultum/editor/shared/utils";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { useNavigateHelper } from "../../../components/hooks/use-navigate-helper";
+import { officeFileFormatBadge } from "../../../editor/virgultum/doc-editor/office-block-insert";
 import { WorkbenchService } from "../../../modules/workbench/services/workbench";
 import {
   DocsService,
   type DocxImportAttempt,
+  type DocxImportErrorReason,
 } from "../../../modules/doc/services/docs";
 import { ConversionDiagnostics } from "../../../modules/file-export/conversion-diagnostics";
 
@@ -28,30 +35,63 @@ const errorKeys = {
   permission: "com.myoxus.import.word.permission",
   unavailable: "com.myoxus.import.word.unavailable",
   conversion: "com.myoxus.import.word.conversion",
+  password_required: "com.myoxus.import.word.password-required",
+  invalid_password: "com.myoxus.import.word.invalid-password",
   unknown: "com.myoxus.import.word.unknown",
-} as const;
+} as const satisfies Record<DocxImportErrorReason, string>;
 
 export function DocxImportStatus({
   attempt,
   onOpen,
   onInspect,
   onSelect,
+  onUnlock,
 }: {
   attempt: DocxImportAttempt;
   onOpen: () => void;
   onInspect: () => void;
   onSelect?: () => void;
+  onUnlock?: (password: string) => void | Promise<void>;
 }) {
   const t = useI18n();
+  const [password, setPassword] = useState("");
+  useEffect(() => {
+    setPassword("");
+    return () => {
+      setPassword("");
+    };
+  }, [attempt.attemptId]);
+
   const pending =
     attempt.status === "selecting" || attempt.status === "importing";
+  const formatBadge = officeFileFormatBadge(attempt.filename);
+  const needsPassword =
+    attempt.status === "error" &&
+    (attempt.reason === "password_required" ||
+      attempt.reason === "invalid_password");
+  const canInlineUnlock = Boolean(
+    needsPassword &&
+    attempt.status === "error" &&
+    attempt.canRetryWithPassword &&
+    onUnlock,
+  );
+
+  const submitPassword = (value: string) => {
+    if (!onUnlock || !value) return;
+    setPassword("");
+    void onUnlock(value);
+  };
+
   return (
     <Stack data-testid="docx-import-result" role="status" aria-live="polite">
-      <Text title={attempt.filename}>
-        {attempt.status === "complete"
-          ? attempt.title
-          : (attempt.filename ?? t["com.myoxus.import.docx"]())}
-      </Text>
+      <Group justify="space-between" wrap="nowrap">
+        <Text title={attempt.filename}>
+          {attempt.status === "complete"
+            ? attempt.title
+            : (attempt.filename ?? t["com.myoxus.import.office"]())}
+        </Text>
+        {formatBadge ? <Badge>{formatBadge}</Badge> : null}
+      </Group>
       <MyoxusText tone="secondary">{attempt.workspaceName}</MyoxusText>
       {pending ? (
         <>
@@ -92,16 +132,53 @@ export function DocxImportStatus({
       ) : attempt.status === "error" ? (
         <>
           <Notice
-            tone={attempt.reason === "unknown" ? "warning" : "error"}
+            tone={
+              attempt.reason === "unknown" ||
+              attempt.reason === "password_required"
+                ? "warning"
+                : "error"
+            }
             title={
               attempt.reason === "unknown"
                 ? t["com.myoxus.import.word.unknown-title"]()
-                : t["com.myoxus.import.status.failed.title"]()
+                : needsPassword
+                  ? t["com.myoxus.office.password.title"]()
+                  : t["com.myoxus.import.status.failed.title"]()
             }
           >
             {t[errorKeys[attempt.reason]]()}
           </Notice>
-          {attempt.reason === "unknown" || !onSelect ? (
+          {canInlineUnlock ? (
+            <Stack data-testid="office-import-password-form">
+              <PasswordInput
+                value={password}
+                onChange={setPassword}
+                onEnter={submitPassword}
+                placeholder={t["com.myoxus.office.password.placeholder"]()}
+                aria-label={t["com.myoxus.office.password.placeholder"]()}
+                status={
+                  attempt.reason === "invalid_password" ? "error" : "default"
+                }
+                autoComplete="off"
+                data-testid="office-import-password-input"
+              />
+              <Group>
+                <Button
+                  variant="primary"
+                  disabled={!password}
+                  data-testid="office-import-password-submit"
+                  onClick={() => submitPassword(password)}
+                >
+                  {t["com.myoxus.office.password.unlock"]()}
+                </Button>
+                {onSelect ? (
+                  <Button onClick={onSelect}>
+                    {t["com.myoxus.workspace-import.choose-file"]()}
+                  </Button>
+                ) : null}
+              </Group>
+            </Stack>
+          ) : attempt.reason === "unknown" || !onSelect ? (
             <Button variant="primary" onClick={onInspect}>
               {t["All content"]()}
             </Button>
@@ -141,6 +218,27 @@ function ImportNotification({
         if (attempt.status === "complete") onOpen(attempt);
       }}
       onInspect={() => onInspect(attempt.workspaceId)}
+      onUnlock={async (password) => {
+        const next = docs.retryOfficeImportWithPassword(
+          attempt.attemptId,
+          password,
+        );
+        showDocxImportNotification(docs, (workspaceId, docId) => {
+          if (docId === "all") {
+            onInspect(workspaceId);
+          } else {
+            onOpen({
+              ...attempt,
+              status: "complete",
+              id: docId,
+              title: attempt.filename ?? "",
+              warnings: [],
+              ready: true,
+            });
+          }
+        });
+        await next;
+      }}
     />
   );
 }
@@ -190,37 +288,42 @@ export function useOwnedDocxImport({
   const docs = useService(DocsService);
   const { jumpToPage } = useNavigateHelper();
   const workbench = useService(WorkbenchService).workbench;
-  return useCallback(async () => {
-    const state = docs.docxImport$.value;
-    if (
-      state?.status === "selecting" ||
-      state?.status === "importing" ||
-      (state?.status === "error" && state.reason === "unknown")
-    ) {
+  return useCallback(
+    async (droppedFile?: File) => {
+      const state = docs.docxImport$.value;
+      if (
+        state?.status === "selecting" ||
+        state?.status === "importing" ||
+        (state?.status === "error" && state.reason === "unknown")
+      ) {
+        if (presentation === "notification")
+          showDocxImportNotification(docs, jumpToPage);
+        return;
+      }
+      const originView = workbench.activeView$.value;
+      const originPath = workbench.location$.value.pathname;
+      const request = docs.importDocx(
+        droppedFile
+          ? async () => droppedFile
+          : async () => (await openFilesWith("Office", false))?.[0],
+        originPath,
+      );
       if (presentation === "notification")
         showDocxImportNotification(docs, jumpToPage);
-      return;
-    }
-    const originView = workbench.activeView$.value;
-    const originPath = workbench.location$.value.pathname;
-    const request = docs.importDocx(
-      async () => (await openFilesWith("Docx", false))?.[0],
-      originPath,
-    );
-    if (presentation === "notification")
-      showDocxImportNotification(docs, jumpToPage);
-    const result = await request;
-    // An old menu closure must not navigate the user away from a later document
-    // or reinterpret completion in a different workspace. Its notice retains Open.
-    if (
-      presentation === "notification" &&
-      result?.status === "complete" &&
-      result.ready &&
-      !result.detached &&
-      workbench.activeView$.value === originView &&
-      workbench.location$.value.pathname === result.origin
-    ) {
-      onComplete?.({ docIds: [result.id], docx: result });
-    }
-  }, [docs, jumpToPage, presentation, onComplete, workbench]);
+      const result = await request;
+      // An old menu closure must not navigate the user away from a later document
+      // or reinterpret completion in a different workspace. Its notice retains Open.
+      if (
+        presentation === "notification" &&
+        result?.status === "complete" &&
+        result.ready &&
+        !result.detached &&
+        workbench.activeView$.value === originView &&
+        workbench.location$.value.pathname === result.origin
+      ) {
+        onComplete?.({ docIds: [result.id], docx: result });
+      }
+    },
+    [docs, jumpToPage, presentation, onComplete, workbench],
+  );
 }

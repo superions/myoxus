@@ -111,6 +111,28 @@ const FileTypes: NonNullable<OpenFilePickerOptions["types"]> = [
     },
   },
   {
+    description: "Office",
+    accept: {
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        [".docx"],
+      "application/msword": [".doc"],
+      "application/vnd.oasis.opendocument.text": [".odt"],
+      "application/vnd.oasis.opendocument.text-flat-xml": [".fodt"],
+      "application/rtf": [".rtf"],
+      "text/rtf": [".rtf"],
+    },
+  },
+  {
+    description: "PowerPoint",
+    accept: {
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+        [".pptx"],
+      "application/vnd.openxmlformats-officedocument.presentationml.template": [
+        ".potx",
+      ],
+    },
+  },
+  {
     description: "MindMap",
     accept: {
       "text/xml": [".mm", ".opml", ".xml"],
@@ -132,6 +154,8 @@ type AcceptTypes =
   | "Html"
   | "Zip"
   | "Docx"
+  | "Office"
+  | "PowerPoint"
   | "MindMap";
 
 export async function openFilesWith(
@@ -187,9 +211,19 @@ export async function openFilesWith(
 
     if (acceptType !== "Any") {
       // For example, `accept="image/*"` or `accept="video/*,audio/*"`.
-      input.accept = Object.keys(
-        FileTypes.find((i) => i.description === acceptType)?.accept ?? "",
-      ).join(",");
+      const accept =
+        FileTypes.find((i) => i.description === acceptType)?.accept ?? {};
+      input.accept =
+        acceptType === "Office" || acceptType === "PowerPoint"
+          ? Array.from(
+              new Set(
+                Object.entries(accept).flatMap(([mime, exts]) => [
+                  mime,
+                  ...(Array.isArray(exts) ? exts : [exts]),
+                ]),
+              ),
+            ).join(",")
+          : Object.keys(accept).join(",");
     }
     document.body.append(input);
     // The `change` event fires when the user interacts with the dialog.
@@ -204,11 +238,18 @@ export async function openFilesWith(
       input.remove();
       resolve(null);
     });
-    // Show the picker.
-    if ("showPicker" in HTMLInputElement.prototype) {
-      input.showPicker();
-    } else {
-      input.click();
+    // Show the picker. Guard synchronous rejections (e.g. missing user
+    // activation or unsupported context) so the hidden input never leaks and
+    // callers receive a clean null resolution instead of a dangling promise.
+    try {
+      if ("showPicker" in HTMLInputElement.prototype) {
+        input.showPicker();
+      } else {
+        input.click();
+      }
+    } catch {
+      input.remove();
+      resolve(null);
     }
   });
 }

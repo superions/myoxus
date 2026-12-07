@@ -40,11 +40,15 @@ export class CanvasDocumentCommands {
   }
 
   deleteElements = (elements: GfxModel[]) => {
-    if (
-      this.store.readonly ||
-      elements.some((element) => this.store.hasFixedText(element.id))
-    )
-      return;
+    const hasFixedText = elements.some(
+      (element) =>
+        this.store.hasFixedText(element.id) ||
+        (isGfxGroupCompatibleModel(element) &&
+          element.descendantElements.some((child) =>
+            this.store.hasFixedText(child.id),
+          )),
+    );
+    if (this.store.readonly || hasFixedText) return;
     const surface = this._surface;
     if (!surface) {
       console.error("surface is not initialized");

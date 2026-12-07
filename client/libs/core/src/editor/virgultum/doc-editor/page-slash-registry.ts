@@ -217,15 +217,33 @@ function formatWholeLine(
   return { id: model.id, offset };
 }
 
+function hasFootnoteDefinitionAncestor(
+  store: Store,
+  node: BlockModel | null,
+): boolean {
+  let cursor = node;
+  while (cursor) {
+    if (cursor.flavour === "myoxus:footnote-definition") return true;
+    cursor = store.getParent(cursor);
+  }
+  return false;
+}
+
 export function resolveInsertParent(
   store: Store,
   model: BlockModel,
   flavour: string,
 ): { parent: BlockModel; anchor: BlockModel; index: number } | null {
+  const allowedInsideFootnote =
+    !store.schema.flavourSchemaMap.has("myoxus:footnote-definition") ||
+    store.schema.safeValidate(flavour, "myoxus:footnote-definition", []);
   let anchor: BlockModel | null = model;
   let parent = store.getParent(anchor);
   while (parent) {
-    if (store.schema.safeValidate(flavour, parent.flavour, [])) {
+    if (
+      store.schema.safeValidate(flavour, parent.flavour, []) &&
+      (allowedInsideFootnote || !hasFootnoteDefinitionAncestor(store, parent))
+    ) {
       const index = parent.children.indexOf(anchor);
       if (index >= 0) return { parent, anchor, index };
     }

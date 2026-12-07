@@ -1,3 +1,4 @@
+export * from "./keybindings";
 export * from "./myoxus-creation";
 export * from "./myoxus-help";
 export * from "./myoxus-i18n";

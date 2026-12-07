@@ -19,6 +19,8 @@
  * drive Facade-owned layout adjustments.
  */
 import { useDeviceSettingHelper } from "@myoxus/core/components/hooks/myoxus/use-device-setting-helper";
+import { MyoxusCommandRegistry } from "@myoxus/core/commands";
+import type { KeymapPreset } from "@myoxus/core/commands/keybindings";
 import { useUserPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { RootAppSidebar } from "@myoxus/core/components/root-app-sidebar";
 import { AppSidebarService } from "@myoxus/core/modules/app-sidebar";
@@ -42,6 +44,7 @@ import {
   type HTMLAttributes,
   type PropsWithChildren,
   type ReactElement,
+  useEffect,
 } from "react";
 
 /**
@@ -66,7 +69,46 @@ export const AppContainer = ({
   fallback?: boolean;
 }>) => {
   const { deviceSettings } = useDeviceSettingHelper();
-  const { effectivePreferences } = useUserPreferences();
+  const { effectivePreferences, updatePreferences } = useUserPreferences();
+
+  useEffect(() => {
+    if (!effectivePreferences) return;
+    const serverPreset: KeymapPreset =
+      effectivePreferences.keymapPreset === "obsidian" ? "obsidian" : "default";
+    const serverOverrides: Record<string, string | null> = {};
+    for (const entry of effectivePreferences.hotkeyOverrides ?? []) {
+      serverOverrides[entry.commandId] = entry.binding ?? null;
+    }
+    MyoxusCommandRegistry.hydrateFromServer(serverPreset, serverOverrides);
+  }, [
+    effectivePreferences,
+    effectivePreferences?.hotkeyOverrides,
+    effectivePreferences?.keymapPreset,
+  ]);
+
+  useEffect(() => {
+    MyoxusCommandRegistry.setPersistenceHandler((patch) => {
+      const input: Parameters<typeof updatePreferences>[0] = {};
+      if (patch.keymapPreset !== undefined) {
+        input.keymapPreset = patch.keymapPreset;
+      }
+      if (patch.hotkeyOverrides !== undefined) {
+        input.hotkeyOverrides =
+          patch.hotkeyOverrides === null
+            ? null
+            : Object.entries(patch.hotkeyOverrides).map(
+                ([commandId, binding]) => ({
+                  commandId,
+                  binding,
+                }),
+              );
+      }
+      void updatePreferences(input).catch(() => {});
+    });
+    return () => {
+      MyoxusCommandRegistry.setPersistenceHandler(null);
+    };
+  }, [updatePreferences]);
 
   const noisyBackground =
     BUILD_CONFIG.isElectron && (effectivePreferences?.noisyBackground ?? true);

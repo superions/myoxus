@@ -76,7 +76,7 @@ function isBuiltin(entry: { source?: unknown }) {
 /** Shipped Myoxus templates keep localized metadata after moving to native bundles. */
 function isLocalizedShippedTemplate(entry: {
   source?: unknown;
-  slug?: string;
+  slug?: string | null;
 }) {
   return (
     isBuiltin(entry) ||
@@ -94,9 +94,9 @@ export function templateCatalogCardCode(entry: {
 
 export function templateDisplayTitle(
   i18n: I18nLike,
-  entry: { source?: unknown; slug: string; title: string },
+  entry: { source?: unknown; slug?: string | null; title: string },
 ) {
-  if (!isLocalizedShippedTemplate(entry)) return entry.title;
+  if (!entry.slug || !isLocalizedShippedTemplate(entry)) return entry.title;
   return (
     translateOrFallback(
       i18n,
@@ -108,9 +108,15 @@ export function templateDisplayTitle(
 
 export function templateDisplayDescription(
   i18n: I18nLike,
-  entry: { source?: unknown; slug: string; description?: string | null },
+  entry: {
+    source?: unknown;
+    slug?: string | null;
+    description?: string | null;
+  },
 ) {
-  if (!isLocalizedShippedTemplate(entry)) return entry.description ?? null;
+  if (!entry.slug || !isLocalizedShippedTemplate(entry)) {
+    return entry.description ?? null;
+  }
   return translateOrFallback(
     i18n,
     BUILTIN_METADATA_KEYS[entry.slug]?.description,

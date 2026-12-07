@@ -28,12 +28,86 @@ import {
   isGfxGroupCompatibleModel,
   renderableInEdgeless,
 } from "@virgultum/core/runtime/gfx";
-import { type BlockModel, Text } from "@virgultum/core/store";
+import {
+  type BlockModel,
+  hasFixedTextOwner,
+  type Store,
+  Text,
+} from "@virgultum/core/store";
 import * as Y from "yjs";
 
 const FRAME_PADDING = 40;
 const FRAME_READING_ROW_TOLERANCE = 24;
 const MERMAID_FLOWCHART_STYLE_VERSION = "gfx-flowchart-v1";
+
+function formatSlideNumberValue(
+  existing: string,
+  visibleIndex: number,
+  visibleTotal: number,
+): string {
+  const trimmed = existing.trim();
+  if (trimmed === "" || trimmed === "#" || trimmed === "<#>") {
+    return String(visibleIndex);
+  }
+  const ofMatch =
+    /^([^\d]*?)(\d+)(\s*(?:\/|of|von|sur|de)\s*)(\d+)([^\d]*)$/i.exec(existing);
+  if (ofMatch) {
+    return `${ofMatch[1]}${visibleIndex}${ofMatch[3]}${visibleTotal}${ofMatch[5]}`;
+  }
+  const singleMatch = /^([^\d]*?)(\d+)([^\d]*)$/.exec(existing);
+  if (singleMatch) {
+    return `${singleMatch[1]}${visibleIndex}${singleMatch[3]}`;
+  }
+  // Preserve custom non-numeric prose instead of overwriting user-authored text.
+  return existing;
+}
+
+function replaceTextValue(target: unknown, nextValue: string): boolean {
+  if (target instanceof Y.Text) {
+    if (hasFixedTextOwner(target)) return false;
+    if (target.toString() === nextValue) return false;
+    const firstAttrs = (
+      target.toDelta() as Array<{
+        insert?: unknown;
+        attributes?: Record<string, unknown>;
+      }>
+    ).find((op) => typeof op.insert === "string" && op.attributes)?.attributes;
+    if (target.length > 0) target.delete(0, target.length);
+    if (nextValue.length > 0) {
+      if (firstAttrs) {
+        target.insert(0, nextValue, firstAttrs);
+      } else {
+        target.insert(0, nextValue);
+      }
+    }
+    return true;
+  }
+  if (
+    target &&
+    typeof target === "object" &&
+    "yText" in target &&
+    (target as { yText?: unknown }).yText instanceof Y.Text
+  ) {
+    return replaceTextValue((target as { yText: Y.Text }).yText, nextValue);
+  }
+  if (
+    target &&
+    typeof target === "object" &&
+    "replace" in target &&
+    typeof (target as { replace?: unknown }).replace === "function" &&
+    "toString" in target
+  ) {
+    const current = String((target as { toString: () => string }).toString());
+    if (current === nextValue) return false;
+    (target as { replace: (i: number, l: number, s: string) => void }).replace(
+      0,
+      current.length,
+      nextValue,
+    );
+    return true;
+  }
+  return false;
+}
 
 export interface ResolveFrameContentsOptions {
   /** Expand nested groups and child frames with cycle protection. */
@@ -162,6 +236,26 @@ export class EdgelessFrameManager extends GfxExtension {
   static override key = "frame-manager";
 
   private readonly _disposable = new DisposableGroup();
+  private _disposed = false;
+  private _autoAttachSuspendCount = 0;
+
+  /**
+   * Temporarily suspends microtask auto-attachment of newly added canvas
+   * elements and blocks to overlapping frames (e.g., during multi-step async
+   * clipboard paste/duplicate or interactive frame drawing).
+   */
+  suspendAutoFrameAttachment(): () => void {
+    this._autoAttachSuspendCount += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this._autoAttachSuspendCount = Math.max(
+        0,
+        this._autoAttachSuspendCount - 1,
+      );
+    };
+  }
 
   /**
    * Get all frames sorted in canonical presentation order: frames with a
@@ -348,6 +442,17 @@ export class EdgelessFrameManager extends GfxExtension {
 
     this._disposable.add(
       surfaceModel.elementAdded.subscribe(({ id, local }) => {
+        if (this._autoAttachSuspendCount > 0) return;
+        const undoManager = (
+          doc as unknown as {
+            history?: {
+              undoManager?: { undoing?: boolean; redoing?: boolean };
+            };
+          }
+        ).history?.undoManager;
+        if (undoManager?.undoing === true || undoManager?.redoing === true) {
+          return;
+        }
         const element = surfaceModel.getElementById(id);
         if (element && local) {
           // The entire frame detection logic must be in microtask for timing reasons:
@@ -367,6 +472,14 @@ export class EdgelessFrameManager extends GfxExtension {
           // - getFrameFromPoint() works correctly with valid element centers
           // - All element initialization is complete before frame detection
           queueMicrotask(() => {
+            if (
+              this._disposed ||
+              this._autoAttachSuspendCount > 0 ||
+              this.gfx.doc.readonly ||
+              !surfaceModel.hasElementById(id)
+            ) {
+              return;
+            }
             const frame = this.getFrameFromPoint(element.elementBound.center);
 
             // if the container created with a frame, skip it.
@@ -389,28 +502,69 @@ export class EdgelessFrameManager extends GfxExtension {
 
     this._disposable.add(
       doc.slots.blockUpdated.subscribe((payload) => {
+        if (this._disposed) return;
+        const undoManager = (
+          doc as unknown as {
+            history?: {
+              undoManager?: { undoing?: boolean; redoing?: boolean };
+            };
+          }
+        ).history?.undoManager;
+        const isHistoryReplay =
+          undoManager?.undoing === true || undoManager?.redoing === true;
+
         if (
+          payload.flavour === "myoxus:frame" &&
+          payload.isLocal &&
+          !doc.readonly &&
+          !isHistoryReplay &&
+          (payload.type === "delete" ||
+            (payload.type === "add" && !payload.init))
+        ) {
+          EdgelessFrameManager.syncSlideNumberElements(doc, undefined, {
+            excludeFrameIds:
+              payload.type === "delete" ? new Set([payload.id]) : undefined,
+            resolveFrameElements: (frame) =>
+              this.resolveFrameContents(frame, { recursive: false }),
+          });
+        }
+        if (
+          this._autoAttachSuspendCount === 0 &&
           payload.type === "add" &&
           payload.isLocal &&
+          !payload.init &&
+          !doc.readonly &&
+          !isHistoryReplay &&
           payload.model instanceof GfxBlockElementModel &&
           renderableInEdgeless(doc, surfaceModel, payload.model)
         ) {
-          const ignoreFrames = isFrameBlock(payload.model)
-            ? [payload.model]
-            : [];
-          const frame = this.getTargetFrameForElements(
-            [payload.model],
-            ignoreFrames,
-          );
-          if (!frame) return;
+          const blockId = payload.id;
+          const blockModel = payload.model;
+          queueMicrotask(() => {
+            if (
+              this._disposed ||
+              this._autoAttachSuspendCount > 0 ||
+              doc.readonly ||
+              !doc.hasBlock(blockId) ||
+              Boolean(blockModel.group)
+            ) {
+              return;
+            }
+            const ignoreFrames = isFrameBlock(blockModel) ? [blockModel] : [];
+            const frame = this.getTargetFrameForElements(
+              [blockModel],
+              ignoreFrames,
+            );
+            if (!frame) return;
 
-          if (
-            isFrameBlock(payload.model) &&
-            payload.model.containsBound(frame.elementBound)
-          ) {
-            return;
-          }
-          this.addElementsToFrame(frame, [payload.model]);
+            if (
+              isFrameBlock(blockModel) &&
+              blockModel.containsBound(frame.elementBound)
+            ) {
+              return;
+            }
+            this.addElementsToFrame(frame, [blockModel]);
+          });
         }
       }),
     );
@@ -421,7 +575,7 @@ export class EdgelessFrameManager extends GfxExtension {
    * ownership across all non-protected elements in one transaction.
    */
   addElementsToFrame(frame: FrameBlockModel, elements: GfxModel[]) {
-    if (frame.isLocked()) return;
+    if (this.gfx.doc.readonly || frame.isLocked()) return;
 
     if (frame.props.childElementIds === undefined) {
       this._addChildrenToLegacyFrame(frame);
@@ -617,10 +771,23 @@ export class EdgelessFrameManager extends GfxExtension {
     }
   }
 
+  private _attachFrameToParentIfNested(frameModel: FrameBlockModel) {
+    if (frameModel.group) return;
+    const parentFrame = this.getTargetFrameForElements(
+      [frameModel],
+      [frameModel],
+    );
+    if (parentFrame && !frameModel.containsBound(parentFrame.elementBound)) {
+      this.addElementsToFrame(parentFrame, [frameModel]);
+    }
+  }
+
   createFrameOnBound(bound: Bound) {
     const frameModel = this._addFrameBlock(bound);
 
     this.reconcileFrameMembership(frameModel);
+    this._attachFrameToParentIfNested(frameModel);
+    this.syncSlideNumberElements();
 
     this.gfx.doc.captureSync();
 
@@ -679,6 +846,8 @@ export class EdgelessFrameManager extends GfxExtension {
     const frameModel = this._addFrameBlock(bound);
 
     this.addElementsToFrame(frameModel, topElements);
+    this._attachFrameToParentIfNested(frameModel);
+    this.syncSlideNumberElements();
 
     this.gfx.doc.captureSync();
 
@@ -707,6 +876,7 @@ export class EdgelessFrameManager extends GfxExtension {
   }
 
   generatePresentationIndex() {
+    this.refreshLegacyFrameOrder();
     let before: string | null = null;
     for (const frame of this.frames) {
       if (frame.props.presentationIndex) {
@@ -795,7 +965,7 @@ export class EdgelessFrameManager extends GfxExtension {
    * contained elements where `frame` wins the nesting/z-order tiebreaker.
    */
   reconcileFrameMembership(frame: FrameBlockModel) {
-    if (frame.isLocked()) return;
+    if (this.gfx.doc.readonly || frame.isLocked()) return;
     const allFrames = this.frames;
     const candidates = getTopElements(
       this.getContainedElementsInFrame(frame),
@@ -923,6 +1093,7 @@ export class EdgelessFrameManager extends GfxExtension {
    * order inside a single Yjs transaction.
    */
   refreshLegacyFrameOrder() {
+    if (this.gfx.doc.readonly) return;
     const frames = this.frames;
     if (frames.length === 0) return;
 
@@ -966,6 +1137,7 @@ export class EdgelessFrameManager extends GfxExtension {
   }
 
   removeAllChildrenFromFrame(frame: FrameBlockModel) {
+    if (this.gfx.doc.readonly) return;
     this.gfx.doc.transact(() => {
       frame.props.childElementIds = {};
     });
@@ -989,6 +1161,7 @@ export class EdgelessFrameManager extends GfxExtension {
   }
 
   removeFromParentFrame(element: GfxModel) {
+    if (this.gfx.doc.readonly) return;
     const parentFrame = this.getParentFrame(element);
     if (
       parentFrame &&
@@ -1000,7 +1173,176 @@ export class EdgelessFrameManager extends GfxExtension {
     parentFrame?.removeChild(element);
   }
 
+  /**
+   * Synchronizes every `deckRole === "slide-number"` text element across all
+   * visible (non-hidden) frames in canonical presentation order, preserving
+   * existing token patterns (`1`, `1 / 10`, `1 of 10`, `1 von 10`, `1 sur 10`,
+   * `1 de 10`, prefixes/suffixes) and skipping protected/custom non-numeric prose.
+   *
+   * Safe to invoke inside or outside an active transaction; skips writes when
+   * all numbers are already synchronized.
+   */
+  static syncSlideNumberElements(
+    store: Store,
+    providedFrames?: readonly FrameBlockModel[],
+    options?: {
+      readonly excludeFrameIds?: ReadonlySet<string>;
+      readonly resolveFrameElements?: (
+        frame: FrameBlockModel,
+      ) => readonly GfxModel[];
+    },
+  ): number {
+    if (store.readonly) return 0;
+    const excludeFrameIds = options?.excludeFrameIds;
+    const rawFrames = providedFrames
+      ? [...providedFrames]
+      : store
+          .getBlocksByFlavour("myoxus:frame")
+          .map((entry) => entry.model as FrameBlockModel);
+    const frames = rawFrames
+      .filter((frame) => !excludeFrameIds?.has(frame.id))
+      .sort(EdgelessFrameManager.framePresentationComparator);
+    const visibleFrames = frames.filter((frame) => frame.props.hidden !== true);
+    if (visibleFrames.length === 0) return 0;
+
+    const surface = store.getModelsByFlavour("myoxus:surface")[0] as
+      SurfaceBlockModel | undefined;
+    const total = visibleFrames.length;
+    const updates: Array<() => void> = [];
+
+    for (let idx = 0; idx < visibleFrames.length; idx++) {
+      const frame = visibleFrames[idx];
+      const slideNumber = idx + 1;
+
+      const candidateIds: string[] = [];
+      const visited = new Set<string>([frame.id]);
+      const enqueueId = (id: string) => {
+        if (!id || visited.has(id)) return;
+        visited.add(id);
+        candidateIds.push(id);
+      };
+
+      const walkElementId = (id: string) => {
+        if (!id || visited.has(id)) return;
+        const candidateBlock = store.getBlock(id)?.model;
+        if (candidateBlock?.flavour === "myoxus:frame") {
+          visited.add(id);
+          return;
+        }
+        enqueueId(id);
+        const surfaceEl = surface?.getElementById?.(id) as
+          | {
+              type?: string;
+              childIds?: readonly string[];
+              children?: Y.Map<boolean> | Record<string, boolean>;
+            }
+          | undefined;
+        if (surfaceEl?.type === "group") {
+          if (
+            Array.isArray(surfaceEl.childIds) &&
+            surfaceEl.childIds.length > 0
+          ) {
+            for (const nestedId of surfaceEl.childIds) {
+              walkElementId(nestedId);
+            }
+          } else if (surfaceEl.children instanceof Y.Map) {
+            surfaceEl.children.forEach((flag, nestedId) => {
+              if (flag) walkElementId(nestedId);
+            });
+          } else if (
+            surfaceEl.children &&
+            typeof surfaceEl.children === "object"
+          ) {
+            for (const [nestedId, flag] of Object.entries(surfaceEl.children)) {
+              if (flag) walkElementId(nestedId);
+            }
+          }
+        }
+      };
+
+      for (const childId of frame.childIds) {
+        walkElementId(childId);
+      }
+      if (options?.resolveFrameElements) {
+        for (const el of options.resolveFrameElements(frame)) {
+          walkElementId(el.id);
+        }
+      }
+
+      for (const childId of candidateIds) {
+        const block = store.getBlock(childId)?.model as
+          | (BlockModel & {
+              props?: { deckRole?: unknown; text?: unknown };
+              children?: BlockModel[];
+            })
+          | undefined;
+        if (block) {
+          const role = block.props?.deckRole;
+          if (role === "slide-number") {
+            const firstRichChild = block.children?.find((child) => {
+              const p = (child as { props?: { text?: unknown } }).props;
+              return p && p.text !== undefined;
+            }) as { props?: { text?: unknown } } | undefined;
+            const targetText = firstRichChild?.props?.text ?? block.props?.text;
+            if (targetText) {
+              const current = textPropToString(targetText);
+              const next = formatSlideNumberValue(current, slideNumber, total);
+              if (current !== next) {
+                updates.push(() => {
+                  replaceTextValue(targetText, next);
+                });
+              }
+            }
+          }
+          continue;
+        }
+
+        const element = surface?.getElementById?.(childId) as
+          | {
+              type?: string;
+              deckRole?: unknown;
+              text?: unknown;
+              yMap?: { get?: (key: string) => unknown };
+            }
+          | undefined;
+        if (!element) continue;
+        const elRole = element.deckRole ?? element.yMap?.get?.("deckRole");
+        if (elRole !== "slide-number") continue;
+        const targetText = element.text ?? element.yMap?.get?.("text");
+        if (!targetText) continue;
+        const current = textPropToString(targetText);
+        const next = formatSlideNumberValue(current, slideNumber, total);
+        if (current !== next) {
+          updates.push(() => {
+            replaceTextValue(targetText, next);
+          });
+        }
+      }
+    }
+
+    if (updates.length === 0) return 0;
+    store.transact(() => {
+      for (const apply of updates) {
+        apply();
+      }
+    });
+    return updates.length;
+  }
+
+  /** Synchronizes all visible `deckRole === "slide-number"` elements in this document. */
+  syncSlideNumberElements(): number {
+    return EdgelessFrameManager.syncSlideNumberElements(
+      this.gfx.doc,
+      this.frames,
+      {
+        resolveFrameElements: (frame) =>
+          this.resolveFrameContents(frame, { recursive: false }),
+      },
+    );
+  }
+
   override unmounted(): void {
+    this._disposed = true;
     this._disposable.dispose();
   }
 }

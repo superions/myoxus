@@ -30,9 +30,12 @@ export type {
 } from "./services/source-metadata";
 export {
   type LoadTemplateSuggestionsOptions,
+  type PresentationLayoutDescriptor,
+  type PresentationLayoutsPayload,
   type TemplateCategoryFilter,
   type TemplateSourceOrigin,
   TemplateSuggestionSurface,
+  type WorkspacePresentationTemplateDescriptor,
 } from "./services/template-doc";
 export {
   BuiltinTemplateReconcilerService,

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { registerMyoxusCommand } from "@myoxus/core/commands";
 import { useGuard } from "@myoxus/core/components/guard";
 import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
 import {
@@ -17,6 +18,7 @@ import { DocsService } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
 import { FavoriteService } from "@myoxus/core/modules/favorite";
 import { GlobalContextService } from "@myoxus/core/modules/global-context";
+import { JournalService } from "@myoxus/core/modules/journal";
 import {
   type FolderLinkType,
   type FolderNode,
@@ -44,6 +46,7 @@ import { useI18n } from "@myoxus/i18n";
 import {
   ArchiveIcon,
   CloudWorkspaceIcon,
+  CollapseIcon,
   CollectionsIcon,
   DatabaseIcon,
   DeleteIcon,
@@ -58,11 +61,14 @@ import {
   HomeIcon,
   InformationIcon,
   LinkIcon,
+  LocateIcon,
   OpenInNewIcon,
   PageIcon,
   PlusIcon,
   PlusThickIcon,
   RemoveFolderIcon,
+  SearchIcon,
+  SortIcon,
   SplitViewIcon,
   TagIcon,
   TagsIcon,
@@ -75,13 +81,20 @@ import {
   useServices,
 } from "@myoxus/infra";
 import {
+  Badge,
+  Box,
   Collapse,
   type DropTargetDropEvent,
+  Group,
+  IconButton,
   InlineLink,
+  Menu,
   MenuItem,
+  MenuPanel,
   MenuSeparator,
   MenuSub,
   notify,
+  SearchInput,
   SidebarNavSectionHeading,
   StructureTreeActionButton,
   StructureTreeColorIcon,
@@ -94,7 +107,15 @@ import {
   useConfirmModal,
   VisuallyHidden,
 } from "@myoxus/ui-facade";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 import { StructureTreeDatabaseNode } from "./nodes/database";
 import {
@@ -121,10 +142,61 @@ import {
   type TreeNodeDescriptor,
 } from "./tree-model";
 import { StructureTreeNode, StructureTreeRoot } from "./tree-row";
+import {
+  computeTreeFilterVisibility,
+  type OrganizeTreeSortMode,
+  type SortableTreeChildMeta,
+  sortOrganizeItems,
+  type TreeFilterVisibility,
+} from "./tree-sort";
+import { fuzzyMatchText } from "@myoxus/core/utils/fuzzy-match";
 
 const NOOP_COLLAPSE = () => {};
 const EMPTY_TAG_IDS: string[] = [];
 const FOLDERS_SECTION_EXPANDED_KEY = "sidebar:section:folders:expanded";
+const FOLDERS_SORT_MODE_KEY = "sidebar:folders:sort";
+const UNFILED_TREE_PATH = ["organize", "unfiled"];
+
+const VALID_SORT_MODES: readonly OrganizeTreeSortMode[] = [
+  "manual",
+  "name-asc",
+  "name-desc",
+  "updated-desc",
+  "created-desc",
+];
+
+function isValidSortMode(value: unknown): value is OrganizeTreeSortMode {
+  return (
+    typeof value === "string" &&
+    (VALID_SORT_MODES as readonly string[]).includes(value)
+  );
+}
+
+interface OrganizeTreeViewState {
+  readonly sortMode: OrganizeTreeSortMode;
+  readonly isFiltering: boolean;
+  readonly filterVisibility: TreeFilterVisibility | null;
+  readonly resolveNodeSortMeta: (node: FolderNode) => SortableTreeChildMeta;
+}
+
+const DEFAULT_TREE_VIEW_STATE: OrganizeTreeViewState = {
+  sortMode: "manual",
+  isFiltering: false,
+  filterVisibility: null,
+  resolveNodeSortMeta: (node) => ({
+    id: node.id ?? "",
+    isFolder: node.type$.value === "folder",
+    name: node.name$.value || node.data$.value || "",
+  }),
+};
+
+const OrganizeTreeViewContext = createContext<OrganizeTreeViewState>(
+  DEFAULT_TREE_VIEW_STATE,
+);
+
+const UnfiledSectionIcon: StructureTreeNodeIcon = (props) => (
+  <PageIcon {...props} />
+);
 
 const FolderClosedIcon: StructureTreeNodeIcon = ({
   className,
@@ -505,6 +577,7 @@ function LinkedSimpleDocRow({
       canAcceptChildDrop={false}
       reorderable={false}
       extractEmojiAsIcon
+      hoverPreviewDocId={docId}
       operations={extraOperations}
       data-structure-path={[...parentPath, `doc-${docId}`].join("/")}
     />
@@ -681,9 +754,8 @@ function OrganizeDocRow({
       t,
       onOpenNewTab: () =>
         workbenchService.workbench.openDoc(docId, { at: "new-tab" }),
-      onOpenSplitView: BUILD_CONFIG.isElectron
-        ? () => workbenchService.workbench.openDoc(docId, { at: "beside" })
-        : undefined,
+      onOpenSplitView: () =>
+        workbenchService.workbench.openDoc(docId, { at: "beside" }),
       onPageInfo: workspaceDialogService
         ? () => workspaceDialogService.open("doc-info", { docId })
         : undefined,
@@ -779,6 +851,7 @@ function OrganizeDocRow({
       canAcceptChildDrop
       reorderable={canOrganize}
       extractEmojiAsIcon
+      hoverPreviewDocId={docId}
       renameable={canUpdate}
       renaming={renaming}
       setRenaming={setRenaming}
@@ -968,12 +1041,10 @@ function OrganizeCollectionRow({
           workbenchService.workbench.openCollection(collectionId, {
             at: "new-tab",
           }),
-        onOpenSplitView: BUILD_CONFIG.isElectron
-          ? () =>
-              workbenchService.workbench.openCollection(collectionId, {
-                at: "beside",
-              })
-          : undefined,
+        onOpenSplitView: () =>
+          workbenchService.workbench.openCollection(collectionId, {
+            at: "beside",
+          }),
         onStartRename: () => setRenaming(true),
         onEditCollection: () =>
           workspaceDialogService.open("collection-editor", { collectionId }),
@@ -1223,9 +1294,8 @@ function OrganizeTagRow({
         t,
         onOpenNewTab: () =>
           workbenchService.workbench.openTag(tagId, { at: "new-tab" }),
-        onOpenSplitView: BUILD_CONFIG.isElectron
-          ? () => workbenchService.workbench.openTag(tagId, { at: "beside" })
-          : undefined,
+        onOpenSplitView: () =>
+          workbenchService.workbench.openTag(tagId, { at: "beside" }),
         onStartRename: writable ? () => setRenaming(true) : undefined,
         onToggleFavorite: () =>
           favoriteService.favoriteList.toggle("tag", tagId),
@@ -1386,8 +1456,18 @@ function OrganizeFolderBranch({
     [folderId, parentPath],
   );
   const [collapsed, setCollapsed] = useTreeCollapsed(path);
+  const treeView = useContext(OrganizeTreeViewContext);
   const name = useLiveData(folder.name$) || t["Untitled"]();
-  const children = useLiveData(folder.sortedChildren$);
+  const rawChildren = useLiveData(folder.sortedChildren$);
+  const children = useMemo(
+    () =>
+      sortOrganizeItems(
+        rawChildren,
+        treeView.sortMode,
+        treeView.resolveNodeSortMeta,
+      ),
+    [rawChildren, treeView.resolveNodeSortMeta, treeView.sortMode],
+  );
   const activeLocation = useLiveData(workbenchService?.workbench?.location$);
   const active =
     activeLocation?.pathname === "/overview" &&
@@ -1644,6 +1724,18 @@ function OrganizeFolderBranch({
 
   const hasChildren = children.length > 0;
   const folderOverviewTo = `/overview?${new URLSearchParams({ folder: folderId })}`;
+  const effectiveCollapsed = treeView.isFiltering
+    ? false
+    : !hasChildren || collapsed;
+
+  if (
+    treeView.isFiltering &&
+    treeView.filterVisibility &&
+    folderId &&
+    !treeView.filterVisibility.visibleFolderIds.has(folderId)
+  ) {
+    return null;
+  }
 
   return (
     <StructureTreeNode
@@ -1651,7 +1743,7 @@ function OrganizeFolderBranch({
       icon={FolderClosedIcon}
       to={folderOverviewTo}
       active={active}
-      collapsed={!hasChildren || collapsed}
+      collapsed={effectiveCollapsed}
       collapsible={hasChildren}
       canAcceptChildDrop={canOrganize}
       reorderable={canOrganize}
@@ -1717,7 +1809,18 @@ function OrganizeChildDispatcher({
   const type = useLiveData(node.type$);
   const dataId = useLiveData(node.data$);
   const targetWorkspaceId = useLiveData(node.targetWorkspaceId$);
+  const treeView = useContext(OrganizeTreeViewContext);
   const t = useI18n();
+
+  if (
+    type !== "folder" &&
+    treeView.isFiltering &&
+    treeView.filterVisibility &&
+    node.id &&
+    !treeView.filterVisibility.matchedNodeIds.has(node.id)
+  ) {
+    return null;
+  }
 
   if (type === "folder") {
     return (
@@ -1909,10 +2012,179 @@ function OrganizeChildDispatcher({
 
 const ORGANIZE_ROOT_PATH = ["organize"];
 
+function UnfiledDocRow({ docId }: { docId: string }) {
+  const t = useI18n();
+  const {
+    docsService,
+    docDisplayMetaService,
+    favoriteService,
+    globalContextService,
+  } = useServices({
+    DocsService,
+    DocDisplayMetaService,
+    FavoriteService,
+    GlobalContextService,
+  });
+  const workbenchService = useServiceOptional(WorkbenchService);
+  const docRecord = useLiveData(docsService.list.doc$(docId));
+  const trashed = useLiveData(docRecord?.trash$);
+  const title = useLiveData(docDisplayMetaService.title$(docId));
+  const DocIcon = useLiveData(docDisplayMetaService.icon$(docId));
+  const isFavorite = useLiveData(
+    favoriteService.favoriteList.isFavorite$("doc", docId),
+  );
+  const active =
+    useLiveData(globalContextService.globalContext.docId.$) === docId;
+  const canTrash = useGuard("Doc_Trash", docId);
+
+  const RenderedDocIcon = useMemo<StructureTreeNodeIcon>(
+    () =>
+      function UnfiledDocTreeIcon(props) {
+        return <DocIcon {...props} />;
+      },
+    [DocIcon],
+  );
+
+  const dndData = useMemo<MyoxusDNDData>(
+    () => ({
+      draggable: {
+        entity: { type: "doc", id: docId },
+        from: { at: "structure-tree:unfiled:list" },
+      },
+      dropTarget: { at: "structure-tree:doc" },
+    }),
+    [docId],
+  );
+
+  const operations = useMemo<NodeOperation[]>(() => {
+    const items = (
+      <>
+        {workbenchService ? (
+          <MenuItem
+            prefixIcon={<SplitViewIcon />}
+            onSelect={() =>
+              workbenchService.workbench.openDoc(docId, { at: "beside" })
+            }
+          >
+            {t["com.myoxus.workbench.split-view.page-menu-open"]()}
+          </MenuItem>
+        ) : null}
+        <MenuItem
+          prefixIcon={isFavorite ? <FavoritedIcon /> : <FavoriteIcon />}
+          onSelect={() => favoriteService.favoriteList.toggle("doc", docId)}
+        >
+          {isFavorite
+            ? t["com.myoxus.favoritePageOperation.remove"]()
+            : t["com.myoxus.favoritePageOperation.add"]()}
+        </MenuItem>
+        {canTrash && docRecord ? (
+          <>
+            <MenuSeparator />
+            <MenuItem
+              type="danger"
+              prefixIcon={<DeleteIcon />}
+              onSelect={() => docRecord.moveToTrash()}
+            >
+              {t["com.myoxus.moveToTrash.title"]()}
+            </MenuItem>
+          </>
+        ) : null}
+      </>
+    );
+    return [{ index: 0, view: items }];
+  }, [
+    canTrash,
+    docId,
+    docRecord,
+    favoriteService,
+    isFavorite,
+    t,
+    workbenchService,
+  ]);
+
+  if (!docRecord || trashed) return null;
+
+  return (
+    <StructureTreeNode
+      name={title}
+      icon={RenderedDocIcon}
+      to={`/${docId}`}
+      active={active}
+      collapsed
+      collapsible={false}
+      reorderable={false}
+      canAcceptChildDrop={false}
+      dndData={dndData}
+      hoverPreviewDocId={docId}
+      operations={operations}
+      data-testid={`structure-tree-doc-${docId}`}
+    />
+  );
+}
+
+function UnfiledDocsBranch({
+  filterQuery,
+  linkedDocIds,
+  sortMode,
+}: {
+  filterQuery: string;
+  linkedDocIds: ReadonlySet<string>;
+  sortMode: OrganizeTreeSortMode;
+}) {
+  const t = useI18n();
+  const docsService = useServiceOptional(DocsService);
+  const journalService = useServiceOptional(JournalService);
+  const [collapsed, setCollapsed] = useTreeCollapsed(UNFILED_TREE_PATH);
+  const docs = useLiveData(docsService?.list.docs$);
+
+  const unfiledDocs = useMemo(() => {
+    if (!docs) return [];
+    const trimmedFilter = filterQuery.trim();
+    const candidates = docs.filter((doc) => {
+      if (doc.trash$.value) return false;
+      if (linkedDocIds.has(doc.id)) return false;
+      if (journalService?.journalDate$(doc.id).value) return false;
+      if (trimmedFilter) {
+        const title = doc.title$.value || t["Untitled"]();
+        if (!fuzzyMatchText(title, trimmedFilter).matched) return false;
+      }
+      return true;
+    });
+    return sortOrganizeItems(candidates, sortMode, (doc) => ({
+      id: doc.id,
+      isFolder: false,
+      name: doc.title$.value || t["Untitled"](),
+      updatedAt: doc.meta$.value.updatedDate ?? doc.meta$.value.createDate ?? 0,
+      createdAt: doc.meta$.value.createDate ?? 0,
+    }));
+  }, [docs, filterQuery, journalService, linkedDocIds, sortMode, t]);
+
+  if (unfiledDocs.length === 0) return null;
+
+  const effectiveCollapsed = filterQuery.trim() ? false : collapsed;
+
+  return (
+    <StructureTreeNode
+      name={t["com.myoxus.sidebar.hierarchy.unfiled"]()}
+      icon={UnfiledSectionIcon}
+      collapsed={effectiveCollapsed}
+      collapsible
+      setCollapsed={setCollapsed}
+      postfix={<Badge tone="neutral">{unfiledDocs.length}</Badge>}
+      data-testid="structure-tree-unfiled-group"
+    >
+      {unfiledDocs.map((doc) => (
+        <UnfiledDocRow key={doc.id} docId={doc.id} />
+      ))}
+    </StructureTreeNode>
+  );
+}
+
 /**
  * Workspace folder hierarchy section rendered in the persistent left sidebar.
  * Hosts the Workspace Home root row, independent public-workspace badge link,
- * folder creation, and recursive data-driven folder branches.
+ * folder creation, recursive data-driven folder branches, sorting, quick filter,
+ * active-doc reveal, collapse-all, and unfiled workspace documents.
  */
 export function StructureTreeOrganizeTree({
   chrome = "folders",
@@ -1934,6 +2206,9 @@ export function StructureTreeOrganizeTree({
   const workspaceService = services.workspaceService;
   const workspaceServerService = services.workspaceServerService;
   const workspaceShareSettingService = services.workspaceShareSettingService;
+  const docsService = useServiceOptional(DocsService);
+  const collectionService = useServiceOptional(CollectionService);
+  const tagService = useServiceOptional(TagService);
   const globalContextService = useServiceOptional(GlobalContextService);
   const activeDocId =
     useLiveData(globalContextService?.globalContext.docId.$) ?? undefined;
@@ -1942,8 +2217,211 @@ export function StructureTreeOrganizeTree({
   const folderTree = organizeService.folderTree;
   const rootFolder = folderTree.rootFolder;
   const isLoading = useLiveData(folderTree.isLoading$);
-  const rootChildren = useLiveData(rootFolder.sortedChildren$);
+  const rawRootChildren = useLiveData(rootFolder.sortedChildren$);
+  const linkedDocIds = useLiveData(folderTree.linkedDocIds$);
+  const allFolderRows = useLiveData(folderTree.allFolderRows$);
+  const allDocs = useLiveData(docsService?.list.docs$);
+  const allCollections = useLiveData(collectionService?.collectionMetas$);
+  const allTags = useLiveData(tagService?.tagList.tagMetas$);
   const [createdFolderId, setCreatedFolderId] = useState<string | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterQuery, setFilterQuery] = useState("");
+
+  const framework = useFramework();
+  const globalState = useMemo(
+    () => framework.getOptional(GlobalState) ?? null,
+    [framework],
+  );
+  const [sectionExpanded, setSectionExpanded] = useState(
+    () => globalState?.get<boolean>(FOLDERS_SECTION_EXPANDED_KEY) ?? true,
+  );
+  const [sortMode, setSortMode] = useState<OrganizeTreeSortMode>(() => {
+    const stored = globalState?.get<string>(FOLDERS_SORT_MODE_KEY);
+    return isValidSortMode(stored) ? stored : "manual";
+  });
+
+  useEffect(() => {
+    if (!globalState) return;
+    const expandedSub = globalState
+      .watch<boolean>(FOLDERS_SECTION_EXPANDED_KEY)
+      .subscribe((value) => {
+        setSectionExpanded(value ?? true);
+      });
+    const sortSub = globalState
+      .watch<string>(FOLDERS_SORT_MODE_KEY)
+      .subscribe((value) => {
+        if (isValidSortMode(value)) setSortMode(value);
+      });
+    return () => {
+      expandedSub.unsubscribe();
+      sortSub.unsubscribe();
+    };
+  }, [globalState]);
+
+  const toggleSectionExpanded = useCallback(() => {
+    setSectionExpanded((previous) => {
+      const next = !previous;
+      globalState?.set(FOLDERS_SECTION_EXPANDED_KEY, next);
+      return next;
+    });
+  }, [globalState]);
+
+  const handleSortModeChange = useCallback(
+    (next: OrganizeTreeSortMode) => {
+      setSortMode(next);
+      globalState?.set(FOLDERS_SORT_MODE_KEY, next);
+    },
+    [globalState],
+  );
+
+  const docsById = useMemo(
+    () => new Map((allDocs ?? []).map((doc) => [doc.id, doc])),
+    [allDocs],
+  );
+  const collectionsById = useMemo(
+    () => new Map((allCollections ?? []).map((c) => [c.id, c])),
+    [allCollections],
+  );
+  const tagsById = useMemo(
+    () => new Map((allTags ?? []).map((tag) => [tag.id, tag])),
+    [allTags],
+  );
+
+  const resolveNodeSortMeta = useCallback(
+    (node: FolderNode): SortableTreeChildMeta => {
+      const type = node.type$.value;
+      const dataId = node.data$.value ?? "";
+      if (type === "folder") {
+        return {
+          id: node.id ?? "",
+          isFolder: true,
+          name: node.name$.value || t["Untitled"](),
+        };
+      }
+      if (type === "doc") {
+        const doc = docsById.get(dataId);
+        return {
+          id: node.id ?? dataId,
+          isFolder: false,
+          name: doc?.title$.value || t["Untitled"](),
+          updatedAt:
+            doc?.meta$.value.updatedDate ?? doc?.meta$.value.createDate ?? 0,
+          createdAt: doc?.meta$.value.createDate ?? 0,
+        };
+      }
+      if (type === "collection") {
+        return {
+          id: node.id ?? dataId,
+          isFolder: false,
+          name: collectionsById.get(dataId)?.name || t["Untitled"](),
+        };
+      }
+      if (type === "tag") {
+        return {
+          id: node.id ?? dataId,
+          isFolder: false,
+          name: tagsById.get(dataId)?.name || t["Untitled"](),
+        };
+      }
+      return {
+        id: node.id ?? dataId,
+        isFolder: false,
+        name: dataId,
+      };
+    },
+    [collectionsById, docsById, t, tagsById],
+  );
+
+  const filterVisibility = useMemo(() => {
+    const trimmed = filterQuery.trim();
+    if (!trimmed || !allFolderRows) return null;
+    return computeTreeFilterVisibility(allFolderRows, trimmed, (row) => {
+      if (row.type === "doc") {
+        return docsById.get(row.data)?.title$.value || "";
+      }
+      if (row.type === "collection") {
+        return collectionsById.get(row.data)?.name || "";
+      }
+      if (row.type === "tag") {
+        return tagsById.get(row.data)?.name || "";
+      }
+      return row.data;
+    });
+  }, [allFolderRows, collectionsById, docsById, filterQuery, tagsById]);
+
+  const treeViewState = useMemo<OrganizeTreeViewState>(
+    () => ({
+      sortMode,
+      isFiltering: Boolean(filterQuery.trim()),
+      filterVisibility,
+      resolveNodeSortMeta,
+    }),
+    [filterQuery, filterVisibility, resolveNodeSortMeta, sortMode],
+  );
+
+  const rootChildren = useMemo(
+    () => sortOrganizeItems(rawRootChildren, sortMode, resolveNodeSortMeta),
+    [rawRootChildren, resolveNodeSortMeta, sortMode],
+  );
+
+  const handleRevealActiveDoc = useCallback(() => {
+    if (!resolvedDocId) return;
+    if (!sectionExpanded) {
+      setSectionExpanded(true);
+      globalState?.set(FOLDERS_SECTION_EXPANDED_KEY, true);
+    }
+    const ancestorIds =
+      typeof folderTree.folderPathForLinkedDoc === "function"
+        ? folderTree.folderPathForLinkedDoc(resolvedDocId)
+        : [];
+    if (ancestorIds.length > 0) {
+      let cursor = ORGANIZE_ROOT_PATH;
+      for (const id of ancestorIds) {
+        cursor = [...cursor, `folder-${id}`];
+        structureTreeStateService.setCollapsed(cursor, false);
+      }
+    } else {
+      structureTreeStateService.setCollapsed(UNFILED_TREE_PATH, false);
+    }
+    requestAnimationFrame(() => {
+      if (typeof document === "undefined") return;
+      const selector = `[data-testid="structure-tree-doc-${CSS.escape(resolvedDocId)}"]`;
+      document
+        .querySelector<HTMLElement>(selector)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  }, [
+    folderTree,
+    globalState,
+    resolvedDocId,
+    sectionExpanded,
+    structureTreeStateService,
+  ]);
+
+  const handleCollapseAllFolders = useCallback(() => {
+    if (typeof folderTree.allFolderPaths === "function") {
+      for (const folderPath of folderTree.allFolderPaths()) {
+        const treePath = [
+          ...ORGANIZE_ROOT_PATH,
+          ...folderPath.map((id) => `folder-${id}`),
+        ];
+        structureTreeStateService.setCollapsed(treePath, true);
+      }
+    }
+    structureTreeStateService.setCollapsed(UNFILED_TREE_PATH, true);
+  }, [folderTree, structureTreeStateService]);
+
+  useEffect(() => {
+    if (chrome !== "folders") return;
+    return registerMyoxusCommand({
+      id: "myoxus:reveal-active-doc",
+      category: "myoxus:navigation",
+      icon: <LocateIcon />,
+      label: t["com.myoxus.sidebar.hierarchy.reveal-active"](),
+      preconditionStrategy: () => Boolean(resolvedDocId),
+      run: handleRevealActiveDoc,
+    });
+  }, [chrome, handleRevealActiveDoc, resolvedDocId, t]);
 
   useEffect(() => {
     if (
@@ -2087,66 +2565,154 @@ export function StructureTreeOrganizeTree({
     />
   ));
 
-  const framework = useFramework();
-  const globalState = useMemo(
-    () => framework.getOptional(GlobalState) ?? null,
-    [framework],
+  const sortLabelFor = useCallback(
+    (mode: OrganizeTreeSortMode) => {
+      switch (mode) {
+        case "name-asc":
+          return t["com.myoxus.sidebar.hierarchy.sort.name-asc"]();
+        case "name-desc":
+          return t["com.myoxus.sidebar.hierarchy.sort.name-desc"]();
+        case "updated-desc":
+          return t["com.myoxus.sidebar.hierarchy.sort.updated-desc"]();
+        case "created-desc":
+          return t["com.myoxus.sidebar.hierarchy.sort.created-desc"]();
+        case "manual":
+        default:
+          return t["com.myoxus.sidebar.hierarchy.sort.manual"]();
+      }
+    },
+    [t],
   );
-  const [sectionExpanded, setSectionExpanded] = useState(
-    () => globalState?.get<boolean>(FOLDERS_SECTION_EXPANDED_KEY) ?? true,
-  );
-  useEffect(() => {
-    if (!globalState) return;
-    const subscription = globalState
-      .watch<boolean>(FOLDERS_SECTION_EXPANDED_KEY)
-      .subscribe((value) => {
-        setSectionExpanded(value ?? true);
-      });
-    return () => subscription.unsubscribe();
-  }, [globalState]);
-  const toggleSectionExpanded = useCallback(() => {
-    setSectionExpanded((previous) => {
-      const next = !previous;
-      globalState?.set(FOLDERS_SECTION_EXPANDED_KEY, next);
-      return next;
-    });
-  }, [globalState]);
+
+  const foldersHeaderActions =
+    chrome === "folders" ? (
+      <Group
+        wrap="nowrap"
+        flex="0 0 auto"
+        data-testid="sidebar-folders-toolbar"
+      >
+        <IconButton
+          size="xs"
+          variant={filterOpen || filterQuery ? "soft" : "plain"}
+          icon={<SearchIcon />}
+          aria-label={t["com.myoxus.sidebar.hierarchy.filter-toggle"]()}
+          tooltip={t["com.myoxus.sidebar.hierarchy.filter-toggle"]()}
+          onClick={() => {
+            setFilterOpen((open) => {
+              if (open) setFilterQuery("");
+              return !open;
+            });
+          }}
+          data-testid="sidebar-folders-filter-toggle"
+        />
+        <Menu
+          items={
+            <MenuPanel>
+              {VALID_SORT_MODES.map((mode) => (
+                <MenuItem
+                  key={mode}
+                  selected={sortMode === mode}
+                  onSelect={() => handleSortModeChange(mode)}
+                  data-testid={`sidebar-folders-sort-${mode}`}
+                >
+                  {sortLabelFor(mode)}
+                </MenuItem>
+              ))}
+            </MenuPanel>
+          }
+        >
+          <IconButton
+            size="xs"
+            variant={sortMode !== "manual" ? "soft" : "plain"}
+            icon={<SortIcon />}
+            aria-label={t["com.myoxus.sidebar.hierarchy.sort.label"]()}
+            tooltip={t["com.myoxus.sidebar.hierarchy.sort.label"]()}
+            data-testid="sidebar-folders-sort-trigger"
+          />
+        </Menu>
+        {resolvedDocId ? (
+          <IconButton
+            size="xs"
+            variant="plain"
+            icon={<LocateIcon />}
+            aria-label={t["com.myoxus.sidebar.hierarchy.reveal-active"]()}
+            tooltip={t["com.myoxus.sidebar.hierarchy.reveal-active"]()}
+            onClick={handleRevealActiveDoc}
+            data-testid="sidebar-folders-reveal-active"
+          />
+        ) : null}
+        <IconButton
+          size="xs"
+          variant="plain"
+          icon={<CollapseIcon />}
+          aria-label={t["com.myoxus.common.collapse-all"]()}
+          tooltip={t["com.myoxus.common.collapse-all"]()}
+          onClick={handleCollapseAllFolders}
+          data-testid="sidebar-folders-collapse-all"
+        />
+      </Group>
+    ) : null;
 
   const treeContent = isLoading ? (
     <StructureTreeLoading />
   ) : chrome === "section" || chrome === "plain" ? (
-    <StructureTreeRoot density="compact" placeholder={rootEmptyPlaceholder}>
-      {childNodes}
-    </StructureTreeRoot>
-  ) : (
-    <StructureTreeRoot density="compact">
-      <StructureTreeNode
-        name={workspaceName}
-        icon={HomeNodeIcon}
-        collapsed={false}
-        setCollapsed={NOOP_COLLAPSE}
-        collapsible={false}
-        canAcceptChildDrop={canOrganize}
-        reorderable={false}
-        dndData={rootDndData}
-        canDrop={(args) => canOrganize && canDropOnOrganizeRoot(args)}
-        dropEffect={resolveRootDropEffect}
-        onDrop={(data) => {
-          if (!canOrganize) return;
-          applyOrganizeRootDrop(
-            rootFolder,
-            data,
-            handleUnsupportedRootDrop,
-            handleLinkDroppedOnRoot,
-          );
-        }}
-        onClick={() => navigate.jumpToWorkspaceOverview(workspaceId)}
-        operations={rootOperations}
-        data-testid={`structure-tree-workspace-${workspaceId}`}
-      >
+    <OrganizeTreeViewContext.Provider value={treeViewState}>
+      <StructureTreeRoot density="compact" placeholder={rootEmptyPlaceholder}>
         {childNodes}
-      </StructureTreeNode>
-    </StructureTreeRoot>
+      </StructureTreeRoot>
+    </OrganizeTreeViewContext.Provider>
+  ) : (
+    <OrganizeTreeViewContext.Provider value={treeViewState}>
+      {filterOpen ? (
+        <Box px="xs" pb="xs">
+          <SearchInput
+            block
+            clearable
+            autoFocus
+            value={filterQuery}
+            onChange={setFilterQuery}
+            placeholder={t["com.myoxus.sidebar.hierarchy.filter-placeholder"]()}
+            aria-label={t["com.myoxus.sidebar.hierarchy.filter-placeholder"]()}
+            data-testid="sidebar-folders-filter-input"
+          />
+        </Box>
+      ) : null}
+      <StructureTreeRoot density="compact">
+        <StructureTreeNode
+          name={workspaceName}
+          icon={HomeNodeIcon}
+          collapsed={false}
+          setCollapsed={NOOP_COLLAPSE}
+          collapsible={false}
+          canAcceptChildDrop={canOrganize}
+          reorderable={false}
+          dndData={rootDndData}
+          canDrop={(args) => canOrganize && canDropOnOrganizeRoot(args)}
+          dropEffect={resolveRootDropEffect}
+          onDrop={(data) => {
+            if (!canOrganize) return;
+            applyOrganizeRootDrop(
+              rootFolder,
+              data,
+              handleUnsupportedRootDrop,
+              handleLinkDroppedOnRoot,
+            );
+          }}
+          onClick={() => navigate.jumpToWorkspaceOverview(workspaceId)}
+          operations={rootOperations}
+          data-testid={`structure-tree-workspace-${workspaceId}`}
+        >
+          {childNodes}
+        </StructureTreeNode>
+        {chrome === "folders" && linkedDocIds ? (
+          <UnfiledDocsBranch
+            filterQuery={filterQuery}
+            linkedDocIds={linkedDocIds}
+            sortMode={sortMode}
+          />
+        ) : null}
+      </StructureTreeRoot>
+    </OrganizeTreeViewContext.Provider>
   );
 
   return (
@@ -2155,6 +2721,7 @@ export function StructureTreeOrganizeTree({
         <SidebarNavSectionHeading
           expanded={sectionExpanded}
           onToggle={toggleSectionExpanded}
+          action={foldersHeaderActions}
         >
           {t["com.myoxus.sidebar.hierarchy.folders"]()}
         </SidebarNavSectionHeading>

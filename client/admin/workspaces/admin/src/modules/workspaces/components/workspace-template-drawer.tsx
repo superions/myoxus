@@ -29,13 +29,14 @@ import {
   TabsList,
   TabsTrigger,
 } from "@myoxus/ui-facade";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { formatAdminDate } from "../../../utils/locale-format";
 import { AdminConfirmModal } from "../../../components/shared/admin-confirm-modal";
 import {
   useAssignTemplateToWorkspaceMutation,
   useRemoveTemplateAssignmentMutation,
+  useSetWorkspaceTemplateOverrideMutation,
   useTemplateAssignmentsQuery,
   useTemplateCatalogQuery,
   useTemplateRegistryRevalidate,
@@ -45,9 +46,16 @@ import {
 import {
   type TemplateInstanceState,
   TemplateInstanceStateBadge,
+  TemplateKindBadge,
   type TemplateStatus,
   TemplateStatusBadge,
+  templateStatusKind,
 } from "../../templates/badges";
+import {
+  templateDisplayDescription,
+  templateDisplayTitle,
+  translateTemplateCategory,
+} from "../../templates/localized-builtins";
 
 // ---------------------------------------------------------------------------
 // Inline policy-change editor state
@@ -93,7 +101,12 @@ export function WorkspaceTemplateDrawer({
       title={i18n.t("admin.workspaces.templates.drawer-title")}
       description={i18n.t("admin.workspaces.templates.drawer-desc")}
     >
-      <Tabs defaultValue="catalog" layout="page" variant="default">
+      <Tabs
+        key={workspaceId}
+        defaultValue="catalog"
+        layout="page"
+        variant="default"
+      >
         <TabsList
           variant="panel"
           data-testid="workspace-template-drawer-tabs-nav"
@@ -134,22 +147,29 @@ function CatalogTab({ workspaceId }: { workspaceId: string }) {
   const i18n = useI18n();
   const catalog = useTemplateCatalogQuery({
     skip: 0,
-    take: 100,
+    take: 500,
   });
   const assigned = useTemplateAssignmentsQuery(workspaceId, {
     skip: 0,
-    take: 100,
+    take: 500,
   });
   const { entries: catalogEntries } = catalog;
   const { assignments } = assigned;
 
-  const assignedTemplateIds = useMemo(
-    () =>
-      new Set(
-        assignments.map((a: { templateId: string }) => String(a.templateId)),
-      ),
-    [assignments],
-  );
+  const assignmentByTemplateId = useMemo(() => {
+    const map = new Map<
+      string,
+      { isEnabled?: boolean; provisioningMode?: ProvisioningModeType | string }
+    >();
+    for (const a of assignments as Array<{
+      templateId: string;
+      isEnabled?: boolean;
+      provisioningMode?: ProvisioningModeType | string;
+    }>) {
+      map.set(String(a.templateId), a);
+    }
+    return map;
+  }, [assignments]);
 
   // Assignment state must be known before exposing an Assign action.
   const error = catalog.error ?? assigned.error;
@@ -194,18 +214,28 @@ function CatalogTab({ workspaceId }: { workspaceId: string }) {
       {catalogEntries.map(
         (entry: {
           id: string;
+          slug?: string | null;
+          source?: unknown;
           title: string;
           description: string | null;
           category: string | null;
+          kind?: string | null;
           status: string;
-        }) => (
-          <CatalogEntry
-            key={entry.id}
-            entry={entry}
-            workspaceId={workspaceId}
-            isAssigned={assignedTemplateIds.has(String(entry.id))}
-          />
-        ),
+        }) => {
+          const existing = assignmentByTemplateId.get(String(entry.id)) ?? null;
+          return (
+            <CatalogEntry
+              key={entry.id}
+              entry={entry}
+              workspaceId={workspaceId}
+              isAssigned={existing !== null && existing.isEnabled !== false}
+              hasDisabledPolicy={
+                existing !== null && existing.isEnabled === false
+              }
+              existingProvisioningMode={existing?.provisioningMode}
+            />
+          );
+        },
       )}
     </SurfaceList>
   );
@@ -215,26 +245,41 @@ function CatalogEntry({
   entry,
   workspaceId,
   isAssigned,
+  hasDisabledPolicy,
+  existingProvisioningMode,
 }: {
   entry: {
     id: string;
+    slug?: string | null;
+    source?: unknown;
     title: string;
     description: string | null;
     category: string | null;
+    kind?: string | null;
     status: string;
   };
   workspaceId: string;
   isAssigned: boolean;
+  hasDisabledPolicy: boolean;
+  existingProvisioningMode?: ProvisioningModeType | string;
 }) {
   const i18n = useI18n();
-  const [provisioningMode, setProvisioningMode] = useState(
-    ProvisioningModeType.SeedOnce,
+  const displayTitle = templateDisplayTitle(i18n, entry);
+  const displayDescription = templateDisplayDescription(i18n, entry);
+  const [provisioningMode, setProvisioningMode] = useState(() =>
+    hasDisabledPolicy && existingProvisioningMode
+      ? normalizeProvisioningMode(existingProvisioningMode)
+      : ProvisioningModeType.SeedOnce,
   );
   const [showModeSelect, setShowModeSelect] = useState(false);
+  const assigningRef = useRef(false);
   const { revalidateAssignments, revalidateWorkspaceInstances } =
     useTemplateRegistryRevalidate();
-  const { trigger: assignTemplate, isMutating } =
+  const { trigger: assignTemplate, isMutating: isAssigning } =
     useAssignTemplateToWorkspaceMutation();
+  const { trigger: setOverride, isMutating: isUpdatingOverride } =
+    useSetWorkspaceTemplateOverrideMutation();
+  const isMutating = isAssigning || isUpdatingOverride;
 
   const provisioningModes = useMemo(
     () => [
@@ -255,20 +300,36 @@ function CatalogEntry({
   );
 
   const handleAssign = useCallback(async () => {
+    if (assigningRef.current) return;
     if (!showModeSelect) {
+      setProvisioningMode(
+        hasDisabledPolicy && existingProvisioningMode
+          ? normalizeProvisioningMode(existingProvisioningMode)
+          : ProvisioningModeType.SeedOnce,
+      );
       setShowModeSelect(true);
       return;
     }
+    assigningRef.current = true;
     try {
-      await assignTemplate({
-        workspaceId,
-        templateId: entry.id,
-        provisioningMode,
-        selectionMode: SelectionModeType.Published,
-      });
+      if (hasDisabledPolicy) {
+        await setOverride({
+          workspaceId,
+          templateId: entry.id,
+          isEnabled: true,
+          provisioningMode,
+        });
+      } else {
+        await assignTemplate({
+          workspaceId,
+          templateId: entry.id,
+          provisioningMode,
+          selectionMode: SelectionModeType.Published,
+        });
+      }
       notify.success({
         title: i18n.t("admin.workspaces.templates.assign-success", {
-          title: entry.title,
+          title: displayTitle,
         }),
       });
       setShowModeSelect(false);
@@ -282,25 +343,39 @@ function CatalogEntry({
           message: (e as Error).message,
         }),
       });
+    } finally {
+      assigningRef.current = false;
     }
   }, [
     assignTemplate,
+    displayTitle,
     entry.id,
-    entry.title,
+    existingProvisioningMode,
+    hasDisabledPolicy,
     i18n,
     provisioningMode,
     revalidateAssignments,
     revalidateWorkspaceInstances,
+    setOverride,
     showModeSelect,
     workspaceId,
   ]);
+
+  const isAssignableStatus =
+    !entry.status || templateStatusKind(entry.status) === "active";
 
   return (
     <SurfaceListItem density="compact" role="listitem">
       <SurfaceListItemMain compact>
         <SettingsToolbar justify="flex-start" align="center">
-          <SettingsListItemTitle truncate>{entry.title}</SettingsListItemTitle>
+          <SettingsListItemTitle truncate>{displayTitle}</SettingsListItemTitle>
+          {entry.kind === "presentation" && (
+            <TemplateKindBadge kind="presentation" />
+          )}
           <TemplateStatusBadge status={entry.status as TemplateStatus} />
+          {hasDisabledPolicy && (
+            <Badge tone="error">{i18n.t("admin.common.disabled")}</Badge>
+          )}
           {isAssigned && (
             <Badge tone="neutral">
               {i18n.t("admin.workspaces.templates.assigned-badge")}
@@ -308,14 +383,16 @@ function CatalogEntry({
           )}
         </SettingsToolbar>
         {entry.category && (
-          <SettingsStatusText>{entry.category}</SettingsStatusText>
-        )}
-        {entry.description && (
-          <SettingsStatusText lineClamp={2}>
-            {entry.description}
+          <SettingsStatusText>
+            {translateTemplateCategory(i18n, entry.category)}
           </SettingsStatusText>
         )}
-        {!isAssigned && (
+        {displayDescription && (
+          <SettingsStatusText lineClamp={2}>
+            {displayDescription}
+          </SettingsStatusText>
+        )}
+        {!isAssigned && isAssignableStatus && (
           <Group>
             <Button
               type="button"
@@ -332,7 +409,7 @@ function CatalogEntry({
           </Group>
         )}
       </SurfaceListItemMain>
-      {showModeSelect && !isAssigned && (
+      {showModeSelect && !isAssigned && isAssignableStatus && (
         <SettingsToolbar justify="flex-start" align="flex-end">
           <MyoxusSelect
             label={i18n.t("admin.workspaces.templates.provisioning-mode-label")}
@@ -364,11 +441,11 @@ function AssignedTab({ workspaceId }: { workspaceId: string }) {
   const instanceQuery = useWorkspaceTemplateInstancesQuery(workspaceId);
   const assigned = useTemplateAssignmentsQuery(workspaceId, {
     skip: 0,
-    take: 100,
+    take: 500,
   });
   const catalog = useTemplateCatalogQuery({
     skip: 0,
-    take: 100,
+    take: 500,
   });
   const { instances } = instanceQuery;
   const { assignments } = assigned;
@@ -376,12 +453,15 @@ function AssignedTab({ workspaceId }: { workspaceId: string }) {
 
   // Build lookup maps
   const catalogMap = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { title: string; kind: string }>();
     for (const entry of catalogEntries) {
-      map.set(String(entry.id), entry.title);
+      map.set(String(entry.id), {
+        title: templateDisplayTitle(i18n, entry),
+        kind: String(entry.kind ?? "page"),
+      });
     }
     return map;
-  }, [catalogEntries]);
+  }, [catalogEntries, i18n]);
 
   // Merge assignments with instance data
   const mergedAssignments = useMemo(() => {
@@ -405,12 +485,15 @@ function AssignedTab({ workspaceId }: { workspaceId: string }) {
         templateId: string;
         provisioningMode: ProvisioningModeType;
         isEnabled: boolean;
-      }) => ({
-        ...a,
-        templateName:
-          catalogMap.get(String(a.templateId)) ?? String(a.templateId),
-        instance: instanceByTemplate.get(String(a.templateId)) ?? null,
-      }),
+      }) => {
+        const entry = catalogMap.get(String(a.templateId));
+        return {
+          ...a,
+          templateName: entry?.title ?? String(a.templateId),
+          templateKind: entry?.kind ?? "page",
+          instance: instanceByTemplate.get(String(a.templateId)) ?? null,
+        };
+      },
     );
   }, [assignments, catalogMap, instances]);
 
@@ -459,6 +542,7 @@ function AssignedTab({ workspaceId }: { workspaceId: string }) {
           id: string;
           templateId: string;
           templateName: string;
+          templateKind: string;
           provisioningMode: ProvisioningModeType;
           isEnabled: boolean;
           instance: {
@@ -488,6 +572,7 @@ function AssignmentEntry({
     id: string;
     templateId: string;
     templateName: string;
+    templateKind: string;
     provisioningMode: ProvisioningModeType;
     isEnabled: boolean;
     instance: {
@@ -508,8 +593,8 @@ function AssignmentEntry({
   const { trigger: reconcile, isMutating: isReconciling } =
     useTriggerTemplateReconcileMutation();
   // Inline provisioning mode editor for an existing assignment
-  const { trigger: assignTemplate, isMutating: isChangingPolicy } =
-    useAssignTemplateToWorkspaceMutation();
+  const { trigger: setOverride, isMutating: isChangingPolicy } =
+    useSetWorkspaceTemplateOverrideMutation();
   const [changePolicy, setChangePolicy] = useState<ChangePolicyState>({
     active: false,
   });
@@ -533,7 +618,13 @@ function AssignmentEntry({
     [i18n],
   );
 
+  const removingRef = useRef(false);
+  const reconcilingRef = useRef(false);
+  const savingPolicyRef = useRef(false);
+
   const handleRemove = useCallback(async () => {
+    if (removingRef.current) return;
+    removingRef.current = true;
     setRemoveOpen(false);
     try {
       await removeAssignment({ policyId: assignment.id });
@@ -552,6 +643,8 @@ function AssignmentEntry({
           message: (e as Error).message,
         }),
       });
+    } finally {
+      removingRef.current = false;
     }
   }, [
     assignment.id,
@@ -564,6 +657,8 @@ function AssignmentEntry({
   ]);
 
   const handleReconcile = useCallback(async () => {
+    if (reconcilingRef.current) return;
+    reconcilingRef.current = true;
     try {
       await reconcile({
         workspaceId,
@@ -578,6 +673,8 @@ function AssignmentEntry({
           message: (e as Error).message,
         }),
       });
+    } finally {
+      reconcilingRef.current = false;
     }
   }, [i18n, reconcile, revalidateWorkspaceInstances, workspaceId]);
 
@@ -593,18 +690,22 @@ function AssignmentEntry({
   }, []);
 
   const handleChangePolicySave = useCallback(async () => {
-    if (!changePolicy.active) return;
+    if (!changePolicy.active || savingPolicyRef.current) return;
+    savingPolicyRef.current = true;
     try {
-      await assignTemplate({
+      await setOverride({
         workspaceId,
         templateId: assignment.templateId,
+        isEnabled: assignment.isEnabled,
         provisioningMode: changePolicy.provisioningMode,
-        selectionMode: SelectionModeType.Published,
       });
+      const nextModeLabel =
+        provisioningModes.find((m) => m.value === changePolicy.provisioningMode)
+          ?.label ?? changePolicy.provisioningMode;
       notify.success({
         title: i18n.t("admin.workspaces.templates.policy-updated", {
           title: assignment.templateName,
-          mode: changePolicy.provisioningMode,
+          mode: nextModeLabel,
         }),
       });
       setChangePolicy({ active: false });
@@ -618,15 +719,19 @@ function AssignmentEntry({
           message: (e as Error).message,
         }),
       });
+    } finally {
+      savingPolicyRef.current = false;
     }
   }, [
-    assignTemplate,
+    assignment.isEnabled,
     assignment.templateId,
     assignment.templateName,
     changePolicy,
     i18n,
+    provisioningModes,
     revalidateAssignments,
     revalidateWorkspaceInstances,
+    setOverride,
     workspaceId,
   ]);
 
@@ -657,9 +762,15 @@ function AssignmentEntry({
             <SettingsListItemTitle truncate>
               {assignment.templateName}
             </SettingsListItemTitle>
+            {assignment.templateKind === "presentation" && (
+              <TemplateKindBadge kind="presentation" />
+            )}
+            {!assignment.isEnabled && (
+              <Badge tone="error">{i18n.t("admin.common.disabled")}</Badge>
+            )}
             {inst && (
               <TemplateInstanceStateBadge
-                state={(inst.state ?? "OK") as TemplateInstanceState}
+                state={(inst.state ?? "Ok") as TemplateInstanceState}
               />
             )}
           </SettingsToolbar>

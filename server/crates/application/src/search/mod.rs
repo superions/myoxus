@@ -19,6 +19,9 @@ use crate::worker::WorkQueuePort;
 use myoxus_domain::entities::SearchDocument;
 use myoxus_domain::workspace_tags::WorkspaceTagSearchProjection;
 
+pub mod operators;
+pub use operators::{ParsedSearchQuery, build_search_highlight_snippet, parse_structured_search_query};
+
 /// Optional, current native facts for one already authorized search hit.
 /// Index-derived summaries carry their own clock; none of these facts imply verification.
 #[derive(Debug, Default, Serialize)]

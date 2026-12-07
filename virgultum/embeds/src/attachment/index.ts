@@ -7,5 +7,6 @@ export {
   type AttachmentEmbedConfig,
   AttachmentEmbedConfigIdentifier,
   AttachmentEmbedProvider,
+  turnIntoImageBlock,
 } from "./embed";
 export { addAttachments, addSiblingAttachmentBlocks } from "./utils";

@@ -2,6 +2,7 @@ import {
   PreconditionStrategy,
   registerMyoxusCommand,
 } from "@myoxus/core/commands";
+import { AppSidebarService } from "@myoxus/core/modules/app-sidebar";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { DocService } from "@myoxus/core/modules/doc";
 import type { Editor } from "@myoxus/core/modules/editor";
@@ -14,12 +15,18 @@ import {
 } from "@myoxus/core/modules/find-replace";
 import { OpenInAppService } from "@myoxus/core/modules/open-in-app";
 import { GuardService } from "@myoxus/core/modules/permissions";
-import { ViewService } from "@myoxus/core/modules/workbench";
+import { ViewService, WorkbenchService } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { UserFriendlyError } from "@myoxus/error";
 import { useI18n } from "@myoxus/i18n";
 import {
+  CollapseIcon,
+  CopyIcon,
   EdgelessIcon,
+  EditIcon,
+  ExpandFullIcon,
+  ExpandIcon,
+  EyeIcon,
   HistoryIcon,
   LocalWorkspaceIcon,
   PageIcon,
@@ -44,9 +51,13 @@ export function useRegisterVirgultumEditorCommands(
   const doc = useService(DocService).doc;
   const guardService = useService(GuardService);
   const view = useServiceOptional(ViewService)?.view;
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+  const appSidebar = useServiceOptional(AppSidebarService)?.sidebar;
   const findReplace = useServiceOptional(FindReplaceService);
   const docId = doc.id;
   const mode = useLiveData(editor.mode$);
+  const readingMode = useLiveData(editor.readingMode$);
+  const focusMode = useLiveData(workbench?.focusMode$ ?? null);
   const t = useI18n();
   const workspace = useService(WorkspaceService).workspace;
 
@@ -135,6 +146,19 @@ export function useRegisterVirgultumEditorCommands(
 
     unsubs.push(
       registerMyoxusCommand({
+        id: `editor:${mode}-copy-as-markdown`,
+        preconditionStrategy,
+        category: `editor:${mode}`,
+        icon: <CopyIcon />,
+        label: t["com.myoxus.editor.copy-as-markdown"](),
+        run() {
+          void exportHandler("copy-markdown");
+        },
+      }),
+    );
+
+    unsubs.push(
+      registerMyoxusCommand({
         id: `editor:${mode}-view-info`,
         preconditionStrategy: () =>
           PreconditionStrategy.InPaperOrEdgeless && !trash,
@@ -216,6 +240,70 @@ export function useRegisterVirgultumEditorCommands(
             return;
           }
           void doc.record.setPageWidth(checked ? "standard" : "fullWidth");
+        },
+      }),
+    );
+
+    unsubs.push(
+      registerMyoxusCommand({
+        id: "editor:page-toggle-reading-mode",
+        preconditionStrategy: () => mode === "page" && !trash && !readonly,
+        category: "editor:page",
+        icon: readingMode ? <EditIcon /> : <EyeIcon />,
+        label: readingMode
+          ? t["com.myoxus.editor.reading-mode.toggle-to-editing"]()
+          : t["com.myoxus.editor.reading-mode.toggle-to-reading"](),
+        keyBinding: {
+          binding: "$mod+Shift+E",
+        },
+        run() {
+          editor.toggleReadingMode();
+        },
+      }),
+    );
+
+    if (workbench) {
+      unsubs.push(
+        registerMyoxusCommand({
+          id: "editor:toggle-focus-mode",
+          preconditionStrategy: () => !trash,
+          category: `editor:${mode}`,
+          icon: <ExpandFullIcon />,
+          label: focusMode
+            ? t["com.myoxus.editor.focus-mode.exit"]()
+            : t["com.myoxus.editor.focus-mode.enter"](),
+          keyBinding: {
+            binding: "$mod+Shift+\\",
+          },
+          run() {
+            workbench.toggleFocusMode(appSidebar);
+          },
+        }),
+      );
+    }
+
+    unsubs.push(
+      registerMyoxusCommand({
+        id: "editor:page-fold-all",
+        preconditionStrategy: () => mode === "page" && !trash,
+        category: "editor:page",
+        icon: <CollapseIcon />,
+        label: t["com.myoxus.editor.fold-all"](),
+        run() {
+          editor.requestFoldAll(true);
+        },
+      }),
+    );
+
+    unsubs.push(
+      registerMyoxusCommand({
+        id: "editor:page-unfold-all",
+        preconditionStrategy: () => mode === "page" && !trash,
+        category: "editor:page",
+        icon: <ExpandIcon />,
+        label: t["com.myoxus.editor.unfold-all"](),
+        run() {
+          editor.requestFoldAll(false);
         },
       }),
     );
@@ -477,6 +565,10 @@ export function useRegisterVirgultumEditorCommands(
     active,
     guardService,
     view,
+    workbench,
+    appSidebar,
+    readingMode,
+    focusMode,
     findReplace,
     readonly,
   ]);

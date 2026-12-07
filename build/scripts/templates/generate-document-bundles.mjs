@@ -34,11 +34,13 @@ const base = parse(
 const bundles = new Map();
 const retainedSlugs = new Set();
 for (const entry of base.exports.filter((item) => item.document)) {
-  assert.equal(
-    base.components.find((component) => component.id === entry.source.component)
-      ?.kind,
-    "documentTemplate",
-    `Document export references an unknown or non-document component: ${entry.id}`,
+  const componentKind = base.components.find(
+    (component) => component.id === entry.source.component,
+  )?.kind;
+  assert(
+    componentKind === "documentTemplate" ||
+      componentKind === "presentationTemplate",
+    `Document export references an unknown or non-template component: ${entry.id}`,
   );
 }
 for (const component of base.components.filter(

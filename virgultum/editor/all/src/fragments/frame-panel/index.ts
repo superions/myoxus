@@ -8,4 +8,8 @@ export {
   type FrameNavigatorSettings,
   type FrameNavigatorState,
   type FramePreviewOptions,
+  type PresentationLayoutElementSnapshot,
+  type PresentationLayoutRichChildSnapshot,
+  type PresentationLayoutSnapshot,
+  type PresentationTemplateApplyPayload,
 } from "./frame-navigator-controller.js";

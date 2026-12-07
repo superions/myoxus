@@ -23,6 +23,16 @@ export function floatingPosition(
   ) as ComponentProps<typeof MantineTooltip>["position"];
 }
 
+function formatShortcutToken(token: string): string {
+  if (token === "$mod") {
+    const isMac =
+      typeof navigator !== "undefined" &&
+      /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+    return isMac ? "⌘" : "Ctrl";
+  }
+  return token;
+}
+
 export function renderTooltipLabel(content: ReactNode, shortcut?: string[]) {
   if (!shortcut?.length) return content;
   return (
@@ -34,7 +44,9 @@ export function renderTooltipLabel(content: ReactNode, shortcut?: string[]) {
       }}
     >
       <span>{content}</span>
-      <span style={{ opacity: 0.72 }}>{shortcut.join(" + ")}</span>
+      <span style={{ opacity: 0.72 }}>
+        {shortcut.map(formatShortcutToken).join(" + ")}
+      </span>
     </span>
   );
 }

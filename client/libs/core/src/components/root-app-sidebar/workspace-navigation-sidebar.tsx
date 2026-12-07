@@ -58,12 +58,14 @@ import { combineLatest, debounceTime, map, of } from "rxjs";
 
 import { useSeekTime } from "../hooks/use-seek-time";
 import { StructureTreeOrganizeTree } from "../structure-tree";
+import { FavoritesSidebarSection } from "./favorites-section";
 import { LibrarySection } from "./library-section";
 import {
   PrimaryNavigation,
   WorkspaceViewsNavigation,
 } from "./primary-navigation";
 import { UserInfo } from "./sidebar-utilities";
+import { TagExplorerSidebarSection } from "./tag-explorer-section";
 import { WorkspaceMenu } from "./workspace-menu";
 import { WorkspaceSidebarHeader } from "./workspace-sidebar-header";
 
@@ -380,10 +382,12 @@ export const RootAppSidebar = memo(
     const navigationRegion = (
       <SidebarNavList>
         <WorkspaceViewsNavigation />
+        <FavoritesSidebarSection />
         <LibrarySection />
         <SidebarNavSection data-myoxus-ui-role="sidebar-folder-section">
           <StructureTreeOrganizeTree chrome="folders" />
         </SidebarNavSection>
+        <TagExplorerSidebarSection />
       </SidebarNavList>
     );
 

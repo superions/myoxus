@@ -195,6 +195,27 @@ export function PageContextMenu({
             });
         },
       });
+      clipboardItems.push({
+        id: "page-ctx-copy-markdown",
+        label: t["com.myoxus.editor.copy-as-markdown"](),
+        icon: "CopyIcon",
+        disabled: false,
+        run: () => {
+          dismiss();
+          void controller
+            .copyContextAsMarkdown(targetBlockId)
+            .then((ok) => {
+              if (ok) {
+                notify({
+                  title: t["com.myoxus.editor.copy-as-markdown.copied"](),
+                });
+              }
+            })
+            .catch(() => {
+              notify({ title: t["com.myoxus.editor.clipboard.copy-failed"]() });
+            });
+        },
+      });
     }
     if (!isReadonly) {
       clipboardItems.push({

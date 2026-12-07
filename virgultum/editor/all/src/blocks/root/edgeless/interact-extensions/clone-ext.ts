@@ -1,3 +1,4 @@
+import { isFrameBlock } from "@virgultum/canvas/blocks";
 import { getCommonBoundWithRotation } from "@virgultum/core/primitives/gfx";
 import {
   type GfxModel,
@@ -5,7 +6,10 @@ import {
 } from "@virgultum/core/runtime/gfx";
 
 import { createElementsFromClipboardDataCommand } from "../clipboard/command.js";
-import { prepareCloneData } from "../utils/clone-utils.js";
+import {
+  getSortedCloneElements,
+  prepareCloneData,
+} from "../utils/clone-utils.js";
 
 export class AltCloneExtension extends InteractivityExtension {
   static override key = "alt-clone";
@@ -13,9 +17,12 @@ export class AltCloneExtension extends InteractivityExtension {
   override mounted(): void {
     this.action.onRequestElementsClone(async (context) => {
       const { elements: elementsToClone } = context;
-      const snapshot = prepareCloneData(elementsToClone, this.std);
+      const expanded = getSortedCloneElements(elementsToClone, this.std);
+      const snapshot = prepareCloneData(expanded, this.std, {
+        stampFrameMorphKeys: expanded.some(isFrameBlock),
+      });
 
-      const bound = getCommonBoundWithRotation(elementsToClone);
+      const bound = getCommonBoundWithRotation(expanded);
       const [_, { createdElementsPromise }] = this.std.command.exec(
         createElementsFromClipboardDataCommand,
         {

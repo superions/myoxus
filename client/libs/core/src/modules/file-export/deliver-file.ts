@@ -6,6 +6,9 @@ import { download } from "@virgultum/editor/interchange";
 
 export const DOCX_MIME =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const ODT_MIME = "application/vnd.oasis.opendocument.text";
+export const PPTX_MIME =
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 export type FileDeliveryOutcome = "saved" | "provided" | "cancelled";
 
 export class NativeFileExportUnavailable extends Error {}
@@ -53,7 +56,7 @@ export async function fetchExportBlob(
 
 /** Browser delivery acknowledges provision of the download, not a disk write.
  * Main reports saved only after its atomic publication. PDF keeps its deployed
- * savePdf operation; DOCX must never be sent to an older client's PDF handler. */
+ * savePdf operation; DOCX, ODT, and PPTX must never be sent to an older client's PDF handler. */
 export async function deliverExportBlob(
   blob: Blob,
   filename: string,
@@ -61,9 +64,13 @@ export async function deliverExportBlob(
   beforeNativeSave?: () => void,
 ): Promise<FileDeliveryOutcome> {
   let bytes: ArrayBuffer | undefined;
-  if (format === "docx") {
-    if (blob.type.split(";", 1)[0].trim().toLowerCase() !== DOCX_MIME) {
-      throw new Error("Invalid DOCX download MIME type");
+  if (format === "docx" || format === "odt" || format === "pptx") {
+    const expectedMime =
+      format === "pptx" ? PPTX_MIME : format === "odt" ? ODT_MIME : DOCX_MIME;
+    const label =
+      format === "pptx" ? "PPTX" : format === "odt" ? "ODT" : "DOCX";
+    if (blob.type.split(";", 1)[0].trim().toLowerCase() !== expectedMime) {
+      throw new Error(`Invalid ${label} download MIME type`);
     }
     bytes = await blob.arrayBuffer();
     const signature = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
@@ -73,7 +80,7 @@ export async function deliverExportBlob(
         (byte, index) => byte === [0x50, 0x4b, 0x03, 0x04][index],
       )
     ) {
-      throw new Error("Invalid DOCX download signature");
+      throw new Error(`Invalid ${label} download signature`);
     }
   }
   if (!BUILD_CONFIG.isElectron) {
@@ -93,7 +100,7 @@ export async function deliverExportBlob(
     const save = ui.saveExportFile;
     if (typeof save !== "function")
       throw new NativeFileExportUnavailable(
-        "This desktop client must be updated to save Word files",
+        "This desktop client must be updated to save exported Office files",
       );
     bytes ??= await blob.arrayBuffer();
     beforeNativeSave?.();

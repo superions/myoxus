@@ -27,6 +27,7 @@ import { configureDocDisplayMetaModule } from "./doc-display-meta";
 import { configureDocLinksModule } from "./doc-link";
 import { configureDocSummaryModule } from "./doc-summary";
 import { configureDocsSearchModule } from "./docs-search";
+import { configureDocumentCustomPropertiesModule } from "./document-custom-properties/module";
 import { configureDocumentMetadataModule } from "./document-metadata/module";
 import { configureEditorModule } from "./editor";
 import { configureEditorSettingModule } from "./editor-setting";
@@ -71,6 +72,7 @@ export function configureCommonWorkspaceFeatureModules(framework: Framework) {
   configureDocsSearchModule(framework);
   configureDocLinksModule(framework);
   configureDocumentMetadataModule(framework);
+  configureDocumentCustomPropertiesModule(framework);
   configureWorkspacePagesModule(framework);
   configureOrganizeModule(framework);
   configureFavoriteModule(framework);

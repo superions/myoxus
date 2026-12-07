@@ -43,10 +43,18 @@ vi.mock("@myoxus/ui-facade", () => ({
       {children}
     </div>
   ),
+  MenuSectionLabel: ({
+    children,
+    "data-testid": dataTestId,
+  }: {
+    children: React.ReactNode;
+    "data-testid"?: string;
+  }) => <div data-testid={dataTestId}>{children}</div>,
   MenuSeparator: () => <hr />,
   MenuSub: ({ items }: { items: React.ReactNode }) => (
     <div data-testid="menu-sub-items">{items}</div>
   ),
+  Tooltip: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 vi.mock("@myoxus/track", () => ({
@@ -102,10 +110,12 @@ describe("Mermaid export contract", () => {
       <ExportMenuItems exportHandler={() => {}} isMermaidDiagram={false} />,
     );
     expect(screen.queryByTestId("export-to-mermaid-source")).toBeNull();
+    expect(screen.queryByTestId("export-section-diagrams")).toBeNull();
     cleanup();
 
     render(<ExportMenuItems exportHandler={() => {}} isMermaidDiagram />);
 
+    expect(screen.getByTestId("export-section-diagrams")).toBeTruthy();
     expect(screen.getByTestId("export-to-mermaid-source")).toBeTruthy();
     expect(screen.getByTestId("export-to-mermaid-markdown")).toBeTruthy();
     expect(screen.getByTestId("export-to-mermaid-svg")).toBeTruthy();

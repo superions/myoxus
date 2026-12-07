@@ -8,6 +8,7 @@ import {
 } from "@myoxus/core/modules/dialogs";
 import type { WORKSPACE_DIALOG_SCHEMA } from "@myoxus/core/modules/dialogs/constant";
 import { type Doc, DocService, DocsService } from "@myoxus/core/modules/doc";
+import { DocumentPropertiesPanel } from "@myoxus/core/modules/document-custom-properties";
 import {
   DocumentMetadataCacheService,
   DocumentMetadataEditorView,
@@ -25,7 +26,7 @@ import {
   useService,
   useServiceOptional,
 } from "@myoxus/infra";
-import { Modal } from "@myoxus/ui-facade";
+import { Modal, Stack } from "@myoxus/ui-facade";
 import { useCallback, useEffect, useState } from "react";
 
 interface DialogState {
@@ -139,20 +140,26 @@ export function DocInfoDialog(
         title={<DocumentTitleHeader />}
         width="xl"
       >
-        <DocumentMetadataEditorView
-          canConfigureWorkspaceDefaults={
-            allowEditingPolicy && allowWorkspaceDefaults
-          }
-          canOpenGlobalPolicy={allowEditingPolicy && isServerAdmin}
-          detailsLayout="dialog"
-          docId={props.docId}
-          graphqlService={graphql}
-          metadataCache={metadataCacheService}
-          onConfigureWorkspaceDefaults={openWorkspaceDefaults}
-          onOpenGlobalPolicy={openAdminPolicy}
-          readonly={readOnlyMode}
-          showSummary={false}
-        />
+        <Stack>
+          <DocumentMetadataEditorView
+            canConfigureWorkspaceDefaults={
+              allowEditingPolicy && allowWorkspaceDefaults
+            }
+            canOpenGlobalPolicy={allowEditingPolicy && isServerAdmin}
+            detailsLayout="dialog"
+            docId={props.docId}
+            graphqlService={graphql}
+            metadataCache={metadataCacheService}
+            onConfigureWorkspaceDefaults={openWorkspaceDefaults}
+            onOpenGlobalPolicy={openAdminPolicy}
+            readonly={readOnlyMode}
+            showSummary={false}
+          />
+          <DocumentPropertiesPanel
+            docId={props.docId}
+            readonly={readOnlyMode}
+          />
+        </Stack>
       </Modal>
     </FrameworkScope>
   );

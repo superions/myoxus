@@ -1503,4 +1503,96 @@ impl DocMetadataStore for SqlxDocStore {
     .await
     .map_err(Self::map_db_err)
   }
+
+  #[instrument(skip(self, aliases, properties), fields(%workspace_id, %doc_id))]
+  async fn update_doc_custom_properties(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    aliases: &[String],
+    properties: &[myoxus_application::doc::DocumentCustomProperty],
+  ) -> AuthResult<(String, chrono::DateTime<chrono::Utc>)> {
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    let row = sqlx::query(
+      r#"
+      SELECT COALESCE(external_id, id::text) AS external_id, meta
+      FROM docs
+      WHERE workspace_id = $1
+        AND id = $2
+        AND deleted_at IS NULL
+        AND NOT blocked
+        AND NOT is_workspace_root
+      FOR UPDATE
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?
+    .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
+
+    let external_id: String = row.get("external_id");
+    let existing_meta: serde_json::Value = row.get("meta");
+    let updated_meta = myoxus_application::doc::apply_custom_properties_to_meta(&existing_meta, aliases, properties);
+
+    let updated_at: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+      r#"
+      UPDATE docs
+      SET meta = $3, updated_at = now()
+      WHERE workspace_id = $1 AND id = $2
+      RETURNING updated_at
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(doc_id)
+    .bind(updated_meta)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    tx.commit().await.map_err(Self::map_db_err)?;
+    Ok((external_id, updated_at))
+  }
+
+  #[instrument(skip(self), fields(%workspace_id))]
+  async fn list_workspace_doc_aliases(
+    &self,
+    workspace_id: Uuid,
+  ) -> AuthResult<Vec<myoxus_application::doc::WorkspaceDocumentAliasesEntry>> {
+    let rows = sqlx::query(
+      r#"
+      SELECT id, COALESCE(external_id, id::text) AS external_id, COALESCE(title, '') AS title, meta
+      FROM docs
+      WHERE workspace_id = $1
+        AND deleted_at IS NULL
+        AND NOT blocked
+        AND NOT is_workspace_root
+        AND COALESCE(external_id, '') NOT LIKE 'db$%'
+        AND COALESCE(external_id, '') NOT LIKE 'userdata$%'
+        AND (meta ? 'aliases' OR (meta->'obsidian') ? 'aliases')
+      ORDER BY updated_at DESC
+      LIMIT 500
+      "#,
+    )
+    .bind(workspace_id)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    let mut entries = Vec::new();
+    for row in rows {
+      let meta: serde_json::Value = row.get("meta");
+      let aliases = myoxus_application::doc::extract_aliases_from_meta(&meta);
+      if aliases.is_empty() {
+        continue;
+      }
+      entries.push(myoxus_application::doc::WorkspaceDocumentAliasesEntry {
+        doc_id: row.get("id"),
+        external_id: row.get("external_id"),
+        title: row.get("title"),
+        aliases,
+      });
+    }
+    Ok(entries)
+  }
 }

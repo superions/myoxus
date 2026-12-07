@@ -4,11 +4,13 @@ import type { AssistantDocumentSourceInput } from "@myoxus/graphql";
 import type {
   TemplateSourceOrigin,
   TemplateSuggestionMenuItem,
+  WorkspacePresentationTemplateDescriptor,
 } from "../services/template-doc";
 import { templateSuggestionSourceKey } from "../services/template-doc";
 
 export type TemplateCatalogOrigin = "all" | TemplateSourceOrigin;
-export type TemplateCatalogType = "documents" | "building-blocks";
+export type TemplateCatalogType =
+  "documents" | "building-blocks" | "presentations";
 export type TemplateCatalogReadiness =
   | "ready"
   | "preparing"
@@ -151,8 +153,13 @@ export function parseTemplateCatalogRouteState(
 ): TemplateCatalogRouteState {
   const origin = params.get("origin") as TemplateCatalogOrigin | null;
   const sort = params.get("sort") as TemplateCatalogSort | null;
-  const type =
-    params.get("type") === "building-blocks" ? "building-blocks" : "documents";
+  const rawType = params.get("type");
+  const type: TemplateCatalogType =
+    rawType === "building-blocks"
+      ? "building-blocks"
+      : rawType === "presentations"
+        ? "presentations"
+        : "documents";
   return {
     type,
     tag: type === "building-blocks" ? params.get("tag") || null : null,
@@ -175,6 +182,8 @@ export function templateCatalogRouteSearch(
   if (state.type === "building-blocks") {
     params.set("type", state.type);
     if (state.tag) params.set("tag", state.tag);
+  } else if (state.type === "presentations") {
+    params.set("type", state.type);
   }
   return params;
 }
@@ -285,5 +294,41 @@ export function selectTemplateCatalogRows(
               ? -updated
               : updated;
       return primary || left.key.localeCompare(right.key);
+    });
+}
+
+/** Filters and sorts workspace-authorized external presentation templates. */
+export function selectPresentationTemplates(
+  templates: readonly WorkspacePresentationTemplateDescriptor[],
+  state: Pick<TemplateCatalogRouteState, "search" | "sort">,
+): WorkspacePresentationTemplateDescriptor[] {
+  const needle = state.search.trim().toLocaleLowerCase();
+  return templates
+    .filter((template) => {
+      if (!needle) return true;
+      return [
+        template.title,
+        template.description ?? "",
+        template.slug,
+        ...template.tags,
+      ]
+        .join("\n")
+        .toLocaleLowerCase()
+        .includes(needle);
+    })
+    .sort((left, right) => {
+      const name = left.title.localeCompare(right.title, undefined, {
+        sensitivity: "base",
+      });
+      const updated = (left.updatedAt ?? 0) - (right.updatedAt ?? 0);
+      const primary =
+        state.sort === "name-asc"
+          ? name
+          : state.sort === "name-desc"
+            ? -name
+            : state.sort === "updated-desc"
+              ? -updated
+              : updated;
+      return primary || left.slug.localeCompare(right.slug);
     });
 }

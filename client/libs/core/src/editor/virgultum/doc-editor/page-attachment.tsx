@@ -6,7 +6,19 @@ import {
   useLiveData,
   useServiceOptional,
 } from "@myoxus/infra";
+import { NavigateContext } from "../../../components/hooks/use-navigate-helper";
+import { useSystemOnline } from "../../../components/hooks/use-system-online";
+import { showDocxImportNotification } from "../../../desktop/dialogs/import/docx-result";
+import { DocsService } from "../../../modules/doc/services/docs";
 import { PeekViewService } from "../../../modules/peek-view";
+import { GuardService } from "../../../modules/permissions";
+import { WorkspaceServerService } from "../../../modules/server";
+import { WorkbenchService } from "../../../modules/workbench/services/workbench";
+import { WorkspaceService } from "../../../modules/workspace";
+import {
+  isSupportedOfficeFile,
+  normalizeOfficeFilename,
+} from "./office-block-insert";
 import {
   defaultAttachmentProps,
   type AttachmentBlockModel,
@@ -18,6 +30,9 @@ import { ResourceController } from "@virgultum/core/resource";
 import type { EditorSelectionState } from "@virgultum/core/services";
 import { formatSize, openSingleFileWith } from "@virgultum/core/utils";
 import {
+  useCallback,
+  useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   lazy,
@@ -53,10 +68,58 @@ const MediaPreview = lazy(async () => ({
   default: (await import("../../attachment-viewer")).AttachmentEmbedPreview,
 }));
 
+export function officeAttachmentConvertState({
+  name,
+  type,
+  readonly,
+  storeReadonly,
+  workspaceFlavour,
+  hasServer,
+  online,
+  canCreateDoc,
+  hasDocsService,
+  sourceId,
+  needUpload,
+  loading,
+}: {
+  name: string;
+  type: string;
+  readonly: boolean;
+  storeReadonly: boolean;
+  workspaceFlavour?: string;
+  hasServer: boolean;
+  online: boolean;
+  canCreateDoc: boolean | undefined;
+  hasDocsService: boolean;
+  sourceId?: string;
+  needUpload: boolean;
+  loading: boolean;
+}): {
+  visible: boolean;
+  uploading: boolean;
+  enabled: boolean;
+} {
+  const isOffice = isSupportedOfficeFile({ name, type });
+  if (!isOffice || readonly) {
+    return { visible: false, uploading: false, enabled: false };
+  }
+  const uploading = !sourceId || needUpload || loading;
+  const enabled =
+    !storeReadonly &&
+    workspaceFlavour !== "local" &&
+    hasServer &&
+    online &&
+    canCreateDoc === true &&
+    hasDocsService &&
+    !uploading;
+  return { visible: true, uploading, enabled };
+}
+
 export function usePageResource(
   model: AttachmentBlockModel | ImageBlockModel,
   type?: string,
 ) {
+  const [reloadEpoch, setReloadEpoch] = useState(0);
   const resource = useMemo(
     () =>
       new ResourceController(
@@ -70,26 +133,63 @@ export function usePageResource(
   );
   const source = model.props.sourceId;
   useLayoutEffect(() => {
-    const stop = resource.subscribe();
+    // Run `refreshUrlWith` before `subscribe()` so its synchronous state reset
+    // does not wipe the immediate `ReplaySubject(1)` upload state emitted on subscribe.
     void resource.refreshUrlWith(type);
+    const stop = resource.subscribe();
     return () => {
       stop();
       resource.dispose();
     };
-  }, [resource, source, type]);
-  return { resource, state };
+  }, [resource, source, type, reloadEpoch]);
+  const refresh = useCallback(() => {
+    setReloadEpoch((epoch) => epoch + 1);
+  }, []);
+  return { resource, state, refresh };
 }
 export default function PageAttachment({
   model,
   readonly,
+  onSingleOfficeFile,
 }: {
   model: AttachmentBlockModel;
   readonly: boolean;
+  onSingleOfficeFile?: (
+    file: File,
+    anchorModel: AttachmentBlockModel,
+  ) => boolean;
 }) {
   const t = useI18n();
   const framework = useFramework();
   const captionEditor = usePageCaption(model, readonly);
   const peekView = useServiceOptional(PeekViewService)?.peekView;
+  const workspace = useServiceOptional(WorkspaceService)?.workspace;
+  const workspaceServer = useServiceOptional(WorkspaceServerService);
+  const server = useLiveData(workspaceServer?.server$);
+  const docsService = useServiceOptional(DocsService);
+  const guardService = useServiceOptional(GuardService);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+  const navigate = useContext(NavigateContext);
+  const online = useSystemOnline();
+  const canCreateDoc$ = useMemo(
+    () => (guardService ? guardService.can$("Workspace_CreateDoc") : undefined),
+    [guardService],
+  );
+  const canCreateDoc = useLiveData(canCreateDoc$);
+  useEffect(() => {
+    if (
+      online &&
+      guardService &&
+      isSupportedOfficeFile({
+        name: model.props.name,
+        type: model.props.type,
+      })
+    ) {
+      guardService.revalidateWorkspacePermissionIfMissing?.(
+        "Workspace_CreateDoc",
+      );
+    }
+  }, [guardService, model.props.name, model.props.type, online]);
   const block = useRef<HTMLDivElement>(null);
   const [selected, select] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -100,16 +200,18 @@ export default function PageAttachment({
   const media =
     type === "application/pdf"
       ? "pdf"
-      : type.startsWith("video/")
-        ? "video"
-        : type.startsWith("audio/")
-          ? "audio"
-          : type.startsWith("image/")
-            ? "image"
-            : textAttachmentFormat(name, type)
-              ? "text"
-              : undefined;
-  const { state, resource } = usePageResource(model, type);
+      : isSupportedOfficeFile({ name, type })
+        ? "office"
+        : type.startsWith("video/")
+          ? "video"
+          : type.startsWith("audio/")
+            ? "audio"
+            : type.startsWith("image/")
+              ? "image"
+              : textAttachmentFormat(name, type)
+                ? "text"
+                : undefined;
+  const { state, resource, refresh } = usePageResource(model, type);
   usePageFloatingAnchor({
     active: selected || renaming,
     reference: block.current,
@@ -126,7 +228,13 @@ export default function PageAttachment({
     !model.store.readonly &&
     model.store.getModelById(model.id) === model;
   const peek = () => {
-    if (!current() || !type.endsWith("pdf") || !peekView) return;
+    if (
+      model.store.getModelById(model.id) !== model ||
+      (media !== "pdf" && media !== "office") ||
+      !peekView
+    ) {
+      return;
+    }
     const element = model.store.getBlock(model.id);
     if (element) void peekView.open({ element }).catch(console.error);
   };
@@ -140,20 +248,64 @@ export default function PageAttachment({
       }
       const nextSourceId = await model.store.blobSync.set(file);
       if (!current()) return;
+      const nextType = file.type || "application/octet-stream";
+      const sameResource =
+        nextSourceId === model.props.sourceId && nextType === model.props.type;
+      const currentStyle = model.props.style as string | undefined;
+      const resetCardStyle =
+        Boolean(model.props.embed) ||
+        currentStyle === "pdf" ||
+        currentStyle === "video";
       model.store.captureSync();
-      model.store.updateBlock(model, {
-        name: file.name,
-        size: file.size,
-        type: file.type || "application/octet-stream",
-        sourceId: nextSourceId,
-        embed: false,
-      });
+      if (resetCardStyle) {
+        const style = defaultAttachmentProps.style!;
+        const bounds = Bound.deserialize(model.xywh);
+        bounds.w = EMBED_CARD_WIDTH[style];
+        bounds.h = EMBED_CARD_HEIGHT[style];
+        model.store.updateBlock(model, {
+          name: file.name,
+          size: file.size,
+          type: nextType,
+          sourceId: nextSourceId,
+          embed: false,
+          style,
+          xywh: bounds.serialize(),
+        });
+      } else {
+        model.store.updateBlock(model, {
+          name: file.name,
+          size: file.size,
+          type: nextType,
+          sourceId: nextSourceId,
+          embed: false,
+        });
+      }
       model.store.captureSync();
+      if (sameResource) {
+        refresh();
+      }
     })().catch(console.error);
   };
   const dotIndex = name.lastIndexOf(".");
   const baseName = dotIndex > 0 ? name.slice(0, dotIndex) : name;
   const extension = dotIndex > 0 ? name.slice(dotIndex) : "";
+  const convertState = officeAttachmentConvertState({
+    name,
+    type,
+    readonly,
+    storeReadonly: model.store.readonly,
+    workspaceFlavour: workspace?.flavour,
+    hasServer: Boolean(server),
+    online,
+    canCreateDoc,
+    hasDocsService: Boolean(docsService),
+    sourceId,
+    needUpload: state.needUpload,
+    loading: state.loading,
+  });
+  const isOfficeAttachment = convertState.visible;
+  const convertUploading = convertState.uploading;
+  const convertAllowed = convertState.enabled;
   const snapshot: EditorSelectionState = {
     open: selected && !renaming && !readonly,
     key: model.id,
@@ -221,8 +373,12 @@ export default function PageAttachment({
               disabled:
                 !!embed ||
                 !media ||
-                !state.url ||
-                state.state !== "none" ||
+                (media === "office"
+                  ? !sourceId ||
+                    state.needUpload ||
+                    state.loading ||
+                    Boolean(state.error)
+                  : !state.url || state.state !== "none") ||
                 size > attachmentFileLimit.maxFileSize,
             },
           ],
@@ -231,18 +387,27 @@ export default function PageAttachment({
             if (
               value === "embed" &&
               (!media ||
-                !resource.blobUrl$.peek() ||
+                (media === "office"
+                  ? !model.props.sourceId ||
+                    state.needUpload ||
+                    state.loading ||
+                    Boolean(state.error)
+                  : !resource.blobUrl$.peek()) ||
                 model.props.size > attachmentFileLimit.maxFileSize)
             )
               return;
             model.store.captureSync();
-            if (value === "embed" && (media === "pdf" || media === "video")) {
+            if (
+              value === "embed" &&
+              (media === "pdf" || media === "video" || media === "office")
+            ) {
+              const style = media === "office" ? "pdf" : media;
               const bounds = Bound.deserialize(model.xywh);
-              bounds.w = EMBED_CARD_WIDTH[media];
-              bounds.h = EMBED_CARD_HEIGHT[media];
+              bounds.w = EMBED_CARD_WIDTH[style];
+              bounds.h = EMBED_CARD_HEIGHT[style];
               model.store.updateBlock(model, {
                 embed: true,
-                style: media,
+                style,
                 xywh: bounds.serialize(),
               });
             } else if (value === "embed")
@@ -263,6 +428,36 @@ export default function PageAttachment({
           },
         },
       },
+      ...(isOfficeAttachment && !readonly
+        ? [
+            {
+              id: "b.convert",
+              label: convertUploading
+                ? t["com.myoxus.office.convert-to-page.uploading"]()
+                : t["com.myoxus.office.convert-to-page"](),
+              icon: "FileTextIcon" as const,
+              disabled: !convertAllowed,
+              run: () => {
+                if (!convertAllowed || !docsService || !sourceId) return;
+                const origin = workbench?.location$.value.pathname ?? "/";
+                const jump = (workspaceId: string, docId: string) => {
+                  if (navigate) {
+                    void navigate(`/workspace/${workspaceId}/${docId}`);
+                  } else {
+                    workbench?.open(`/${docId}`);
+                  }
+                };
+                void docsService.convertBlobToDoc({
+                  blobKey: sourceId,
+                  filename: normalizeOfficeFilename(name, model.props.type),
+                  origin,
+                });
+                showDocxImportNotification(docsService, jump);
+                select(false);
+              },
+            },
+          ]
+        : []),
       {
         id: "c.replace",
         label: t["com.myoxus.editor.toolbar.replace-attachment"](),
@@ -298,8 +493,17 @@ export default function PageAttachment({
       return;
     e.preventDefault();
     if (action === "paste") {
-      if (current())
+      if (current()) {
+        const files = e.clipboardData?.files;
+        if (
+          files?.length === 1 &&
+          isSupportedOfficeFile(files[0]) &&
+          onSingleOfficeFile?.(files[0], model)
+        ) {
+          return;
+        }
         void pasteAfterPageBlock(model, e.clipboardData).catch(console.error);
+      }
       return;
     }
     if (action === "copy" || current()) {
@@ -371,14 +575,20 @@ export default function PageAttachment({
       <PageCitationBadge identifier={footnoteIdentifier} />
       {embed &&
       media &&
-      state.url &&
       size <= attachmentFileLimit.maxFileSize &&
-      !state.error ? (
-        media === "text" ? (
+      !state.error &&
+      (media === "office"
+        ? Boolean(sourceId) && !state.needUpload
+        : Boolean(state.url)) ? (
+        media === "office" ? (
+          <Suspense fallback={null}>
+            <MediaPreview key={sourceId} model={model} />
+          </Suspense>
+        ) : media === "text" && state.url ? (
           <TextAttachmentPreview model={model} blobUrl={state.url} />
-        ) : media === "video" ? (
+        ) : media === "video" && state.url ? (
           <video key={sourceId} src={state.url} controls aria-label={name} />
-        ) : media === "image" ? (
+        ) : media === "image" && state.url ? (
           <img key={sourceId} src={state.url} alt={name} />
         ) : (
           <Suspense fallback={null}>
@@ -411,7 +621,7 @@ export default function PageAttachment({
                         if (state.needUpload) {
                           if (current())
                             void resource.upload().catch(console.error);
-                        } else void resource.refreshUrlWith(type);
+                        } else refresh();
                       },
                     }
                   : undefined,

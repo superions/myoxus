@@ -44,7 +44,7 @@ import type {
 } from "./dto";
 
 /** Closed file-delivery formats; native callers cannot supply arbitrary filters. */
-export type ExportFileFormat = "pdf" | "docx";
+export type ExportFileFormat = "pdf" | "docx" | "odt" | "pptx";
 
 export type DesktopHandler<Args, Result = void> = Args extends readonly [
   ...infer Parameters,

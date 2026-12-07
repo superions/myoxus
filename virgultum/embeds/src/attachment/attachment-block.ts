@@ -24,29 +24,56 @@ import {
 } from "@virgultum/content/caption";
 import { Peekable } from "@virgultum/core/view/peek";
 import { ResourceController } from "@virgultum/core/resource";
+import { EMBED_CARD_HEIGHT, EMBED_CARD_WIDTH } from "@virgultum/core/consts";
 import {
   type AttachmentBlockModel,
   AttachmentBlockStyles,
+  defaultAttachmentProps,
 } from "@virgultum/core/models";
+import { Bound } from "@virgultum/core/primitives/gfx";
 
 import {
   editorToast,
   formatSize,
   openSingleFileWith,
+  readImageSize,
 } from "@virgultum/core/utils";
 
 import { BlockSelection, isGfxBlockComponent } from "@virgultum/core/runtime";
 import { nanoid, Slice } from "@virgultum/core/store";
 import { filter } from "rxjs/operators";
 
-import { AttachmentEmbedProvider } from "./embed";
+import { AttachmentEmbedProvider, turnIntoImageBlock } from "./embed";
 import { styles } from "./styles";
 import { downloadAttachmentBlob, getFileType, refreshData } from "./utils";
 
+const PEEKABLE_OFFICE_EXTENSIONS = /\.(docx|doc|odt|fodt|rtf)$/i;
+const PEEKABLE_OFFICE_MIMES = new Set([
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
+  "application/vnd.oasis.opendocument.text",
+  "application/vnd.oasis.opendocument.text-flat-xml",
+  "application/rtf",
+  "text/rtf",
+]);
+
+function isPeekableAttachment(name: string, type: string): boolean {
+  const mime = type.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (
+    mime === "application/pdf" ||
+    mime.endsWith("/pdf") ||
+    /\.pdf$/i.test(name)
+  ) {
+    return true;
+  }
+  return (
+    PEEKABLE_OFFICE_MIMES.has(mime) || PEEKABLE_OFFICE_EXTENSIONS.test(name)
+  );
+}
+
 @Peekable({
-  enableOn: ({ model }: AttachmentBlockComponent) => {
-    return !model.store.readonly && model.props.type.endsWith("pdf");
-  },
+  enableOn: ({ model }: AttachmentBlockComponent) =>
+    isPeekableAttachment(model.props.name, model.props.type),
 })
 export class AttachmentBlockComponent extends NativeCaptionedBlockComponent<AttachmentBlockModel> {
   protected override blockStyles = styles;
@@ -133,53 +160,118 @@ export class AttachmentBlockComponent extends NativeCaptionedBlockComponent<Atta
   };
 
   private readonly _refreshKey$ = signal<string | null>(null);
+  private readonly _resourceReload$ = signal(0);
 
-  // Refreshes the embed component.
+  // Refreshes the resource and (when embedded) remounts the embed view.
   reload = () => {
     batch(() => {
+      this._resourceReload$.value += 1;
       if (this.model.props.embed$.value) {
         this._refreshKey$.value = nanoid();
-        return;
       }
-
-      this.refreshData();
     });
   };
 
   // Replaces the current attachment.
   replace = async () => {
+    const canReplace = () =>
+      !this.std.store.readonly &&
+      this.isConnected &&
+      this.std.store.getModelById(this.blockId) === this.model;
+    if (!canReplace()) return;
+
     const state = this.resourceController.state$.peek();
     if (state.uploading) return;
 
     const file = await openSingleFileWith();
-    if (!file) return;
+    if (!file || !canReplace()) return;
 
+    const limit = this.std.get(FileSizeLimitProvider);
+    if (file.size > limit.maxFileSize) {
+      if (limit.onOverFileSize) {
+        limit.onOverFileSize();
+      } else {
+        editorToast(
+          this.host,
+          `You can only upload files less than ${formatSize(limit.maxFileSize)}`,
+        );
+      }
+      return;
+    }
+
+    const previousSourceId = this.model.props.sourceId$.peek();
     const sourceId = await this.std.store.blobSync.set(file);
+    if (!canReplace()) return;
+
     const type = await getFileType(file);
+    if (!canReplace()) return;
+
     const { name, size } = file;
 
     let embed = this.model.props.embed$.value ?? false;
+    const precomputedImageSize =
+      embed &&
+      type.startsWith("image/") &&
+      this.std.store.schema.flavourSchemaMap.has("myoxus:image")
+        ? await readImageSize(file).catch(() => null)
+        : undefined;
+    if (precomputedImageSize !== undefined && !canReplace()) return;
+
+    const currentStyle = this.model.props.style as string | undefined;
+    const resetCardStyle =
+      embed || currentStyle === "pdf" || currentStyle === "video";
+    let convertedToImage = false;
 
     this.std.store.captureSync();
     this.std.store.transact(() => {
-      this.std.store.updateBlock(this.blockId, {
-        name,
-        size,
-        type,
-        sourceId,
-        embed: false,
-      });
+      if (resetCardStyle) {
+        const cardStyle = defaultAttachmentProps.style!;
+        const bounds = Bound.deserialize(this.model.xywh);
+        bounds.w = EMBED_CARD_WIDTH[cardStyle];
+        bounds.h = EMBED_CARD_HEIGHT[cardStyle];
+        this.std.store.updateBlock(this.blockId, {
+          name,
+          size,
+          type,
+          sourceId,
+          embed: false,
+          style: cardStyle,
+          xywh: bounds.serialize(),
+        });
+      } else {
+        this.std.store.updateBlock(this.blockId, {
+          name,
+          size,
+          type,
+          sourceId,
+          embed: false,
+        });
+      }
 
       const provider = this.std.get(AttachmentEmbedProvider);
       embed &&= provider.embedded(this.model);
 
       if (embed) {
-        provider.convertTo(this.model);
+        if (
+          precomputedImageSize !== undefined &&
+          provider.shouldBeConverted(this.model)
+        ) {
+          convertedToImage = true;
+          void turnIntoImageBlock(this.model, precomputedImageSize);
+        } else {
+          provider.convertTo(this.model);
+          this._refreshKey$.value = nanoid();
+        }
       }
-
-      // Reloads
-      this.reload();
     });
+    this.std.store.captureSync();
+
+    if (!convertedToImage && sourceId === previousSourceId) {
+      // When `sourceId` is unchanged (same bytes re-uploaded), trigger the
+      // reactive resource effect so `refreshData()` runs *before* `subscribe()`
+      // in both card and embed modes without wiping `ReplaySubject(1)` state.
+      this._resourceReload$.value += 1;
+    }
   };
 
   private _selectBlock() {
@@ -263,7 +355,7 @@ export class AttachmentBlockComponent extends NativeCaptionedBlockComponent<Atta
                 if (!this.isConnected) return;
                 if (needUpload)
                   this.resourceController.upload().catch(console.error);
-                else this.refreshData();
+                else this._resourceReload$.value += 1;
                 const mode =
                   this.std.get(DocModeProvider).getEditorMode() ?? "page";
                 const segment = mode === "page" ? "doc" : "whiteboard";
@@ -349,11 +441,18 @@ export class AttachmentBlockComponent extends NativeCaptionedBlockComponent<Atta
     this.contentEditable = "false";
 
     this.resourceController.setEngine(this.std.store.blobSync);
-    this.disposables.add(this.resourceController.subscribe());
     this.disposables.add(this.resourceController);
     this.disposables.add(
-      this.model.props.sourceId$.subscribe(() => {
-        this.refreshData();
+      effect(() => {
+        // Track `sourceId$` changes and refresh the object URL *before* subscribing
+        // to `blobState$` so `refreshUrlWith`'s synchronous `state$.value = {}`
+        // reset never wipes the immediate `ReplaySubject(1)` upload/oversize state.
+        void this.model.props.sourceId$.value;
+        void this._resourceReload$.value;
+        return untracked(() => {
+          this.refreshData();
+          return this.resourceController.subscribe();
+        });
       }),
     );
 

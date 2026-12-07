@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Capture explicit authoring roots; packing never searches a checkout or copies providers.
 use super::{
-  archive::{archive_limits, catalog_prefix, document_identity, invalid},
+  archive::{archive_limits, catalog_prefix, document_identity, invalid, presentation_identity},
   pack::pack_captured_feature_bundle,
   read_feature_bundle_with_platform,
 };
@@ -93,6 +93,7 @@ pub fn capture_feature_source_with_platform(
       }
       FeatureComponentKind::TaskCore
       | FeatureComponentKind::DocumentTemplate
+      | FeatureComponentKind::PresentationTemplate
       | FeatureComponentKind::Artwork
       | FeatureComponentKind::Workflow => {
         let max_bytes = if matches!(
@@ -121,6 +122,7 @@ pub fn capture_feature_source_with_platform(
         })
       }
       FeatureComponentKind::DocumentTemplate => Some(document_identity(bytes, &component.path, &mut budget)?),
+      FeatureComponentKind::PresentationTemplate => Some(presentation_identity(bytes, &component.path, &mut budget)?),
       FeatureComponentKind::Workflow => {
         let workflow: myoxus_domain::assistant_package::AssistantWorkflowSource =
           decode_yaml(bytes).map_err(|error| invalid(&component.path, error))?;

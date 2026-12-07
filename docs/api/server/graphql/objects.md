@@ -713,8 +713,8 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `storageQuotaConfig`<br>[StorageQuotaConfigType](./objects.md#storagequotaconfigtype)! | Storage quota config (replaces flat-root \`storageQuotaConfig\`). |
 | `telemetryStatus`<br>[AdminTelemetryStatusType](./objects.md#admintelemetrystatustype)! | Telemetry runtime state for the System &gt; Telemetry admin tab. |
 | `templateAssignments`<br>\[[WorkspaceTemplatePolicyType](./objects.md#workspacetemplatepolicytype)!\]! | `skip`: `Int`! = 0<br>`take`: `Int`! = 20<br>`workspaceId`: `String`!<br><br>List template assignments for a workspace (replaces \`templateRegistry { templateAssignments(...) }\`). |
-| `templateCatalog`<br>\[[TemplateCatalogEntryType](./objects.md#templatecatalogentrytype)!\]! | `skip`: `Int`! = 0<br>`status`: [TemplateStatusType](./enums.md#templatestatustype)<br>`take`: `Int`! = 20<br><br>List template catalog entries (replaces \`templateRegistry { templateCatalog(...) }\`). |
-| `templateCatalogCount`<br>`Int`! | `status`: [TemplateStatusType](./enums.md#templatestatustype)<br><br>Count template catalog entries (replaces \`templateRegistry { templateCatalogCount(...) }\`). |
+| `templateCatalog`<br>\[[TemplateCatalogEntryType](./objects.md#templatecatalogentrytype)!\]! | `kind`: `String`<br>`skip`: `Int`! = 0<br>`status`: [TemplateStatusType](./enums.md#templatestatustype)<br>`take`: `Int`! = 20<br><br>List template catalog entries (replaces \`templateRegistry { templateCatalog(...) }\`). |
+| `templateCatalogCount`<br>`Int`! | `kind`: `String`<br>`status`: [TemplateStatusType](./enums.md#templatestatustype)<br><br>Count template catalog entries (replaces \`templateRegistry { templateCatalogCount(...) }\`). |
 | `templateDefaultPolicies`<br>\[[TemplateDefaultPolicyType](./objects.md#templatedefaultpolicytype)!\]! |  |
 | `templateJobs`<br>\[[TemplateJobType](./objects.md#templatejobtype)!\]! | `skip`: `Int`! = 0<br>`take`: `Int`! = 40<br><br>List template jobs (replaces \`templateRegistry { templateJobs(...) }\`). |
 | `templateRevisions`<br>\[[TemplateRevisionType](./objects.md#templaterevisiontype)!\]! | `skip`: `Int`! = 0<br>`take`: `Int`! = 20<br>`templateId`: `ID`!<br><br>List revisions for a template (replaces \`templateRegistry { templateRevisions(...) }\`). |
@@ -4043,6 +4043,30 @@ Admin projection of document-visible branding including the audit fields (\`upda
 | `blockId`<br>`String` |  |
 | `kind`<br>[DocumentComparisonNoticeKindType](./enums.md#documentcomparisonnoticekindtype)! |  |
 
+## DocumentCustomProperties
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `aliases`<br>\[`String`!\]! |  |
+| `docId`<br>`ID`! |  |
+| `externalId`<br>`String`! |  |
+| `properties`<br>\[[DocumentCustomProperty](./objects.md#documentcustomproperty)!\]! |  |
+| `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
+
+## DocumentCustomProperty
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `boolValue`<br>`Boolean` |  |
+| `dateValue`<br>`String` |  |
+| `key`<br>`String`! |  |
+| `listValues`<br>\[`String`!\]! |  |
+| `numberValue`<br>`Float` |  |
+| `textValue`<br>`String` |  |
+| `valueType`<br>[DocumentCustomPropertyValueType](./enums.md#documentcustompropertyvaluetype)! |  |
+
 ## DocumentFieldCatalogType
 
 Editor discovery only. Existing native fields can be filled without fetching this catalog; it contains no document values, identities or authored options.
@@ -4543,6 +4567,19 @@ Persisted overrides. Nullable fields intentionally inherit defaults.
 | `key`<br>`String`! |  |
 | `label`<br>`String`! |  |
 
+## DocumentUnlinkedMention
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `matchCount`<br>`Int`! |  |
+| `matchedTerm`<br>`String`! |  |
+| `snippet`<br>`String`! |  |
+| `sourceDocId`<br>`ID`! |  |
+| `sourceExternalId`<br>`String`! |  |
+| `sourceTitle`<br>`String`! |  |
+| `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
+
 ## DocumentVersionBlockDiffType
 
 <!-- prettier-ignore -->
@@ -4694,9 +4731,11 @@ Application-resolved values ready for direct consumption.
 | `editorFontFamily`<br>`String`! |  |
 | `editorFontSize`<br>`Int`! |  |
 | `fullWidthLayout`<br>`Boolean`! |  |
+| `hotkeyOverrides`<br>\[[HotkeyOverrideType](./objects.md#hotkeyoverridetype)!\]! |  |
 | `imageAntialiasing`<br>`Boolean`! |  |
 | `journalFirstDayOfWeek`<br>`String`! |  |
 | `journalShowCalendarWeeks`<br>`Boolean`! |  |
+| `keymapPreset`<br>`String`! |  |
 | `locale`<br>`String`! |  |
 | `newDocumentMode`<br>`String`! |  |
 | `noisyBackground`<br>`Boolean`! |  |
@@ -5010,6 +5049,14 @@ Aggregated Git Sync status for a workspace. \`openConflicts\` and \`totalBinding
 | --- | --- |
 | `code`<br>`String`! |  |
 | `message`<br>`String`! |  |
+
+## HotkeyOverrideType
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `binding`<br>`String` |  |
+| `commandId`<br>`String`! |  |
 
 ## HttpRequestErrorDataType
 
@@ -5447,6 +5494,7 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `updateDatabaseRowTemplate`<br>[DatabaseRowTemplateBinding](./objects.md#databaserowtemplatebinding)! | `input`: [UpdateDatabaseRowTemplateInput](./inputs.md#updatedatabaserowtemplateinput)! |
 | `updateDatabaseRowTitle`<br>[DatabaseCellValueType](./objects.md#databasecellvaluetype)! | `input`: [UpdateDatabaseRowTitleInput](./inputs.md#updatedatabaserowtitleinput)! |
 | `updateDatabaseView`<br>[DatabaseViewType](./objects.md#databaseviewtype)! | `input`: [UpdateDatabaseViewInput](./inputs.md#updatedatabaseviewinput)! |
+| `updateDocumentCustomProperties`<br>[DocumentCustomProperties](./objects.md#documentcustomproperties)! | `input`: [UpdateDocumentCustomPropertiesInput](./inputs.md#updatedocumentcustompropertiesinput)! |
 | `updateEventTag`<br>[CalendarEventTagType](./objects.md#calendareventtagtype)! | `input`: [UpdateEventTagInput](./inputs.md#updateeventtaginput)!<br>`tagId`: `String`!<br><br>Update an existing workspace event tag. |
 | `updatePreferences`<br>[UserPreferencesType](./objects.md#userpreferencestype)! | `input`: [UpdateUserPreferencesInput](./inputs.md#updateuserpreferencesinput)! |
 | `updateProfile`<br>[UserType](./objects.md#usertype)! | `input`: [UpdateUserInput](./inputs.md#updateuserinput)! |
@@ -6290,6 +6338,42 @@ Server admission facts stay native. The client confirms the digest and declared 
 | `package`<br>[AssistantPackageIdentity](./objects.md#assistantpackageidentity)! |  |
 | `workflow`<br>[AssistantWorkflowIdentity](./objects.md#assistantworkflowidentity)! |  |
 
+## PresentationLayoutDescriptorType
+
+One slide layout descriptor exposed for a workspace-authorized presentation template.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `id`<br>`String`! |  |
+| `previewUrl`<br>`String`! |  |
+| `role`<br>`String`! |  |
+| `title`<br>`String`! |  |
+
+## PresentationSlideSizeType
+
+Presentation slide canvas dimensions in Edgeless world points.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `height`<br>`Float`! |  |
+| `width`<br>`Float`! |  |
+
+## PresentationThemeType
+
+Visual theme summary for a workspace-assigned presentation template.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `accent`<br>`String`! |  |
+| `background`<br>`String`! |  |
+| `foreground`<br>`String`! |  |
+| `headingFont`<br>`String` |  |
+| `palette`<br>\[`String`!\]! |  |
+| `primaryFont`<br>`String`! |  |
+
 ## ProjectAssistanceOverrideType
 
 <!-- prettier-ignore -->
@@ -7114,6 +7198,7 @@ A template catalog entry as exposed via GraphQL.
 | `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `description`<br>`String` |  |
 | `id`<br>`ID`! |  |
+| `kind`<br>`String` | Authoritative template kind resolved from the active/latest revision manifest (\`"page"\`, \`"edgeless"\`, \`"presentation"\`). |
 | `minClientVersion`<br>`Int`! |  |
 | `slug`<br>`String`! |  |
 | `source`<br>[TemplateSourceType](./enums.md#templatesourcetype)! |  |
@@ -7212,9 +7297,11 @@ A template revision as exposed via GraphQL.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `checksum`<br>`String` |  |
+| `coverUrl`<br>`String` | Authenticated preview image route when this revision stores a preview (\`cover.webp\` or \`preview.svg\`). |
 | `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `createdBy`<br>`String` |  |
 | `id`<br>`ID`! |  |
+| `kind`<br>`String` | Template kind declared in the revision manifest (\`"page"\`, \`"edgeless"\`, \`"presentation"\`). |
 | `manifest`<br>[JSON](./scalars.md#json) | File-owned locale, title and purpose metadata of this immutable revision. |
 | `publishedAt`<br>[DateTime](./scalars.md#datetime) |  |
 | `releaseNotes`<br>`String` |  |
@@ -7515,9 +7602,11 @@ Result of \`updateCalendarEventInstance\`.
 | `editorFontFamily`<br>`String` |  |
 | `editorFontSize`<br>`Int` |  |
 | `fullWidthLayout`<br>`Boolean` |  |
+| `hotkeyOverrides`<br>\[[HotkeyOverrideType](./objects.md#hotkeyoverridetype)!\] |  |
 | `imageAntialiasing`<br>`Boolean` |  |
 | `journalFirstDayOfWeek`<br>`String` |  |
 | `journalShowCalendarWeeks`<br>`Boolean` |  |
+| `keymapPreset`<br>`String` |  |
 | `locale`<br>`String` |  |
 | `newDocumentMode`<br>`String` |  |
 | `noisyBackground`<br>`Boolean` |  |
@@ -7953,6 +8042,16 @@ Cloud page metadata: author and timestamp information.
 | `updatedAt`<br>[DateTime](./scalars.md#datetime) |  |
 | `workspaceId`<br>`String`! |  |
 
+## WorkspaceDocumentAliases
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `aliases`<br>\[`String`!\]! |  |
+| `docId`<br>`ID`! |  |
+| `externalId`<br>`String`! |  |
+| `title`<br>`String`! |  |
+
 ## WorkspaceDocumentMetadataVisibilityType
 
 <!-- prettier-ignore -->
@@ -8288,6 +8387,29 @@ Full permission matrix for a workspace membership, computed from the member's ro
 | `Workspace_Users_Manage`<br>`Boolean`! |  |
 | `Workspace_Users_Read`<br>`Boolean`! |  |
 
+## WorkspacePresentationTemplateType
+
+Workspace-authorized external presentation template descriptor.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `aspectRatio`<br>`String`! |  |
+| `category`<br>`String` |  |
+| `coverUrl`<br>`String`! |  |
+| `description`<br>`String` |  |
+| `layouts`<br>\[[PresentationLayoutDescriptorType](./objects.md#presentationlayoutdescriptortype)!\]! |  |
+| `layoutsUrl`<br>`String`! |  |
+| `revisionId`<br>`ID`! |  |
+| `slideSize`<br>[PresentationSlideSizeType](./objects.md#presentationslidesizetype)! |  |
+| `slug`<br>`String`! |  |
+| `tags`<br>\[`String`!\]! |  |
+| `templateId`<br>`ID`! |  |
+| `theme`<br>[PresentationThemeType](./objects.md#presentationthemetype)! |  |
+| `title`<br>`String`! |  |
+| `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `version`<br>`String`! |  |
+
 ## WorkspaceQuotaDetailsType
 
 Full quota state for a single workspace — returned by \`adminWorkspaceQuotaDetails\`. Exposes the raw values at every level of the priority hierarchy alongside the resolved effective quota and current usage, so the admin inspector can display both the active source and all configured overrides at a glance.
@@ -8601,6 +8723,7 @@ A workspace template policy as exposed via GraphQL.
 | `description`<br>`String`! |  |
 | `doc`<br>[WorkspaceDocType](./objects.md#workspacedoctype) | `docId`: `String`!<br><br>Complexity 10: permission check + doc metadata DB query. |
 | `docs`<br>[PaginatedDocType](./objects.md#paginateddoctype)! | `pagination`: [PaginationInput](./inputs.md#paginationinput)!<br><br>Paginated list of docs in workspace, sorted by created\_at ASC. Used by get-doc-created-by-updated-by-list.gql. |
+| `documentCustomProperties`<br>[DocumentCustomProperties](./objects.md#documentcustomproperties)! | `docId`: `String`!<br><br>Server-authoritative custom properties and aliases for a single document. |
 | `documentGraph`<br>[DocumentGraphResult](./objects.md#documentgraphresult)! | `input`: [DocumentGraphInput](./inputs.md#documentgraphinput)! |
 | `documentGraphIndexStatus`<br>[DocumentGraphIndexStatusType](./objects.md#documentgraphindexstatustype)! | `docId`: `ID` |
 | `documentLinks`<br>[DocumentLinksResult](./objects.md#documentlinksresult)! | `input`: [DocumentLinksInput](./inputs.md#documentlinksinput)! |
@@ -8608,6 +8731,7 @@ A workspace template policy as exposed via GraphQL.
 | `documentReviewForTask`<br>[DocumentReview](./objects.md#documentreview) | `databaseId`: `ID`!<br>`rowId`: `ID`! |
 | `documentReviewRequest`<br>[DocumentReview](./objects.md#documentreview) | `requestId`: `ID`! |
 | `documentSnippets`<br>\[[WorkspaceDocumentSnippetType](./objects.md#workspacedocumentsnippettype)!\]! | `docIds`: \[`ID`!\]!<br><br>Batch list snippets without loading document leaves or scheduling indexing. |
+| `documentUnlinkedMentions`<br>\[[DocumentUnlinkedMention](./objects.md#documentunlinkedmention)!\]! | `docId`: `String`!<br>`limit`: `Int`<br><br>ACL-safe unlinked mentions of a document's title and aliases in other readable workspace docs. |
 | `documentWorkspaceTagAssignments`<br>\[[WorkspaceTagDocumentAssignment](./objects.md#workspacetagdocumentassignment)!\]! | `externalIds`: \[`ID`!\]!<br><br>Ordered SQL assignments for at most 200 external document keys. Null means missing or forbidden; an empty array is a confirmed empty assignment. |
 | `documentWorkspaceTagIds`<br>\[`ID`!\]! | `docId`: `ID`! |
 | `effectiveRole`<br>[Permission](./enums.md#permission)! | Workspace role including inherited OU grants. |
@@ -8648,6 +8772,7 @@ A workspace template policy as exposed via GraphQL.
 | `prepareTaskMaintenance`<br>[PreparedTaskMaintenance](./objects.md#preparedtaskmaintenance)! | `input`: [PrepareTaskMaintenanceInput](./inputs.md#preparetaskmaintenanceinput)! |
 | `prepareTaskMaintenanceRule`<br>[PreparedTaskMaintenance](./objects.md#preparedtaskmaintenance)! | `input`: [PrepareTaskMaintenanceInput](./inputs.md#preparetaskmaintenanceinput)! |
 | `prepareTaskPreparation`<br>[PreparedTaskPreparation](./objects.md#preparedtaskpreparation)! | `input`: [PrepareTaskPreparationInput](./inputs.md#preparetaskpreparationinput)! |
+| `presentationTemplates`<br>\[[WorkspacePresentationTemplateType](./objects.md#workspacepresentationtemplatetype)!\]! | `locale`: `String`<br><br>Workspace-authorized external presentation templates with authenticated WebP cover/layout preview URLs. |
 | `projectSetup`<br>[ProjectSetup](./objects.md#projectsetup) | `requestId`: `ID`! |
 | `public`<br>`Boolean`! |  |
 | `publicDeliveryEnabled`<br>`Boolean`! | Whether this server currently exposes the dynamic public delivery routes. |
@@ -8675,6 +8800,7 @@ A workspace template policy as exposed via GraphQL.
 | `trashedDatabasePageIdentities`<br>\[[DatabasePageIdentity](./objects.md#databasepageidentity)!\]! | `first`: `Int`<br>`offset`: `Int`<br><br>Count-free trashed Database identities for the workspace trash list. |
 | `trashedDatabases`<br>\[[DatabaseSummary](./objects.md#databasesummary)!\]! | `first`: `Int`<br>`offset`: `Int`<br><br>Recoverable Database roots in this workspace's trash. Child schema, views, rows and cells stay intact until permanent deletion. |
 | `unusedBlobs`<br>[UnusedBlobPage](./objects.md#unusedblobpage)! | `first`: `Int`!<br>`offset`: `Int`! |
+| `workspaceDocumentAliases`<br>\[[WorkspaceDocumentAliases](./objects.md#workspacedocumentaliases)!\]! | ACL-filtered aliases across active workspace documents (for Quick Switcher &amp; wikilinks). |
 | `workspaceSetupAssistance`<br>[WorkspaceSetupAssistance](./objects.md#workspacesetupassistance) | Guided help projects authored public source choices, never the creator's answers or personal preferences. Native admission reads current scope. |
 | `workspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag) | `tagId`: `ID`! |
 | `workspaceTagCatalog`<br>\[[WorkspaceTagCatalogEntry](./objects.md#workspacetagcatalogentry)!\]! | `includeArchived`: `Boolean`<br><br>Complete catalog projection for the dedicated Tags surface. Assignment controls keep using \`workspaceTags\` so ordinary workspace reads do not pay for aggregate usage counts. |

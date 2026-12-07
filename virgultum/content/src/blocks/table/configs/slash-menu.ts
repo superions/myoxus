@@ -1,6 +1,5 @@
 import { getSelectedModelsCommand } from "@virgultum/core/commands";
 import { editorMessage, TelemetryProvider } from "@virgultum/core/services";
-import { isInsideBlockByFlavour } from "@virgultum/core/utils";
 import type { SlashMenuConfig } from "@virgultum/core/slash-menu";
 
 import { insertTableBlockCommand } from "../commands";
@@ -28,8 +27,6 @@ export const tableSlashMenuConfig: SlashMenuConfig = {
         order: 4,
         itemOrder: 0,
       },
-      when: ({ model }) =>
-        !isInsideBlockByFlavour(model.store, model, "myoxus:edgeless-text"),
       action: ({ std }) => {
         std.command
           .chain()

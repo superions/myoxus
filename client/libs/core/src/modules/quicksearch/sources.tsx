@@ -31,10 +31,12 @@ import type { CollectionService } from "../collection";
 import type { WorkspaceDialogService } from "../dialogs";
 import type { DocsService } from "../doc";
 import type { DocDisplayMetaService } from "../doc-display-meta";
+import { DocumentCustomPropertiesService } from "../document-custom-properties";
 import type { DocsSearchService } from "../docs-search";
 import type { GlobalContextService } from "../global-context";
 import { type JournalService, suggestJournalDate } from "../journal";
 import { isLink, resolveLinkToDoc } from "../navigation/utils";
+import { OrganizeService } from "../organize";
 import type { TagService } from "../tag";
 import type { WorkspaceService } from "../workspace";
 import {
@@ -180,6 +182,28 @@ function rankMappedItems<T, S extends string, P>(
   return results.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
 }
 
+export type QuickSearchPrefixMode = "all" | "commands" | "tags";
+
+/** Parses Obsidian/VS Code style prefix triggers (`>` commands, `#` tags). */
+export function parseQuickSearchPrefix(rawQuery: string): {
+  readonly mode: QuickSearchPrefixMode;
+  readonly term: string;
+} {
+  const trimmed = rawQuery.trimStart();
+  if (trimmed.startsWith(">")) {
+    return { mode: "commands", term: trimmed.slice(1).trim() };
+  }
+  if (trimmed.startsWith("#")) {
+    return { mode: "tags", term: trimmed.slice(1).trim() };
+  }
+  return { mode: "all", term: trimmed.trim() };
+}
+
+function formatFolderPathSubtitle(segments: readonly string[] | undefined) {
+  if (!segments || segments.length === 0) return undefined;
+  return segments.join(" / ");
+}
+
 export class CommandsQuickSearchSession extends QueryBackedQuickSearchSession<
   "commands",
   MyoxusCommand
@@ -191,12 +215,14 @@ export class CommandsQuickSearchSession extends QueryBackedQuickSearchSession<
   readonly items$: LiveData<QuickSearchItem<"commands", MyoxusCommand>[]> =
     LiveData.computed((get) => {
       get(MyoxusCommandRegistry.revision$);
-      const rawQuery = get(this.query$).trim();
+      const { mode, term } = parseQuickSearchPrefix(get(this.query$));
+      if (mode === "tags") return [];
+
       const context: CommandEvaluationContext = {
         docMode: get(this.globalContextService.globalContext.docMode.$),
       };
 
-      if (!rawQuery) {
+      if (mode === "all" && !term) {
         return getCuratedCommands(context).map((command, index) => ({
           id: `command:${command.id}`,
           source: "commands",
@@ -209,12 +235,32 @@ export class CommandsQuickSearchSession extends QueryBackedQuickSearchSession<
         }));
       }
 
+      if (mode === "commands" && !term) {
+        return MyoxusCommandRegistry.getAll()
+          .filter(
+            (command) =>
+              isCommandAvailable(command, context) &&
+              Boolean(command.label.title?.trim()),
+          )
+          .sort((a, b) => a.label.title.localeCompare(b.label.title))
+          .map((command, index, list) => ({
+            id: `command:${command.id}`,
+            source: "commands",
+            group: GROUPS.commands,
+            label: command.label,
+            icon: command.icon,
+            keyBinding: command.keyBinding?.binding,
+            score: list.length - index,
+            payload: command,
+          }));
+      }
+
       const matches: QuickSearchItem<"commands", MyoxusCommand>[] = [];
       for (const command of MyoxusCommandRegistry.getAll()) {
         if (!isCommandAvailable(command, context)) continue;
-        const titleHit = matchQuickSearchText(command.label.title, rawQuery);
+        const titleHit = matchQuickSearchText(command.label.title, term);
         const subHit = command.label.subTitle
-          ? matchQuickSearchText(command.label.subTitle, rawQuery)
+          ? matchQuickSearchText(command.label.subTitle, term)
           : null;
         if (!titleHit.matched && !subHit?.matched) continue;
         matches.push({
@@ -265,8 +311,9 @@ export class CreationQuickSearchSession extends QueryBackedQuickSearchSession<
   > = LiveData.computed(
     (get): QuickSearchItem<"creation", CreationQuickSearchPayload>[] => {
       get(MyoxusCommandRegistry.revision$);
-      const title = get(this.query$).trim();
-      if (!title) return [];
+      const { mode, term } = parseQuickSearchPrefix(get(this.query$));
+      if (mode !== "all" || !term) return [];
+      const title = term;
       return CREATION_OPTIONS.filter((entry) => {
         const registered = MyoxusCommandRegistry.commands.get(entry.commandId);
         return Boolean(
@@ -291,12 +338,31 @@ export class DocsQuickSearchSession
 {
   readonly group: QuickSearchGroup = GROUPS.docs;
   private readonly rawQuery$ = new Subject<string>();
+  private readonly instantQuery$ = new LiveData("");
   private readonly activeQuery$ = new LiveData("");
   private readonly hits$ = new LiveData<RawDocHit[]>([]);
   private subscription: Subscription | null = null;
   private lastQuery = "";
   readonly isLoading$ = new LiveData(false);
   readonly error$ = new LiveData<string | null>(null);
+
+  private get organizeService(): OrganizeService | null {
+    try {
+      return this.framework.getOptional(OrganizeService) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private get customPropertiesService(): DocumentCustomPropertiesService | null {
+    try {
+      return (
+        this.framework.getOptional(DocumentCustomPropertiesService) ?? null
+      );
+    } catch {
+      return null;
+    }
+  }
 
   constructor(
     private readonly workspaceService: WorkspaceService,
@@ -310,10 +376,10 @@ export class DocsQuickSearchSession
         distinctUntilChanged(),
         debounceTime(200),
         switchMap((query) => {
-          const trimmed = query.trim();
-          this.activeQuery$.next(trimmed);
+          const { mode, term: trimmed } = parseQuickSearchPrefix(query);
+          this.activeQuery$.next(mode === "all" ? trimmed : "");
           this.error$.next(null);
-          if (!trimmed) {
+          if (mode !== "all" || !trimmed) {
             this.hits$.next([]);
             this.isLoading$.next(false);
             return of(null);
@@ -344,12 +410,28 @@ export class DocsQuickSearchSession
 
   readonly items$: LiveData<QuickSearchItem<"docs", DocSearchHitPayload>[]> =
     LiveData.computed((get): QuickSearchItem<"docs", DocSearchHitPayload>[] => {
+      const { mode, term: instantTerm } = parseQuickSearchPrefix(
+        get(this.instantQuery$),
+      );
+      if (mode !== "all") return [];
       const hits = get(this.hits$);
-      const query = get(this.activeQuery$);
-      if (!query || hits.length === 0) return [];
+      const activeQuery = get(this.activeQuery$);
+      const effectiveQuery = instantTerm || activeQuery;
+      if (!effectiveQuery) return [];
+
+      const organize = this.organizeService;
+      const folderSubtitleFor = (docId: string) => {
+        if (!organize) return undefined;
+        return formatFolderPathSubtitle(
+          get(organize.folderTree.folderPathNamesForLinkedDoc$(docId)),
+        );
+      };
+
       const useLocalLabel = this.workspaceService.workspace.flavour === "local";
       const truncatedQuery =
-        query.length > 30 ? `${query.slice(0, 27)}...` : query;
+        effectiveQuery.length > 30
+          ? `${effectiveQuery.slice(0, 27)}...`
+          : effectiveQuery;
       const searchGroup: QuickSearchGroup = {
         id: "docs",
         label: {
@@ -360,23 +442,95 @@ export class DocsQuickSearchSession
         },
         score: 20,
       };
-      return hits.map((hit) => {
+
+      const byDocId = new Map<
+        string,
+        QuickSearchItem<"docs", DocSearchHitPayload>
+      >();
+
+      // Instant local fuzzy title & alias matching over workspace docs (0ms latency).
+      const customProperties = this.customPropertiesService;
+      const aliasesMap = customProperties
+        ? get(customProperties.workspaceAliases$)
+        : null;
+      const allDocs = this.docsService.list.docs$
+        ? get(this.docsService.list.docs$)
+        : [];
+      for (const doc of allDocs) {
+        if (get(doc.trash$)) continue;
+        const meta = this.docDisplayMetaService.getDocDisplayMeta(doc);
+        const rawTitle = typeof meta.title === "string" ? meta.title : "";
+        const titleMatch = rawTitle
+          ? matchQuickSearchText(rawTitle, effectiveQuery)
+          : null;
+        const docAliases = aliasesMap?.get(doc.id) ?? [];
+        let bestAliasMatch: { markedText: string; score: number } | null = null;
+        for (const alias of docAliases) {
+          const hit = matchQuickSearchText(alias, effectiveQuery);
+          if (hit.matched && (!bestAliasMatch || hit.score > bestAliasMatch.score)) {
+            bestAliasMatch = { markedText: hit.markedText, score: hit.score };
+          }
+        }
+        if (!titleMatch?.matched && !bestAliasMatch) continue;
+        const folderPath = folderSubtitleFor(doc.id);
+        const subTitle = bestAliasMatch
+          ? folderPath
+            ? `${bestAliasMatch.markedText} · ${folderPath}`
+            : bestAliasMatch.markedText
+          : folderPath;
+        byDocId.set(doc.id, {
+          id: `doc:${doc.id}`,
+          source: "docs",
+          group: searchGroup,
+          label: {
+            title: titleMatch?.matched
+              ? titleMatch.markedText
+              : rawTitle || { i18nKey: "Untitled" },
+            subTitle,
+          },
+          icon: meta.icon ?? PageIcon,
+          score: Math.max(
+            titleMatch?.matched ? titleMatch.score : 0,
+            bestAliasMatch?.score ?? 0,
+          ),
+          timestamp: meta.updatedDate,
+          payload: {
+            docId: doc.id,
+            query: effectiveQuery,
+          },
+        });
+      }
+
+      // Merge remote/local full-text search hits (body excerpts & server ranking).
+      for (const hit of hits) {
         const localDoc = get(this.docsService.list.doc$(hit.docId));
         const meta = localDoc
           ? this.docDisplayMetaService.getDocDisplayMeta(localDoc)
           : null;
         const parsedTime =
           !meta && hit.updatedAt ? Date.parse(hit.updatedAt) : undefined;
-        return {
+        const existing = byDocId.get(hit.docId);
+        const folderPath = folderSubtitleFor(hit.docId);
+        const title =
+          existing &&
+          typeof existing.label !== "string" &&
+          !("i18nKey" in existing.label)
+            ? existing.label.title
+            : meta
+              ? meta.title
+              : hit.title || { i18nKey: "Untitled" };
+        byDocId.set(hit.docId, {
           id: `doc:${hit.docId}`,
           source: "docs",
           group: searchGroup,
           label: {
-            title: meta ? meta.title : hit.title || { i18nKey: "Untitled" },
-            subTitle: hit.blockContent,
+            title,
+            subTitle: hit.blockContent || folderPath,
           },
           icon: meta?.icon ?? PageIcon,
-          score: hit.score,
+          score: existing
+            ? Math.max(existing.score ?? 0, hit.score)
+            : hit.score,
           timestamp: meta
             ? meta.updatedDate
             : Number.isNaN(parsedTime)
@@ -386,19 +540,27 @@ export class DocsQuickSearchSession
             docId: hit.docId,
             blockId: hit.blockId,
             blockContent: hit.blockContent,
-            query,
+            query: activeQuery || effectiveQuery,
           },
-        };
-      });
+        });
+      }
+
+      return [...byDocId.values()].sort(
+        (a, b) => (b.score ?? 0) - (a.score ?? 0),
+      );
     });
 
   query(value: string) {
     this.lastQuery = value;
+    this.instantQuery$.next(value);
     this.error$.next(null);
-    if (!value.trim()) {
+    const { mode, term } = parseQuickSearchPrefix(value);
+    if (mode !== "all" || !term) {
       this.activeQuery$.next("");
       this.hits$.next([]);
       this.isLoading$.next(false);
+    } else {
+      void this.customPropertiesService?.ensureWorkspaceAliasesLoaded();
     }
     this.rawQuery$.next(value);
   }
@@ -460,11 +622,11 @@ export class CollectionsQuickSearchSession extends QueryBackedQuickSearchSession
   }
 
   readonly items$ = LiveData.computed((get) => {
-    const rawQuery = get(this.query$).trim();
-    if (!rawQuery) return [];
+    const { mode, term } = parseQuickSearchPrefix(get(this.query$));
+    if (mode !== "all" || !term) return [];
     return rankMappedItems(
       get(this.collectionService.collectionMetas$),
-      rawQuery,
+      term,
       (collection) => collection.name,
       (collection, markedText, score) => ({
         id: `collection:${collection.id}`,
@@ -487,16 +649,35 @@ export class TagsQuickSearchSession extends QueryBackedQuickSearchSession<
     super();
   }
 
-  readonly items$ = LiveData.computed((get) => {
-    const rawQuery = get(this.query$).trim();
-    if (!rawQuery) return [];
+  readonly items$: LiveData<
+    QuickSearchItem<"tags", { readonly tagId: string }>[]
+  > = LiveData.computed((get) => {
+    const { mode, term } = parseQuickSearchPrefix(get(this.query$));
+    if (mode === "commands") return [];
+    const activeTags = get(this.tagService.tagList.tagMetas$).filter(
+      (tag) => !tag.archived,
+    );
+    if (mode === "tags" && !term) {
+      return [...activeTags]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((tag, index, list) => ({
+          id: `tag:${tag.id}`,
+          source: "tags" as const,
+          group: GROUPS.tags,
+          label: { title: tag.name || { i18nKey: "Untitled" } },
+          icon: <QuickSearchTagIcon color={tag.color} />,
+          score: list.length - index,
+          payload: { tagId: tag.id },
+        }));
+    }
+    if (!term) return [];
     return rankMappedItems(
-      get(this.tagService.tagList.tagMetas$).filter((tag) => !tag.archived),
-      rawQuery,
+      activeTags,
+      term,
       (tag) => tag.name,
       (tag, markedText, score) => ({
         id: `tag:${tag.id}`,
-        source: "tags",
+        source: "tags" as const,
         group: GROUPS.tags,
         label: { title: markedText || { i18nKey: "Untitled" } },
         icon: <QuickSearchTagIcon color={tag.color} />,

@@ -101,8 +101,12 @@ export class TableDataManager {
   readonly mergeMap$ = computed(() => {
     const rows = this.rows$.value;
     const cols = this.columns$.value;
-    return computeTableMergeMap(rows.length, cols.length, (r, c) =>
-      this.getCell(rows[r]!.rowId, cols[c]!.columnId),
+    const headerRows = this.headerRows$.value ?? 0;
+    return computeTableMergeMap(
+      rows.length,
+      cols.length,
+      (r, c) => this.getCell(rows[r]!.rowId, cols[c]!.columnId),
+      headerRows,
     );
   });
 
@@ -171,7 +175,27 @@ export class TableDataManager {
       return true;
     }
     this.model.store.captureSync();
-    this.model.store.updateBlock(this.model, { headerRows });
+    this.model.store.transact(() => {
+      this.model.store.updateBlock(this.model, { headerRows });
+      if (headerRows > 0) {
+        const columns = this.columns$.value;
+        for (let r = 0; r < headerRows; r++) {
+          const maxSpan = headerRows - r;
+          const rowId = rows[r]!.rowId;
+          for (const col of columns) {
+            const key = `${rowId}:${col.columnId}`;
+            const cell = this.model.props.cells[key];
+            if (cell?.rowspan && cell.rowspan > maxSpan) {
+              if (maxSpan <= 1) {
+                delete cell.rowspan;
+              } else {
+                cell.rowspan = maxSpan;
+              }
+            }
+          }
+        }
+      }
+    });
     this.model.store.captureSync();
     return true;
   }
@@ -304,9 +328,7 @@ export class TableDataManager {
     this.model.store.captureSync();
   }
 
-  private expandAreaForMerges(
-    selection: TableAreaSelection,
-  ): TableAreaSelection {
+  expandAreaForMerges(selection: TableAreaSelection): TableAreaSelection {
     const mergeMap = this.mergeMap$.value;
     let r0 = selection.rowStartIndex;
     let r1 = selection.rowEndIndex;
@@ -424,14 +446,14 @@ export class TableDataManager {
           if (hasContent) {
             const targetYText = anchorCell.text.yText;
             if (targetYText.length > 0) {
-              targetYText.insert(targetYText.length, "\n");
+              targetYText.insert(targetYText.length, "\n", {});
             }
             for (const op of delta) {
               if (typeof op.insert === "string" && op.insert.length > 0) {
                 targetYText.insert(
                   targetYText.length,
                   op.insert,
-                  op.attributes,
+                  op.attributes ?? {},
                 );
               }
             }
@@ -494,18 +516,35 @@ export class TableDataManager {
   }
 
   addRow(after?: number) {
+    if (this.readonly$.value) return undefined;
     const rows = this.rows$.value;
+    const columns = this.columns$.value;
     const order = this.getOrder(rows, after);
     const insertionIndex = after == null || after < 0 ? 0 : after + 1;
     const headerRows = this.headerRows$.value;
     const rowId = nanoid();
     this.model.store.transact(() => {
+      // Expand any vertical merge whose span crosses the insertion gap so the
+      // bottom row of the merge is not expelled out of the span.
+      for (let r = 0; r < insertionIndex && r < rows.length; r++) {
+        const priorRowId = rows[r]!.rowId;
+        for (const col of columns) {
+          const cell = this.model.props.cells[`${priorRowId}:${col.columnId}`];
+          if (
+            cell?.rowspan &&
+            cell.rowspan > 1 &&
+            r + cell.rowspan > insertionIndex
+          ) {
+            cell.rowspan += 1;
+          }
+        }
+      }
       this.model.props.rows[rowId] = {
         rowId,
         order,
       };
 
-      this.columns$.value.forEach((column) => {
+      columns.forEach((column) => {
         this.model.props.cells[`${rowId}:${column.columnId}`] = {
           text: new Text(),
         };
@@ -517,7 +556,7 @@ export class TableDataManager {
     return rowId;
   }
   addNRow(count: number) {
-    if (count === 0) {
+    if (this.readonly$.value || count === 0) {
       return;
     }
     if (count > 0) {
@@ -544,7 +583,7 @@ export class TableDataManager {
   }
 
   addNColumn(count: number) {
-    if (count === 0) {
+    if (this.readonly$.value || count === 0) {
       return;
     }
     if (count > 0) {
@@ -606,14 +645,32 @@ export class TableDataManager {
   }
 
   addColumn(after?: number) {
-    const order = this.getOrder(this.columns$.value, after);
+    if (this.readonly$.value) return undefined;
+    const columns = this.columns$.value;
+    const rows = this.rows$.value;
+    const order = this.getOrder(columns, after);
+    const insertionIndex = after == null || after < 0 ? 0 : after + 1;
     const columnId = nanoid();
     this.model.store.transact(() => {
+      // Expand any horizontal merge whose span crosses the insertion gap.
+      for (let c = 0; c < insertionIndex && c < columns.length; c++) {
+        const priorColId = columns[c]!.columnId;
+        for (const row of rows) {
+          const cell = this.model.props.cells[`${row.rowId}:${priorColId}`];
+          if (
+            cell?.colspan &&
+            cell.colspan > 1 &&
+            c + cell.colspan > insertionIndex
+          ) {
+            cell.colspan += 1;
+          }
+        }
+      }
       this.model.props.columns[columnId] = {
         columnId,
         order,
       };
-      this.rows$.value.forEach((row) => {
+      rows.forEach((row) => {
         this.model.props.cells[`${row.rowId}:${columnId}`] = {
           text: new Text(),
         };
@@ -870,6 +927,12 @@ export class TableDataManager {
       }
       const rows = this.rows$.peek(),
         columns = this.columns$.peek();
+      const mergeMap = computeTableMergeMap(
+        rows.length,
+        columns.length,
+        (r, c) => this.getCell(rows[r]!.rowId, columns[c]!.columnId),
+        this.headerRows$.peek() ?? 0,
+      );
       for (
         let i = selection.rowStartIndex;
         i <= targetRowEnd && i < rows.length;
@@ -880,6 +943,7 @@ export class TableDataManager {
           j <= targetColEnd && j < columns.length;
           j++
         ) {
+          if (mergeMap.coveredBy.has(`${i}:${j}`)) continue;
           const text = this.getCell(rows[i].rowId, columns[j].columnId)?.text;
           if (text)
             text.replace(
@@ -935,6 +999,7 @@ export class TableDataManager {
   }
 
   setColumnWidth(columnId: string, width: number) {
+    if (this.readonly$.value) return;
     this.model.store.transact(() => {
       if (this.model.props.columns[columnId]) {
         this.model.props.columns[columnId].width = width;
@@ -1011,8 +1076,68 @@ export class TableDataManager {
     this.addRow(after);
   }
 
+  canMoveColumn(from: number, after?: number): boolean {
+    if (this.readonly$.value) return false;
+    const columns = this.columns$.value;
+    const rows = this.rows$.value;
+    if (from < 0 || from >= columns.length) return false;
+    const mergeMap = this.mergeMap$.value;
+    const targetGap = after == null || after < 0 ? 0 : after + 1;
+    for (let r = 0; r < rows.length; r++) {
+      const fromSpan = mergeMap.spans.get(`${r}:${from}`);
+      if (fromSpan && fromSpan.colspan > 1) return false;
+      const covered = mergeMap.coveredBy.get(`${r}:${from}`);
+      if (covered && covered.col < from) return false;
+      for (let c = 0; c < targetGap && c < columns.length; c++) {
+        const span = mergeMap.spans.get(`${r}:${c}`);
+        if (span && span.colspan > 1 && c + span.colspan > targetGap) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  canMoveRow(from: number, after?: number): boolean {
+    if (this.readonly$.value) return false;
+    const rows = this.rows$.value;
+    const columns = this.columns$.value;
+    if (from < 0 || from >= rows.length) return false;
+    const mergeMap = this.mergeMap$.value;
+    const headerRows = this.headerRows$.value ?? 0;
+    const targetGap = after == null || after < 0 ? 0 : after + 1;
+    for (let c = 0; c < columns.length; c++) {
+      const fromSpan = mergeMap.spans.get(`${from}:${c}`);
+      if (fromSpan && fromSpan.rowspan > 1) return false;
+      const covered = mergeMap.coveredBy.get(`${from}:${c}`);
+      if (covered && covered.row < from) return false;
+      for (let r = 0; r < rows.length; r++) {
+        const span = mergeMap.spans.get(`${r}:${c}`);
+        if (!span || span.rowspan <= 1) continue;
+        // Reject dropping directly inside a vertical merge.
+        if (r < targetGap && r + span.rowspan > targetGap) {
+          return false;
+        }
+        // Reject moves that shift an existing vertical merge across the
+        // `thead`/`tbody` boundary (which would clamp and split the merge).
+        if (headerRows > 0) {
+          const delta =
+            targetGap <= r && r < from ? 1 : from < r && r < targetGap ? -1 : 0;
+          if (delta !== 0) {
+            const newStart = r + delta;
+            const newEnd = r + span.rowspan - 1 + delta;
+            if (newStart < headerRows && newEnd >= headerRows) {
+              return false;
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+
   moveColumn(from: number, after?: number) {
-    if (this.readonly$.value) return;
+    if (!this.canMoveColumn(from, after)) return;
     const columns = this.columns$.value;
     const column = columns[from];
     if (!column) return;
@@ -1021,31 +1146,54 @@ export class TableDataManager {
   }
 
   moveRow(from: number, after?: number) {
-    if (this.readonly$.value) return false;
+    if (!this.canMoveRow(from, after)) return false;
     const rows = this.rows$.value;
     const row = rows[from];
-    if (!row) return;
+    if (!row) return false;
     const order = this.getOrder(rows, after);
     return this.updateRowOrder(row.rowId, order);
   }
 
   duplicateColumn(index: number) {
-    const oldColumn = this.columns$.value[index];
+    if (this.readonly$.value) return;
+    const columns = this.columns$.value;
+    const rows = this.rows$.value;
+    const oldColumn = columns[index];
     if (!oldColumn) return;
-    const order = this.getOrder(this.columns$.value, index);
+    const order = this.getOrder(columns, index);
+    const insertionIndex = index + 1;
     const newColumnId = nanoid();
     const fields = new Map<string, string>();
     this.model.store.transact(() => {
+      // Expand any earlier horizontal merge crossing the insertion gap.
+      for (let c = 0; c < index; c++) {
+        const priorColId = columns[c]!.columnId;
+        for (const row of rows) {
+          const priorCell =
+            this.model.props.cells[`${row.rowId}:${priorColId}`];
+          if (
+            priorCell?.colspan &&
+            priorCell.colspan > 1 &&
+            c + priorCell.colspan > insertionIndex
+          ) {
+            priorCell.colspan += 1;
+          }
+        }
+      }
       this.model.props.columns[newColumnId] = {
         ...oldColumn,
         columnId: newColumnId,
         order,
       };
-      this.rows$.value.forEach((row) => {
-        const cell =
-          this.model.props.cells[`${row.rowId}:${oldColumn.columnId}`];
+      rows.forEach((row) => {
+        const oldKey = `${row.rowId}:${oldColumn.columnId}`;
+        const cell = this.model.props.cells[oldKey];
+        if (cell?.colspan && cell.colspan > 1) {
+          delete cell.colspan;
+        }
+        const { colspan: _cs, rowspan: _rs, ...rest } = cell ?? {};
         this.model.props.cells[`${row.rowId}:${newColumnId}`] = {
-          ...cell,
+          ...rest,
           text: cell
             ? cloneTextWithDocumentFieldIdentities(cell.text, nanoid, fields)
             : new Text(),
@@ -1056,24 +1204,46 @@ export class TableDataManager {
   }
 
   duplicateRow(index: number) {
-    const oldRow = this.rows$.value[index];
+    if (this.readonly$.value) return;
+    const rows = this.rows$.value;
+    const columns = this.columns$.value;
+    const oldRow = rows[index];
     if (!oldRow) return;
-    const order = this.getOrder(this.rows$.value, index);
+    const order = this.getOrder(rows, index);
     const headerRows = this.headerRows$.value;
     const insertionIndex = index + 1;
     const newRowId = nanoid();
     const fields = new Map<string, string>();
     this.model.store.transact(() => {
+      // Expand any earlier vertical merge crossing the insertion gap.
+      for (let r = 0; r < index; r++) {
+        const priorRowId = rows[r]!.rowId;
+        for (const col of columns) {
+          const priorCell =
+            this.model.props.cells[`${priorRowId}:${col.columnId}`];
+          if (
+            priorCell?.rowspan &&
+            priorCell.rowspan > 1 &&
+            r + priorCell.rowspan > insertionIndex
+          ) {
+            priorCell.rowspan += 1;
+          }
+        }
+      }
       this.model.props.rows[newRowId] = {
         ...oldRow,
         rowId: newRowId,
         order,
       };
-      this.columns$.value.forEach((column) => {
-        const cell =
-          this.model.props.cells[`${oldRow.rowId}:${column.columnId}`];
+      columns.forEach((column) => {
+        const oldKey = `${oldRow.rowId}:${column.columnId}`;
+        const cell = this.model.props.cells[oldKey];
+        if (cell?.rowspan && cell.rowspan > 1) {
+          delete cell.rowspan;
+        }
+        const { colspan: _cs, rowspan: _rs, ...rest } = cell ?? {};
         this.model.props.cells[`${newRowId}:${column.columnId}`] = {
-          ...cell,
+          ...rest,
           text: cell
             ? cloneTextWithDocumentFieldIdentities(cell.text, nanoid, fields)
             : new Text(),

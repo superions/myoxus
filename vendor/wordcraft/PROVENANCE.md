@@ -1,29 +1,25 @@
 # WordCraft codec provenance
 
-Upstream release: `v0.19.1`.
+Upstream release: `v0.20.1`.
 
 Source: https://github.com/storytold/wordcraft at commit
-`5d658dc033f3139926839bffd6ae0eef558c210c`.
+`f2e6403b9cf5284ea13101187aa365842a438f8e`.
 
-Upstream `v0.19.1` extracts the OOXML/DOCX codec, word model, XML/OPC/ZIP
-layers, Office cryptography, math, DrawingML and legacy codepage tables into
-https://github.com/storytold/craft-libs at commit
-`93dac78c93a7f1fd66e2022edeb089233b1dc45a`.
+Upstream `v0.20.1` pairs with https://github.com/storytold/craft-libs at commit
+`ad10c35ae545f0fb816364381a1a8154012b2359`, consolidated at `../craft-libs/`
+(see `vendor/craft-libs/PROVENANCE.md`) and shared with `vendor/deckcraft`.
 
 Retained crates:
 
 - `crates/geom`, `crates/doc`, and `crates/docx` from `storytold/wordcraft`
   (with upstream MIT/Apache-2.0 licences, NOTICE and attribution preserved).
-- `craft-libs/crates/{cfb,codepage,zip,xml,math,drawingml,offcrypto,opc,wordmodel,docx}`
-  plus dev-only test helpers `craft-libs/crates/{media-testkit,testkit}` from
-  `storytold/craft-libs` (with upstream MIT/Apache-2.0 licences, NOTICE and
-  attribution preserved under `craft-libs/`).
 
 The root Cargo manifests are reduced to these retained crates and exclude the
-WordCraft application, layout engine, font assets, UI and unrelated media/image
-codec crates. `crates/geom` omits the optional `image` feature (`picture.rs`),
-which is unused by Myoxus; six DOCX integration test PNG helpers encode test
-fixtures directly through the existing `image` dev-dependency instead.
+WordCraft application, layout engine, font assets, UI, `wordcraft-validate`, and
+unrelated media/image codec crates (`craft-image-codecs`, `craft-tiff`).
+`crates/geom` omits the optional `image` feature (`picture.rs`), which is unused
+by Myoxus; six DOCX integration test PNG helpers encode test fixtures directly
+through the existing `image` dev-dependency instead.
 
 Upstream `craft-zip` natively uses the `zip` 9 API; no custom ZIP filename patch
 is required. `craft-libs/Cargo.toml` selects `zip = "9.8.2"` with the same
@@ -44,3 +40,7 @@ Retained local Myoxus patches:
    missing-picture diagnostics without fetching external content. The
    section-metadata roundtrip tests check the required ignorable namespace
    prefixes as a set, allowing the additional `asvg` prefix.
+3. **Caller-bounded DOCX pre-bridge entrypoint** (`wordcraft-docx`): exposes
+   `read_shared_with_limits` running `cfb_guard::check` and delegating to
+   `craft_docx::read_with_limits` so Myoxus enforces per-part, total-package,
+   XML-element, and block-count caps before running `from_shared_model`.

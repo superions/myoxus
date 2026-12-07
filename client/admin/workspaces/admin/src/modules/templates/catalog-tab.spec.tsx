@@ -21,6 +21,7 @@ const catalogRequest = vi.hoisted(() => vi.fn());
 const catalogMutate = vi.hoisted(() => vi.fn());
 const sourceMutate = vi.hoisted(() => vi.fn());
 const sourceQueryState: { error?: Error } = {};
+const mockRevisionsState: { revisions: any[] } = { revisions: [] };
 
 vi.mock("./api", () => ({
   archiveTemplate: vi.fn(),
@@ -33,6 +34,11 @@ vi.mock("./api", () => ({
       mutate: catalogMutate,
     };
   },
+  useTemplateRevisionsQuery: () => ({
+    revisions: mockRevisionsState.revisions,
+    isLoading: false,
+    error: undefined,
+  }),
   useTemplateRegistryRevalidate: () => ({
     revalidateCatalog: vi.fn(),
   }),
@@ -93,6 +99,7 @@ describe("CatalogTab", () => {
     catalogMutate.mockClear();
     sourceMutate.mockClear();
     sourceQueryState.error = undefined;
+    mockRevisionsState.revisions = [];
     mockQueryState.error = undefined;
     mockQueryState.isLoading = false;
     mockQueryState.entries = [
@@ -250,5 +257,110 @@ describe("CatalogTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "2" }));
     expect(catalogRequest).toHaveBeenLastCalledWith({ skip: 50, take: 50 });
     expect((search as HTMLInputElement).value).toBe("");
+  });
+
+  test("filters presentations by template type and renders WebP previews in detail drawer", async () => {
+    const user = userEvent.setup();
+    mockQueryState.entries.push({
+      id: "tpl-pres",
+      slug: "myoxus-clean-16x9",
+      title: "Myoxus Clean 16:9",
+      description: "Clean widescreen presentation template",
+      category: "presentations",
+      kind: "presentation",
+      status: "Active",
+      source: "Bundle",
+      tags: ["presentation", "16:9"],
+      minClientVersion: 1,
+      createdAt: "2026-12-01T10:00:00Z",
+      updatedAt: "2026-12-01T10:00:00Z",
+      archivedAt: null,
+    });
+    mockQueryState.totalCount = 2;
+    mockRevisionsState.revisions = [
+      {
+        id: "rev-clean-draft",
+        templateId: "tpl-pres",
+        version: "1.1.0",
+        state: "Draft",
+        checksum: "draft123",
+        kind: "presentation",
+        coverUrl: "/api/templates/revisions/rev-clean-draft/preview",
+        manifest: {
+          kind: "presentation",
+          presentation: {
+            aspect_ratio: "16:9",
+            layouts: [{ id: "draft", role: "custom", title: "Draft Layout" }],
+          },
+        },
+        releaseNotes: null,
+        createdAt: "2026-12-02T10:00:00Z",
+        publishedAt: null,
+        createdBy: null,
+      },
+      {
+        id: "rev-clean-1",
+        templateId: "tpl-pres",
+        version: "1.0.0",
+        state: "Published",
+        checksum: "abc123",
+        kind: "presentation",
+        coverUrl: "/api/templates/revisions/rev-clean-1/preview",
+        manifest: {
+          kind: "presentation",
+          presentation: {
+            aspect_ratio: "16:9",
+            layouts: [
+              { id: "title", role: "title", title: "Title Slide" },
+              { id: "content", role: "content", title: "Content Slide" },
+            ],
+          },
+        },
+        releaseNotes: null,
+        createdAt: "2026-12-01T10:00:00Z",
+        publishedAt: "2026-12-01T10:00:00Z",
+        createdBy: null,
+      },
+    ];
+
+    renderWithFacade(<CatalogTab />);
+
+    expect(screen.getByTestId("templates-catalog-table").textContent).toContain(
+      "Presentation",
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Template type" }));
+    await user.click(
+      await screen.findByRole("option", { name: "Presentations" }),
+    );
+    expect(catalogRequest).toHaveBeenLastCalledWith({
+      skip: 0,
+      take: 50,
+      kind: "presentation",
+    });
+    expect(screen.getByTestId("templates-catalog-table").textContent).toContain(
+      "Myoxus Clean 16:9",
+    );
+    expect(
+      screen.getByTestId("templates-catalog-table").textContent,
+    ).not.toContain("Weekly Standup");
+
+    await user.click(screen.getByRole("button", { name: "Myoxus Clean 16:9" }));
+    const preview = await screen.findByTestId(
+      "template-detail-presentation-preview",
+    );
+    expect(preview).not.toBeNull();
+    expect(preview.textContent).toContain("Title slide");
+    expect(preview.textContent).toContain("Content");
+    const coverImg = screen.getByAltText(
+      "Myoxus Clean 16:9",
+    ) as HTMLImageElement;
+    expect(coverImg.getAttribute("src")).toBe(
+      "/api/templates/revisions/rev-clean-1/preview",
+    );
+    const layoutImg = screen.getByAltText("Title Slide") as HTMLImageElement;
+    expect(layoutImg.getAttribute("src")).toBe(
+      "/api/templates/revisions/rev-clean-1/layouts/title/preview",
+    );
   });
 });

@@ -6,6 +6,8 @@
 /node_modules
 /target
 /server/target
+/vendor/craft-libs/target
+/vendor/deckcraft/target
 /vendor/wordcraft/target
 /server/runtime
 /dist

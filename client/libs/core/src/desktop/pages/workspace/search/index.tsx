@@ -24,6 +24,7 @@ import { useService } from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Alert,
+  Badge,
   Box,
   Button,
   Checkbox,
@@ -47,10 +48,11 @@ import {
   SurfaceListSpacer,
   SurfaceListText,
   ThemedImg,
+  Tooltip,
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { useSearchResults } from "./use-search-results";
@@ -62,13 +64,81 @@ const SEARCH_EXPLORER_FILTERS: FilterParams[] = [
 type ResultKind = "documents" | "databases" | "rows";
 type DocGroup = { items: string[]; key: string };
 
+const STRUCTURED_OPERATOR_TOKEN_RE =
+  /\b(tag|folder|status|type|alias):(?:"([^"]*)"|(\S+))/giu;
+
+export const SEARCH_OPERATOR_HINTS = [
+  {
+    id: "tag",
+    prefix: "tag:",
+    hintKey: "com.myoxus.search.operators.tag-hint",
+  },
+  {
+    id: "folder",
+    prefix: "folder:",
+    hintKey: "com.myoxus.search.operators.folder-hint",
+  },
+  {
+    id: "status",
+    prefix: "status:",
+    hintKey: "com.myoxus.search.operators.status-hint",
+  },
+  {
+    id: "type",
+    prefix: "type:",
+    hintKey: "com.myoxus.search.operators.type-hint",
+  },
+  {
+    id: "alias",
+    prefix: "alias:",
+    hintKey: "com.myoxus.search.operators.alias-hint",
+  },
+] as const;
+
+/**
+ * Strips structured filter operators (`tag:`, `folder:`, `status:`, `type:`,
+ * `alias:`) so UI highlighting targets the meaningful query terms rather than
+ * operator syntax. Falls back to `alias:` values when no free-text terms exist.
+ */
+export function extractSearchHighlightQuery(rawQuery: string): string {
+  const aliasValues: string[] = [];
+  const remainder = rawQuery
+    .replace(
+      STRUCTURED_OPERATOR_TOKEN_RE,
+      (_match, key: string, quoted?: string, bare?: string) => {
+        const value = (quoted ?? bare ?? "").trim();
+        if (key.toLocaleLowerCase() === "alias" && value) {
+          aliasValues.push(value);
+        }
+        return " ";
+      },
+    )
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (remainder) return remainder;
+  return aliasValues.join(" ");
+}
+
+/** Appends a structured operator prefix cleanly to the search input string. */
+export function appendSearchOperator(
+  currentInput: string,
+  operatorPrefix: string,
+): string {
+  const trimmedEnd = currentInput.trimEnd();
+  if (!trimmedEnd) return operatorPrefix;
+  if (trimmedEnd.endsWith(operatorPrefix)) return trimmedEnd;
+  return `${trimmedEnd} ${operatorPrefix}`;
+}
+
 export function documentExcerpt(text: string | undefined, query: string) {
-  // The existing search response may contain a complete plain-text document.
-  // Bound presentation only; do not hydrate summaries or change source matching.
+  // Server search already returns bounded snippets; keep presentation bounded
+  // and centered on free-text matches without ever injecting raw HTML.
   const normalized = (text ?? "").replace(/\s+/gu, " ").trim();
   if (!normalized) return "";
   const lower = normalized.toLocaleLowerCase();
-  const trimmedQuery = query.trim().toLocaleLowerCase();
+  const trimmedQuery = extractSearchHighlightQuery(query)
+    .trim()
+    .toLocaleLowerCase();
   let match = trimmedQuery ? lower.indexOf(trimmedQuery) : -1;
   if (match === -1 && trimmedQuery) {
     const tokens = trimmedQuery
@@ -111,7 +181,12 @@ export const Component = () => {
   const [params] = useSearchParams();
   const query = params.get("q") ?? "";
   const trimmedQuery = query.trim();
+  const highlightQuery = useMemo(
+    () => extractSearchHighlightQuery(trimmedQuery),
+    [trimmedQuery],
+  );
   const [input, setInput] = useState(query);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [showRowExcerpt, setShowRowExcerpt] = useState(true);
   const [showParent, setShowParent] = useState(true);
   const [selectedKind, setSelectedKind] = useState<{
@@ -120,6 +195,17 @@ export const Component = () => {
   } | null>(null);
 
   useEffect(() => setInput(query), [query]);
+
+  const handleInsertOperator = useCallback((prefix: string) => {
+    setInput((prev) => appendSearchOperator(prev, prefix));
+    queueMicrotask(() => {
+      const el = searchInputRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    });
+  }, []);
 
   const sources = useSearchResults(trimmedQuery);
   const opts = EXP.useAllDocsOptions("searchResults");
@@ -165,13 +251,13 @@ export const Component = () => {
     for (const hit of documentHits) {
       hitsByDocId.set(hit.docId, {
         blockId: hit.blockId,
-        excerpt: documentExcerpt(hit.blockContent, trimmedQuery) || undefined,
+        excerpt: documentExcerpt(hit.blockContent, highlightQuery) || undefined,
         title: hit.title,
         updatedAt: hit.updatedAt,
       });
     }
-    return { hitsByDocId, query: trimmedQuery };
-  }, [documentHits, trimmedQuery]);
+    return { hitsByDocId, query: highlightQuery };
+  }, [documentHits, highlightQuery, trimmedQuery]);
 
   useEffect(() => {
     ctx.searchContext$?.next(searchContext);
@@ -335,7 +421,7 @@ export const Component = () => {
                       <SurfaceListText kind="title">
                         <HighlightText
                           text={hitTitle}
-                          highlight={trimmedQuery}
+                          highlight={highlightQuery}
                           truncate={false}
                         />
                       </SurfaceListText>
@@ -429,7 +515,7 @@ export const Component = () => {
                       <SurfaceListText kind="title">
                         <HighlightText
                           text={hitTitle}
-                          highlight={trimmedQuery}
+                          highlight={highlightQuery}
                           truncate={false}
                         />
                       </SurfaceListText>
@@ -437,7 +523,7 @@ export const Component = () => {
                         <SurfaceListText kind="description">
                           <HighlightText
                             text={rowSnippet}
-                            highlight={trimmedQuery}
+                            highlight={highlightQuery}
                             truncate={false}
                           />
                         </SurfaceListText>
@@ -446,7 +532,7 @@ export const Component = () => {
                         <SurfaceListText kind="description">
                           <HighlightText
                             text={hit.parentTitle}
-                            highlight={trimmedQuery}
+                            highlight={highlightQuery}
                             truncate={false}
                           />
                         </SurfaceListText>
@@ -584,6 +670,7 @@ export const Component = () => {
                 search={
                   <Group gap="xs" wrap="nowrap">
                     <SearchInput
+                      ref={searchInputRef}
                       aria-label={t["com.myoxus.common.search"]()}
                       placeholder={t["com.myoxus.common.search"]()}
                       value={input}
@@ -617,6 +704,25 @@ export const Component = () => {
                   ) : undefined
                 }
               />
+              <Group wrap="wrap" mt="xs" data-testid="search-operator-hints">
+                <MyoxusText tone="secondary" typographySlot="body-small">
+                  {t["com.myoxus.search.operators.label"]()}
+                </MyoxusText>
+                {SEARCH_OPERATOR_HINTS.map((operator) => (
+                  <Tooltip key={operator.id} content={t[operator.hintKey]()}>
+                    <Badge
+                      component="button"
+                      type="button"
+                      tone="neutral"
+                      aria-label={t[operator.hintKey]()}
+                      onClick={() => handleInsertOperator(operator.prefix)}
+                      data-testid={`search-operator-${operator.id}`}
+                    >
+                      {operator.prefix}
+                    </Badge>
+                  </Tooltip>
+                ))}
+              </Group>
             </Box>
             <Box
               data-myoxus-ui-role="search-results-viewport"

@@ -1,5 +1,6 @@
 import { signal } from "@preact/signals-core";
 import { EdgelessLegacySlotIdentifier } from "@virgultum/canvas-runtime/surface";
+import { isPresentationToolOption } from "@virgultum/canvas-runtime/tools";
 import type { DocTitle } from "@virgultum/content/title";
 import { Bound } from "@virgultum/core/primitives/gfx";
 import {
@@ -275,7 +276,7 @@ export class EdgelessNoteController {
       fitsPageTables: !collapse && displayMode !== NoteDisplayMode.EdgelessOnly,
       canToggleCollapse:
         isCollapsable &&
-        tool.currentToolName$.value !== "frameNavigator" &&
+        !isPresentationToolOption(tool.currentToolOption$.value) &&
         !hasHeader,
       collapseArrowUp: isCollapseArrowUp,
       collapseButtonBottom: this._editing.value ? `${-extra}px` : "0",

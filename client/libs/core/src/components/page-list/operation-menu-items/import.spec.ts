@@ -46,6 +46,56 @@ describe("document import result notification", () => {
     expect(success).not.toHaveBeenCalled();
     expect(warning).not.toHaveBeenCalled();
   });
+
+  test("keeps single-channel ownership for unlocked multi-format Office imports", () => {
+    const success = vi
+      .spyOn(notify, "success")
+      .mockImplementation(() => "success");
+    notifyImportResult(t, {
+      docIds: ["unlocked-odt"],
+      docx: {
+        attemptId: "attempt-odt",
+        status: "complete",
+        id: "unlocked-odt",
+        title: "Unlocked ODT",
+        filename: "locked.odt",
+        workspaceId: "origin",
+        workspaceName: "Origin",
+        origin: "/origin",
+        ready: true,
+        warnings: [],
+      },
+    });
+    expect(success).not.toHaveBeenCalled();
+  });
+  test("does not duplicate the owned PowerPoint result with generic success", () => {
+    const success = vi
+      .spyOn(notify, "success")
+      .mockImplementation(() => "success");
+    const warning = vi
+      .spyOn(notify, "warning")
+      .mockImplementation(() => "warning");
+    notifyImportResult(t, {
+      docIds: ["created-deck"],
+      pptx: {
+        attemptId: "attempt-pptx",
+        status: "complete",
+        id: "created-deck",
+        title: "Deck title",
+        filename: "deck.pptx",
+        workspaceId: "origin",
+        workspaceName: "Origin",
+        origin: "/origin",
+        ready: true,
+        bestEffort: true,
+        slideCount: 4,
+        warnings: [{ code: "shape_rasterized", count: 1 }],
+      },
+    });
+    expect(success).not.toHaveBeenCalled();
+    expect(warning).not.toHaveBeenCalled();
+  });
+
   test("warns with the aggregate Markdown diagnostic counts", () => {
     const warning = vi
       .spyOn(notify, "warning")

@@ -5,8 +5,17 @@ export class EdgelessClipboardImageConfig extends EdgelessClipboardConfig {
   static override readonly key = "myoxus:image";
 
   override async createBlock(image: BlockSnapshot) {
-    const { xywh, rotate, sourceId, size, width, height, caption } =
-      image.props;
+    const {
+      xywh,
+      rotate,
+      sourceId,
+      size,
+      width,
+      height,
+      caption,
+      deckRole,
+      morphKey,
+    } = image.props;
 
     if (!this.surface) return null;
 
@@ -23,6 +32,8 @@ export class EdgelessClipboardImageConfig extends EdgelessClipboardConfig {
         size,
         width,
         height,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

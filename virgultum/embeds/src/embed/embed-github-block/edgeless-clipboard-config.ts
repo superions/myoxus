@@ -23,6 +23,8 @@ export class EdgelessClipboardEmbedGithubConfig extends EdgelessClipboardConfig 
       description,
       createdAt,
       assignees,
+      deckRole,
+      morphKey,
     } = githubEmbed.props;
 
     const embedGithubId = this.crud.addBlock(
@@ -43,6 +45,8 @@ export class EdgelessClipboardEmbedGithubConfig extends EdgelessClipboardConfig 
         description,
         createdAt,
         assignees,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

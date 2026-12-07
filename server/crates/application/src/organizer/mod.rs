@@ -3481,7 +3481,7 @@ mod tests {
       ("tags", false, ["shared key", "introduction", "unplaced"]),
     ] {
       sorted_settings.register_presentation = Some(myoxus_domain::workspace_overview::OverviewRegisterPresentation {
-          selection: Default::default(),
+        selection: Default::default(),
         display_properties: vec!["system:title".into()],
         order_by: myoxus_domain::workspace_overview::OverviewOrderBy {
           property_type: "system".into(),

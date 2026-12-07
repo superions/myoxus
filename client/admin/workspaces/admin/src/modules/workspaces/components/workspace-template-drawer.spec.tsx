@@ -14,6 +14,7 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mockAssignTrigger = vi.fn().mockResolvedValue({});
+const mockSetOverrideTrigger = vi.fn().mockResolvedValue({});
 const mockRemoveTrigger = vi.fn().mockResolvedValue({});
 const mockReconcileTrigger = vi.fn().mockResolvedValue({});
 const mockRevalidate = vi.fn().mockResolvedValue(undefined);
@@ -100,6 +101,12 @@ vi.mock("../../../use-mutation", () => ({
         isMutating: false,
       };
     }
+    if (mutation?.id === "setWorkspaceTemplateOverrideMutation") {
+      return {
+        trigger: (...args: any[]) => mockSetOverrideTrigger(...args),
+        isMutating: false,
+      };
+    }
     if (mutation?.id === "adminRetireTemplateAssignmentMutation") {
       return {
         trigger: (...args: any[]) => mockRemoveTrigger(...args),
@@ -140,6 +147,7 @@ describe("WorkspaceTemplateDrawer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAssignTrigger.mockReset().mockResolvedValue({});
+    mockSetOverrideTrigger.mockReset().mockResolvedValue({});
     mockAssignmentsState.assignments = [];
     mockResourceState.queryId = "";
     mockResourceState.error = null;
@@ -343,16 +351,50 @@ describe("WorkspaceTemplateDrawer", () => {
     await screen.findByText("Change Policy");
 
     fireEvent.click(screen.getByText("Change Policy"));
-    expect(screen.getByText("Save Changes")).toBeTruthy();
+    expect(screen.getByText("Save Changes")).toBeInstanceOf(HTMLElement);
 
     fireEvent.click(screen.getByText("Cancel"));
 
     // Editor is gone, Change Policy button is back
     expect(screen.queryByText("Save Changes")).toBeNull();
-    expect(screen.getByText("Change Policy")).toBeTruthy();
+    expect(screen.getByText("Change Policy")).toBeInstanceOf(HTMLElement);
   });
 
-  test("change policy save calls assign mutation with new mode and shows toast", async () => {
+  test("assign action re-enables an existing disabled policy via setWorkspaceTemplateOverride", async () => {
+    mockAssignmentsState.assignments = [
+      {
+        id: "assign-disabled",
+        templateId: "tpl-1",
+        provisioningMode: "MANUAL_UPDATE",
+        isEnabled: false,
+      },
+    ];
+    mockSetOverrideTrigger.mockResolvedValueOnce({});
+
+    renderWithFacade(
+      <WorkspaceTemplateDrawer
+        workspaceId="ws-1"
+        open
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getAllByText("Disabled").length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByText("Assign"));
+    fireEvent.click(screen.getByText("Confirm"));
+
+    await waitFor(() => {
+      expect(mockSetOverrideTrigger).toHaveBeenCalledWith({
+        workspaceId: "ws-1",
+        templateId: "tpl-1",
+        isEnabled: true,
+        provisioningMode: "ManualUpdate",
+      });
+    });
+    expect(mockAssignTrigger).not.toHaveBeenCalled();
+  });
+
+  test("change policy save calls setWorkspaceTemplateOverride mutation with new mode and shows toast", async () => {
     mockAssignmentsState.assignments = [
       {
         id: "assign-1",
@@ -361,7 +403,7 @@ describe("WorkspaceTemplateDrawer", () => {
         isEnabled: true,
       },
     ];
-    mockAssignTrigger.mockResolvedValueOnce({});
+    mockSetOverrideTrigger.mockResolvedValueOnce({});
 
     renderWithFacade(
       <WorkspaceTemplateDrawer
@@ -387,16 +429,17 @@ describe("WorkspaceTemplateDrawer", () => {
     fireEvent.click(screen.getByText("Save Changes"));
 
     await waitFor(() => {
-      expect(mockAssignTrigger).toHaveBeenCalledWith({
+      expect(mockSetOverrideTrigger).toHaveBeenCalledWith({
         workspaceId: "ws-1",
         templateId: "tpl-1",
+        isEnabled: true,
         provisioningMode: "ManualUpdate",
-        selectionMode: "Published",
       });
     });
+    expect(mockAssignTrigger).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(toastSuccessMock).toHaveBeenCalledWith({
-        title: expect.stringContaining("updated to ManualUpdate"),
+        title: expect.stringContaining("updated to Manual Update"),
       });
     });
   });
@@ -410,7 +453,9 @@ describe("WorkspaceTemplateDrawer", () => {
         isEnabled: true,
       },
     ];
-    mockAssignTrigger.mockRejectedValueOnce(new Error("policy update failed"));
+    mockSetOverrideTrigger.mockRejectedValueOnce(
+      new Error("policy update failed"),
+    );
 
     renderWithFacade(
       <WorkspaceTemplateDrawer

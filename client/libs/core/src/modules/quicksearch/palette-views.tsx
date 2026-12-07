@@ -33,6 +33,7 @@ import {
 import {
   isValidElement,
   type KeyboardEvent,
+  type MouseEvent,
   type MutableRefObject,
   type ReactNode,
   useCallback,
@@ -45,14 +46,17 @@ import {
 } from "react";
 import { useLocation } from "react-router";
 
+import { formatBindingTokens } from "../../commands/keybindings";
 import type {
   QuickSearchGroup,
   QuickSearchGroupSection,
   QuickSearchItem,
+  QuickSearchOpenTarget,
   QuickSearchSourceState,
 } from "./contracts";
 import { QuickSearchService } from "./engine";
 import { HighlightText } from "./highlight";
+import { parseQuickSearchPrefix } from "./sources";
 
 const EMPTY_GROUPS: readonly QuickSearchGroupSection[] = [];
 
@@ -79,31 +83,18 @@ function renderIcon(icon: QuickSearchItem["icon"]): ReactNode {
   return isValidElement(icon) ? icon : icon;
 }
 
+function resolveOpenTarget(event: {
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+}): QuickSearchOpenTarget {
+  if (event.metaKey || event.ctrlKey) return "split";
+  if (event.shiftKey) return "peek";
+  return "active";
+}
+
 function formatShortcutKeys(binding: string): string[] {
-  const isMac = Boolean(
-    (globalThis as { environment?: { isMacOs?: boolean } }).environment
-      ?.isMacOs,
-  );
-  return binding
-    .split("+")
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((token) => {
-      if (token === "$mod") return isMac ? "⌘" : "Ctrl";
-      if (token === "Shift") return isMac ? "⇧" : "Shift";
-      if (token === "Alt") return isMac ? "⌥" : "Alt";
-      if (token === "ArrowUp") return "↑";
-      if (token === "ArrowDown") return "↓";
-      if (token === "ArrowLeft") return "←";
-      if (token === "ArrowRight") return "→";
-      if (
-        (token.startsWith("Key") && token.length === 4) ||
-        (token.startsWith("Digit") && token.length === 6)
-      ) {
-        return token.slice(-1);
-      }
-      return token;
-    });
+  return formatBindingTokens(binding);
 }
 
 function PaletteItemContent({
@@ -130,8 +121,9 @@ function PaletteItemContent({
   const keys = item.keyBinding ? formatShortcutKeys(item.keyBinding) : [];
   const danger = isDangerItem(item);
   const iconNode = renderIcon(item.icon);
+  const parsedQuery = query ? parseQuickSearchPrefix(query) : null;
   const highlightQuery =
-    item.source === "creation" ? undefined : query?.trim() || undefined;
+    item.source === "creation" ? undefined : parsedQuery?.term || undefined;
 
   return (
     <Group
@@ -232,6 +224,47 @@ function SourceStateFeedback({
   );
 }
 
+function QuickSearchShortcutHints() {
+  const t = useI18n();
+  const isMac = Boolean(
+    (globalThis as { environment?: { isMacOs?: boolean } }).environment
+      ?.isMacOs,
+  );
+  const modKey = isMac ? "⌘" : "Ctrl";
+  const shiftKey = isMac ? "⇧" : "Shift";
+
+  return (
+    <Group wrap="wrap" align="center" data-testid="quick-search-shortcut-hints">
+      <Group wrap="nowrap" align="center">
+        <Kbd size="xs">{modKey}</Kbd>
+        <Kbd size="xs">↵</Kbd>
+        <MyoxusText typographySlot="caption" tone="secondary">
+          {t["com.myoxus.cmdk.hint.split"]()}
+        </MyoxusText>
+      </Group>
+      <Group wrap="nowrap" align="center">
+        <Kbd size="xs">{shiftKey}</Kbd>
+        <Kbd size="xs">↵</Kbd>
+        <MyoxusText typographySlot="caption" tone="secondary">
+          {t["com.myoxus.cmdk.hint.peek"]()}
+        </MyoxusText>
+      </Group>
+      <Group wrap="nowrap" align="center">
+        <Kbd size="xs">&gt;</Kbd>
+        <MyoxusText typographySlot="caption" tone="secondary">
+          {t["com.myoxus.command-center.commands"]()}
+        </MyoxusText>
+      </Group>
+      <Group wrap="nowrap" align="center">
+        <Kbd size="xs">#</Kbd>
+        <MyoxusText typographySlot="caption" tone="secondary">
+          {t["Tags"]()}
+        </MyoxusText>
+      </Group>
+    </Group>
+  );
+}
+
 function OpenSearchResultsButton({
   query,
   onOpenPage,
@@ -240,14 +273,12 @@ function OpenSearchResultsButton({
   readonly onOpenPage?: (q: string) => void;
 }) {
   const t = useI18n();
-  const trimmed = query.trim();
-  if (!onOpenPage || !trimmed) return null;
+  const parsed = parseQuickSearchPrefix(query);
+  if (!onOpenPage || parsed.mode !== "all" || !parsed.term) return null;
   return (
-    <Group justify="flex-end">
-      <Button variant="secondary" onClick={() => onOpenPage(trimmed)}>
-        {t["com.myoxus.search.results.open"]()}
-      </Button>
-    </Group>
+    <Button variant="secondary" onClick={() => onOpenPage(parsed.term)}>
+      {t["com.myoxus.search.results.open"]()}
+    </Button>
   );
 }
 
@@ -362,7 +393,10 @@ function usePaletteSelection({
   onSubmit,
 }: {
   readonly groups: readonly QuickSearchGroupSection[];
-  readonly onSubmit?: (item: QuickSearchItem) => void;
+  readonly onSubmit?: (
+    item: QuickSearchItem,
+    openTarget?: QuickSearchOpenTarget,
+  ) => void;
 }) {
   const [state, dispatch] = useReducer(selectionReducer, groups, (initial) => ({
     groups: initial,
@@ -438,7 +472,12 @@ function usePaletteSelection({
           firstSearchResult(groups);
         if (!active) return;
         event.preventDefault();
-        onSubmit?.(active);
+        const target = resolveOpenTarget(event);
+        if (target === "active") {
+          onSubmit?.(active);
+        } else {
+          onSubmit?.(active, target);
+        }
       }
     },
     [activeId, currentEnabled, groups, onSubmit],
@@ -477,7 +516,10 @@ function PaletteSections({
   readonly mode: "inline" | "spotlight";
   readonly selectedItemRef: MutableRefObject<HTMLElement | null>;
   readonly onHover: (item: QuickSearchItem) => void;
-  readonly onSelect?: (item: QuickSearchItem) => void;
+  readonly onSelect?: (
+    item: QuickSearchItem,
+    openTarget?: QuickSearchOpenTarget,
+  ) => void;
 }) {
   const t = useI18n();
   const visible = sections.filter(
@@ -545,7 +587,12 @@ function PaletteSections({
                       : undefined
                   }
                   onMouseEnter={() => onHover(item)}
-                  onClick={() => !item.disabled && onSelect?.(item)}
+                  onClick={(event: MouseEvent<HTMLElement>) => {
+                    if (item.disabled) return;
+                    const target = resolveOpenTarget(event);
+                    if (target === "active") onSelect?.(item);
+                    else onSelect?.(item, target);
+                  }}
                 >
                   <PaletteItemContent
                     item={item}
@@ -579,7 +626,12 @@ function PaletteSections({
                       : undefined
                   }
                   onMouseEnter={() => onHover(item)}
-                  onClick={() => !item.disabled && onSelect?.(item)}
+                  onClick={(event: MouseEvent<HTMLElement>) => {
+                    if (item.disabled) return;
+                    const target = resolveOpenTarget(event);
+                    if (target === "active") onSelect?.(item);
+                    else onSelect?.(item, target);
+                  }}
                 >
                   <PaletteItemContent
                     item={item}
@@ -630,7 +682,10 @@ export interface CMDKProps {
   readonly loading?: boolean;
   readonly error?: I18nString;
   readonly wrapLabels?: boolean;
-  readonly onSubmit?: (item: QuickSearchItem) => void;
+  readonly onSubmit?: (
+    item: QuickSearchItem,
+    openTarget?: QuickSearchOpenTarget,
+  ) => void;
   readonly onOpenPage?: (query: string) => void;
   readonly children?: ReactNode;
 }
@@ -844,7 +899,7 @@ export function QuickSearchContainer() {
     listRef,
   } = usePaletteSelection({
     groups: sections,
-    onSubmit: (item) => quickSearch.submit(item),
+    onSubmit: (item, openTarget) => quickSearch.submit(item, openTarget),
   });
   const placeholderText = resolveI18nText(
     t,
@@ -922,17 +977,22 @@ export function QuickSearchContainer() {
             loading={loading}
             selectedItemRef={selectedItemRef}
             onHover={handleHover}
-            onSelect={(item) => quickSearch.submit(item)}
+            onSelect={(item, openTarget) =>
+              quickSearch.submit(item, openTarget)
+            }
           />
         </SpotlightActionsList>
-        {options.onOpenPage && query.trim() ? (
-          <SpotlightFooter>
-            <OpenSearchResultsButton
-              query={query}
-              onOpenPage={options.onOpenPage}
-            />
-          </SpotlightFooter>
-        ) : null}
+        <SpotlightFooter>
+          <Group justify="space-between" align="center" wrap="wrap" w="100%">
+            <QuickSearchShortcutHints />
+            {options.onOpenPage ? (
+              <OpenSearchResultsButton
+                query={query}
+                onOpenPage={options.onOpenPage}
+              />
+            ) : null}
+          </Group>
+        </SpotlightFooter>
       </Stack>
     </QuickSearchModal>
   );

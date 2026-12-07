@@ -10,8 +10,9 @@ import {
   FetchService,
   GraphQLService,
 } from "@myoxus/core/modules/server";
-import { useService } from "@myoxus/infra";
+import { TemplateDocService } from "@myoxus/core/modules/template-doc";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
+import { useService, useServiceOptional } from "@myoxus/infra";
 import { useEffect } from "react";
 
 const WorkspaceAIProviderRuntime = () => {
@@ -21,6 +22,7 @@ const WorkspaceAIProviderRuntime = () => {
   const eventSourceService = useService(EventSourceService);
   const authService = useService(AuthService);
   const workspaceService = useService(WorkspaceService);
+  const templateDocService = useServiceOptional(TemplateDocService);
 
   useEffect(
     () =>
@@ -33,6 +35,7 @@ const WorkspaceAIProviderRuntime = () => {
         globalDialogService,
         authService,
         workspaceService,
+        templateDocService,
       ),
     [
       authService,
@@ -40,6 +43,7 @@ const WorkspaceAIProviderRuntime = () => {
       fetchService,
       globalDialogService,
       graphqlService,
+      templateDocService,
       workspaceService,
     ],
   );

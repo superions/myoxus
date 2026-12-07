@@ -8,3 +8,11 @@ export * from "./frame-tool";
 export * from "./frame-toolbar";
 export * from "./present-tool";
 export { mountPresentationBackground } from "./present/presentation-background";
+export {
+  PresentationTransitionController,
+  resolveMorphPairs,
+  type MorphElementPair,
+  type PresentationTransitionFrameResolver,
+  type PresentationTransitionRequest,
+  type PresentationTransitionViewport,
+} from "./present/presentation-transition";

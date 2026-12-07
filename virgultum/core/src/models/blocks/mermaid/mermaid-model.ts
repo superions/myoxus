@@ -51,6 +51,8 @@ export const MermaidBlockSchema = defineBlockSchema({
     lastValidSource: "",
     index: "a0",
     lockedBySelf: false,
+    deckRole: undefined,
+    morphKey: undefined,
     renderEngine: null,
     renderHash: null,
     source: internal.Text(),

@@ -54,7 +54,11 @@ export function WorkbenchHeaderFrame({
       >
         {!onlyTitle ? (
           <Grid.Col
-            span={balanceWithoutLeft ? { base: 2, sm: 4 } : { base: 12, sm: 4 }}
+            span={
+              balanceWithoutLeft
+                ? { base: "content", md: 4 }
+                : { base: 12, sm: "content", md: 4 }
+            }
             order={balanceWithoutLeft ? { base: 1, sm: 1 } : { base: 3, sm: 1 }}
           >
             <Group
@@ -68,17 +72,17 @@ export function WorkbenchHeaderFrame({
         <Grid.Col
           span={
             onlyTitle
-              ? { base: 12, sm: 4 }
-              : balanceWithoutLeft
-                ? { base: 8, sm: 4 }
-                : { base: 9, sm: 4 }
+              ? { base: 12, md: 4 }
+              : { base: "auto", sm: "auto", md: 4 }
           }
-          offset={onlyTitle ? { sm: 4 } : undefined}
+          offset={onlyTitle ? { md: 4 } : undefined}
           order={balanceWithoutLeft ? { base: 2, sm: 2 } : { base: 1, sm: 2 }}
+          miw={0}
         >
           <Group
             data-myoxus-ui-role="workbench-header-frame-title"
             justify="center"
+            miw={0}
             wrap="nowrap"
           >
             {title}
@@ -86,7 +90,7 @@ export function WorkbenchHeaderFrame({
         </Grid.Col>
         {!onlyTitle ? (
           <Grid.Col
-            span={balanceWithoutLeft ? { base: 2, sm: 4 } : { base: 3, sm: 4 }}
+            span={{ base: "content", sm: "content", md: 4 }}
             order={balanceWithoutLeft ? { base: 3, sm: 3 } : { base: 2, sm: 3 }}
           >
             <Group
@@ -195,7 +199,9 @@ export function WorkbenchRouteEdgeActionSlot({
   if (!visible) return null;
   return (
     <Grid.Col {...props} data-myoxus-ui-role={uiRole} span="content">
-      {children}
+      <Group align="center" gap="xs" wrap="nowrap">
+        {children}
+      </Group>
     </Grid.Col>
   );
 }

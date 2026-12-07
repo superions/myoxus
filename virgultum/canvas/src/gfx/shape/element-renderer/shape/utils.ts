@@ -25,6 +25,25 @@ export type Colors = {
   strokeColor: string;
 };
 
+function isTransparentFillColor(color: string): boolean {
+  const lower = color.trim().toLowerCase();
+  if (!lower || lower === "transparent") return true;
+  const rgba = /^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([0-9.]+)\s*\)$/i.exec(
+    lower,
+  );
+  if (rgba && Number(rgba[1]) <= 0.01) return true;
+  const hsla =
+    /^hsla\(\s*[0-9.]+\s*,\s*[0-9.]+%\s*,\s*[0-9.]+%\s*,\s*([0-9.]+)\s*\)$/i.exec(
+      lower,
+    );
+  if (hsla && Number(hsla[1]) <= 0.01) return true;
+  const hex4 = /^#([0-9a-f]{4})$/i.exec(lower);
+  if (hex4 && Number.parseInt(hex4[1][3], 16) === 0) return true;
+  const hex8 = /^#([0-9a-f]{8})$/i.exec(lower);
+  if (hex8 && Number.parseInt(hex8[1].slice(6, 8), 16) === 0) return true;
+  return false;
+}
+
 export function drawGeneralShape(
   ctx: CanvasRenderingContext2D,
   shapeModel: ShapeElementModel | LocalShapeElementModel,
@@ -81,15 +100,22 @@ export function drawGeneralShape(
     }
 
     ctx.shadowColor = renderer.getColorValue(color, undefined, true);
-  }
-
-  ctx.stroke();
-  ctx.fill();
-
-  if (shapeModel.shadow) {
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetX = 0;
-    ctx.shadowOffsetY = 0;
+    const hasVisibleFill = filled && !isTransparentFillColor(fillColor);
+    if (hasVisibleFill) {
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.shadowColor = "transparent";
+      ctx.stroke();
+    } else {
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.shadowColor = "transparent";
+    }
+    return;
   }
 
   ctx.fill();

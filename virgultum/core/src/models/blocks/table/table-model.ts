@@ -135,10 +135,21 @@ export function computeTableMergeMap(
     row: number,
     col: number,
   ) => { colspan?: number; rowspan?: number } | undefined,
+  headerRows = 0,
 ): TableMergeMap {
   const spans = new Map<string, TableCellSpan>();
   const coveredBy = new Map<string, { row: number; col: number }>();
+  const normalizedHeaderRows = Math.max(
+    0,
+    Math.min(Math.trunc(headerRows), rowCount),
+  );
   for (let r = 0; r < rowCount; r++) {
+    // Never let a thead cell span into tbody so DOM section clamping and
+    // mergeMap.coveredBy agree on which cells are omitted.
+    const sectionEndRow =
+      normalizedHeaderRows > 0 && r < normalizedHeaderRows
+        ? normalizedHeaderRows
+        : rowCount;
     for (let c = 0; c < colCount; c++) {
       const key = `${r}:${c}`;
       if (coveredBy.has(key)) continue;
@@ -149,7 +160,7 @@ export function computeTableMergeMap(
       );
       let rowspan = Math.min(
         normalizeTableSpan(raw?.rowspan) ?? 1,
-        rowCount - r,
+        sectionEndRow - r,
       );
       // Clip span if an earlier anchor already occupies part of the rectangle.
       if (colspan > 1 || rowspan > 1) {
@@ -204,7 +215,12 @@ export const TableBlockSchema = defineBlockSchema({
     isFlatData: true,
     role: "content",
     version: 1,
-    parent: ["myoxus:footnote-definition", "myoxus:note", "myoxus:paragraph"],
+    parent: [
+      "myoxus:footnote-definition",
+      "myoxus:note",
+      "myoxus:paragraph",
+      "myoxus:edgeless-text",
+    ],
     children: [],
   },
   toModel: () => new TableBlockModel(),

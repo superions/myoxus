@@ -145,6 +145,22 @@ const logger = new DebugLogger("DocsService");
 const READONLY_DOC_HOST_ID = "core:readonly-doc-host";
 
 export type ConversionWarning = { code: string; count: number };
+export type DocxImportErrorReason =
+  | "format"
+  | "empty"
+  | "size"
+  | "permission"
+  | "unavailable"
+  | "conversion"
+  | "password_required"
+  | "invalid_password"
+  | "unknown";
+export type OfficeBlocksImportResult =
+  | {
+      ok: true;
+      payload: import("../../../editor/virgultum/doc-editor/office-block-insert").OfficeBlocksPayload;
+    }
+  | { ok: false; reason: DocxImportErrorReason };
 export type DocxImportAttempt = {
   attemptId: string;
   workspaceId: string;
@@ -163,27 +179,70 @@ export type DocxImportAttempt = {
     }
   | {
       status: "error";
-      reason:
-        | "format"
-        | "empty"
-        | "size"
-        | "permission"
-        | "unavailable"
-        | "conversion"
-        | "unknown";
+      reason: DocxImportErrorReason;
+      canRetryWithPassword?: boolean;
     }
 );
+
+export type PptxImportErrorReason =
+  | "format"
+  | "encrypted"
+  | "empty"
+  | "size"
+  | "permission"
+  | "unavailable"
+  | "conversion"
+  | "unknown";
+export type PptxImportAttempt = {
+  attemptId: string;
+  workspaceId: string;
+  workspaceName: string;
+  origin: string;
+  filename?: string;
+} & (
+  | { status: "selecting" | "importing" }
+  | {
+      status: "complete";
+      id: string;
+      title: string;
+      slideCount: number;
+      warnings: ConversionWarning[];
+      bestEffort: boolean;
+      ready: boolean;
+      detached?: boolean;
+    }
+  | {
+      status: "error";
+      reason: PptxImportErrorReason;
+    }
+);
+
+type PendingOfficePasswordRetry =
+  | { attemptId: string; kind: "file"; file: File; origin: string }
+  | {
+      attemptId: string;
+      kind: "blob";
+      blobKey: string;
+      filename: string;
+      origin: string;
+    };
 
 export class DocsService extends Service {
   private readonly templateAbort = new AbortController();
   readonly docxImport$ = new LiveData<DocxImportAttempt | null>(null);
+  readonly pptxImport$ = new LiveData<PptxImportAttempt | null>(null);
+  private pptxRequest: Promise<PptxImportAttempt | null> | null = null;
   private docxRequest: Promise<DocxImportAttempt | null> | null = null;
   private docxDisposed = false;
+  /** Ephemeral in-memory file/blob handle retained ONLY while an active
+   * password prompt is open; never persists passwords and cleared on finish/cancel/dispose. */
+  private pendingOfficePasswordRetry: PendingOfficePasswordRetry | null = null;
 
   override dispose() {
     // Closing a workspace does not cancel an uncertain mutating HTTP request.
     // Its retained notification can still offer the originating workspace.
     this.docxDisposed = true;
+    this.pendingOfficePasswordRetry = null;
     this.templateAbort.abort(new TemplateInstantiationError("cancelled"));
     super.dispose();
   }
@@ -313,11 +372,16 @@ export class DocsService extends Service {
 
   /** One workspace-owned picker/request lifetime. Repeated triggers share the
    * active attempt; only a server-acknowledged key is ever opened locally. */
-  importDocx(select: () => Promise<File | undefined>, origin: string) {
+  importDocx(
+    select: () => Promise<File | undefined>,
+    origin: string,
+    options?: { password?: string },
+  ) {
     if (this.docxRequest) return this.docxRequest;
     const previous = this.docxImport$.value;
     if (previous?.status === "error" && previous.reason === "unknown")
       return Promise.resolve(previous);
+    this.pendingOfficePasswordRetry = null;
     const workspace = this.framework.get(WorkspaceService).workspace;
     const server = this.framework.get(WorkspaceServerService).server;
     const context = {
@@ -329,15 +393,28 @@ export class DocsService extends Service {
     this.docxImport$.next({ ...context, status: "selecting" });
     const request = (async (): Promise<DocxImportAttempt | null> => {
       let filename: string | undefined;
+      let selectedFile: File | undefined;
       let sent = false;
-      const fail = (
-        reason: Extract<DocxImportAttempt, { status: "error" }>["reason"],
-      ) => {
+      const fail = (reason: DocxImportErrorReason) => {
+        const retryable =
+          (reason === "password_required" || reason === "invalid_password") &&
+          Boolean(selectedFile) &&
+          !this.docxDisposed;
+        this.pendingOfficePasswordRetry =
+          retryable && selectedFile
+            ? {
+                attemptId: context.attemptId,
+                kind: "file",
+                file: selectedFile,
+                origin,
+              }
+            : null;
         const result: DocxImportAttempt = {
           ...context,
           filename,
           status: "error",
           reason,
+          ...(retryable ? { canRetryWithPassword: true } : {}),
         };
         this.docxImport$.next(result);
         return result;
@@ -355,24 +432,62 @@ export class DocsService extends Service {
           }
           throw error;
         }
+        if (this.docxDisposed) {
+          this.docxImport$.next(null);
+          return null;
+        }
         if (!file) {
           this.docxImport$.next(null);
           return null;
         }
+        selectedFile = file;
         filename = file.name;
-        if (!/\.docx$/i.test(file.name)) return fail("format");
+        const trimmedName = file.name.trim();
+        const normalizedName = /\.(docx|doc|odt|fodt|rtf)$/i.test(trimmedName)
+          ? trimmedName
+          : (() => {
+              const mime = (file.type ?? "")
+                .split(";")[0]
+                ?.trim()
+                .toLowerCase();
+              const ext =
+                mime ===
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  ? ".docx"
+                  : mime === "application/msword"
+                    ? ".doc"
+                    : mime === "application/vnd.oasis.opendocument.text"
+                      ? ".odt"
+                      : mime ===
+                          "application/vnd.oasis.opendocument.text-flat-xml"
+                        ? ".fodt"
+                        : mime === "application/rtf" || mime === "text/rtf"
+                          ? ".rtf"
+                          : null;
+              if (!ext) return null;
+              const base = trimmedName.replace(/\.+$/, "") || "document";
+              return `${base}${ext}`;
+            })();
+        if (!normalizedName) return fail("format");
         if (
           !(await this.framework.get(GuardService).can("Workspace_CreateDoc"))
         )
           return fail("permission");
+        if (this.docxDisposed) {
+          this.docxImport$.next(null);
+          return null;
+        }
         this.docxImport$.next({ ...context, filename, status: "importing" });
         const body = new FormData();
-        body.append("file", file);
+        body.append("file", file, normalizedName);
+        if (options?.password !== undefined) {
+          body.append("password", options.password);
+        }
         sent = true;
         const response = await server.scope
           .get(FetchService)
           .fetch(
-            `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/docx`,
+            `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/office`,
             {
               method: "POST",
               body,
@@ -381,84 +496,22 @@ export class DocsService extends Service {
               throwOnHttpError: false,
             },
           );
-        const payload: unknown = await response.json();
+        const payload: unknown = await response.json().catch(() => ({}));
         const value =
           payload && typeof payload === "object"
             ? (payload as Record<string, unknown>)
             : {};
         if (!response.ok) {
-          if (response.status === 401 || response.status === 403)
-            return fail("permission");
-          if (response.status === 413) return fail("size");
-          if (value.code === "empty_docx") return fail("empty");
-          if (response.status === 422 || response.status === 400)
-            return fail("format");
-          if (value.code === "conversion_failed") return fail("conversion");
-          if (response.status === 404 || response.status === 429)
-            return fail("unavailable");
-          return fail("unknown");
+          return fail(this.mapOfficeImportError(response.status, value.code));
         }
-        if (
-          response.status !== 201 ||
-          typeof value.id !== "string" ||
-          !value.id ||
-          typeof value.title !== "string" ||
-          !Array.isArray(value.warnings)
-        ) {
-          return fail("unknown");
-        }
-        const warnings = value.warnings.filter(
-          (warning): warning is ConversionWarning =>
-            warning &&
-            typeof warning === "object" &&
-            typeof warning.code === "string" &&
-            Number.isSafeInteger(warning.count) &&
-            warning.count > 0,
-        );
-        let ready = false;
-        if (!this.docxDisposed) {
-          const release = this.store.addPriorityLoad(value.id, 10);
-          let ref: ReturnType<DocsService["open"]> = null;
-          let stage = "membership";
-          try {
-            const signal = AbortSignal.timeout(30_000);
-            await this.list
-              .doc$(value.id)
-              .waitFor((record) => Boolean(record), signal);
-            // Remote membership cannot settle until a frontend has connected
-            // the leaf. Load it through the read-only host, without initializing
-            // or saving a client-created page while waiting for the server.
-            ref = this.open(value.id, { readonly: true });
-            if (!ref) throw new Error("Imported document is not available");
-            stage = "leaf";
-            await ref.doc.waitForSyncReady(signal);
-            stage = "lifecycle";
-            await this.store.waitForCreateAcknowledgement(value.id, signal);
-            ready = true;
-          } catch {
-            logger.warn(
-              "DOCX page committed but client synchronization is incomplete",
-              { stage },
-            );
-            // Creation is known, even if this original workspace left or its
-            // sync stalled. Never resubmit the POST to repair presentation.
-          } finally {
-            ref?.release();
-            release();
-          }
-        }
-        const result: DocxImportAttempt = {
-          ...context,
+        this.pendingOfficePasswordRetry = null;
+        return await this.finalizeCreatedOfficePage(
+          context,
           filename,
-          status: "complete",
-          id: value.id,
-          title: value.title,
-          warnings,
-          ready,
-          detached: this.docxDisposed,
-        };
-        this.docxImport$.next(result);
-        return result;
+          value,
+          response.status,
+          fail,
+        );
       } catch {
         return fail(sent ? "unknown" : "unavailable");
       }
@@ -470,13 +523,538 @@ export class DocsService extends Service {
     return request;
   }
 
+  private mapOfficeImportError(
+    status: number,
+    code: unknown,
+  ): DocxImportErrorReason {
+    if (status === 401 || status === 403) return "permission";
+    if (status === 413) return "size";
+    if (code === "password_required") return "password_required";
+    if (code === "invalid_password") return "invalid_password";
+    if (code === "empty_docx" || code === "empty_office") return "empty";
+    if (status === 422 || status === 400) return "format";
+    if (code === "conversion_failed") return "conversion";
+    if (status === 404 || status === 429) return "unavailable";
+    return "unknown";
+  }
+
+  private async finalizeCreatedOfficePage(
+    context: {
+      attemptId: string;
+      workspaceId: string;
+      workspaceName: string;
+      origin: string;
+    },
+    filename: string,
+    value: Record<string, unknown>,
+    status: number,
+    fail: (reason: DocxImportErrorReason) => DocxImportAttempt,
+  ): Promise<DocxImportAttempt> {
+    if (
+      status !== 201 ||
+      typeof value.id !== "string" ||
+      !value.id ||
+      typeof value.title !== "string" ||
+      !Array.isArray(value.warnings)
+    ) {
+      return fail("unknown");
+    }
+    const warnings = value.warnings.filter(
+      (warning): warning is ConversionWarning =>
+        Boolean(warning) &&
+        typeof warning === "object" &&
+        typeof (warning as { code?: unknown }).code === "string" &&
+        Number.isSafeInteger((warning as { count?: unknown }).count) &&
+        (warning as { count: number }).count > 0,
+    );
+    let ready = false;
+    if (!this.docxDisposed) {
+      const release = this.store.addPriorityLoad(value.id, 10);
+      let ref: ReturnType<DocsService["open"]> = null;
+      let stage = "membership";
+      try {
+        const signal = AbortSignal.any([
+          this.templateAbort.signal,
+          AbortSignal.timeout(30_000),
+        ]);
+        await this.list
+          .doc$(value.id)
+          .waitFor((record) => Boolean(record), signal);
+        if (this.docxDisposed) throw new Error("Disposed");
+        // Remote membership cannot settle until a frontend has connected
+        // the leaf. Load it through the read-only host, without initializing
+        // or saving a client-created page while waiting for the server.
+        ref = this.open(value.id, { readonly: true });
+        if (!ref) throw new Error("Imported document is not available");
+        stage = "leaf";
+        await ref.doc.waitForSyncReady(signal);
+        stage = "lifecycle";
+        await this.store.waitForCreateAcknowledgement(value.id, signal);
+        if (this.docxDisposed) throw new Error("Disposed");
+        ready = true;
+      } catch {
+        logger.warn(
+          "Office page committed but client synchronization is incomplete",
+          { stage },
+        );
+        // Creation is known, even if this original workspace left or its
+        // sync stalled. Never resubmit the POST to repair presentation.
+      } finally {
+        ref?.release();
+        release();
+      }
+    }
+    const result: DocxImportAttempt = {
+      ...context,
+      filename,
+      status: "complete",
+      id: value.id,
+      title: value.title,
+      warnings,
+      ready,
+      detached: this.docxDisposed,
+    };
+    this.docxImport$.next(result);
+    return result;
+  }
+
+  /** Extract pre-partitioned portable blocks for insertion into an open Page
+   * without creating a separate workspace Page. */
+  async importOfficeBlocks({
+    file,
+    targetDocId,
+    password,
+    signal,
+  }: {
+    file: File;
+    targetDocId: string;
+    password?: string;
+    signal?: AbortSignal;
+  }): Promise<OfficeBlocksImportResult> {
+    const workspace = this.framework.get(WorkspaceService).workspace;
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (workspace.flavour === "local" || !server || !navigator.onLine) {
+      return { ok: false, reason: "unavailable" };
+    }
+    const trimmedName = file.name.trim();
+    const normalizedName = /\.(docx|doc|odt|fodt|rtf)$/i.test(trimmedName)
+      ? trimmedName
+      : (() => {
+          const mime = (file.type ?? "").split(";")[0]?.trim().toLowerCase();
+          const ext =
+            mime === "application/msword"
+              ? ".doc"
+              : mime === "application/vnd.oasis.opendocument.text"
+                ? ".odt"
+                : mime === "application/vnd.oasis.opendocument.text-flat-xml"
+                  ? ".fodt"
+                  : mime === "application/rtf" || mime === "text/rtf"
+                    ? ".rtf"
+                    : ".docx";
+          const base = trimmedName.replace(/\.+$/, "") || "document";
+          return `${base}${ext}`;
+        })();
+    // Always append `targetDocId` before `file` so the server can authorize
+    // `DocAction::Update` before buffering the uploaded document payload.
+    const body = new FormData();
+    body.append("targetDocId", targetDocId);
+    body.append("file", file, normalizedName);
+    if (password) body.append("password", password);
+    try {
+      const response = await server.scope
+        .get(FetchService)
+        .fetch(
+          `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/office/blocks`,
+          {
+            method: "POST",
+            body,
+            credentials: "include",
+            timeout: 130_000,
+            throwOnHttpError: false,
+            ...(signal ? { signal } : {}),
+          },
+        );
+      const payload: unknown = await response.json().catch(() => ({}));
+      const value =
+        payload && typeof payload === "object"
+          ? (payload as Record<string, unknown>)
+          : {};
+      if (!response.ok) {
+        return {
+          ok: false,
+          reason: this.mapOfficeImportError(response.status, value.code),
+        };
+      }
+      if (
+        typeof value.title !== "string" ||
+        !Array.isArray(value.contentRootIds) ||
+        !Array.isArray(value.footnoteDefinitionIds) ||
+        !Array.isArray(value.blocks) ||
+        !Array.isArray(value.warnings)
+      ) {
+        return { ok: false, reason: "unknown" };
+      }
+      const warnings = value.warnings.filter(
+        (warning): warning is ConversionWarning =>
+          Boolean(warning) &&
+          typeof warning === "object" &&
+          typeof (warning as { code?: unknown }).code === "string" &&
+          Number.isSafeInteger((warning as { count?: unknown }).count) &&
+          (warning as { count: number }).count > 0,
+      );
+      return {
+        ok: true,
+        payload: {
+          title: value.title,
+          contentRootIds: value.contentRootIds as string[],
+          footnoteDefinitionIds: value.footnoteDefinitionIds as string[],
+          blocks:
+            value.blocks as import("../../../editor/virgultum/doc-editor/office-block-insert").PortableSnapshotBlock[],
+          warnings,
+          bestEffort: value.bestEffort !== false,
+        },
+      };
+    } catch {
+      return { ok: false, reason: "unavailable" };
+    }
+  }
+
+  /** Convert an already-stored workspace attachment blob into a new editable
+   * Page, reusing the single workspace-owned import status & readonly leaf sync. */
+  convertBlobToDoc({
+    blobKey,
+    filename,
+    origin,
+    password,
+  }: {
+    blobKey: string;
+    filename: string;
+    origin: string;
+    password?: string;
+  }) {
+    if (this.docxRequest) return this.docxRequest;
+    const previous = this.docxImport$.value;
+    if (previous?.status === "error" && previous.reason === "unknown")
+      return Promise.resolve(previous);
+    this.pendingOfficePasswordRetry = null;
+    const workspace = this.framework.get(WorkspaceService).workspace;
+    const server = this.framework.get(WorkspaceServerService).server;
+    const context = {
+      attemptId: nanoid(),
+      workspaceId: workspace.id,
+      workspaceName: workspace.name$.value ?? "",
+      origin,
+    };
+    // Publish the live attempt synchronously before any async permission await
+    // so immediate `showDocxImportNotification()` callers bind to this attempt
+    // on both initial conversion and encrypted-blob password retries.
+    this.docxImport$.next({ ...context, filename, status: "importing" });
+    const request = (async (): Promise<DocxImportAttempt | null> => {
+      let sent = false;
+      const fail = (reason: DocxImportErrorReason) => {
+        const retryable =
+          (reason === "password_required" || reason === "invalid_password") &&
+          !this.docxDisposed;
+        this.pendingOfficePasswordRetry = retryable
+          ? {
+              attemptId: context.attemptId,
+              kind: "blob",
+              blobKey,
+              filename,
+              origin,
+            }
+          : null;
+        const result: DocxImportAttempt = {
+          ...context,
+          filename,
+          status: "error",
+          reason,
+          ...(retryable ? { canRetryWithPassword: true } : {}),
+        };
+        this.docxImport$.next(result);
+        return result;
+      };
+      try {
+        if (workspace.flavour === "local" || !server || !navigator.onLine)
+          return fail("unavailable");
+        if (
+          !(await this.framework.get(GuardService).can("Workspace_CreateDoc"))
+        )
+          return fail("permission");
+        if (this.docxDisposed) {
+          this.docxImport$.next(null);
+          return null;
+        }
+        sent = true;
+        const response = await server.scope
+          .get(FetchService)
+          .fetch(
+            `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/office/from-blob`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                blobKey,
+                filename,
+                ...(password !== undefined ? { password } : {}),
+              }),
+              credentials: "include",
+              timeout: 130_000,
+              throwOnHttpError: false,
+            },
+          );
+        const payload: unknown = await response.json().catch(() => ({}));
+        const value =
+          payload && typeof payload === "object"
+            ? (payload as Record<string, unknown>)
+            : {};
+        if (!response.ok) {
+          return fail(this.mapOfficeImportError(response.status, value.code));
+        }
+        this.pendingOfficePasswordRetry = null;
+        return await this.finalizeCreatedOfficePage(
+          context,
+          filename,
+          value,
+          response.status,
+          fail,
+        );
+      } catch {
+        return fail(sent ? "unknown" : "unavailable");
+      }
+    })();
+    this.docxRequest = request;
+    void request.finally(() => {
+      if (this.docxRequest === request) this.docxRequest = null;
+    });
+    return request;
+  }
+
+  /** Re-submit the currently active password-gated Office file or blob attempt
+   * with an ephemeral password string without keeping the password in state. */
+  retryOfficeImportWithPassword(
+    attemptId: string,
+    password: string,
+  ): Promise<DocxImportAttempt | null> {
+    const pending = this.pendingOfficePasswordRetry;
+    if (!pending || pending.attemptId !== attemptId || this.docxRequest) {
+      return Promise.resolve(this.docxImport$.value);
+    }
+    this.pendingOfficePasswordRetry = null;
+    if (pending.kind === "file") {
+      return this.importDocx(async () => pending.file, pending.origin, {
+        password,
+      });
+    }
+    return this.convertBlobToDoc({
+      blobKey: pending.blobKey,
+      filename: pending.filename,
+      origin: pending.origin,
+      password,
+    });
+  }
+
   dismissDocxImportResult(attemptId: string) {
+    if (this.pendingOfficePasswordRetry?.attemptId === attemptId) {
+      this.pendingOfficePasswordRetry = null;
+    }
     const state = this.docxImport$.value;
     if (
       state?.attemptId === attemptId &&
       (state.status === "complete" || state.status === "error")
     )
       this.docxImport$.next(null);
+  }
+
+  /** One workspace-owned picker/request lifetime for `.pptx`/`.potx` imports.
+   * Mirrors `importDocx`, commits to `/docs/import/pptx`, and marks the created
+   * document's primary mode as `edgeless`. */
+  importPptx(select: () => Promise<File | undefined>, origin: string) {
+    if (this.pptxRequest) return this.pptxRequest;
+    const previous = this.pptxImport$.value;
+    if (previous?.status === "error" && previous.reason === "unknown")
+      return Promise.resolve(previous);
+    const workspace = this.framework.get(WorkspaceService).workspace;
+    const server = this.framework.get(WorkspaceServerService).server;
+    const context = {
+      attemptId: nanoid(),
+      workspaceId: workspace.id,
+      workspaceName: workspace.name$.value ?? "",
+      origin,
+    };
+    this.pptxImport$.next({ ...context, status: "selecting" });
+    const request = (async (): Promise<PptxImportAttempt | null> => {
+      let filename: string | undefined;
+      let sent = false;
+      const fail = (reason: PptxImportErrorReason) => {
+        const result: PptxImportAttempt = {
+          ...context,
+          filename,
+          status: "error",
+          reason,
+        };
+        this.pptxImport$.next(result);
+        return result;
+      };
+      try {
+        if (workspace.flavour === "local" || !server || !navigator.onLine)
+          return fail("unavailable");
+        let file: File | undefined;
+        try {
+          file = await select();
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") {
+            this.pptxImport$.next(null);
+            return null;
+          }
+          throw error;
+        }
+        if (this.docxDisposed) {
+          this.pptxImport$.next(null);
+          return null;
+        }
+        if (!file) {
+          this.pptxImport$.next(null);
+          return null;
+        }
+        filename = file.name;
+        if (!/\.(pptx|potx)$/i.test(file.name)) return fail("format");
+        if (
+          !(await this.framework.get(GuardService).can("Workspace_CreateDoc"))
+        )
+          return fail("permission");
+        if (this.docxDisposed) {
+          this.pptxImport$.next(null);
+          return null;
+        }
+        this.pptxImport$.next({ ...context, filename, status: "importing" });
+        const body = new FormData();
+        body.append("file", file);
+        sent = true;
+        const response = await server.scope
+          .get(FetchService)
+          .fetch(
+            `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/pptx`,
+            {
+              method: "POST",
+              body,
+              credentials: "include",
+              timeout: 130_000,
+              throwOnHttpError: false,
+            },
+          );
+        const payload: unknown = await response.json().catch(() => ({}));
+        const value =
+          payload && typeof payload === "object"
+            ? (payload as Record<string, unknown>)
+            : {};
+        if (!response.ok) {
+          return fail(this.mapPptxImportError(response.status, value.code));
+        }
+        if (
+          response.status !== 201 ||
+          typeof value.id !== "string" ||
+          !value.id ||
+          typeof value.title !== "string" ||
+          !Array.isArray(value.warnings)
+        ) {
+          return fail("unknown");
+        }
+        const slideCount =
+          typeof value.slideCount === "number" &&
+          Number.isSafeInteger(value.slideCount) &&
+          value.slideCount >= 0
+            ? value.slideCount
+            : 0;
+        const bestEffort =
+          typeof value.bestEffort === "boolean" ? value.bestEffort : true;
+        const warnings = value.warnings.filter(
+          (warning): warning is ConversionWarning =>
+            Boolean(warning) &&
+            typeof warning === "object" &&
+            typeof (warning as { code?: unknown }).code === "string" &&
+            Number.isSafeInteger((warning as { count?: unknown }).count) &&
+            (warning as { count: number }).count > 0,
+        );
+        let ready = false;
+        if (!this.docxDisposed) {
+          const release = this.store.addPriorityLoad(value.id, 10);
+          let ref: ReturnType<DocsService["open"]> = null;
+          let stage = "membership";
+          try {
+            const signal = AbortSignal.any([
+              this.templateAbort.signal,
+              AbortSignal.timeout(30_000),
+            ]);
+            const record = await this.list
+              .doc$(value.id)
+              .waitFor((r) => Boolean(r), signal);
+            if (this.docxDisposed) throw new Error("Disposed");
+            ref = this.open(value.id, { readonly: true });
+            if (!ref) throw new Error("Imported presentation is not available");
+            stage = "leaf";
+            await ref.doc.waitForSyncReady(signal);
+            stage = "lifecycle";
+            await this.store.waitForCreateAcknowledgement(value.id, signal);
+            if (this.docxDisposed) throw new Error("Disposed");
+            void record?.setPrimaryMode("edgeless");
+            ready = true;
+          } catch {
+            logger.warn(
+              "Presentation committed but client synchronization is incomplete",
+              { stage },
+            );
+          } finally {
+            ref?.release();
+            release();
+          }
+        }
+        const result: PptxImportAttempt = {
+          ...context,
+          filename,
+          status: "complete",
+          id: value.id,
+          title: value.title,
+          slideCount,
+          warnings,
+          bestEffort,
+          ready,
+          detached: this.docxDisposed,
+        };
+        this.pptxImport$.next(result);
+        return result;
+      } catch {
+        return fail(sent ? "unknown" : "unavailable");
+      }
+    })();
+    this.pptxRequest = request;
+    void request.finally(() => {
+      if (this.pptxRequest === request) this.pptxRequest = null;
+    });
+    return request;
+  }
+
+  private mapPptxImportError(
+    status: number,
+    code: unknown,
+  ): PptxImportErrorReason {
+    if (status === 401 || status === 403) return "permission";
+    if (status === 413) return "size";
+    if (code === "encrypted_pptx") return "encrypted";
+    if (code === "empty_pptx") return "empty";
+    if (status === 422 || status === 400) return "format";
+    if (code === "conversion_failed") return "conversion";
+    if (status === 404 || status === 429) return "unavailable";
+    return "unknown";
+  }
+
+  dismissPptxImportResult(attemptId: string) {
+    const state = this.pptxImport$.value;
+    if (
+      state?.attemptId === attemptId &&
+      (state.status === "complete" || state.status === "error")
+    )
+      this.pptxImport$.next(null);
   }
 
   loaded(docId: string) {
@@ -794,6 +1372,80 @@ export class DocsService extends Service {
           signal,
         );
       }
+      signal.throwIfAborted();
+      return record;
+    } catch (error) {
+      if (record) this.moveManyToTrash([record.id]);
+      throw error;
+    }
+  }
+
+  /**
+   * Materializes a fresh Edgeless presentation document from a pre-built Yjs
+   * update and optional binary assets, ensuring blobs are uploaded and the
+   * document reaches the normal server acknowledgement boundary before return.
+   */
+  async createPresentationDocFromYjsUpdate({
+    title,
+    update,
+    assets = [],
+    signal: callerSignal,
+  }: {
+    title: string;
+    update: Uint8Array;
+    assets?: ReadonlyArray<{ key: string; blob: Blob }>;
+    signal?: AbortSignal;
+  }) {
+    const signal = AbortSignal.any([
+      this.templateAbort.signal,
+      AbortSignal.timeout(30_000),
+      ...(callerSignal ? [callerSignal] : []),
+    ]);
+    let record: ReturnType<DocsService["createDoc"]> | undefined;
+    try {
+      record = this.createDoc({
+        title,
+        primaryMode: "edgeless",
+        skipInit: true,
+      });
+      const store = this.store.getVirgultumDoc(record.id);
+      if (!store || store.spaceDoc.getMap("blocks").size !== 0) {
+        throw new Error(
+          "Presentation template instantiation requires a new empty document",
+        );
+      }
+      if (assets.length > 0) {
+        const collection = this.store.getVirgultumCollection();
+        for (const asset of assets) {
+          await waitForTemplateOperation(
+            collection.blobSync.set(asset.key, asset.blob),
+            signal,
+          );
+          if (
+            this.store.templateWorkspaceContext.serverBacked &&
+            (await waitForTemplateOperation(
+              Promise.resolve(collection.blobSync.upload(asset.key)),
+              signal,
+            )) !== true
+          ) {
+            throw new Error(
+              "Presentation template artwork could not be uploaded",
+            );
+          }
+        }
+      }
+      applyUpdate(store.spaceDoc, update);
+      if (!store.root) {
+        throw new Error("Presentation document root page is unavailable");
+      }
+      await waitForTemplateOperation(
+        this.store.waitForDocSynced(record.id, signal),
+        signal,
+      );
+      await waitForTemplateOperation(
+        this.waitForCreateAcknowledgement(record.id, signal),
+        signal,
+      );
       signal.throwIfAborted();
       return record;
     } catch (error) {

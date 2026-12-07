@@ -117,6 +117,15 @@ export type WORKSPACE_DIALOG_SCHEMA = {
     activeTab?: WorkspaceSettingTab;
     scrollAnchor?: string;
   }) => void;
+  "office-file-insert": (props: {
+    file: File;
+    targetDocId: string;
+    onInsertBlocks: (
+      payload: import("../../editor/virgultum/doc-editor/office-block-insert").OfficeBlocksPayload,
+    ) => void;
+    onInsertLinkedSubPage: (pageId: string) => void;
+    onKeepAttachment: () => Promise<void>;
+  }) => void;
   "doc-info": (props: {
     docId: string;
     returnFocusRef?: RefObject<HTMLElement | null>;

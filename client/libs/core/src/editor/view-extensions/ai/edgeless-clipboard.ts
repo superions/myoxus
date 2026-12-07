@@ -7,8 +7,16 @@ export class EdgelessClipboardAIChatConfig extends EdgelessClipboardConfig {
 
   override createBlock(block: BlockSnapshot): null | string {
     if (!this.surface) return null;
-    const { xywh, scale, messages, sessionId, rootDocId, rootWorkspaceId } =
-      block.props;
+    const {
+      xywh,
+      scale,
+      messages,
+      sessionId,
+      rootDocId,
+      rootWorkspaceId,
+      deckRole,
+      morphKey,
+    } = block.props;
     const blockId = this.crud.addBlock(
       AIChatBlockSchema.model.flavour,
       {
@@ -18,6 +26,8 @@ export class EdgelessClipboardAIChatConfig extends EdgelessClipboardConfig {
         sessionId,
         rootDocId,
         rootWorkspaceId,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

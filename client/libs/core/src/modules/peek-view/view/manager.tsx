@@ -279,7 +279,9 @@ export function resolvePeekPresentation(
       mode: "fit",
       dialogFrame: true,
       focusCloseOnOpen: false,
-      content: <AttachmentPeekView model={attachmentModel} />,
+      content: (
+        <AttachmentPeekView key={attachmentModel.id} model={attachmentModel} />
+      ),
       controls: (
         <AttachmentPeekViewControls
           docId={attachmentModel.store.id}

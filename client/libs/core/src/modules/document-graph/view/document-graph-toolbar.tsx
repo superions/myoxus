@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 import {
   DocumentGraphDirection,
   type DocumentGraphMetadataFilterInput,
@@ -7,6 +10,7 @@ import { FilterIcon, NetworkIcon, RightSidebarIcon } from "@myoxus/icons/react";
 import {
   Badge,
   Button,
+  Divider,
   Group,
   Menu,
   MenuItem,
@@ -17,43 +21,68 @@ import {
   PopoverTarget,
   Select,
   Stack,
+  Switch,
 } from "@myoxus/ui-facade";
 import { useMemo, useState } from "react";
 
 import type { DocumentGraphSelection, DocumentGraphViewModel } from "../model";
+import type { GraphColorBy, GraphNodeDisplayMode } from "../visual/graph-flow";
 import type { GraphFilterOptions } from "./filter-options";
 
 export function DocumentGraphToolbar({
+  colorBy,
   direction,
   filterOptions,
   filterOptionsLoading,
   graph,
   metadataFilter,
+  nodeDisplayMode,
+  onColorByChange,
   onDirectionChange,
   onMetadataFilterChange,
+  onNodeDisplayModeChange,
   onSelect,
+  onSelectedTagIdsChange,
   onShowDetails,
+  onShowOrphansChange,
+  selectedTagIds,
   selection,
+  showOrphans,
+  tagOptions,
 }: {
+  colorBy: GraphColorBy;
   direction: DocumentGraphDirection;
   filterOptions: GraphFilterOptions;
   filterOptionsLoading: boolean;
   graph: DocumentGraphViewModel | null;
   metadataFilter: DocumentGraphMetadataFilterInput | undefined;
+  nodeDisplayMode: GraphNodeDisplayMode;
+  selectedTagIds: string[];
   selection: DocumentGraphSelection | null;
+  showOrphans: boolean;
+  tagOptions: Array<{ value: string; label: string }>;
+  onColorByChange: (colorBy: GraphColorBy) => void;
   onDirectionChange: (direction: DocumentGraphDirection) => void;
   onMetadataFilterChange: (
     filter: DocumentGraphMetadataFilterInput | undefined,
   ) => void;
+  onNodeDisplayModeChange: (mode: GraphNodeDisplayMode) => void;
   onSelect: (selection: DocumentGraphSelection | null) => void;
+  onSelectedTagIdsChange: (tagIds: string[]) => void;
   onShowDetails: () => void;
+  onShowOrphansChange: (show: boolean) => void;
 }) {
   const t = useI18n();
   const [filtersOpened, setFiltersOpened] = useState(false);
   const selectedFilterCount =
     (metadataFilter?.statuses?.length ?? 0) +
     (metadataFilter?.documentTypes?.length ?? 0) +
-    (metadataFilter?.classifications?.length ?? 0);
+    (metadataFilter?.classifications?.length ?? 0) +
+    selectedTagIds.length +
+    (showOrphans ? 1 : 0) +
+    (colorBy !== "none" ? 1 : 0) +
+    (nodeDisplayMode !== "auto" ? 1 : 0);
+
   const searchData = useMemo(
     () => [
       ...(graph?.nodes.map((node) => ({
@@ -66,6 +95,46 @@ export function DocumentGraphToolbar({
       })) ?? []),
     ],
     [graph],
+  );
+
+  const colorByOptions = useMemo(
+    () => [
+      {
+        value: "none",
+        label: t["com.myoxus.documentGraph.color-by.none"](),
+      },
+      {
+        value: "tag",
+        label: t["com.myoxus.common.kind.tag"](),
+      },
+      {
+        value: "status",
+        label: t["com.myoxus.documentGraph.filter.status"](),
+      },
+      {
+        value: "type",
+        label: t["com.myoxus.documentGraph.filter.document-type"](),
+      },
+    ],
+    [t],
+  );
+
+  const displayModeOptions = useMemo(
+    () => [
+      {
+        value: "auto",
+        label: t["com.myoxus.documentGraph.display-mode.auto"](),
+      },
+      {
+        value: "dots",
+        label: t["com.myoxus.documentGraph.display-mode.dots"](),
+      },
+      {
+        value: "cards",
+        label: t["com.myoxus.documentGraph.display-mode.cards"](),
+      },
+    ],
+    [t],
   );
 
   return (
@@ -85,7 +154,7 @@ export function DocumentGraphToolbar({
         value={selection ? selectionValue(selection) : null}
         onChange={(value) => onSelect(value ? parseSelection(value) : null)}
       />
-      <Group gap="xs" wrap="nowrap">
+      <Group wrap="nowrap">
         {selection ? (
           <Button
             data-testid="document-graph-show-details"
@@ -126,6 +195,7 @@ export function DocumentGraphToolbar({
         >
           <PopoverTarget>
             <Button
+              data-testid="document-graph-filters-trigger"
               prefix={<FilterIcon />}
               variant="secondary"
               onClick={() => setFiltersOpened((opened) => !opened)}
@@ -138,6 +208,46 @@ export function DocumentGraphToolbar({
           </PopoverTarget>
           <PopoverContent>
             <Stack>
+              <Switch
+                checked={showOrphans}
+                onChange={onShowOrphansChange}
+                data-testid="document-graph-show-orphans-switch"
+              >
+                {t["com.myoxus.documentGraph.filter.show-orphans"]()}
+              </Switch>
+              <Select
+                data={colorByOptions}
+                label={t["com.myoxus.documentGraph.color-by.label"]()}
+                value={colorBy}
+                onChange={(value) =>
+                  onColorByChange((value as GraphColorBy | null) ?? "none")
+                }
+                data-testid="document-graph-color-by-select"
+              />
+              <Select
+                data={displayModeOptions}
+                label={t["com.myoxus.documentGraph.display-mode.label"]()}
+                value={nodeDisplayMode}
+                onChange={(value) =>
+                  onNodeDisplayModeChange(
+                    (value as GraphNodeDisplayMode | null) ?? "auto",
+                  )
+                }
+                data-testid="document-graph-display-mode-select"
+              />
+              <Divider space="xs" />
+              {tagOptions.length > 0 ? (
+                <MultiSelect
+                  clearable
+                  searchable
+                  data={tagOptions}
+                  label={t["Tags"]()}
+                  placeholder={t["com.myoxus.documentGraph.filter.any"]()}
+                  value={selectedTagIds}
+                  onChange={onSelectedTagIdsChange}
+                  data-testid="document-graph-tag-filter"
+                />
+              ) : null}
               <MultiSelect
                 clearable
                 searchable

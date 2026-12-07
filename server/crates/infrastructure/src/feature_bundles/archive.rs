@@ -133,7 +133,7 @@ pub(super) fn read_feature_bundle_with_budget(
   let mut databases = BTreeMap::new();
   let mut assistants = BTreeMap::new();
   let mut workflows = BTreeMap::new();
-  let mut documents: BTreeMap<String, FeatureBundleIdentity> = BTreeMap::new();
+  let mut documents: BTreeMap<(FeatureComponentKind, String), FeatureBundleIdentity> = BTreeMap::new();
   for component in &manifest.components {
     let component_bytes = payload(files, &component.path, &mut used)?;
     match component.kind {
@@ -227,15 +227,32 @@ pub(super) fn read_feature_bundle_with_budget(
         }
       }
       FeatureComponentKind::DocumentTemplate => {
-        let identity = if let Some(identity) = documents.get(&component.path) {
+        let cache_key = (FeatureComponentKind::DocumentTemplate, component.path.clone());
+        let identity = if let Some(identity) = documents.get(&cache_key) {
           identity.clone()
         } else {
           let identity = document_identity(component_bytes, &component.path, budget)?;
-          documents.insert(component.path.clone(), identity.clone());
+          documents.insert(cache_key, identity.clone());
           identity
         };
         if component.native_identity.as_ref() != Some(&identity) {
           return Err(invalid(&component.path, "native document identity/version mismatch"));
+        }
+      }
+      FeatureComponentKind::PresentationTemplate => {
+        let cache_key = (FeatureComponentKind::PresentationTemplate, component.path.clone());
+        let identity = if let Some(identity) = documents.get(&cache_key) {
+          identity.clone()
+        } else {
+          let identity = presentation_identity(component_bytes, &component.path, budget)?;
+          documents.insert(cache_key, identity.clone());
+          identity
+        };
+        if component.native_identity.as_ref() != Some(&identity) {
+          return Err(invalid(
+            &component.path,
+            "native presentation identity/version mismatch",
+          ));
         }
       }
       FeatureComponentKind::Workflow => {
@@ -310,6 +327,42 @@ pub(super) fn document_identity(
     if content.starts_with(b"PK") {
       budget.account(content).map_err(|error| invalid(path, error))?;
     }
+  }
+  Ok(FeatureBundleIdentity {
+    id: parsed.manifest.template_id,
+    version: parsed.manifest.version,
+  })
+}
+pub(super) fn presentation_identity(
+  bytes: &[u8],
+  path: &str,
+  budget: &mut NestedArchiveBudget,
+) -> RepoResult<FeatureBundleIdentity> {
+  budget.account(bytes).map_err(|error| invalid(path, error))?;
+  let parsed = parse_bundle_with_limits(bytes, archive_limits()).map_err(|error| invalid(path, error))?;
+  if parsed.format != TemplateInputFormat::PresentationTemplateBundle
+    || parsed.manifest.kind.as_deref() != Some("presentation")
+  {
+    return Err(invalid(
+      path,
+      "presentation component requires a canonical native PresentationTemplateBundle",
+    ));
+  }
+  if let Some(error) = validate_manifest(&parsed.manifest)
+    .into_iter()
+    .find(|error| matches!(error.severity, ValidationSeverity::Error))
+  {
+    return Err(invalid(path, error.message));
+  }
+  validate_content_checksum(&parsed.manifest, &parsed.content_checksum)
+    .map_err(|error| invalid(path, error.message))?;
+  if parsed.content_bytes.starts_with(b"PK") {
+    budget
+      .account(&parsed.content_bytes)
+      .map_err(|error| invalid(path, error))?;
+  }
+  if let Some(master) = parsed.master_potx_bytes.as_deref() {
+    budget.account(master).map_err(|error| invalid(path, error))?;
   }
   Ok(FeatureBundleIdentity {
     id: parsed.manifest.template_id,

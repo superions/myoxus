@@ -17,7 +17,7 @@ const defaultVisibleTools: Record<
   WorkbenchViewFamily,
   readonly WorkbenchToolId[]
 > = {
-  "document-page": ["outline", "tags"],
+  "document-page": ["outline", "links", "tags"],
   "document-edgeless": ["frame"],
   journal: ["calendar"],
   database: ["database-settings"],
@@ -28,9 +28,11 @@ const unique = <T>(values: readonly T[]) => [...new Set(values)];
 
 export const workbenchToolIds = [
   "outline",
+  "links",
   "tags",
   "frame",
   "document-info",
+  "local-graph",
   "calendar",
   "agenda",
   "activity",

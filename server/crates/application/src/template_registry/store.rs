@@ -100,6 +100,30 @@ pub struct ShippedTemplateSelectionReport {
   pub history_revisions: usize,
 }
 
+/// Catalog entry paired with its authoritative template kind resolved from the active/latest revision manifest.
+#[derive(Debug, Clone)]
+pub struct CatalogEntryWithKind {
+  pub entry: TemplateCatalogEntry,
+  pub kind: Option<String>,
+}
+
+/// Advisory lock guard serializing concurrent template bundle imports for the
+/// same `(slug, version)` so failed attempts never delete blobs belonging to an
+/// in-flight concurrent import.
+#[async_trait]
+pub trait TemplateImportLockGuard: Send + Sync {
+  async fn release(self: Box<Self>) -> AuthResult<()>;
+}
+
+struct NoopTemplateImportLockGuard;
+
+#[async_trait]
+impl TemplateImportLockGuard for NoopTemplateImportLockGuard {
+  async fn release(self: Box<Self>) -> AuthResult<()> {
+    Ok(())
+  }
+}
+
 /// Persistence port for the Template Registry.
 ///
 /// Covers CRUD operations for catalog entries, revisions, workspace policies,
@@ -161,8 +185,61 @@ pub trait TemplateRegistryStore: Send + Sync {
   /// Count catalog entries, optionally filtered by status.
   async fn count_catalog_entries(&self, status_filter: Option<TemplateStatus>) -> AuthResult<i64>;
 
+  /// List catalog entries along with their authoritative revision manifest `kind`,
+  /// optionally filtered by `status_filter` and `kind_filter` (`"presentation"`, `"document"`, or a manifest kind).
+  async fn list_catalog_entries_with_kind(
+    &self,
+    status_filter: Option<TemplateStatus>,
+    kind_filter: Option<&str>,
+    skip: i64,
+    take: i64,
+  ) -> AuthResult<Vec<CatalogEntryWithKind>> {
+    let entries = self.list_catalog_entries(status_filter, skip, take).await?;
+    let filter_norm = kind_filter.map(|s| s.trim().to_ascii_lowercase());
+    Ok(
+      entries
+        .into_iter()
+        .filter(|_| !matches!(filter_norm.as_deref(), Some("presentation" | "presentations")))
+        .map(|entry| CatalogEntryWithKind { entry, kind: None })
+        .collect(),
+    )
+  }
+
+  /// Count catalog entries optionally filtered by `status_filter` and authoritative revision `kind_filter`.
+  async fn count_catalog_entries_with_kind(
+    &self,
+    status_filter: Option<TemplateStatus>,
+    kind_filter: Option<&str>,
+  ) -> AuthResult<i64> {
+    let filter_norm = kind_filter.map(|s| s.trim().to_ascii_lowercase());
+    if matches!(filter_norm.as_deref(), Some("presentation" | "presentations")) {
+      return Ok(0);
+    }
+    self.count_catalog_entries(status_filter).await
+  }
+
   /// Update a catalog entry (full replace).
   async fn update_catalog_entry(&self, entry: &TemplateCatalogEntry) -> AuthResult<()>;
+
+  /// Atomically update only `category`, `tags`, and `updated_at` on a builtin
+  /// catalog entry without clobbering concurrent `status`, `archived_at`, or
+  /// `builder_version` transitions.
+  async fn update_builtin_catalog_metadata(
+    &self,
+    id: TemplateCatalogEntryId,
+    category: Option<&str>,
+    tags: Option<&[String]>,
+    updated_at: DateTime<Utc>,
+  ) -> AuthResult<TemplateCatalogEntry>;
+
+  /// Acquire a lock serializing concurrent bundle imports for `(slug, version)`.
+  async fn acquire_import_lock(&self, _slug: &str, _version: &str) -> AuthResult<Box<dyn TemplateImportLockGuard>> {
+    Ok(Box::new(NoopTemplateImportLockGuard))
+  }
+
+  /// Return `true` when any committed revision across the entire registry
+  /// references `bundle_blob_id` (no pagination cap).
+  async fn is_bundle_blob_referenced(&self, bundle_blob_id: &str) -> AuthResult<bool>;
 
   /// Raw attribution supports native retirement without inventing revision IDs.
   async fn list_released_builtin_instances(

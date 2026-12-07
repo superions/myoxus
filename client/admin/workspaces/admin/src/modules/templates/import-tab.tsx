@@ -10,13 +10,17 @@ import { AlertTriangleIcon } from "@myoxus/icons/react";
 import {
   Badge,
   Button,
+  Card,
   Group,
+  MediaPreviewFrame,
+  MediaPreviewImage,
   MonoText,
   notify,
   SettingsDefinitionItem,
   SettingsDefinitionList,
   SettingsDetailHeader,
   SettingsEmptyState,
+  SettingsListItemMeta,
   SettingsNotice,
   SettingsStatusText,
   SimpleGrid,
@@ -31,9 +35,18 @@ import {
   Title,
   UploadTarget,
 } from "@myoxus/ui-facade";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 
 import { importTemplateBundle, useTemplateRegistryRevalidate } from "./api";
+import {
+  presentationLayoutRoleLabel,
+  TemplateRevisionStateBadge,
+} from "./badges";
+import {
+  cssAspectRatioForPresentation,
+  extractPresentationRevisionInfo,
+  isSupportedTemplateUploadFilename,
+} from "./format-adapters";
 import {
   buildTemplateImportStatusModel,
   parseTemplateImportError,
@@ -64,6 +77,15 @@ function visibleImportFormat(i18n: ReturnType<typeof useI18n>, value: string) {
   if (value === "myoxus_bundle") {
     return i18n.t("admin.templates.import.bundle.preferred-label");
   }
+  if (value === "legacy_myoxus_bundle") {
+    return i18n.t("admin.templates.import.bundle.legacy-label");
+  }
+  if (value === "presentation_template_bundle") {
+    return i18n.t("admin.templates.import.bundle.presentation-label");
+  }
+  if (value === "potx_presentation_template") {
+    return i18n.t("admin.templates.import.bundle.potx-label");
+  }
   return value;
 }
 
@@ -74,6 +96,7 @@ function visibleImportFormat(i18n: ReturnType<typeof useI18n>, value: string) {
 export function ImportTab() {
   const i18n = useI18n();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const uploadingRef = useRef(false);
   const [isUploading, setIsUploading] = useState(false);
   const [importResult, setImportResult] = useState<TemplateImportResult | null>(
     null,
@@ -82,19 +105,32 @@ export function ImportTab() {
     useState<TemplateImportStatusModel | null>(null);
   const [importError, setImportError] =
     useState<TemplateImportErrorState | null>(null);
+  const [failedPreviewUrls, setFailedPreviewUrls] = useState<Set<string>>(
+    () => new Set(),
+  );
 
-  const { revalidateCatalog } = useTemplateRegistryRevalidate();
+  const { revalidateCatalog, revalidateRevisions, revalidateJobs } =
+    useTemplateRegistryRevalidate();
+
+  const markPreviewFailed = useCallback((url: string) => {
+    setFailedPreviewUrls((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  }, []);
 
   const handleFileSelect = useCallback(
     (file: File) => {
-      if (isUploading) return;
+      if (uploadingRef.current || isUploading) return;
       setSelectedFile(null);
       setImportResult(null);
       setImportStatus(null);
       setImportError(null);
-      if (!file.name.toLowerCase().endsWith(".zip")) {
+      if (!isSupportedTemplateUploadFilename(file.name)) {
         setImportError({
-          message: i18n.t("admin.templates.import.error.zip-only"),
+          message: i18n.t("admin.templates.import.error.supported-only"),
           details: [],
         });
         return;
@@ -105,12 +141,14 @@ export function ImportTab() {
   );
 
   const handleUploadClick = useCallback(async () => {
-    if (!selectedFile || isUploading) return;
+    if (!selectedFile || uploadingRef.current || isUploading) return;
 
+    uploadingRef.current = true;
     setIsUploading(true);
     setImportResult(null);
     setImportStatus(null);
     setImportError(null);
+    setFailedPreviewUrls(new Set());
 
     try {
       const result = await importTemplateBundle(selectedFile);
@@ -137,8 +175,12 @@ export function ImportTab() {
                 }),
           });
         }
-        // Revalidate catalog query so CatalogTab picks up the new entry
-        revalidateCatalog().catch(() => {});
+        // Revalidate catalog, revisions, and jobs caches so all admin tabs stay in sync.
+        void Promise.allSettled([
+          revalidateCatalog(),
+          revalidateRevisions(),
+          revalidateJobs(),
+        ]);
       } else {
         setImportError({
           message: i18n.t("admin.templates.import.unexpected-response"),
@@ -148,13 +190,11 @@ export function ImportTab() {
     } catch (err: any) {
       const parsedError = parseTemplateImportError(err);
       setImportError(parsedError);
-      // 409 means the slug belongs to a builtin template (S-06: slug is reserved)
+      const lowerMsg = String(err?.message ?? "").toLowerCase();
+      // S-06: built-in slug collision rejects bundle overwrite
       const isBuiltinConflict =
         err?.extensions?.code === "CONFLICT" ||
-        String(err?.message ?? "").includes("409") ||
-        String(err?.message ?? "")
-          .toLowerCase()
-          .includes("builtin");
+        lowerMsg.includes("builtin template");
       if (isBuiltinConflict) {
         notify.error({
           title: i18n.t("admin.templates.import.toast.builtin-slug-conflict"),
@@ -166,10 +206,25 @@ export function ImportTab() {
           }),
         });
       }
+      // Refresh import jobs even on failure so server-recorded failed jobs appear immediately.
+      void revalidateJobs().catch(() => {});
     } finally {
+      uploadingRef.current = false;
       setIsUploading(false);
     }
-  }, [selectedFile, isUploading, revalidateCatalog, i18n]);
+  }, [
+    selectedFile,
+    isUploading,
+    revalidateCatalog,
+    revalidateRevisions,
+    revalidateJobs,
+    i18n,
+  ]);
+
+  const presentationPreview = useMemo(
+    () => extractPresentationRevisionInfo(importResult?.revision),
+    [importResult],
+  );
 
   return (
     <Stack component="section">
@@ -183,7 +238,7 @@ export function ImportTab() {
           title={i18n.t("admin.templates.import.dropzone.hint")}
           description={i18n.t("admin.templates.import.dropzone.browse")}
           pickLabel={i18n.t("admin.templates.import.dropzone.choose-file")}
-          accept=".zip,application/zip"
+          accept=".zip,.potx,.pptx,application/zip,application/vnd.openxmlformats-officedocument.presentationml.template,application/vnd.openxmlformats-officedocument.presentationml.presentation"
           disabled={isUploading}
           data-testid="templates-import-dropzone"
           onFile={handleFileSelect}
@@ -207,7 +262,7 @@ export function ImportTab() {
           </SettingsDefinitionList>
         )}
 
-        <SimpleGrid cols={2}>
+        <SimpleGrid cols={3}>
           <Stack>
             <Group>
               <Badge tone="info">myoxus_bundle</Badge>
@@ -215,6 +270,15 @@ export function ImportTab() {
             </Group>
             <SettingsStatusText>
               {i18n.t("admin.templates.import.bundle.preferred-hint")}
+            </SettingsStatusText>
+          </Stack>
+          <Stack>
+            <Group>
+              <Badge tone="info">.potx / .pptx</Badge>
+              {i18n.t("admin.templates.import.bundle.presentation-label")}
+            </Group>
+            <SettingsStatusText>
+              {i18n.t("admin.templates.import.bundle.presentation-hint")}
             </SettingsStatusText>
           </Stack>
           <Stack>
@@ -325,15 +389,19 @@ export function ImportTab() {
                 <SettingsDefinitionItem
                   label={i18n.t("admin.templates.import.field.state")}
                 >
-                  <Badge tone={importResult.error ? "warning" : "info"}>
-                    {importResult.package
-                      ? importResult.error
+                  {importResult.package ? (
+                    <Badge tone={importResult.error ? "warning" : "info"}>
+                      {importResult.error
                         ? i18n.t("admin.templates.import.package.partial")
                         : i18n.t("admin.templates.import.package.success", {
                             count: importResult.documents?.length ?? 0,
-                          })
-                      : importResult.revision!.state}
-                  </Badge>
+                          })}
+                    </Badge>
+                  ) : (
+                    <TemplateRevisionStateBadge
+                      state={importResult.revision!.state}
+                    />
+                  )}
                 </SettingsDefinitionItem>
                 {importStatus?.detectedFormat ? (
                   <SettingsDefinitionItem
@@ -393,13 +461,102 @@ export function ImportTab() {
                           <TableCell>{child.entry.title}</TableCell>
                           <TableCell>{child.revision.version}</TableCell>
                           <TableCell>
-                            <Badge tone="info">{child.revision.state}</Badge>
+                            <TemplateRevisionStateBadge
+                              state={child.revision.state}
+                            />
                           </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
                   </Table>
                 </TableScrollContainer>
+              )}
+
+              {presentationPreview && (
+                <ImportResultSection
+                  title={i18n.t("admin.templates.presentation.layouts-title", {
+                    count: presentationPreview.layouts.length,
+                  })}
+                >
+                  <Stack data-testid="templates-import-presentation-preview">
+                    <MediaPreviewFrame
+                      aspectRatio={cssAspectRatioForPresentation(
+                        presentationPreview.aspectRatio,
+                        presentationPreview.slideSize,
+                      )}
+                      fit="contain"
+                    >
+                      {failedPreviewUrls.has(presentationPreview.coverUrl) ? (
+                        <SettingsStatusText>
+                          {importResult.entry?.title ??
+                            i18n.t(
+                              "admin.templates.presentation.preview-cover",
+                            )}
+                        </SettingsStatusText>
+                      ) : (
+                        <MediaPreviewImage
+                          src={presentationPreview.coverUrl}
+                          alt={
+                            importResult.entry?.title ??
+                            i18n.t("admin.templates.presentation.preview-cover")
+                          }
+                          fit="contain"
+                          onError={() =>
+                            markPreviewFailed(presentationPreview.coverUrl)
+                          }
+                        />
+                      )}
+                    </MediaPreviewFrame>
+                    {presentationPreview.layouts.length > 0 && (
+                      <SimpleGrid cols={3}>
+                        {presentationPreview.layouts.map((layout) => (
+                          <Card
+                            key={layout.id}
+                            withBorder
+                            padding="sm"
+                            data-testid={`templates-import-layout-${layout.id}`}
+                          >
+                            <Stack gap="xs">
+                              <MediaPreviewFrame
+                                aspectRatio={cssAspectRatioForPresentation(
+                                  presentationPreview.aspectRatio,
+                                  presentationPreview.slideSize,
+                                )}
+                                fit="contain"
+                              >
+                                {failedPreviewUrls.has(layout.previewUrl) ? (
+                                  <SettingsStatusText>
+                                    {layout.title}
+                                  </SettingsStatusText>
+                                ) : (
+                                  <MediaPreviewImage
+                                    src={layout.previewUrl}
+                                    alt={layout.title}
+                                    fit="contain"
+                                    onError={() =>
+                                      markPreviewFailed(layout.previewUrl)
+                                    }
+                                  />
+                                )}
+                              </MediaPreviewFrame>
+                              <Group justify="space-between" wrap="nowrap">
+                                <SettingsStatusText>
+                                  {layout.title}
+                                </SettingsStatusText>
+                                <SettingsListItemMeta>
+                                  {presentationLayoutRoleLabel(
+                                    i18n,
+                                    layout.role,
+                                  )}
+                                </SettingsListItemMeta>
+                              </Group>
+                            </Stack>
+                          </Card>
+                        ))}
+                      </SimpleGrid>
+                    )}
+                  </Stack>
+                </ImportResultSection>
               )}
 
               {importStatus?.normalizationWarnings.length ? (
@@ -431,10 +588,14 @@ export function ImportTab() {
                   title={
                     <Group align="center" wrap="wrap">
                       <AlertTriangleIcon aria-hidden="true" />
-                      {i18n.t("admin.templates.import.warnings", {
-                        count: importResult.warnings.length,
-                        plural: importResult.warnings.length !== 1 ? "s" : "",
-                      })}
+                      {i18n.t(
+                        importResult.warnings.length === 1
+                          ? "admin.templates.import.warnings_one"
+                          : "admin.templates.import.warnings_other",
+                        {
+                          count: importResult.warnings.length,
+                        },
+                      )}
                     </Group>
                   }
                 >

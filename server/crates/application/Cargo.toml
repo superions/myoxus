@@ -11,9 +11,22 @@ base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
+craft-cfb.workspace = true
+craft-doc-binary.workspace = true
+craft-flow.workspace = true
+craft-metafile.workspace = true
+craft-odf.workspace = true
+craft-rtf.workspace = true
+craft-wordmodel.workspace = true
 cron.workspace = true
 csv.workspace = true
 dashmap.workspace = true
+deckcraft-color.workspace = true
+deckcraft-fonts.workspace = true
+deckcraft-geom.workspace = true
+deckcraft-model.workspace = true
+deckcraft-pptx.workspace = true
+deckcraft-render.workspace = true
 fixed_decimal = "=0.7.2"
 futures-util.workspace = true
 hex.workspace = true
@@ -48,6 +61,7 @@ wordcraft-doc.workspace = true
 wordcraft-docx.workspace = true
 wordcraft-geom.workspace = true
 yaml_serde.workspace = true
+zeroize.workspace = true
 zip.workspace = true
 # P-DB-29: Notion HTML import pipeline uses a streaming, no-allocation
 # XML parser; the doc_pipeline crate has `quick-xml` already under its
@@ -90,6 +104,7 @@ yjs = { path = "../yjs" }
 yrs = { workspace = true }
 
 [dev-dependencies]
+craft-cfb.workspace          = true
 tempfile.workspace           = true
 tokio                        = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tracing-subscriber.workspace = true

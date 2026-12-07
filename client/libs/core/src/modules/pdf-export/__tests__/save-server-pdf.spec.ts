@@ -22,6 +22,7 @@ vi.mock("@virgultum/editor/interchange", () => ({
 import { saveServerPdf } from "../save-server-pdf";
 import {
   DOCX_MIME,
+  ODT_MIME,
   deliverExportBlob,
   NativeFileExportUnavailable,
 } from "../../file-export/deliver-file";
@@ -74,6 +75,40 @@ test("Word uses its closed native operation and never falls back to PDF on older
   expect(mocks.saveExport).toHaveBeenCalledTimes(1);
   expect(mocks.save).not.toHaveBeenCalled();
   expect(mocks.download).not.toHaveBeenCalled();
+});
+
+test("OpenDocument (.odt) delivery checks MIME/signature and uses ui.saveExportFile in Electron", async () => {
+  BUILD_CONFIG.isElectron = false;
+  const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 9, 8]).buffer;
+  const blob = new Blob([bytes], { type: ODT_MIME });
+  expect(await deliverExportBlob(blob, "Bericht.odt", "odt")).toBe("provided");
+  expect(mocks.download).toHaveBeenCalledWith(blob, "Bericht.odt");
+  mocks.download.mockClear();
+
+  await expect(
+    deliverExportBlob(
+      new Blob([bytes], { type: DOCX_MIME }),
+      "wrong-mime.odt",
+      "odt",
+    ),
+  ).rejects.toThrow("Invalid ODT download MIME type");
+  await expect(
+    deliverExportBlob(
+      new Blob(["<html>"], { type: ODT_MIME }),
+      "bad-sig.odt",
+      "odt",
+    ),
+  ).rejects.toThrow("Invalid ODT download signature");
+
+  BUILD_CONFIG.isElectron = true;
+  mocks.saveExport.mockResolvedValue({ status: "saved" });
+  expect(await deliverExportBlob(blob, "Bericht.odt", "odt")).toBe("saved");
+  expect(mocks.saveExport).toHaveBeenCalledWith("odt", "Bericht.odt", bytes);
+  mocks.modern = false;
+  await expect(
+    deliverExportBlob(blob, "Bericht.odt", "odt"),
+  ).rejects.toBeInstanceOf(NativeFileExportUnavailable);
+  expect(mocks.save).not.toHaveBeenCalled();
 });
 
 test("uses the owning session and passes exact complete bytes to Main", async () => {

@@ -58,7 +58,7 @@ pub fn validate_feature_manifest(
       *version != 1
         || !matches!(
           name.as_str(),
-          "database" | "assistant" | "documentTemplate" | "artwork" | "workflow"
+          "database" | "assistant" | "documentTemplate" | "presentationTemplate" | "artwork" | "workflow"
         )
     })
   {
@@ -92,6 +92,7 @@ pub fn validate_feature_manifest(
       FeatureComponentKind::DatabaseCatalog | FeatureComponentKind::TaskCore => "database",
       FeatureComponentKind::AssistantCatalog => "assistant",
       FeatureComponentKind::DocumentTemplate => "documentTemplate",
+      FeatureComponentKind::PresentationTemplate => "presentationTemplate",
       FeatureComponentKind::Artwork => "artwork",
       FeatureComponentKind::Workflow => "workflow",
     };
@@ -102,7 +103,10 @@ pub fn validate_feature_manifest(
       || matches!(component.kind, FeatureComponentKind::Artwork) != component.artwork.is_some()
       || matches!(
         component.kind,
-        FeatureComponentKind::DocumentTemplate | FeatureComponentKind::TaskCore | FeatureComponentKind::Workflow
+        FeatureComponentKind::DocumentTemplate
+          | FeatureComponentKind::PresentationTemplate
+          | FeatureComponentKind::TaskCore
+          | FeatureComponentKind::Workflow
       ) != component.native_identity.is_some()
     {
       return Err(format!(

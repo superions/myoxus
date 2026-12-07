@@ -67,16 +67,27 @@ export function useBindWorkbenchToBrowserRouter(
 
   useEffect(() => {
     return view.history.listen((update) => {
-      if (update.action === "POP") {
-        // This is because the history of view and browser are two different stacks,
-        // the POP action cannot be synchronized.
-        return;
-      }
-
       const newBrowserLocation = viewLocationToBrowserLocation(
         update.location,
         basename,
       );
+
+      if (update.action === "POP") {
+        // Keep the browser URL synchronized when in-pane Back/Forward navigates
+        // the active view's history, while avoiding loops on browser-originated POP.
+        if (
+          newBrowserLocation.pathname === browserLocation.pathname &&
+          newBrowserLocation.search === browserLocation.search &&
+          newBrowserLocation.hash === browserLocation.hash
+        ) {
+          return;
+        }
+        navigate(newBrowserLocation, {
+          state: "fromView," + newBrowserLocation.key,
+          replace: true,
+        });
+        return;
+      }
 
       navigate(newBrowserLocation, {
         state: "fromView," + newBrowserLocation.key,

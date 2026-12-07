@@ -43,6 +43,8 @@ export const serverPreferences = (): UserPreferences => ({
     workbenchToolLayouts: null,
     workspaceDashboardLayouts: null,
     templateCatalogViews: null,
+    keymapPreset: null,
+    hotkeyOverrides: null,
   },
   effectiveValues: {
     assistanceMode: AssistanceMode.Manual,
@@ -75,6 +77,8 @@ export const serverPreferences = (): UserPreferences => ({
     workbenchToolLayouts: null,
     workspaceDashboardLayouts: null,
     templateCatalogViews: null,
+    keymapPreset: "default",
+    hotkeyOverrides: [],
   },
 });
 

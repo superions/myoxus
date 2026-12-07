@@ -5,6 +5,7 @@ import { resetNativeSelection } from "@virgultum/core/utils";
 import type { PointerEventState } from "@virgultum/core/runtime";
 import {
   BaseTool,
+  getTopElements,
   type GfxModel,
   InteractivityIdentifier,
   isGfxGroupCompatibleModel,
@@ -27,6 +28,8 @@ export class DefaultTool extends BaseTool {
   static override toolName: string = "default";
 
   private _edgeScrollingTimer: number | null = null;
+
+  private _dragSession = 0;
 
   private readonly _clearDisposable = () => {
     if (this._disposables) {
@@ -149,7 +152,7 @@ export class DefaultTool extends BaseTool {
 
     this._toBeMoved = clonedResult.elements;
     this.selection.set({
-      elements: this._toBeMoved.map((e) => e.id),
+      elements: getTopElements(this._toBeMoved).map((e) => e.id),
       editing: false,
     });
   }
@@ -249,6 +252,7 @@ export class DefaultTool extends BaseTool {
   }
 
   protected cancelLifecycle() {
+    this._dragSession += 1;
     this.movementDragging = false;
     this._toBeMoved = [];
     this._clearSelectingState();
@@ -256,8 +260,7 @@ export class DefaultTool extends BaseTool {
   }
 
   override deactivate() {
-    this._stopEdgeScrolling();
-    this._clearDisposable();
+    this.cancelLifecycle();
   }
 
   override doubleClick(e: PointerEventState) {
@@ -319,6 +322,7 @@ export class DefaultTool extends BaseTool {
 
     if (this.selection.editing || preventDefaultState || handledByView) return;
 
+    const session = ++this._dragSession;
     this.movementDragging = true;
 
     // Determine the drag type based on the current state and event
@@ -342,6 +346,13 @@ export class DefaultTool extends BaseTool {
     // If alt key is pressed and content is moving, clone the content
     if (dragType === DefaultModeDragType.ContentMoving && e.keys.alt) {
       await this.routeAltClone();
+      if (
+        session !== this._dragSession ||
+        !this.movementDragging ||
+        this.controller.currentTool$.peek() !== this
+      ) {
+        return;
+      }
     }
 
     // Set up drag state

@@ -21,6 +21,7 @@ import {
   FontFamily,
   FontStyle,
   FontWeight,
+  isMermaidShapeType,
   ShapeStyle,
   ShapeTextFontSize,
   ShapeType,
@@ -31,7 +32,7 @@ import {
   TextVerticalAlign,
 } from "../../consts/index.js";
 import { type Color, DefaultTheme } from "../../themes/index.js";
-import { shapeMethods } from "./api/index.js";
+import { contourShapeMethods, shapeMethods } from "./api/index.js";
 
 /** Derived, measured label content. Source owners supply wrapped runs; the shape
  * renderer paints them without changing text, geometry or document history. */
@@ -51,7 +52,11 @@ export type ShapeLabelProjection = Readonly<{
 
 export type ShapeProps = BaseElementProps & {
   shapeType: ShapeType;
+  /** Generalized normalized polygon contour ([0..1, 0..1] vertices) shared across Canvas and DOM renderers. */
+  contour?: readonly IVec[];
   mermaidContour?: readonly IVec[];
+  /** Persisted element opacity in [0, 1] (default 1). */
+  opacity?: number;
   labelProjection?: ShapeLabelProjection | null;
   radius: number;
   filled: boolean;
@@ -75,6 +80,38 @@ export type ShapeProps = BaseElementProps & {
 export const SHAPE_TEXT_PADDING = 20;
 export const SHAPE_TEXT_VERTICAL_PADDING = 10;
 const MERMAID_FLOWCHART_SUBGRAPH_ROLE = "mermaid-flowchart-subgraph";
+
+/** Clamps persisted/runtime shape opacity to [0, 1], defaulting to 1. */
+export function clampShapeOpacity(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 1;
+  return Math.min(1, Math.max(0, value));
+}
+
+function filterFiniteContour(
+  points: readonly IVec[] | undefined,
+): readonly IVec[] {
+  if (!Array.isArray(points) || points.length < 3) return [];
+  const valid = points.filter(
+    (point): point is IVec =>
+      Array.isArray(point) &&
+      point.length === 2 &&
+      Number.isFinite(point[0]) &&
+      Number.isFinite(point[1]),
+  );
+  return valid.length >= 3 ? valid : [];
+}
+
+/** Resolves the active normalized polygon contour (`contour` takes precedence over `mermaidContour`). */
+export function resolveShapeContour(element: {
+  readonly contour?: readonly IVec[];
+  readonly mermaidContour?: readonly IVec[];
+}): readonly IVec[] {
+  const custom = filterFiniteContour(element.contour);
+  if (custom.length >= 3) {
+    return custom;
+  }
+  return filterFiniteContour(element.mermaidContour);
+}
 
 /** The same technical rectangle owns the renderer glyph and both viewport hit paths. */
 export function getMermaidSubgraphCollapseBound(element: {
@@ -164,19 +201,38 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
     return props;
   }
 
+  private _hasCustomContour() {
+    return (
+      !isMermaidShapeType(this.shapeType) &&
+      resolveShapeContour(this).length >= 3
+    );
+  }
+
   override containsBound(bounds: Bound) {
+    if (this._hasCustomContour()) {
+      return contourShapeMethods.containsBound(bounds, this);
+    }
     return shapeMethods[this.shapeType].containsBound(bounds, this);
   }
 
   override getLineIntersections(start: IVec, end: IVec) {
+    if (this._hasCustomContour()) {
+      return contourShapeMethods.getLineIntersections(start, end, this);
+    }
     return shapeMethods[this.shapeType].getLineIntersections(start, end, this);
   }
 
   override getNearestPoint(point: IVec): IVec {
+    if (this._hasCustomContour()) {
+      return contourShapeMethods.getNearestPoint(point, this);
+    }
     return shapeMethods[this.shapeType].getNearestPoint(point, this) as IVec;
   }
 
   override getRelativePointLocation(point: IVec): PointLocation {
+    if (this._hasCustomContour()) {
+      return contourShapeMethods.getRelativePointLocation(point, this);
+    }
     return shapeMethods[this.shapeType].getRelativePointLocation(point, this);
   }
 
@@ -190,10 +246,15 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
       return includesMermaidSubgraphChrome(this, x, y, options);
     }
 
-    return shapeMethods[this.shapeType].includesPoint.call(this, x, y, {
+    const opts = {
       ...options,
       ignoreTransparent: options.ignoreTransparent ?? true,
-    });
+    };
+    if (this._hasCustomContour()) {
+      return contourShapeMethods.includesPoint.call(this, x, y, opts);
+    }
+
+    return shapeMethods[this.shapeType].includesPoint.call(this, x, y, opts);
   }
 
   @field(DefaultTheme.shapeTextColor)
@@ -268,7 +329,13 @@ export class ShapeElementModel extends GfxPrimitiveElementModel<ShapeProps> {
   accessor labelProjection: ShapeLabelProjection | null = null;
 
   @field()
+  accessor contour: readonly IVec[] = [];
+
+  @field()
   accessor mermaidContour: readonly IVec[] = [];
+
+  @field(1)
+  override accessor opacity: number = 1;
 
   @field()
   accessor strokeColor: Color = DefaultTheme.shapeStrokeColor;
@@ -366,7 +433,13 @@ export class LocalShapeElementModel extends GfxLocalElementModel {
   accessor labelProjection: ShapeLabelProjection | null = null;
 
   @prop()
+  accessor contour: readonly IVec[] = [];
+
+  @prop()
   accessor mermaidContour: readonly IVec[] = [];
+
+  @prop()
+  override accessor opacity: number = 1;
 
   @prop()
   accessor strokeColor: Color = DefaultTheme.shapeStrokeColor;

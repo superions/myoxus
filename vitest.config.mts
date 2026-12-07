@@ -46,6 +46,7 @@ const virgultumAnnotationSpecs = [
   "virgultum/core/src/__tests__/utils/document-field.unit.spec.ts",
   "virgultum/content/src/inlines/footnote/__tests__/adapters/preprocessor.unit.spec.ts",
   "virgultum/content/src/inlines/footnote/__tests__/citation-preview-session.unit.spec.ts",
+  "virgultum/canvas/src/blocks/frame/present/__tests__/presentation-transition.unit.spec.ts",
   "virgultum/canvas/src/gfx/search/__tests__/search-highlight-overlay.unit.spec.ts",
   "virgultum/canvas/src/gfx/template/__tests__/template-registry.unit.spec.ts",
   "virgultum/editor/all/src/fragments/frame-panel/__tests__/frame-navigator-controller.unit.spec.ts",

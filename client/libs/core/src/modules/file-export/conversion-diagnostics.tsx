@@ -22,12 +22,13 @@ const featureKeys = {
 
 function feature(code: string): keyof typeof featureKeys {
   if (/table|merged_cell/.test(code)) return "tables";
-  if (/image|diagram|embedded_object/.test(code)) return "images";
+  if (/image|diagram|embedded_object|metafile|preview_media/.test(code))
+    return "images";
   if (/attachment|audio|video|media|external_widget/.test(code)) return "files";
-  if (/note|story|annotation|review/.test(code)) return "notes";
+  if (/note|story|annotation|review|comment/.test(code)) return "notes";
   if (/list|numbering|task|checkbox/.test(code)) return "lists";
   if (
-    /text|title|heading|inline|run|link|border|formula|bookmark|code|callout|mention|reference/.test(
+    /text|title|heading|inline|run|link|border|formula|bookmark|code|callout|mention|reference|font/.test(
       code,
     )
   )
@@ -35,7 +36,7 @@ function feature(code: string): keyof typeof featureKeys {
   return "other";
 }
 
-/** Display observed changes only. No notices does not establish that the Word
+/** Display observed changes only. No notices does not establish that the Office
  * reader understood every source construct. Codec messages are never UI copy. */
 export function ConversionDiagnostics({
   warnings,
@@ -52,7 +53,7 @@ export function ConversionDiagnostics({
   for (const warning of warnings) {
     const key = feature(warning.code);
     const group = groups.get(key) ?? { normalized: 0, omitted: 0, other: 0 };
-    const kind = warning.code.endsWith("_omitted")
+    const kind = /_(?:omitted|stripped|truncated)$/.test(warning.code)
       ? "omitted"
       : warning.code.endsWith("_normalized")
         ? "normalized"

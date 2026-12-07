@@ -53,7 +53,8 @@ impl DefaultDocumentParser {
   pub fn parse(&self, data: &[u8], mime_type: &str, filename: &str) -> Result<ParsedDocument> {
     // Step 1: Detect format — prefer explicit MIME, fall back to filename /
     // magic bytes.
-    let format = detect_format_from_mime(mime_type).unwrap_or_else(|| router::detect_format(data, Some(filename)));
+    let format =
+      detect_format_from_mime(mime_type, data, filename).unwrap_or_else(|| router::detect_format(data, Some(filename)));
 
     tracing::info!(
         format = %format,
@@ -77,12 +78,14 @@ impl DefaultDocumentParser {
       }
 
       #[cfg(feature = "docx")]
-      DocumentFormat::Docx => crate::docx::parse_docx(data)?,
+      DocumentFormat::Docx | DocumentFormat::Doc | DocumentFormat::Odt | DocumentFormat::Rtf => {
+        crate::docx::parse_office(data, format.clone())?
+      }
 
       #[cfg(not(feature = "docx"))]
-      DocumentFormat::Docx => {
+      DocumentFormat::Docx | DocumentFormat::Doc | DocumentFormat::Odt | DocumentFormat::Rtf => {
         return Err(PipelineError::UnsupportedFormat(
-          "DOCX support requires the 'docx' feature".into(),
+          "Office document support requires the 'docx' feature".into(),
         ));
       }
 
@@ -146,17 +149,43 @@ impl DefaultDocumentParser {
 // MIME → DocumentFormat mapping
 // ---------------------------------------------------------------------------
 
-/// Try to determine format from the explicit MIME type string.
-fn detect_format_from_mime(mime: &str) -> Option<DocumentFormat> {
-  match mime {
+/// Try to determine format from the explicit MIME type string (normalized for
+/// case and optional `; charset=...` parameters).
+fn detect_format_from_mime(
+  mime: &str,
+  #[allow(unused_variables)] data: &[u8],
+  filename: &str,
+) -> Option<DocumentFormat> {
+  let normalized = mime.split(';').next().unwrap_or(mime).trim().to_ascii_lowercase();
+  match normalized.as_str() {
     "application/pdf" => Some(DocumentFormat::Pdf),
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Some(DocumentFormat::Docx),
+    "application/msword" => {
+      // Encrypted OOXML `.docx` files use an OLE CFB container that upstream
+      // sniffers frequently label `application/msword`.
+      #[cfg(feature = "docx")]
+      if craft_docx::is_encrypted(data) {
+        return Some(DocumentFormat::Docx);
+      }
+      if std::path::Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("docx"))
+      {
+        return Some(DocumentFormat::Docx);
+      }
+      Some(DocumentFormat::Doc)
+    }
+    "application/vnd.oasis.opendocument.text" | "application/vnd.oasis.opendocument.text-flat-xml" => {
+      Some(DocumentFormat::Odt)
+    }
+    "application/rtf" | "text/rtf" => Some(DocumentFormat::Rtf),
     "text/html" | "application/xhtml+xml" => Some(DocumentFormat::Html),
     "text/markdown" | "text/x-markdown" => Some(DocumentFormat::Markdown),
     "text/plain" => Some(DocumentFormat::PlainText),
-    _ if mime.starts_with("text/x-") => {
+    _ if normalized.starts_with("text/x-") => {
       // e.g. text/x-rust, text/x-python
-      let lang = mime.strip_prefix("text/x-").unwrap_or("unknown");
+      let lang = normalized.strip_prefix("text/x-").unwrap_or("unknown");
       Some(DocumentFormat::SourceCode(lang.to_owned()))
     }
     _ => None,
@@ -312,19 +341,19 @@ mod tests {
 
   #[test]
   fn mime_detection_pdf() {
-    let fmt = detect_format_from_mime("application/pdf");
+    let fmt = detect_format_from_mime("application/pdf", b"", "report.pdf");
     assert_eq!(fmt, Some(DocumentFormat::Pdf));
   }
 
   #[test]
   fn mime_detection_unknown() {
-    let fmt = detect_format_from_mime("application/octet-stream");
+    let fmt = detect_format_from_mime("application/octet-stream", b"", "blob.bin");
     assert_eq!(fmt, None);
   }
 
   #[test]
   fn mime_detection_source_code() {
-    let fmt = detect_format_from_mime("text/x-rust");
+    let fmt = detect_format_from_mime("text/x-rust", b"", "main.rs");
     assert_eq!(fmt, Some(DocumentFormat::SourceCode("rust".into())));
   }
 

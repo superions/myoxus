@@ -10,6 +10,7 @@ import { WorkspacePanel } from "./workspace-panel";
 const queryState = vi.hoisted(() => ({
   memberCount: 0,
   templateInstances: [] as unknown[],
+  templateAssignments: [] as unknown[],
   catalogEntries: [] as unknown[],
   calls: [] as Array<{ queryId: string; variables: unknown }>,
 }));
@@ -26,6 +27,19 @@ vi.mock("../../../use-query", () => ({
         data: {
           admin: {
             workspaceTemplateInstances: queryState.templateInstances,
+          },
+        },
+        error: null,
+        isLoading: false,
+        isValidating: false,
+      };
+    }
+
+    if (opts.query.id === "templateAssignmentsQuery") {
+      return {
+        data: {
+          admin: {
+            templateAssignments: queryState.templateAssignments,
           },
         },
         error: null,
@@ -107,9 +121,11 @@ function setupMocks(
   memberCount: number,
   templateInstances: unknown[] = [],
   catalogEntries: unknown[] = [],
+  templateAssignments: unknown[] = [],
 ) {
   queryState.memberCount = memberCount;
   queryState.templateInstances = templateInstances;
+  queryState.templateAssignments = templateAssignments;
   queryState.catalogEntries = catalogEntries;
   queryState.calls = [];
 }
@@ -119,7 +135,81 @@ describe("WorkspacePanel — Templates section with GraphQL data", () => {
     cleanup();
   });
 
-  test("shows error message for instances in error state", async () => {
+  test("shows active presentation templates and excludes disabled policies and retired instances", async () => {
+    setupMocks(
+      2,
+      [
+        {
+          id: "inst-disabled",
+          templateId: "tpl-archived",
+          revisionId: "rev-old-12345678",
+          state: "Ok",
+          lastSyncedAt: null,
+          lastErrorMessage: null,
+        },
+        {
+          id: "inst-retired",
+          templateId: "tpl-retired",
+          revisionId: "rev-ret-12345678",
+          state: "Retired",
+          lastSyncedAt: null,
+          lastErrorMessage: null,
+        },
+      ],
+      [
+        {
+          id: "tpl-deck",
+          slug: "myoxus-clean-16x9",
+          title: "Myoxus Clean 16:9",
+          kind: "presentation",
+          status: "Active",
+        },
+        {
+          id: "tpl-archived",
+          slug: "old-deck",
+          title: "Archived Deck",
+          kind: "document",
+          status: "Archived",
+        },
+        {
+          id: "tpl-retired",
+          slug: "retired-doc",
+          title: "Retired Template",
+          kind: "document",
+          status: "Active",
+        },
+      ],
+      [
+        {
+          id: "pol-deck",
+          workspaceId: "ws-test",
+          templateId: "tpl-deck",
+          provisioningMode: "ManagedUntilLocalEdit",
+          isEnabled: true,
+        },
+        {
+          id: "pol-archived",
+          workspaceId: "ws-test",
+          templateId: "tpl-archived",
+          provisioningMode: "ManagedUntilLocalEdit",
+          isEnabled: false,
+        },
+      ],
+    );
+    renderWithFacade(
+      <WorkspacePanel workspaceId="ws-test" onClose={vi.fn()} />,
+    );
+
+    expect(screen.getByText("Myoxus Clean 16:9")).not.toBeNull();
+    expect(screen.getByText("Presentation")).not.toBeNull();
+    expect(screen.queryByText("Archived Deck")).toBeNull();
+    expect(screen.queryByText("Retired Template")).toBeNull();
+    expect(
+      screen.queryByText("No templates assigned to this workspace."),
+    ).toBeNull();
+  });
+
+  test("shows error message for instances in PascalCase Error state", async () => {
     setupMocks(
       2,
       [
@@ -127,7 +217,7 @@ describe("WorkspacePanel — Templates section with GraphQL data", () => {
           id: "inst-err",
           templateId: "tpl-err",
           revisionId: "rev-err-abcdef99",
-          state: "ERROR",
+          state: "Error",
           lastSyncedAt: null,
           lastErrorMessage: "Bundle extraction failed",
         },
@@ -137,7 +227,7 @@ describe("WorkspacePanel — Templates section with GraphQL data", () => {
           id: "tpl-err",
           slug: "broken",
           title: "Broken Template",
-          status: "ACTIVE",
+          status: "Active",
         },
       ],
     );
@@ -145,8 +235,8 @@ describe("WorkspacePanel — Templates section with GraphQL data", () => {
       <WorkspacePanel workspaceId="ws-test" onClose={vi.fn()} />,
     );
 
-    expect(screen.getByText("Error")).toBeTruthy();
-    expect(screen.getByText("Bundle extraction failed")).toBeTruthy();
+    expect(screen.getByText("Error")).not.toBeNull();
+    expect(screen.getByText("Bundle extraction failed")).not.toBeNull();
   });
 
   test("hides Templates section for personal workspace (memberCount = 1)", async () => {

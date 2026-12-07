@@ -495,8 +495,10 @@ fn workbench_tool_layout_validation_covers_every_view_family() {
       WorkbenchViewFamily::DocumentPage,
       vec![
         Outline,
+        Links,
         Tags,
         DocumentInfo,
+        LocalGraph,
         Calendar,
         Agenda,
         Activity,
@@ -515,7 +517,9 @@ fn workbench_tool_layout_validation_covers_every_view_family() {
       WorkbenchViewFamily::DocumentEdgeless,
       vec![
         Frame,
+        Links,
         DocumentInfo,
+        LocalGraph,
         Calendar,
         Agenda,
         Activity,
@@ -533,6 +537,11 @@ fn workbench_tool_layout_validation_covers_every_view_family() {
       workspace_id,
       WorkbenchViewFamily::Journal,
       vec![
+        Outline,
+        Links,
+        Tags,
+        DocumentInfo,
+        LocalGraph,
         Calendar,
         Agenda,
         Activity,
@@ -571,26 +580,27 @@ fn workbench_tool_layout_validation_covers_every_view_family() {
 }
 
 #[test]
-fn workbench_tags_tool_is_limited_to_document_page() {
+fn workbench_tags_tool_is_limited_to_page_documents_and_journal() {
   use WorkbenchToolId::Tags;
 
   let workspace_id = Uuid::new_v4();
-  UserPreferences {
-    workbench_tool_layouts: Some(vec![workbench_layout(
-      workspace_id,
-      WorkbenchViewFamily::DocumentPage,
-      vec![Tags],
-      vec![Tags],
-      vec![],
-    )]),
-    ..Default::default()
+  for view_family in [WorkbenchViewFamily::DocumentPage, WorkbenchViewFamily::Journal] {
+    UserPreferences {
+      workbench_tool_layouts: Some(vec![workbench_layout(
+        workspace_id,
+        view_family,
+        vec![Tags],
+        vec![Tags],
+        vec![],
+      )]),
+      ..Default::default()
+    }
+    .validate()
+    .expect("Tags must be accepted for DocumentPage and Journal");
   }
-  .validate()
-  .expect("Tags must be accepted for DocumentPage");
 
   for view_family in [
     WorkbenchViewFamily::DocumentEdgeless,
-    WorkbenchViewFamily::Journal,
     WorkbenchViewFamily::Database,
     WorkbenchViewFamily::Graph,
   ] {
@@ -605,8 +615,51 @@ fn workbench_tags_tool_is_limited_to_document_page() {
       ..Default::default()
     }
     .validate()
-    .expect_err("Tags must be rejected outside DocumentPage");
+    .expect_err("Tags must be rejected outside DocumentPage and Journal");
     assert!(matches!(error, AuthError::InvalidInput(_)));
+  }
+}
+
+#[test]
+fn workbench_links_and_local_graph_tools_are_scoped_to_documents_and_journal() {
+  use WorkbenchToolId::{Links, LocalGraph};
+
+  let workspace_id = Uuid::new_v4();
+  for view_family in [
+    WorkbenchViewFamily::DocumentPage,
+    WorkbenchViewFamily::DocumentEdgeless,
+    WorkbenchViewFamily::Journal,
+  ] {
+    UserPreferences {
+      workbench_tool_layouts: Some(vec![workbench_layout(
+        workspace_id,
+        view_family,
+        vec![Links, LocalGraph],
+        vec![Links],
+        vec![],
+      )]),
+      ..Default::default()
+    }
+    .validate()
+    .expect("Links and LocalGraph must be accepted for document and journal families");
+  }
+
+  for view_family in [WorkbenchViewFamily::Database, WorkbenchViewFamily::Graph] {
+    for tool in [Links, LocalGraph] {
+      let error = UserPreferences {
+        workbench_tool_layouts: Some(vec![workbench_layout(
+          workspace_id,
+          view_family,
+          vec![tool],
+          vec![],
+          vec![],
+        )]),
+        ..Default::default()
+      }
+      .validate()
+      .expect_err("Links and LocalGraph must be rejected for Database and Graph");
+      assert!(matches!(error, AuthError::InvalidInput(_)));
+    }
   }
 }
 
@@ -854,6 +907,51 @@ async fn concurrent_preference_patches_preserve_unrelated_fields() {
   let record = store.get_user_preferences(user_id).await.expect("stored preferences");
   assert_eq!(record.values.locale.as_deref(), Some("de"));
   assert_eq!(record.values.workbench_tool_layouts.as_ref().map(Vec::len), Some(1));
+}
+
+#[test]
+fn hotkey_preferences_patch_validates_and_resolves_defaults() {
+  let mut prefs = UserPreferences::default();
+  let effective_default = prefs.resolve(&UserPreferenceDefaults::default());
+  assert_eq!(effective_default.keymap_preset, "default");
+  assert!(effective_default.hotkey_overrides.is_empty());
+
+  let mut overrides = std::collections::BTreeMap::new();
+  overrides.insert("myoxus:goto-graph".to_string(), Some("$mod+Shift+G".to_string()));
+  overrides.insert("myoxus:today-journal".to_string(), None);
+
+  prefs
+    .apply_patch(UserPreferencesPatch {
+      keymap_preset: Some(Some("obsidian".to_string())),
+      hotkey_overrides: Some(Some(overrides.clone())),
+      ..Default::default()
+    })
+    .expect("valid keymap and hotkey overrides");
+  let effective = prefs.resolve(&UserPreferenceDefaults::default());
+  assert_eq!(effective.keymap_preset, "obsidian");
+  assert_eq!(effective.hotkey_overrides, overrides);
+
+  assert!(
+    prefs
+      .apply_patch(UserPreferencesPatch {
+        keymap_preset: Some(Some("vim".to_string())),
+        ..Default::default()
+      })
+      .is_err(),
+    "unsupported keymap preset must fail closed"
+  );
+
+  let mut invalid = std::collections::BTreeMap::new();
+  invalid.insert(" ".to_string(), Some("$mod+K".to_string()));
+  assert!(
+    prefs
+      .apply_patch(UserPreferencesPatch {
+        hotkey_overrides: Some(Some(invalid)),
+        ..Default::default()
+      })
+      .is_err(),
+    "empty command id must fail closed"
+  );
 }
 
 #[tokio::test]

@@ -51,6 +51,22 @@ pub fn read_with_password(bytes: &[u8], password: Option<&str>) -> Result<wordcr
     read_with(bytes, &ReadOptions { password, ..Default::default() })
 }
 
+/// Read a package into the shared `craft-wordmodel` representation with explicit
+/// per-part, cumulative-package, and XML-element limits enforced before the
+/// XML tree or `wordcraft_doc` bridge runs.
+pub fn read_shared_with_limits(
+    bytes: &[u8],
+    password: Option<&str>,
+    max_part: u64,
+    max_total: u64,
+    max_elements: usize,
+) -> Result<craft_wordmodel::Document, DocxError> {
+    if bytes.starts_with(b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1") {
+        wordcraft_doc::cfb_guard::check(bytes).map_err(DocxError::Xml)?;
+    }
+    craft_docx::read_with_limits(bytes, password, max_part, max_total, max_elements)
+}
+
 /// Read a package with options.
 pub fn read_with(bytes: &[u8], opts: &ReadOptions) -> Result<wordcraft_doc::Document, DocxError> {
     let bridge_importer = |shared_chunk: &craft_docx::AltChunk| -> Option<craft_wordmodel::Document> {

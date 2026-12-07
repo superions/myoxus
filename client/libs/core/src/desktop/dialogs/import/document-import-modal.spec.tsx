@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   runBpmnImport: vi.fn(),
   showDocxImportNotification: vi.fn(),
   downloadBlob: vi.fn(),
+  openFilesWith: vi.fn(),
 }));
 
 vi.mock("@myoxus/infra", async (original) => ({
@@ -73,6 +74,7 @@ vi.mock("@virgultum/editor/shared/utils", async (original) => {
   return {
     ...actual,
     downloadBlob: (...args: unknown[]) => state.downloadBlob(...args),
+    openFilesWith: (...args: unknown[]) => state.openFilesWith(...args),
   };
 });
 
@@ -96,15 +98,24 @@ import {
 import { WorkbenchService } from "@myoxus/core/modules/workbench/services/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { ImportDialog } from "./document-import-modal";
+import { OfficeFileInsertDialog } from "./office-file-insert-dialog";
 
 function setupServices(initialDocx: DocxImportAttempt | null = null) {
   const docxImport$ = new LiveData<DocxImportAttempt | null>(initialDocx);
+  const pptxImport$ = new LiveData(null);
+  const importDocx = vi.fn(async () => null);
+  const importPptx = vi.fn(async () => null);
   const creation$ = new LiveData(null);
   state.services.clear();
   state.services.set(WorkspaceService, {
     workspace: { id: "ws-1", flavour: "myoxus-cloud", docCollection: {} },
   });
-  state.services.set(DocsService, { docxImport$ });
+  state.services.set(DocsService, {
+    docxImport$,
+    importDocx,
+    pptxImport$,
+    importPptx,
+  });
   state.services.set(GuardService, {});
   state.services.set(MermaidDiagramsService, { creation$ });
   state.services.set(WorkspaceServerService, {
@@ -119,7 +130,7 @@ function setupServices(initialDocx: DocxImportAttempt | null = null) {
       location$: new LiveData({ pathname: "/all" }),
     },
   });
-  return { docxImport$, creation$ };
+  return { docxImport$, importDocx, creation$ };
 }
 
 beforeEach(() => {
@@ -127,6 +138,7 @@ beforeEach(() => {
   state.runBpmnImport.mockReset();
   state.showDocxImportNotification.mockReset();
   state.downloadBlob.mockReset();
+  state.openFilesWith.mockReset();
 });
 
 afterEach(cleanup);
@@ -237,5 +249,325 @@ describe("ImportDialog", () => {
     fireEvent.click(screen.getByText("Retry"));
     await waitFor(() => expect(state.runBpmnImport).toHaveBeenCalledTimes(1));
     expect(state.runBpmnImport.mock.calls[0][1]).toBe(bpmnImport);
+  });
+
+  test("dropping a .docx file onto the Import Modal imports it directly without opening a file picker", async () => {
+    const { importDocx } = setupServices(null);
+    const dropped = new File(["docx-bytes"], "proposal.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+
+    render(
+      <MyoxusUIProvider>
+        <ImportDialog close={vi.fn()} />
+      </MyoxusUIProvider>,
+    );
+
+    const dropzone = document.body.querySelector(
+      '[data-myoxus-ui-role="import-dialog-dropzone"]',
+    );
+    expect(dropzone).not.toBeNull();
+    fireEvent.drop(dropzone!, {
+      dataTransfer: {
+        files: [dropped],
+        items: [
+          {
+            kind: "file",
+            type: dropped.type,
+            getAsFile: () => dropped,
+          },
+        ],
+        types: ["Files"],
+      },
+    });
+
+    await waitFor(() => expect(importDocx).toHaveBeenCalledTimes(1));
+    const [selectFile, originPath] = importDocx.mock.calls[0] as unknown as [
+      () => Promise<File | undefined>,
+      string,
+    ];
+    expect(originPath).toBe("/all");
+    expect(await selectFile()).toBe(dropped);
+    expect(state.openFilesWith).not.toHaveBeenCalled();
+  });
+
+  test("OfficeFileInsertDialog executes insert-blocks, linked-subpage, and keep-attachment actions", async () => {
+    const { importDocx } = setupServices(null);
+    const importOfficeBlocks = vi.fn(async () => ({
+      ok: true as const,
+      payload: {
+        title: "Proposal",
+        contentRootIds: ["p1"],
+        footnoteDefinitionIds: [],
+        blocks: [
+          { id: "p1", flavour: "myoxus:paragraph", props: {}, children: [] },
+        ],
+        warnings: [],
+        bestEffort: true,
+      },
+    }));
+    const existingDocs = state.services.get(DocsService) as Record<
+      string,
+      unknown
+    >;
+    state.services.set(DocsService, { ...existingDocs, importOfficeBlocks });
+
+    const file = new File(["docx"], "proposal.docx");
+    const onInsertBlocks = vi.fn();
+    const onInsertLinkedSubPage = vi.fn();
+    const onKeepAttachment = vi.fn(async () => {});
+    const close = vi.fn();
+
+    const view = render(
+      <MyoxusUIProvider>
+        <OfficeFileInsertDialog
+          file={file}
+          targetDocId="page-1"
+          onInsertBlocks={onInsertBlocks}
+          onInsertLinkedSubPage={onInsertLinkedSubPage}
+          onKeepAttachment={onKeepAttachment}
+          close={close}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("office-insert-choice-blocks"));
+    await waitFor(() => expect(onInsertBlocks).toHaveBeenCalledTimes(1));
+    expect(importOfficeBlocks).toHaveBeenCalledWith(
+      expect.objectContaining({
+        file,
+        targetDocId: "page-1",
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    close.mockReset();
+    importDocx.mockResolvedValueOnce({
+      attemptId: "a1",
+      workspaceId: "ws-1",
+      workspaceName: "Main",
+      origin: "/all",
+      filename: "proposal.docx",
+      status: "complete",
+      id: "new-subpage-1",
+      title: "Proposal",
+      warnings: [],
+      ready: true,
+    } as never);
+
+    const view2 = render(
+      <MyoxusUIProvider>
+        <OfficeFileInsertDialog
+          file={file}
+          targetDocId="page-1"
+          onInsertBlocks={onInsertBlocks}
+          onInsertLinkedSubPage={onInsertLinkedSubPage}
+          onKeepAttachment={onKeepAttachment}
+          close={close}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("office-insert-choice-subpage"));
+    await waitFor(() =>
+      expect(onInsertLinkedSubPage).toHaveBeenCalledWith("new-subpage-1"),
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+
+    view2.unmount();
+    close.mockReset();
+    render(
+      <MyoxusUIProvider>
+        <OfficeFileInsertDialog
+          file={file}
+          targetDocId="page-1"
+          onInsertBlocks={onInsertBlocks}
+          onInsertLinkedSubPage={onInsertLinkedSubPage}
+          onKeepAttachment={onKeepAttachment}
+          close={close}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("office-insert-choice-attachment"));
+    await waitFor(() => expect(onKeepAttachment).toHaveBeenCalledTimes(1));
+    expect(close).toHaveBeenCalledTimes(1);
+
+    // Attachment failure uses generic import-failed copy rather than sub-page copy.
+    onKeepAttachment.mockRejectedValueOnce(new Error("upload failed"));
+    const view3 = render(
+      <MyoxusUIProvider>
+        <OfficeFileInsertDialog
+          file={file}
+          targetDocId="page-1"
+          onInsertBlocks={onInsertBlocks}
+          onInsertLinkedSubPage={onInsertLinkedSubPage}
+          onKeepAttachment={onKeepAttachment}
+          close={close}
+        />
+      </MyoxusUIProvider>,
+    );
+    fireEvent.click(screen.getByTestId("office-insert-choice-attachment"));
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "com.myoxus.import.status.failed.message",
+      ),
+    );
+    expect(document.body.textContent).not.toContain(
+      "com.myoxus.import.word.unknown",
+    );
+    view3.unmount();
+  });
+
+  test("dropping .odt/.rtf/.doc files onto ImportDialog imports directly and OfficeFileInsertDialog unlocks password-protected files inline", async () => {
+    const { importDocx } = setupServices(null);
+    const odtFile = new File(["odt-bytes"], "brief.odt", {
+      type: "application/vnd.oasis.opendocument.text",
+    });
+
+    const view = render(
+      <MyoxusUIProvider>
+        <ImportDialog close={vi.fn()} />
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      screen.getByTestId("editor-option-menu-import-docx").textContent,
+    ).toContain("com.myoxus.import.office");
+
+    const dropzone = document.body.querySelector(
+      '[data-myoxus-ui-role="import-dialog-dropzone"]',
+    );
+    expect(dropzone).not.toBeNull();
+    fireEvent.drop(dropzone!, {
+      dataTransfer: {
+        files: [odtFile],
+        items: [{ kind: "file", type: odtFile.type, getAsFile: () => odtFile }],
+        types: ["Files"],
+      },
+    });
+
+    await waitFor(() => expect(importDocx).toHaveBeenCalledTimes(1));
+    const [selectFile] = importDocx.mock.calls[0] as unknown as [
+      () => Promise<File | undefined>,
+    ];
+    expect(await selectFile()).toBe(odtFile);
+    expect(state.openFilesWith).not.toHaveBeenCalled();
+
+    view.unmount();
+
+    // OfficeFileInsertDialog inline password unlock on password_required -> success.
+    const importOfficeBlocks = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false as const,
+        reason: "password_required",
+      })
+      .mockResolvedValueOnce({
+        ok: true as const,
+        payload: {
+          title: "Unlocked ODT",
+          contentRootIds: ["p1"],
+          footnoteDefinitionIds: [],
+          blocks: [
+            { id: "p1", flavour: "myoxus:paragraph", props: {}, children: [] },
+          ],
+          warnings: [],
+          bestEffort: true,
+        },
+      });
+    const existingDocs = state.services.get(DocsService) as Record<
+      string,
+      unknown
+    >;
+    state.services.set(DocsService, { ...existingDocs, importOfficeBlocks });
+    const onInsertBlocks = vi.fn();
+    const close = vi.fn();
+
+    render(
+      <MyoxusUIProvider>
+        <OfficeFileInsertDialog
+          file={odtFile}
+          targetDocId="page-1"
+          onInsertBlocks={onInsertBlocks}
+          onInsertLinkedSubPage={vi.fn()}
+          onKeepAttachment={vi.fn(async () => {})}
+          close={close}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.getByText("ODT")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("office-insert-choice-blocks"));
+    await waitFor(() =>
+      expect(screen.getByTestId("office-insert-password-input")).toBeTruthy(),
+    );
+    const pwInput = screen.getByTestId(
+      "office-insert-password-input",
+    ) as HTMLInputElement;
+    fireEvent.change(pwInput, { target: { value: "open-sesame" } });
+    fireEvent.click(screen.getByTestId("office-insert-password-submit"));
+
+    await waitFor(() => expect(onInsertBlocks).toHaveBeenCalledTimes(1));
+    expect(importOfficeBlocks).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        file: odtFile,
+        targetDocId: "page-1",
+        password: "open-sesame",
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  test("infers dropped .pptx and .potx files and triggers PowerPoint import option", async () => {
+    setupServices();
+    const docs = state.services.get(DocsService) as {
+      importPptx: ReturnType<typeof vi.fn>;
+    };
+
+    render(
+      <MyoxusUIProvider>
+        <ImportDialog close={vi.fn()} />
+      </MyoxusUIProvider>,
+    );
+
+    const pptxOption = screen.getByTestId("editor-option-menu-import-pptx");
+    expect(pptxOption).toBeTruthy();
+
+    const dropzone = document.querySelector(
+      '[data-myoxus-ui-role="import-dialog-dropzone"]',
+    ) as HTMLElement;
+    const pptxFile = new File(["PK\x03\x04"], "roadmap.pptx", {
+      type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    });
+    const dropFile = (file: File) =>
+      fireEvent.drop(dropzone, {
+        dataTransfer: {
+          files: [file],
+          items: [{ kind: "file", type: file.type, getAsFile: () => file }],
+          types: ["Files"],
+        },
+      });
+    dropFile(pptxFile);
+
+    await waitFor(() => expect(docs.importPptx).toHaveBeenCalledTimes(1));
+    const [selectPptx] = docs.importPptx.mock.calls[0] as [
+      () => Promise<File | undefined>,
+    ];
+    expect(await selectPptx()).toBe(pptxFile);
+
+    const potxFile = new File(["PK\x03\x04"], "corporate.potx", {
+      type: "application/vnd.openxmlformats-officedocument.presentationml.template",
+    });
+    dropFile(potxFile);
+
+    await waitFor(() => expect(docs.importPptx).toHaveBeenCalledTimes(2));
+    const [selectPotx] = docs.importPptx.mock.calls[1] as [
+      () => Promise<File | undefined>,
+    ];
+    expect(await selectPotx()).toBe(potxFile);
   });
 });

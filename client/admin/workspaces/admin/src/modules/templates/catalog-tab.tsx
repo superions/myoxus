@@ -50,21 +50,34 @@ import {
 } from "@myoxus/ui-facade";
 import { useCallback, useMemo, useRef, useState } from "react";
 
+import { fetchTemplateRevisionExport } from "../../api/download-api";
 import {
   archiveTemplate,
   disableTemplate,
   enableTemplate,
+  fetchTemplateRevisions,
   useTemplateCatalogQuery,
+  useTemplateRegistryRevalidate,
 } from "./api";
 import {
+  TemplateKindBadge,
+  templateRevisionStateKind,
   type TemplateSource,
   TemplateSourceBadge,
+  templateSourceKind,
   type TemplateStatus,
   TemplateStatusBadge,
   templateStatusKind,
 } from "./badges";
 import { withTemplateErrorContext } from "./error-utils";
-import type { CatalogEntryViewModel } from "./format-adapters";
+import {
+  type CatalogEntryViewModel,
+  isPresentationCatalogEntry,
+} from "./format-adapters";
+import {
+  parseTemplateExportFilename,
+  readTemplateExportError,
+} from "./status-models";
 import {
   templateCatalogCardCode,
   templateDisplayDescription,
@@ -190,7 +203,13 @@ function CatalogRowActions({ entry, onRefresh, onDetails }: RowActionsProps) {
   const i18n = useI18n();
   const displayTitle = templateDisplayTitle(i18n, entry);
 
+  const mutatingStatusRef = useRef(false);
+  const [isMutatingStatus, setIsMutatingStatus] = useState(false);
+
   const handleArchive = useCallback(async () => {
+    if (mutatingStatusRef.current) return;
+    mutatingStatusRef.current = true;
+    setIsMutatingStatus(true);
     try {
       await archiveTemplate(entry.id);
       notify.success({
@@ -206,18 +225,35 @@ function CatalogRowActions({ entry, onRefresh, onDetails }: RowActionsProps) {
           e,
         ),
       });
+    } finally {
+      mutatingStatusRef.current = false;
+      setIsMutatingStatus(false);
     }
   }, [entry.id, displayTitle, onRefresh, i18n]);
 
+  const statusKind = templateStatusKind(entry.status);
+  const isDisabled = statusKind === "disabled";
+  const isArchived = statusKind === "archived";
+  const isBuiltin = templateSourceKind(entry.source) === "builtin";
+  const exportingRef = useRef(false);
+  const [isExporting, setIsExporting] = useState(false);
+
   const handleToggleDisable = useCallback(async () => {
-    const isDisabled = templateStatusKind(entry.status) === "disabled";
+    if (mutatingStatusRef.current) return;
+    mutatingStatusRef.current = true;
+    setIsMutatingStatus(true);
+    const shouldEnable = isDisabled || isArchived;
     try {
-      if (isDisabled) {
+      if (shouldEnable) {
         await enableTemplate(entry.id);
         notify.success({
-          title: i18n.t("admin.templates.catalog.toast.enabled", {
-            title: displayTitle,
-          }),
+          title: isArchived
+            ? i18n.t("admin.templates.archive.toast.restored", {
+                title: displayTitle,
+              })
+            : i18n.t("admin.templates.catalog.toast.enabled", {
+                title: displayTitle,
+              }),
         });
       } else {
         await disableTemplate(entry.id);
@@ -231,24 +267,77 @@ function CatalogRowActions({ entry, onRefresh, onDetails }: RowActionsProps) {
     } catch (e: unknown) {
       notify.error({
         title: withTemplateErrorContext(
-          i18n.t("admin.templates.catalog.toast.toggle-failed", {
-            action: isDisabled
-              ? i18n.t("admin.common.enable")
-              : i18n.t("admin.common.disable"),
-          }),
+          isArchived
+            ? i18n.t("admin.templates.archive.toast.restore-failed")
+            : shouldEnable
+              ? i18n.t("admin.templates.catalog.toast.enable-failed")
+              : i18n.t("admin.templates.catalog.toast.disable-failed"),
           e,
         ),
       });
+    } finally {
+      mutatingStatusRef.current = false;
+      setIsMutatingStatus(false);
     }
-  }, [entry.id, entry.status, displayTitle, onRefresh, i18n]);
+  }, [entry.id, isArchived, isDisabled, displayTitle, onRefresh, i18n]);
 
-  const handleExport = useCallback(() => {
-    notify.warning({
-      title: i18n.t("admin.templates.catalog.toast.export-unavailable"),
-    });
-  }, [i18n]);
-
-  const isDisabled = templateStatusKind(entry.status) === "disabled";
+  const handleExport = useCallback(async () => {
+    if (exportingRef.current) return;
+    exportingRef.current = true;
+    setIsExporting(true);
+    try {
+      const revisions = await fetchTemplateRevisions(entry.id);
+      const target =
+        revisions.find(
+          (rev) => templateRevisionStateKind(rev.state) === "published",
+        ) ??
+        revisions.find(
+          (rev) => templateRevisionStateKind(rev.state) === "deprecated",
+        );
+      if (!target) {
+        notify.warning({
+          title:
+            revisions.length === 0
+              ? i18n.t("admin.templates.versions.empty-title")
+              : i18n.t("admin.templates.versions.export-unavailable"),
+        });
+        return;
+      }
+      const response = await fetchTemplateRevisionExport(target.id);
+      if (!response.ok) {
+        throw new Error(await readTemplateExportError(response));
+      }
+      const blob = await response.blob();
+      const filename =
+        parseTemplateExportFilename(
+          response.headers.get("content-disposition"),
+        ) ?? `${entry.slug}-${target.version}.zip`;
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      try {
+        anchor.href = url;
+        anchor.download = filename;
+        document.body.append(anchor);
+        anchor.click();
+      } finally {
+        anchor.remove();
+        URL.revokeObjectURL(url);
+      }
+      notify.success({
+        title: i18n.t("admin.templates.versions.toast.export-success"),
+      });
+    } catch (e: unknown) {
+      notify.error({
+        title: withTemplateErrorContext(
+          i18n.t("admin.templates.versions.toast.export-failed"),
+          e,
+        ),
+      });
+    } finally {
+      exportingRef.current = false;
+      setIsExporting(false);
+    }
+  }, [entry.id, entry.slug, i18n]);
 
   return (
     <Menu
@@ -262,26 +351,42 @@ function CatalogRowActions({ entry, onRefresh, onDetails }: RowActionsProps) {
           >
             {i18n.t("admin.common.details")}
           </MenuItem>
-          <MenuSeparator />
-          <MenuItem prefixIcon={<DownloadIcon />} onSelect={handleExport}>
-            {i18n.t("admin.templates.catalog.action.export-latest")}
-          </MenuItem>
+          {!isBuiltin && (
+            <>
+              <MenuSeparator />
+              <MenuItem
+                prefixIcon={<DownloadIcon />}
+                disabled={isExporting}
+                onSelect={() => void handleExport()}
+              >
+                {i18n.t("admin.templates.catalog.action.export-latest")}
+              </MenuItem>
+            </>
+          )}
           <MenuSeparator />
           <MenuItem
-            prefixIcon={isDisabled ? <PowerIcon /> : <PowerOffIcon />}
+            prefixIcon={
+              isDisabled || isArchived ? <PowerIcon /> : <PowerOffIcon />
+            }
+            disabled={isMutatingStatus}
             onSelect={handleToggleDisable}
           >
-            {isDisabled
-              ? i18n.t("admin.common.enable")
-              : i18n.t("admin.common.disable")}
+            {isArchived
+              ? i18n.t("admin.templates.archive.action.restore")
+              : isDisabled
+                ? i18n.t("admin.common.enable")
+                : i18n.t("admin.common.disable")}
           </MenuItem>
-          <MenuItem
-            type="danger"
-            prefixIcon={<ArchiveIcon />}
-            onSelect={handleArchive}
-          >
-            {i18n.t("admin.templates.catalog.action.archive")}
-          </MenuItem>
+          {!isArchived && (
+            <MenuItem
+              type="danger"
+              prefixIcon={<ArchiveIcon />}
+              disabled={isMutatingStatus}
+              onSelect={handleArchive}
+            >
+              {i18n.t("admin.templates.catalog.action.archive")}
+            </MenuItem>
+          )}
         </>
       }
     >
@@ -302,6 +407,7 @@ function CatalogRowActions({ entry, onRefresh, onDetails }: RowActionsProps) {
 // ---------------------------------------------------------------------------
 
 type SourceFilter = "all" | "Bundle" | "Builtin";
+type KindFilter = "all" | "documents" | "presentations";
 const ALL_CATEGORIES = "__all_categories__";
 
 // ---------------------------------------------------------------------------
@@ -311,6 +417,16 @@ const ALL_CATEGORIES = "__all_categories__";
 function CatalogContent() {
   const i18n = useI18n();
   const [pageNum, setPageNum] = useState(0);
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
+  const [kindFilter, setKindFilter] = useState<KindFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const serverKind =
+    kindFilter === "presentations"
+      ? "presentation"
+      : kindFilter === "documents"
+        ? "document"
+        : undefined;
   const {
     entries,
     totalCount,
@@ -321,12 +437,10 @@ function CatalogContent() {
     {
       skip: pageNum * 50,
       take: 50,
+      ...(serverKind ? { kind: serverKind } : {}),
     },
     { suspense: false },
   );
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
   const [detailEntry, setDetailEntry] = useState<CatalogEntryViewModel | null>(
     null,
   );
@@ -339,11 +453,16 @@ function CatalogContent() {
   >(null);
   const workspaceExportTriggerRef = useRef<HTMLButtonElement>(null);
 
+  const { revalidateCatalog, revalidateAssignments } =
+    useTemplateRegistryRevalidate();
   const handleRefresh = useCallback(() => {
     // SWR retains the failure for the notice; retry must not also reject an
     // unobserved event-handler promise.
     void mutate(undefined, { throwOnError: false });
   }, [mutate]);
+  const handleMutationRefresh = useCallback(() => {
+    void Promise.allSettled([revalidateCatalog(), revalidateAssignments()]);
+  }, [revalidateAssignments, revalidateCatalog]);
 
   const openDetail = useCallback(
     (entry: CatalogEntryViewModel, trigger: HTMLElement | null) => {
@@ -369,6 +488,9 @@ function CatalogContent() {
     () =>
       entries.filter((e: CatalogEntryViewModel) => {
         if (sourceFilter !== "all" && e.source !== sourceFilter) return false;
+        const isPresentation = isPresentationCatalogEntry(e);
+        if (kindFilter === "presentations" && !isPresentation) return false;
+        if (kindFilter === "documents" && isPresentation) return false;
         if (categoryFilter !== null && e.category !== categoryFilter)
           return false;
         const text = [
@@ -382,12 +504,22 @@ function CatalogContent() {
           .toLocaleLowerCase();
         return text.includes(search.trim().toLocaleLowerCase());
       }),
-    [entries, sourceFilter, categoryFilter, search, i18n],
+    [entries, sourceFilter, kindFilter, categoryFilter, search, i18n],
   );
 
   const hasFilters =
-    sourceFilter !== "all" || categoryFilter !== null || search.trim() !== "";
+    sourceFilter !== "all" ||
+    kindFilter !== "all" ||
+    categoryFilter !== null ||
+    search.trim() !== "";
   const clearFilters = () => {
+    setSourceFilter("all");
+    setKindFilter("all");
+    setCategoryFilter(null);
+    setSearch("");
+    setPageNum(0);
+  };
+  const clearPageLocalFilters = () => {
     setSourceFilter("all");
     setCategoryFilter(null);
     setSearch("");
@@ -441,6 +573,34 @@ function CatalogContent() {
                 {
                   value: "Builtin",
                   label: i18n.t("admin.templates.source.builtin"),
+                },
+              ]}
+            />
+            <FormSelect
+              value={kindFilter}
+              aria-label={i18n.t("admin.templates.catalog.filter.kind.label")}
+              allowDeselect={false}
+              onChange={(value) => {
+                clearPageLocalFilters();
+                setKindFilter(value as KindFilter);
+                setPageNum(0);
+              }}
+              data={[
+                {
+                  value: "all",
+                  label: i18n.t("admin.templates.catalog.filter.kind.all"),
+                },
+                {
+                  value: "documents",
+                  label: i18n.t(
+                    "admin.templates.catalog.filter.kind.documents",
+                  ),
+                },
+                {
+                  value: "presentations",
+                  label: i18n.t(
+                    "admin.templates.catalog.filter.kind.presentations",
+                  ),
                 },
               ]}
             />
@@ -514,7 +674,7 @@ function CatalogContent() {
             </Group>
           </Stack>
         </SettingsNotice>
-      ) : entries.length === 0 ? (
+      ) : entries.length === 0 && !hasFilters ? (
         <SettingsEmptyState
           title={i18n.t("admin.templates.catalog.empty-title")}
           description={i18n.t("admin.templates.catalog.empty-hint")}
@@ -554,15 +714,20 @@ function CatalogContent() {
                 return (
                   <TableRow key={entry.id}>
                     <TableCell>
-                      <InlineActionButton
-                        onClick={(event) =>
-                          openDetail(entry, event.currentTarget)
-                        }
-                      >
-                        <SettingsListItemTitle>
-                          {displayTitle}
-                        </SettingsListItemTitle>
-                      </InlineActionButton>
+                      <Group align="center" gap="xs" wrap="wrap">
+                        <InlineActionButton
+                          onClick={(event) =>
+                            openDetail(entry, event.currentTarget)
+                          }
+                        >
+                          <SettingsListItemTitle>
+                            {displayTitle}
+                          </SettingsListItemTitle>
+                        </InlineActionButton>
+                        {isPresentationCatalogEntry(entry) ? (
+                          <TemplateKindBadge kind="presentation" />
+                        ) : null}
+                      </Group>
                       {displayDescription ? (
                         <SettingsListItemMeta lineClamp={2}>
                           {displayDescription}
@@ -590,7 +755,7 @@ function CatalogContent() {
                     <TableCell>
                       <CatalogRowActions
                         entry={entry}
-                        onRefresh={handleRefresh}
+                        onRefresh={handleMutationRefresh}
                         onDetails={(trigger) => openDetail(entry, trigger)}
                       />
                     </TableCell>
@@ -622,7 +787,7 @@ function CatalogContent() {
           pageNum={pageNum}
           disabled={catalogLoading}
           onPageChange={(_skip, nextPage) => {
-            clearFilters();
+            clearPageLocalFilters();
             setPageNum(nextPage);
           }}
         />

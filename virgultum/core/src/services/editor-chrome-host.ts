@@ -259,7 +259,7 @@ export type EditorCodePreviewControls = {
 
 /** Existing presentation ordering; document hierarchy and frame geometry never change. */
 export type EditorFrameOrderControls = Readonly<{
-  items: readonly Readonly<{ id: string; title: string }>[];
+  items: readonly Readonly<{ id: string; title: string; hidden?: boolean }>[];
   activeId?: string;
   embedded: boolean;
   readonly: boolean;

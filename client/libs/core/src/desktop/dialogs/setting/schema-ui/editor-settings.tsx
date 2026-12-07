@@ -622,6 +622,49 @@ export const EditorSettings = () => {
             val as EditorSettingSchema["newDocDefaultMode"],
           ),
       },
+      {
+        kind: "select",
+        id: "hover-preview-mode",
+        testId: "hover-preview-mode-trigger",
+        label:
+          t["com.myoxus.settings.editorSettings.general.hover-preview.title"](),
+        description:
+          t[
+            "com.myoxus.settings.editorSettings.general.hover-preview.description"
+          ](),
+        value: settings.hoverPreviewMode,
+        options: [
+          {
+            value: "always",
+            label:
+              t[
+                "com.myoxus.settings.editorSettings.general.hover-preview.always"
+              ](),
+            testId: "hover-preview-always-trigger",
+          },
+          {
+            value: "mod-key",
+            label:
+              t[
+                "com.myoxus.settings.editorSettings.general.hover-preview.mod-key"
+              ](),
+            testId: "hover-preview-mod-key-trigger",
+          },
+          {
+            value: "off",
+            label:
+              t[
+                "com.myoxus.settings.editorSettings.general.hover-preview.off"
+              ](),
+            testId: "hover-preview-off-trigger",
+          },
+        ],
+        onChange: (val) =>
+          patch(
+            "hoverPreviewMode",
+            val as EditorSettingSchema["hoverPreviewMode"],
+          ),
+      },
       ...(showAiToggle
         ? [
             {

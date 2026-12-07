@@ -1,61 +1,183 @@
-//! DOCX parser using manual ZIP + XML extraction.
-//!
-//! DOCX files are ZIP archives containing Office Open XML. The main document
-//! body lives in `word/document.xml`. This parser reads that XML, walking the
-//! `<w:body>` tree to extract paragraphs (with heading detection), tables, and
-//! document metadata from `docProps/core.xml`.
-//!
-//! Dependencies: `zip` (archive reading) + `quick-xml` (XML parsing).
+// SPDX-FileCopyrightText: 2026 Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::collections::HashMap;
-use std::io::Read;
+//! Office document parser backed by the shared pure-Rust `craft-libs` codecs.
+//!
+//! Extracts structured headings, paragraphs, lists, pipe-separated Markdown
+//! tables, footnotes/endnotes, and core metadata uniformly from `.docx`,
+//! `.doc`, `.odt`/`.fodt`, and `.rtf` through `craft_wordmodel::Document`.
 
-use quick_xml::Reader;
-use quick_xml::XmlVersion;
-use quick_xml::events::{BytesRef, BytesText, Event};
+use std::collections::{BTreeSet, HashMap};
+
+use craft_wordmodel::{Block, Document, InlineObject, Paragraph, PartKind, Table};
 
 use crate::error::{PipelineError, Result};
 use crate::types::{ChunkType, DocumentFormat, ParsedDocument, TextChunk};
 
+/// Upper input size cap matching the server Office import ceiling.
+const MAX_OFFICE_INPUT_BYTES: usize = 100 * 1024 * 1024;
+/// Maximum extracted chunks to prevent pathological chunk amplification.
+const MAX_EXTRACTED_CHUNKS: usize = 50_000;
+
 /// Parse a DOCX document from raw bytes.
 ///
-/// # Behaviour
-/// - Opens the ZIP archive and reads `word/document.xml`.
-/// - Extracts paragraphs with heading/body classification.
-/// - Renders tables as pipe-separated Markdown.
-/// - Reads `docProps/core.xml` for metadata (title, creator, description).
-///
-/// # Errors
-/// - [`PipelineError::ParseError`] if the ZIP or XML is malformed.
-/// - [`PipelineError::Encrypted`] if the archive is password-protected.
-/// - [`PipelineError::NoContent`] if no text could be extracted.
+/// Convenience wrapper around [`parse_office`] for callers that explicitly
+/// target DOCX.
 #[tracing::instrument(skip(data), fields(data_len = data.len()))]
 pub fn parse_docx(data: &[u8]) -> Result<ParsedDocument> {
-  let cursor = std::io::Cursor::new(data);
-  let mut archive = zip::ZipArchive::new(cursor).map_err(|e| {
-    let msg = format!("{e}");
-    if msg.to_lowercase().contains("password") || msg.to_lowercase().contains("encrypt") {
-      tracing::error!("DOCX archive is encrypted");
-      PipelineError::Encrypted
-    } else {
-      tracing::error!(error = %e, "failed to open DOCX ZIP archive");
-      PipelineError::ParseError(format!("invalid DOCX archive: {e}"))
-    }
-  })?;
+  parse_office(data, DocumentFormat::Docx)
+}
 
-  // --- Extract metadata from docProps/core.xml ----------------------------
-  let metadata = extract_core_metadata(&mut archive);
+/// Parse an Office document (`.docx`, `.doc`, `.odt`/`.fodt`, or `.rtf`) via
+/// the shared `craft-libs` codecs into structured chunks and metadata.
+///
+/// # Errors
+/// - [`PipelineError::Encrypted`] when the document requires a password.
+/// - [`PipelineError::ParseError`] when the input exceeds bounds or is malformed.
+/// - [`PipelineError::NoContent`] when no extractable text is present.
+#[tracing::instrument(skip(data), fields(format = %format, data_len = data.len()))]
+pub fn parse_office(data: &[u8], format: DocumentFormat) -> Result<ParsedDocument> {
+  if data.is_empty() {
+    return Err(PipelineError::ParseError("empty Office document input".into()));
+  }
+  if data.len() > MAX_OFFICE_INPUT_BYTES {
+    return Err(PipelineError::ParseError(format!(
+      "Office document exceeds {} byte limit",
+      MAX_OFFICE_INPUT_BYTES
+    )));
+  }
+
+  let doc = decode_wordmodel(data, &format)?;
+  extract_document(&doc, format)
+}
+
+fn decode_wordmodel(data: &[u8], format: &DocumentFormat) -> Result<Document> {
+  const MAX_DOCX_PART_BYTES: u64 = 64 * 1024 * 1024;
+  const MAX_DOCX_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
+  const MAX_DOCX_XML_ELEMENTS: usize = 2_000_000;
+  const MAX_DOC_PARAGRAPHS: usize = 200_000;
+
+  match format {
+    DocumentFormat::Docx => craft_docx::read_with_limits(
+      data,
+      None,
+      MAX_DOCX_PART_BYTES,
+      MAX_DOCX_TOTAL_BYTES,
+      MAX_DOCX_XML_ELEMENTS,
+    )
+    .map_err(|err| match err {
+      craft_docx::DocxError::PasswordRequired | craft_docx::DocxError::WrongPassword => PipelineError::Encrypted,
+      other => PipelineError::ParseError(format!("failed to parse DOCX: {other}")),
+    }),
+    DocumentFormat::Doc => craft_doc_binary::read_limited(data, None, MAX_DOC_PARAGRAPHS).map_err(|err| match err {
+      craft_doc_binary::DocbinError::PasswordRequired | craft_doc_binary::DocbinError::WrongPassword => {
+        PipelineError::Encrypted
+      }
+      other => PipelineError::ParseError(format!("failed to parse DOC: {other}")),
+    }),
+    DocumentFormat::Odt => {
+      if craft_odf::text::is_encrypted(data) {
+        return Err(PipelineError::Encrypted);
+      }
+      let odt_limits = craft_odf::text::TextLimits {
+        max_entry: MAX_DOCX_PART_BYTES,
+        max_total: MAX_DOCX_TOTAL_BYTES,
+        max_xml_elements: MAX_DOCX_XML_ELEMENTS,
+        max_blocks: MAX_DOC_PARAGRAPHS,
+      };
+      if crate::router::is_flat_odt_text_xml(data) {
+        craft_odf::text::import_flat_with_limits(data, odt_limits)
+          .map_err(|err| PipelineError::ParseError(format!("failed to parse FODT: {err}")))
+      } else {
+        craft_odf::text::import_with_limits(data, odt_limits)
+          .map_err(|err| PipelineError::ParseError(format!("failed to parse ODT: {err}")))
+      }
+    }
+    DocumentFormat::Rtf => craft_rtf::doc::import_with_limits(
+      data,
+      MAX_DOC_PARAGRAPHS,
+      usize::try_from(MAX_DOCX_TOTAL_BYTES).unwrap_or(usize::MAX),
+    )
+    .map_err(|err| PipelineError::ParseError(format!("failed to parse RTF: {err}"))),
+    other => Err(PipelineError::UnsupportedFormat(format!(
+      "unsupported Office format: {other}"
+    ))),
+  }
+}
+
+#[derive(Debug, Clone)]
+enum ElementKind {
+  Heading(u8),
+  Paragraph,
+  Table,
+}
+
+#[derive(Debug, Clone)]
+struct DocElement {
+  kind: ElementKind,
+  text: String,
+}
+
+fn extract_document(doc: &Document, format: DocumentFormat) -> Result<ParsedDocument> {
+  let mut metadata = HashMap::new();
+  for (key, value) in [
+    ("title", doc.core.title.trim()),
+    ("creator", doc.core.creator.trim()),
+    ("subject", doc.core.subject.trim()),
+    ("description", doc.core.description.trim()),
+    ("keywords", doc.core.keywords.trim()),
+    ("category", doc.core.category.trim()),
+  ] {
+    if !value.is_empty() {
+      metadata.insert(key.to_string(), value.to_string());
+    }
+  }
   let meta_title = metadata.get("title").cloned();
 
-  // --- Read word/document.xml ---------------------------------------------
-  let doc_xml = read_archive_file(&mut archive, "word/document.xml")?;
-  tracing::debug!(xml_bytes = doc_xml.len(), "read word/document.xml");
+  let mut elements = Vec::new();
+  let mut referenced_notes = BTreeSet::new();
+  let mut pending_textboxes = Vec::new();
+  let mut seen_textboxes = BTreeSet::new();
+  collect_blocks(
+    &doc.body,
+    doc,
+    &mut elements,
+    Some(&mut referenced_notes),
+    Some((&mut pending_textboxes, &mut seen_textboxes)),
+  );
 
-  // --- Parse the XML body -------------------------------------------------
-  let elements = parse_document_xml(&doc_xml)?;
-  tracing::info!(elements = elements.len(), "parsed document body elements");
+  // Traverse visible Shape / Group text boxes (including any nested boxes or
+  // footnotes referenced inside them), guarded against cycles by `seen_textboxes`.
+  let mut tb_idx = 0usize;
+  while tb_idx < pending_textboxes.len() && elements.len() < MAX_EXTRACTED_CHUNKS {
+    let id = pending_textboxes[tb_idx];
+    tb_idx += 1;
+    if let Some(part) = doc.parts.get(&id).filter(|part| matches!(part.kind, PartKind::TextBox)) {
+      collect_blocks(
+        &part.blocks,
+        doc,
+        &mut elements,
+        Some(&mut referenced_notes),
+        Some((&mut pending_textboxes, &mut seen_textboxes)),
+      );
+    }
+  }
 
-  // --- Build chunks -------------------------------------------------------
+  // Include only footnotes/endnotes referenced from visible (non-deleted,
+  // non-hidden) body or text-box content in deterministic ID order for search/RAG recall.
+  for id in referenced_notes {
+    if elements.len() >= MAX_EXTRACTED_CHUNKS {
+      break;
+    }
+    if let Some(part) = doc
+      .parts
+      .get(&id)
+      .filter(|part| matches!(part.kind, PartKind::Footnote | PartKind::Endnote))
+    {
+      collect_blocks(&part.blocks, doc, &mut elements, None, None);
+    }
+  }
+
   let mut full_text = String::new();
   let mut chunks = Vec::new();
   let mut chunk_index: usize = 0;
@@ -66,24 +188,24 @@ pub fn parse_docx(data: &[u8]) -> Result<ParsedDocument> {
       continue;
     }
 
-    let display_text = match &elem.kind {
+    let display_text = match elem.kind {
       ElementKind::Heading(level) => {
-        let prefix = "#".repeat(*level as usize);
+        let prefix = "#".repeat(level.clamp(1, 6) as usize);
         format!("{prefix} {trimmed}")
       }
-      _ => trimmed.to_string(),
+      ElementKind::Paragraph | ElementKind::Table => trimmed.to_string(),
     };
 
-    let chunk_type = match &elem.kind {
+    let chunk_type = match elem.kind {
       ElementKind::Heading(_) => ChunkType::Heading,
       ElementKind::Table => ChunkType::Table,
       ElementKind::Paragraph => ChunkType::Text,
     };
 
-    let start_offset = full_text.len();
     if !full_text.is_empty() {
       full_text.push('\n');
     }
+    let start_offset = full_text.len();
     full_text.push_str(&display_text);
     let end_offset = full_text.len();
 
@@ -99,11 +221,10 @@ pub fn parse_docx(data: &[u8]) -> Result<ParsedDocument> {
   }
 
   if chunks.is_empty() {
-    tracing::warn!("DOCX contained no extractable text");
+    tracing::warn!(%format, "Office document contained no extractable text");
     return Err(PipelineError::NoContent);
   }
 
-  // Title: prefer metadata title, fall back to first heading.
   let title = meta_title.or_else(|| {
     chunks.iter().find_map(|c| {
       if matches!(c.chunk_type, ChunkType::Heading) {
@@ -115,10 +236,11 @@ pub fn parse_docx(data: &[u8]) -> Result<ParsedDocument> {
   });
 
   tracing::info!(
-      chunks = chunks.len(),
-      text_bytes = full_text.len(),
-      title = ?title,
-      "DOCX parsed successfully"
+    %format,
+    chunks = chunks.len(),
+    text_bytes = full_text.len(),
+    title = ?title,
+    "Office document parsed successfully"
   );
 
   Ok(ParsedDocument {
@@ -127,601 +249,718 @@ pub fn parse_docx(data: &[u8]) -> Result<ParsedDocument> {
     chunks,
     metadata,
     language: None,
-    format: DocumentFormat::Docx,
+    format,
     page_count: None,
   })
 }
 
-// ---------------------------------------------------------------------------
-// Internal types
-// ---------------------------------------------------------------------------
+type TextBoxCollector<'a> = (&'a mut Vec<u32>, &'a mut BTreeSet<u32>);
 
-/// Classification of a document body element.
-#[derive(Debug, Clone)]
-enum ElementKind {
-  /// Heading with 1-based level (1 = H1).
-  Heading(u8),
-  /// Body paragraph.
-  Paragraph,
-  /// Table rendered as text.
-  Table,
-}
-
-/// A parsed element from the document body.
-#[derive(Debug, Clone)]
-struct DocElement {
-  kind: ElementKind,
-  text: String,
-}
-
-// ---------------------------------------------------------------------------
-// ZIP helpers
-// ---------------------------------------------------------------------------
-
-/// Read a file from the ZIP archive by name.
-fn read_archive_file(archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>, name: &str) -> Result<String> {
-  let mut file = archive
-    .by_name(name)
-    .map_err(|e| PipelineError::ParseError(format!("missing {name} in DOCX archive: {e}")))?;
-  let mut contents = String::new();
-  file
-    .read_to_string(&mut contents)
-    .map_err(|e| PipelineError::ParseError(format!("failed to read {name}: {e}")))?;
-  Ok(contents)
-}
-
-/// Extract metadata from `docProps/core.xml` (Dublin Core).
-fn extract_core_metadata(archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>) -> HashMap<String, String> {
-  let mut meta = HashMap::new();
-
-  let xml = match read_archive_file(archive, "docProps/core.xml") {
-    Ok(xml) => xml,
-    Err(_) => {
-      tracing::trace!("no docProps/core.xml found — skipping metadata");
-      return meta;
+fn collect_blocks(
+  blocks: &[std::sync::Arc<Block>],
+  doc: &Document,
+  out: &mut Vec<DocElement>,
+  mut referenced_notes: Option<&mut BTreeSet<u32>>,
+  mut textboxes: Option<TextBoxCollector<'_>>,
+) {
+  for block in blocks {
+    if out.len() >= MAX_EXTRACTED_CHUNKS {
+      return;
     }
-  };
-
-  let mut reader = Reader::from_str(&xml);
-  let mut current_tag: Option<String> = None;
-  let mut buf = Vec::new();
-
-  loop {
-    match reader.read_event_into(&mut buf) {
-      Ok(Event::Start(ref e)) => {
-        let local_name = e.local_name();
-        let name = String::from_utf8_lossy(local_name.as_ref()).to_string();
-        // Dublin Core fields we care about.
-        match name.as_str() {
-          "title" | "creator" | "subject" | "description" | "language" => {
-            current_tag = Some(name);
-          }
-          _ => {
-            current_tag = None;
-          }
+    match block.as_ref() {
+      Block::Para(para) => {
+        let tb = textboxes.as_mut().map(|(q, s)| (&mut **q, &mut **s));
+        let text = clean_paragraph_text(para, doc, referenced_notes.as_deref_mut(), tb);
+        if text.is_empty() {
+          continue;
+        }
+        let resolved_para = doc.styles.resolve_para(&para.props);
+        if let Some(level) = detect_heading_level(para, &resolved_para, doc) {
+          out.push(DocElement {
+            kind: ElementKind::Heading(level),
+            text,
+          });
+        } else if resolved_para.numbering.is_some_and(|n| n.num != 0) {
+          out.push(DocElement {
+            kind: ElementKind::Paragraph,
+            text: format!("- {text}"),
+          });
+        } else {
+          out.push(DocElement {
+            kind: ElementKind::Paragraph,
+            text,
+          });
         }
       }
-      Ok(Event::Text(ref e)) => {
-        if let Some(ref tag) = current_tag
-          && let Some(text) = decode_xml_text(e)
-        {
-          meta.entry(tag.clone()).or_default().push_str(&text);
+      Block::Table(table) => {
+        let tb = textboxes.as_mut().map(|(q, s)| (&mut **q, &mut **s));
+        let rendered = render_table_markdown(table, doc, referenced_notes.as_deref_mut(), tb);
+        if !rendered.is_empty() {
+          out.push(DocElement {
+            kind: ElementKind::Table,
+            text: rendered,
+          });
         }
       }
-      Ok(Event::GeneralRef(ref reference)) => {
-        if let Some(ref tag) = current_tag {
-          meta
-            .entry(tag.clone())
-            .or_default()
-            .push_str(&decode_xml_reference(reference));
-        }
-      }
-      Ok(Event::End(_)) => {
-        current_tag = None;
-      }
-      Ok(Event::Eof) => break,
-      Err(e) => {
-        tracing::warn!(error = %e, "error parsing core.xml metadata — continuing");
-        break;
-      }
-      _ => {}
     }
-    buf.clear();
   }
-
-  for value in meta.values_mut() {
-    *value = value.trim().to_owned();
-  }
-  meta.retain(|_, value| !value.is_empty());
-
-  meta
 }
 
-// ---------------------------------------------------------------------------
-// Document XML parser
-// ---------------------------------------------------------------------------
+fn push_clean_text(out: &mut String, slice: &str) {
+  for ch in slice.chars() {
+    match ch {
+      '\u{FFFC}' | '\0' | '\r' => {}
+      '\t' => out.push(' '),
+      other => out.push(other),
+    }
+  }
+}
 
-/// Parse `word/document.xml` and return a list of document elements.
+/// Extract visible paragraph text while excluding tracked deletions (`w:del`)
+/// and hidden runs (`w:vanish`), expanding visible inline objects (fields,
+/// equations, ruby), and collecting only visible footnote/endnote and text-box
+/// story references.
 ///
-/// This walks the XML tree looking for:
-/// - `<w:p>` — paragraphs (with heading detection via `<w:pStyle>`)
-/// - `<w:tbl>` — tables
-fn parse_document_xml(xml: &str) -> Result<Vec<DocElement>> {
-  let mut reader = Reader::from_str(xml);
-  let mut buf = Vec::new();
-  let mut elements = Vec::new();
+/// Walks `para.text.char_indices()` alongside a peekable `para.run_ranges()`
+/// iterator (falling back to `&para.mark` for any bytes outside run spans) so
+/// `obj_idx` never desynchronizes and trailing characters are never dropped.
+fn clean_paragraph_text(
+  para: &Paragraph,
+  doc: &Document,
+  mut referenced_notes: Option<&mut BTreeSet<u32>>,
+  mut textboxes: Option<TextBoxCollector<'_>>,
+) -> String {
+  let mut out = String::with_capacity(para.text.len());
+  let mut obj_idx = 0usize;
+  let para_style = para.props.style.as_deref();
+  let mut runs = para.run_ranges().peekable();
+  let mut cached_run_end = 0usize;
+  let mut cached_visible = false;
+  let mut cached_in_run = false;
+  let mark_resolved = doc.styles.resolve_char(para_style, &para.mark);
+  let mark_visible = mark_resolved.del.is_none() && !mark_resolved.hidden;
 
-  // State machine for tracking position in the XML tree.
-  let mut in_body = false;
-  let mut para_depth: u32 = 0;
-  let mut table_depth: u32 = 0;
-  let mut in_run = false;
-  let mut in_text = false;
-  // Current paragraph accumulator.
-  let mut para_text = String::new();
-  let mut para_style: Option<String> = None;
-  let mut outline_lvl: Option<u8> = None;
-
-  // Table accumulator.
-  let mut table_rows: Vec<Vec<String>> = Vec::new();
-  let mut current_row: Vec<String> = Vec::new();
-  let mut current_cell_text = String::new();
-  let mut in_table_cell = false;
-
-  loop {
-    match reader.read_event_into(&mut buf) {
-      Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
-        let local = local_name(e.local_name().as_ref());
-        match local.as_str() {
-          "body" => {
-            in_body = true;
-          }
-          "p" if in_body && table_depth == 0 && para_depth == 0 => {
-            para_depth = 1;
-            para_text.clear();
-            para_style = None;
-            outline_lvl = None;
-          }
-          "p" if in_body && table_depth > 0 => {
-            // Paragraph inside a table cell — accumulate into cell.
-          }
-          "tbl" if in_body => {
-            table_depth += 1;
-            if table_depth == 1 {
-              table_rows.clear();
-            }
-          }
-          "tr" if table_depth > 0 => {
-            current_row.clear();
-          }
-          "tc" if table_depth > 0 => {
-            in_table_cell = true;
-            current_cell_text.clear();
-          }
-          "r" if (para_depth > 0 || in_table_cell) => {
-            in_run = true;
-          }
-          "t" if in_run => {
-            in_text = true;
-          }
-          "pStyle" if para_depth > 0 => {
-            // Extract val attribute for heading style.
-            if let Some(val) = get_xml_attr(e, b"w:val").or_else(|| get_xml_attr(e, b"val")) {
-              para_style = Some(val);
-            }
-          }
-          "outlineLvl" if para_depth > 0 => {
-            if let Some(val) = get_xml_attr(e, b"w:val").or_else(|| get_xml_attr(e, b"val"))
-              && let Ok(n) = val.parse::<u8>()
-            {
-              outline_lvl = Some(n);
-            }
-          }
-          _ => {}
-        }
-      }
-      Ok(Event::Text(ref e)) => {
-        if in_text && let Some(text) = decode_xml_text(e) {
-          if in_table_cell {
-            current_cell_text.push_str(&text);
-          } else if para_depth > 0 {
-            para_text.push_str(&text);
-          }
-        }
-      }
-      Ok(Event::GeneralRef(ref reference)) if in_text => {
-        let text = decode_xml_reference(reference);
-        if in_table_cell {
-          current_cell_text.push_str(&text);
-        } else if para_depth > 0 {
-          para_text.push_str(&text);
-        }
-      }
-      Ok(Event::End(ref e)) => {
-        let local = local_name(e.local_name().as_ref());
-        match local.as_str() {
-          "body" => {
-            in_body = false;
-          }
-          "p" if para_depth > 0 && table_depth == 0 => {
-            // End of a top-level paragraph.
-            let kind = classify_style(para_style.as_deref(), outline_lvl);
-            elements.push(DocElement {
-              kind,
-              text: std::mem::take(&mut para_text),
-            });
-            para_depth = 0;
-          }
-          "p"
-            if in_table_cell
-            // End of paragraph inside table cell — add separator
-            // if there's already text.
-            && !current_cell_text.is_empty() && !current_cell_text.ends_with(' ') =>
-          {
-            current_cell_text.push(' ');
-          }
-          "tbl" if table_depth > 0 => {
-            table_depth -= 1;
-            if table_depth == 0 {
-              // Emit table element.
-              let rendered = render_table_rows(&table_rows);
-              elements.push(DocElement {
-                kind: ElementKind::Table,
-                text: rendered,
-              });
-              table_rows.clear();
-            }
-          }
-          "tr" if table_depth > 0 && !current_row.is_empty() => {
-            table_rows.push(std::mem::take(&mut current_row));
-          }
-          "tc" if table_depth > 0 => {
-            current_row.push(current_cell_text.trim().to_string());
-            current_cell_text.clear();
-            in_table_cell = false;
-          }
-          "r" => {
-            in_run = false;
-            in_text = false;
-          }
-          "t" => {
-            in_text = false;
-          }
-          _ => {}
-        }
-      }
-      Ok(Event::Eof) => break,
-      Err(e) => {
-        tracing::error!(error = %e, "XML parse error in document.xml");
-        return Err(PipelineError::ParseError(format!("XML parse error: {e}")));
-      }
-      _ => {}
+  for (byte_idx, ch) in para.text.char_indices() {
+    while runs.peek().is_some_and(|(range, _)| range.end <= byte_idx) {
+      runs.next();
+      cached_in_run = false;
     }
-    buf.clear();
+    let visible = if let Some((range, run_props)) = runs.peek()
+      && range.contains(&byte_idx)
+    {
+      if !cached_in_run || range.end != cached_run_end {
+        let resolved = doc.styles.resolve_char(para_style, run_props);
+        cached_visible = resolved.del.is_none() && !resolved.hidden;
+        cached_run_end = range.end;
+        cached_in_run = true;
+      }
+      cached_visible
+    } else {
+      mark_visible
+    };
+
+    if ch == '\u{FFFC}' {
+      if visible && let Some(obj) = para.objects.get(obj_idx) {
+        if let InlineObject::NoteRef { id, .. } = obj
+          && let Some(notes) = referenced_notes.as_deref_mut()
+        {
+          notes.insert(*id);
+        }
+        if let Some((queue, seen)) = textboxes.as_mut() {
+          let mut visible_boxes = Vec::new();
+          collect_visible_textboxes(obj, &mut visible_boxes, 0);
+          for story_id in visible_boxes {
+            if seen.insert(story_id) {
+              queue.push(story_id);
+            }
+          }
+        }
+        push_clean_text(&mut out, obj.plain_text());
+      }
+      obj_idx += 1;
+    } else if visible {
+      match ch {
+        '\0' | '\r' => {}
+        '\t' => out.push(' '),
+        other => out.push(other),
+      }
+    }
   }
 
-  Ok(elements)
+  out.trim().to_string()
 }
 
-/// Get the local part of a possibly namespace-prefixed XML name.
-fn local_name(raw: &[u8]) -> String {
-  let s = String::from_utf8_lossy(raw);
-  // quick-xml already strips namespace prefix for local_name(), but
-  // just in case, handle "w:p" → "p".
-  if let Some(pos) = s.find(':') {
-    s[pos + 1..].to_string()
-  } else {
-    s.to_string()
+fn collect_visible_textboxes(obj: &InlineObject, out: &mut Vec<u32>, depth: usize) {
+  if depth > 16 {
+    return;
+  }
+  match obj {
+    InlineObject::Shape { float, story, .. } if !float.hidden => {
+      if let Some(id) = story {
+        out.push(*id);
+      }
+    }
+    InlineObject::Group { float, children, .. } if !float.hidden => {
+      for child in children {
+        collect_visible_textboxes(&child.obj, out, depth + 1);
+      }
+    }
+    _ => {}
   }
 }
 
-/// Extract an attribute value from an XML start/empty element.
-fn get_xml_attr(event: &quick_xml::events::BytesStart<'_>, attr_name: &[u8]) -> Option<String> {
-  for attr in event.attributes().flatten() {
-    if attr.key.as_ref() == attr_name || attr.key.local_name().as_ref() == attr_name {
-      return attr
-        .normalized_value(XmlVersion::Implicit1_0)
-        .ok()
-        .map(|value| value.into_owned());
+fn detect_heading_level(
+  para: &Paragraph,
+  resolved: &craft_wordmodel::resolve::ResolvedPara,
+  doc: &Document,
+) -> Option<u8> {
+  // 1. Direct paragraph outline level always wins (`9` = explicit body-text demotion).
+  if let Some(level) = para.props.outline_level {
+    return (level < 9).then(|| level.saturating_add(1).min(6));
+  }
+  // 2. Walk the paragraph style chain from most-specific to base so a child
+  //    style's `outline_level = 9` (e.g. `TOCHeading`) demotes its parent,
+  //    while `Title` / derived heading styles match BEFORE reaching `Normal`'s
+  //    or `docDefaults`'s body-text `outline_level = 9`.
+  if let Some(style_id) = para.props.style.as_deref() {
+    if doc.styles.get(style_id).is_some() {
+      for style in doc
+        .styles
+        .chain(style_id)
+        .into_iter()
+        .rev()
+        .filter(|s| s.kind == craft_wordmodel::StyleKind::Paragraph)
+      {
+        if let Some(level) = style.para.outline_level {
+          return (level < 9).then(|| level.saturating_add(1).min(6));
+        }
+        if let Some(level) =
+          heading_level_from_style_name(&style.id).or_else(|| heading_level_from_style_name(&style.name))
+        {
+          return Some(level);
+        }
+      }
+    } else if let Some(level) = heading_level_from_style_name(style_id) {
+      return Some(level);
+    }
+  }
+  resolved
+    .outline_level
+    .filter(|&level| level < 9)
+    .map(|level| level.saturating_add(1).min(6))
+}
+
+fn heading_level_from_style_name(name: &str) -> Option<u8> {
+  let lower = name.trim().to_lowercase();
+  if lower == "title" {
+    return Some(1);
+  }
+  for prefix in ["heading ", "heading", "überschrift ", "überschrift"] {
+    if let Some(rest) = lower.strip_prefix(prefix)
+      && let Ok(level) = rest.trim().parse::<u8>()
+      && (1..=6).contains(&level)
+    {
+      return Some(level);
     }
   }
   None
 }
 
-fn decode_xml_text(text: &BytesText<'_>) -> Option<String> {
-  text
-    .xml_content(XmlVersion::Implicit1_0)
-    .ok()
-    .map(|value| value.into_owned())
-}
-
-fn decode_xml_reference(reference: &BytesRef<'_>) -> String {
-  let name = reference.decode().map(|value| value.into_owned()).unwrap_or_default();
-  reference
-    .resolve_char_ref()
-    .ok()
-    .flatten()
-    .map(|value| value.to_string())
-    .or_else(|| quick_xml::escape::resolve_predefined_entity(&name).map(str::to_owned))
-    .unwrap_or_else(|| format!("&{name};"))
-}
-
-/// Classify a paragraph as heading or body text based on its style name
-/// and/or outline level.
-fn classify_style(style: Option<&str>, outline_lvl: Option<u8>) -> ElementKind {
-  // Explicit outline level takes precedence.
-  if let Some(lvl) = outline_lvl {
-    return ElementKind::Heading(lvl.saturating_add(1).min(9));
+fn render_table_markdown(
+  table: &Table,
+  doc: &Document,
+  mut referenced_notes: Option<&mut BTreeSet<u32>>,
+  mut textboxes: Option<TextBoxCollector<'_>>,
+) -> String {
+  let mut rows_text: Vec<Vec<String>> = Vec::with_capacity(table.rows.len());
+  for row in &table.rows {
+    let mut cells_text = Vec::with_capacity(row.cells.len());
+    for cell in &row.cells {
+      let mut parts = Vec::new();
+      for block in &cell.blocks {
+        match block.as_ref() {
+          Block::Para(para) => {
+            let tb = textboxes.as_mut().map(|(q, s)| (&mut **q, &mut **s));
+            let text = clean_paragraph_text(para, doc, referenced_notes.as_deref_mut(), tb);
+            if !text.is_empty() {
+              parts.push(text);
+            }
+          }
+          Block::Table(nested) => {
+            let tb = textboxes.as_mut().map(|(q, s)| (&mut **q, &mut **s));
+            let nested_text = render_table_markdown(nested, doc, referenced_notes.as_deref_mut(), tb);
+            if !nested_text.is_empty() {
+              parts.push(nested_text.replace('\n', " "));
+            }
+          }
+        }
+      }
+      let joined = parts.join(" ").replace('\n', " ").replace('|', "\\|");
+      cells_text.push(joined);
+    }
+    if cells_text.iter().any(|c| !c.is_empty()) {
+      rows_text.push(cells_text);
+    }
   }
-
-  // Style name patterns.
-  if let Some(name) = style
-    && let Some(level) = parse_heading_level(name)
-  {
-    return ElementKind::Heading(level);
+  if rows_text.is_empty() {
+    return String::new();
   }
-
-  ElementKind::Paragraph
-}
-
-/// Try to parse a heading level from a style name like "Heading1", "heading 2",
-/// "Title" (treated as H1).
-fn parse_heading_level(style_name: &str) -> Option<u8> {
-  let lower = style_name.to_lowercase();
-
-  // "Title" style = H1
-  if lower == "title" {
-    return Some(1);
-  }
-
-  // "Subtitle" = H2
-  if lower == "subtitle" {
-    return Some(2);
-  }
-
-  let stripped = lower.strip_prefix("heading")?;
-  let stripped = stripped.trim();
-  stripped.parse::<u8>().ok().filter(|&n| (1..=9).contains(&n))
-}
-
-/// Render parsed table rows as a pipe-separated Markdown table.
-fn render_table_rows(rows: &[Vec<String>]) -> String {
-  if rows.is_empty() {
+  let col_count = rows_text.iter().map(Vec::len).max().unwrap_or(0);
+  if col_count == 0 {
     return String::new();
   }
 
-  let mut output = String::new();
-  for (i, row) in rows.iter().enumerate() {
-    output.push_str("| ");
-    output.push_str(&row.join(" | "));
-    output.push_str(" |\n");
-
-    // Separator after first row (header).
-    if i == 0 {
-      output.push('|');
-      for _ in row {
-        output.push_str(" --- |");
-      }
-      output.push('\n');
+  let mut lines = Vec::with_capacity(rows_text.len() + 1);
+  for (row_idx, row) in rows_text.iter().enumerate() {
+    let mut padded = Vec::with_capacity(col_count);
+    for col in 0..col_count {
+      padded.push(row.get(col).map(String::as_str).unwrap_or(""));
+    }
+    lines.push(format!("| {} |", padded.join(" | ")));
+    if row_idx == 0 {
+      let sep = vec!["---"; col_count].join(" | ");
+      lines.push(format!("| {sep} |"));
     }
   }
-  output
+  lines.join("\n")
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
+  use std::sync::Arc;
+
+  use craft_wordmodel::{Block, Cell, CharProps, Document, ParaProps, Paragraph, Part, PartKind, Row, Table};
+
   use super::*;
 
-  /// Create a minimal valid DOCX archive in memory.
-  ///
-  /// DOCX = ZIP containing at minimum:
-  /// - `[Content_Types].xml`
-  /// - `_rels/.rels`
-  /// - `word/document.xml`
-  fn make_docx(document_xml: &str) -> Vec<u8> {
-    use std::io::Write;
-    let buf = std::io::Cursor::new(Vec::new());
-    let mut zip = zip::ZipWriter::new(buf);
-    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+  fn sample_document() -> Document {
+    let mut doc = Document::new();
+    doc.core.title = "Architecture Specification".into();
+    doc.core.creator = "Myoxus Team".into();
 
-    // [Content_Types].xml
-    zip.start_file("[Content_Types].xml", options).unwrap();
-    zip.write_all(br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-</Types>"#).unwrap();
+    let mut heading = Paragraph::with_text("Overview", CharProps::default());
+    heading.props = ParaProps {
+      style: Some("Heading1".into()),
+      outline_level: Some(0),
+      ..Default::default()
+    };
 
-    // _rels/.rels
-    zip.start_file("_rels/.rels", options).unwrap();
-    zip.write_all(br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-</Relationships>"#).unwrap();
+    let mut body = Paragraph::with_text("Unified Office parsing via craft-libs.", CharProps::default());
+    body
+      .insert_object(
+        body.text.len(),
+        craft_wordmodel::InlineObject::NoteRef {
+          id: 1,
+          kind: craft_wordmodel::para::NoteKind::Footnote,
+          custom: String::new(),
+        },
+        &CharProps::default(),
+      )
+      .expect("insert footnote ref");
 
-    // word/document.xml
-    zip.start_file("word/document.xml", options).unwrap();
-    zip.write_all(document_xml.as_bytes()).unwrap();
+    let table = Table {
+      rows: vec![
+        Row {
+          cells: vec![Cell::with_text("Format"), Cell::with_text("Status")],
+          ..Default::default()
+        },
+        Row {
+          cells: vec![Cell::with_text("ODT"), Cell::with_text("Supported")],
+          ..Default::default()
+        },
+      ],
+      ..Default::default()
+    };
 
-    zip.finish().unwrap().into_inner()
-  }
-
-  /// Create a DOCX with metadata in docProps/core.xml.
-  fn make_docx_with_metadata(document_xml: &str, core_xml: &str) -> Vec<u8> {
-    use std::io::Write;
-    let buf = std::io::Cursor::new(Vec::new());
-    let mut zip = zip::ZipWriter::new(buf);
-    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-
-    zip.start_file("[Content_Types].xml", options).unwrap();
-    zip.write_all(br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-</Types>"#).unwrap();
-
-    zip.start_file("_rels/.rels", options).unwrap();
-    zip.write_all(br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-</Relationships>"#).unwrap();
-
-    zip.start_file("word/document.xml", options).unwrap();
-    zip.write_all(document_xml.as_bytes()).unwrap();
-
-    zip.start_file("docProps/core.xml", options).unwrap();
-    zip.write_all(core_xml.as_bytes()).unwrap();
-
-    zip.finish().unwrap().into_inner()
-  }
-
-  fn simple_para(text: &str) -> String {
-    format!(r#"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"#)
-  }
-
-  fn heading_para(text: &str, level: u8) -> String {
-    format!(r#"<w:p><w:pPr><w:pStyle w:val="Heading{level}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#)
-  }
-
-  fn wrap_body(content: &str) -> String {
-    format!(
-      r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:body>
-    {content}
-  </w:body>
-</w:document>"#
-    )
+    doc.body = vec![
+      Arc::new(Block::Para(heading)),
+      Arc::new(Block::Para(body)),
+      Arc::new(Block::Table(table)),
+    ];
+    doc.parts.insert(
+      1,
+      Part {
+        kind: PartKind::Footnote,
+        blocks: vec![Arc::new(Block::Para(Paragraph::with_text(
+          "Footnote detail for RAG.",
+          CharProps::default(),
+        )))],
+        body: Default::default(),
+      },
+    );
+    doc
   }
 
   #[test]
-  fn parse_empty_docx_returns_no_content() {
-    let xml = wrap_body("");
-    let data = make_docx(&xml);
-    let result = parse_docx(&data);
+  fn parse_docx_extracts_headings_paragraphs_tables_footnotes_and_metadata() {
+    let bytes = craft_docx::write(&sample_document()).expect("write docx");
+    let parsed = parse_docx(&bytes).expect("parse docx");
+    assert_eq!(parsed.format, DocumentFormat::Docx);
+    assert_eq!(parsed.title.as_deref(), Some("Architecture Specification"));
+    assert_eq!(parsed.metadata.get("creator").map(String::as_str), Some("Myoxus Team"));
     assert!(
-      matches!(result, Err(PipelineError::NoContent)),
-      "expected NoContent for empty DOCX, got: {result:?}"
+      parsed
+        .chunks
+        .iter()
+        .any(|c| c.chunk_type == ChunkType::Heading && c.content == "# Overview")
     );
-  }
-
-  #[test]
-  fn parse_single_paragraph() {
-    let xml = wrap_body(&simple_para("Hello from DOCX"));
-    let data = make_docx(&xml);
-    let doc = parse_docx(&data).unwrap();
-
-    assert_eq!(doc.format, DocumentFormat::Docx);
-    assert!(!doc.chunks.is_empty());
-    assert!(doc.text.contains("Hello from DOCX"));
-    assert_eq!(doc.chunks[0].chunk_type, ChunkType::Text);
-  }
-
-  #[test]
-  fn parse_heading_and_paragraph() {
-    let content = format!("{}{}", heading_para("My Title", 1), simple_para("Body text here."));
-    let xml = wrap_body(&content);
-    let data = make_docx(&xml);
-    let doc = parse_docx(&data).unwrap();
-
-    assert_eq!(doc.chunks.len(), 2);
-    assert_eq!(doc.chunks[0].chunk_type, ChunkType::Heading);
-    assert!(doc.chunks[0].content.contains("My Title"));
-    assert_eq!(doc.chunks[1].chunk_type, ChunkType::Text);
-    assert!(doc.chunks[1].content.contains("Body text here."));
-
-    // Title extracted from first heading.
-    assert_eq!(doc.title, Some("My Title".to_string()));
-  }
-
-  #[test]
-  fn parse_multiple_heading_levels() {
-    let content = format!(
-      "{}{}{}",
-      heading_para("Chapter", 1),
-      heading_para("Section", 2),
-      heading_para("Subsection", 3),
+    assert!(
+      parsed
+        .chunks
+        .iter()
+        .any(|c| c.chunk_type == ChunkType::Table && c.content.contains("| Format | Status |"))
     );
-    let xml = wrap_body(&content);
-    let data = make_docx(&xml);
-    let doc = parse_docx(&data).unwrap();
+    assert!(parsed.text.contains("Footnote detail for RAG."));
+  }
 
-    assert_eq!(doc.chunks.len(), 3);
-    // All should be headings.
-    for chunk in &doc.chunks {
-      assert_eq!(chunk.chunk_type, ChunkType::Heading);
+  #[test]
+  fn parse_doc_odt_fodt_and_rtf_through_shared_codecs() {
+    let doc_model = sample_document();
+
+    let doc_bytes = craft_doc_binary::write(&doc_model).expect("write doc");
+    let parsed_doc = parse_office(&doc_bytes, DocumentFormat::Doc).expect("parse doc");
+    assert_eq!(parsed_doc.format, DocumentFormat::Doc);
+    assert!(parsed_doc.text.contains("Unified Office parsing via craft-libs."));
+    assert!(parsed_doc.chunks.iter().any(|c| c.chunk_type == ChunkType::Table));
+
+    let odt_bytes = craft_odf::text::export(&doc_model).expect("export odt");
+    let parsed_odt = parse_office(&odt_bytes, DocumentFormat::Odt).expect("parse odt");
+    assert_eq!(parsed_odt.format, DocumentFormat::Odt);
+    assert!(parsed_odt.text.contains("Unified Office parsing via craft-libs."));
+    assert!(parsed_odt.chunks.iter().any(|c| c.chunk_type == ChunkType::Table));
+
+    let fodt_bytes = craft_odf::text::export_flat(&doc_model).expect("export fodt");
+    let parsed_fodt = parse_office(&fodt_bytes, DocumentFormat::Odt).expect("parse fodt");
+    assert_eq!(parsed_fodt.format, DocumentFormat::Odt);
+    assert!(parsed_fodt.text.contains("Unified Office parsing via craft-libs."));
+
+    let rtf_bytes = br"{\rtf1\ansi\pard\outlinelevel0 Intro\par\pard Hello RTF chunk!\par}";
+    let parsed_rtf = parse_office(rtf_bytes, DocumentFormat::Rtf).expect("parse rtf");
+    assert_eq!(parsed_rtf.format, DocumentFormat::Rtf);
+    assert!(parsed_rtf.text.contains("Hello RTF chunk!"));
+  }
+
+  #[test]
+  fn encrypted_docx_and_odt_return_pipeline_error_encrypted() {
+    let doc_model = sample_document();
+
+    let plain_docx = craft_docx::write(&doc_model).expect("write docx");
+    let encrypted_docx = craft_docx::encrypt(&plain_docx, "secret").expect("encrypt docx");
+    assert!(matches!(
+      parse_office(&encrypted_docx, DocumentFormat::Docx),
+      Err(PipelineError::Encrypted)
+    ));
+
+    let plain_odt = craft_odf::text::export(&doc_model).expect("export odt");
+    let encrypted_odt = craft_odf::text::encrypt(&plain_odt, "secret").expect("encrypt odt");
+    assert!(matches!(
+      parse_office(&encrypted_odt, DocumentFormat::Odt),
+      Err(PipelineError::Encrypted)
+    ));
+  }
+
+  #[test]
+  fn empty_docx_returns_no_content() {
+    let empty = Document::new();
+    let bytes = craft_docx::write(&empty).expect("write empty docx");
+    assert!(matches!(parse_docx(&bytes), Err(PipelineError::NoContent)));
+  }
+
+  #[test]
+  fn excludes_deleted_hidden_and_unreferenced_footnotes_and_preserves_chunk_offsets() {
+    let mut doc = Document::new();
+    doc.core.title = "Redaction Guard".into();
+
+    let mut para = Paragraph::with_text("Visible ", CharProps::default());
+    para.text.push_str("DeletedSecret ");
+    para.runs.push(craft_wordmodel::para::Run {
+      len: "DeletedSecret ".len(),
+      props: CharProps {
+        del: Some(1),
+        ..Default::default()
+      },
+    });
+    para.text.push_str("HiddenSecret ");
+    para.runs.push(craft_wordmodel::para::Run {
+      len: "HiddenSecret ".len(),
+      props: CharProps {
+        hidden: Some(true),
+        ..Default::default()
+      },
+    });
+    para.text.push_str("Keep");
+    para.runs.push(craft_wordmodel::para::Run {
+      len: "Keep".len(),
+      props: CharProps::default(),
+    });
+    para
+      .insert_object(
+        para.text.len(),
+        InlineObject::Field {
+          instr: "DATE".into(),
+          result: " 2026-12-06".into(),
+          locked: false,
+          dirty: false,
+          code: false,
+          form: String::new(),
+        },
+        &CharProps::default(),
+      )
+      .unwrap();
+
+    let second = Paragraph::with_text("Second paragraph.", CharProps::default());
+    doc.body = vec![Arc::new(Block::Para(para)), Arc::new(Block::Para(second))];
+    // Orphaned footnote never referenced in visible body must not leak into RAG text.
+    doc.parts.insert(
+      99,
+      Part {
+        kind: PartKind::Footnote,
+        blocks: vec![Arc::new(Block::Para(Paragraph::with_text(
+          "OrphanedNoteSecret",
+          CharProps::default(),
+        )))],
+        body: Default::default(),
+      },
+    );
+
+    let parsed = extract_document(&doc, DocumentFormat::Docx).expect("extract");
+    assert!(parsed.text.contains("Visible Keep 2026-12-06"), "{}", parsed.text);
+    assert!(!parsed.text.contains("DeletedSecret"), "{}", parsed.text);
+    assert!(!parsed.text.contains("HiddenSecret"), "{}", parsed.text);
+    assert!(!parsed.text.contains("OrphanedNoteSecret"), "{}", parsed.text);
+
+    for chunk in &parsed.chunks {
+      let start = chunk.start_offset.expect("start_offset");
+      let end = chunk.end_offset.expect("end_offset");
+      assert_eq!(
+        &parsed.text[start..end],
+        chunk.content,
+        "chunk slice must match content exactly"
+      );
     }
-    assert!(doc.chunks[0].content.contains("# Chapter"));
-    assert!(doc.chunks[1].content.contains("## Section"));
-    assert!(doc.chunks[2].content.contains("### Subsection"));
+
+    // Encrypted `.docx` is classified as Docx (not Doc) even under `application/msword`.
+    let plain_docx = craft_docx::write(&sample_document()).unwrap();
+    let encrypted_docx = craft_docx::encrypt(&plain_docx, "pw").unwrap();
+    assert_eq!(
+      crate::router::detect_format(&encrypted_docx, None),
+      DocumentFormat::Docx
+    );
+    let parser = crate::pipeline::DefaultDocumentParser::new(crate::pipeline::ParserConfig::default());
+    assert!(matches!(
+      parser.parse(&encrypted_docx, "application/msword; charset=binary", "locked.bin"),
+      Err(PipelineError::Encrypted)
+    ));
   }
 
   #[test]
-  fn parse_table() {
-    let table_xml = r#"<w:tbl>
-            <w:tr>
-                <w:tc><w:p><w:r><w:t>Name</w:t></w:r></w:p></w:tc>
-                <w:tc><w:p><w:r><w:t>Value</w:t></w:r></w:p></w:tc>
-            </w:tr>
-            <w:tr>
-                <w:tc><w:p><w:r><w:t>Alice</w:t></w:r></w:p></w:tc>
-                <w:tc><w:p><w:r><w:t>42</w:t></w:r></w:p></w:tc>
-            </w:tr>
-        </w:tbl>"#;
-    let xml = wrap_body(table_xml);
-    let data = make_docx(&xml);
-    let doc = parse_docx(&data).unwrap();
+  fn outline_level_demotion_and_multiline_table_cells_are_handled_accurately() {
+    let mut doc = Document::new();
+    let styles = Arc::make_mut(&mut doc.styles);
+    styles.styles.push(craft_wordmodel::Style {
+      id: "Normal".into(),
+      name: "Normal".into(),
+      kind: craft_wordmodel::StyleKind::Paragraph,
+      para: ParaProps {
+        outline_level: Some(9),
+        ..Default::default()
+      },
+      ..Default::default()
+    });
+    styles.styles.push(craft_wordmodel::Style {
+      id: "Title".into(),
+      name: "Title".into(),
+      kind: craft_wordmodel::StyleKind::Paragraph,
+      based_on: Some("Normal".into()),
+      ..Default::default()
+    });
+    styles.styles.push(craft_wordmodel::Style {
+      id: "DemotedHeading1".into(),
+      name: "Heading 1".into(),
+      kind: craft_wordmodel::StyleKind::Paragraph,
+      based_on: Some("Heading1".into()),
+      para: ParaProps {
+        outline_level: Some(9),
+        ..Default::default()
+      },
+      ..Default::default()
+    });
+    styles.styles.push(craft_wordmodel::Style {
+      id: "DerivedDocTitle".into(),
+      name: "Document Title".into(),
+      kind: craft_wordmodel::StyleKind::Paragraph,
+      based_on: Some("Title".into()),
+      ..Default::default()
+    });
+    styles.styles.push(craft_wordmodel::Style {
+      id: "GermanH1".into(),
+      name: "Überschrift 1".into(),
+      kind: craft_wordmodel::StyleKind::Paragraph,
+      based_on: Some("Normal".into()),
+      ..Default::default()
+    });
 
-    let table_chunks: Vec<_> = doc.chunks.iter().filter(|c| c.chunk_type == ChunkType::Table).collect();
-    assert!(!table_chunks.is_empty(), "should have at least one table chunk");
-    assert!(table_chunks[0].content.contains("Name"));
-    assert!(table_chunks[0].content.contains("Alice"));
-    assert!(table_chunks[0].content.contains("|"));
-  }
+    let mut demoted_direct = Paragraph::with_text("Direct demoted heading", CharProps::default());
+    demoted_direct.props = ParaProps {
+      style: Some("Heading1".into()),
+      outline_level: Some(9),
+      ..Default::default()
+    };
+    let mut demoted_style = Paragraph::with_text("Style-demoted heading", CharProps::default());
+    demoted_style.props = ParaProps {
+      style: Some("DemotedHeading1".into()),
+      ..Default::default()
+    };
+    let mut derived_title = Paragraph::with_text("Inherited title", CharProps::default());
+    derived_title.props = ParaProps {
+      style: Some("DerivedDocTitle".into()),
+      ..Default::default()
+    };
+    let mut german_h1 = Paragraph::with_text("Kapitel Eins", CharProps::default());
+    german_h1.props = ParaProps {
+      style: Some("GermanH1".into()),
+      ..Default::default()
+    };
+    let multiline_cell = Cell {
+      blocks: vec![Arc::new(Block::Para(Paragraph::with_text(
+        "Line A\nLine B",
+        CharProps::default(),
+      )))],
+      ..Default::default()
+    };
+    let table = Table {
+      rows: vec![Row {
+        cells: vec![multiline_cell, Cell::with_text("Col 2")],
+        ..Default::default()
+      }],
+      ..Default::default()
+    };
+    doc.body = vec![
+      Arc::new(Block::Para(demoted_direct)),
+      Arc::new(Block::Para(demoted_style)),
+      Arc::new(Block::Para(derived_title)),
+      Arc::new(Block::Para(german_h1)),
+      Arc::new(Block::Table(table)),
+    ];
 
-  #[test]
-  fn parse_with_metadata() {
-    let doc_xml = wrap_body(&simple_para("Research &amp; development &#x26; operations &unknown;"));
-    let core_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
-                   xmlns:dc="http://purl.org/dc/elements/1.1/">
-  <dc:title>Document &amp; Notes</dc:title>
-  <dc:creator>Test &#65;uthor</dc:creator>
-  <dc:description>A test document</dc:description>
-</cp:coreProperties>"#;
-    let data = make_docx_with_metadata(&doc_xml, core_xml);
-    let doc = parse_docx(&data).unwrap();
-
-    // Metadata title should be preferred.
-    assert_eq!(doc.title, Some("Document & Notes".to_string()));
-    assert_eq!(doc.metadata.get("creator").map(String::as_str), Some("Test Author"));
+    let parsed = extract_document(&doc, DocumentFormat::Docx).expect("extract");
+    let headings: Vec<&str> = parsed
+      .chunks
+      .iter()
+      .filter(|c| c.chunk_type == ChunkType::Heading)
+      .map(|c| c.content.as_str())
+      .collect();
+    assert_eq!(
+      headings,
+      vec!["# Inherited title", "# Kapitel Eins"],
+      "direct and style-level outline_level=9 must demote headings while based_on Title and localized Überschrift 1 promote even when Normal has outline_level=9: {:?}",
+      parsed.chunks
+    );
+    let table_chunk = parsed
+      .chunks
+      .iter()
+      .find(|c| c.chunk_type == ChunkType::Table)
+      .expect("table chunk");
     assert!(
-      doc.text.contains("Research & development & operations &unknown;"),
-      "predefined and numeric entities must decode while unknown entities remain visible"
+      table_chunk.content.contains("| Line A Line B | Col 2 |"),
+      "cell newlines must be flattened inside Markdown table row: {}",
+      table_chunk.content
     );
   }
 
   #[test]
-  fn parse_garbage_bytes_returns_error() {
-    let result = parse_docx(b"this is not a DOCX file");
-    assert!(result.is_err());
-  }
+  fn textbox_stories_and_footnotes_inside_shapes_are_extracted() {
+    let mut doc = Document::new();
+    let mut anchor_para = Paragraph::with_text("Body before box.", CharProps::default());
+    anchor_para
+      .insert_object(
+        anchor_para.text.len(),
+        craft_wordmodel::InlineObject::Shape {
+          kind: craft_wordmodel::para::ShapeKind::TextBox,
+          w: 144.0,
+          h: 72.0,
+          fill: None,
+          stroke: None,
+          stroke_width: 0.75,
+          float: Default::default(),
+          story: Some(10),
+          freeform: None,
+          effects: Default::default(),
+          extra: Default::default(),
+        },
+        &CharProps::default(),
+      )
+      .unwrap();
+    anchor_para
+      .insert_object(
+        anchor_para.text.len(),
+        craft_wordmodel::InlineObject::Shape {
+          kind: craft_wordmodel::para::ShapeKind::TextBox,
+          w: 144.0,
+          h: 72.0,
+          fill: None,
+          stroke: None,
+          stroke_width: 0.75,
+          float: craft_wordmodel::para::Float {
+            hidden: true,
+            ..Default::default()
+          },
+          story: Some(11),
+          freeform: None,
+          effects: Default::default(),
+          extra: Default::default(),
+        },
+        &CharProps::default(),
+      )
+      .unwrap();
+    doc.body = vec![Arc::new(Block::Para(anchor_para))];
 
-  #[test]
-  fn heading_level_parsing() {
-    assert_eq!(parse_heading_level("Heading1"), Some(1));
-    assert_eq!(parse_heading_level("Heading 2"), Some(2));
-    assert_eq!(parse_heading_level("heading3"), Some(3));
-    assert_eq!(parse_heading_level("Title"), Some(1));
-    assert_eq!(parse_heading_level("Subtitle"), Some(2));
-    assert_eq!(parse_heading_level("Normal"), None);
-    assert_eq!(parse_heading_level("Heading0"), None);
-    assert_eq!(parse_heading_level("Heading10"), None);
+    let mut tb_para = Paragraph::with_text("Callout box insight", CharProps::default());
+    tb_para
+      .insert_object(
+        tb_para.text.len(),
+        craft_wordmodel::InlineObject::NoteRef {
+          id: 20,
+          kind: craft_wordmodel::para::NoteKind::Footnote,
+          custom: String::new(),
+        },
+        &CharProps::default(),
+      )
+      .unwrap();
+    doc.parts.insert(
+      10,
+      Part {
+        kind: PartKind::TextBox,
+        blocks: vec![Arc::new(Block::Para(tb_para))],
+        body: Default::default(),
+      },
+    );
+    doc.parts.insert(
+      11,
+      Part {
+        kind: PartKind::TextBox,
+        blocks: vec![Arc::new(Block::Para(Paragraph::with_text(
+          "HiddenSelectionPaneTextBox",
+          CharProps::default(),
+        )))],
+        body: Default::default(),
+      },
+    );
+    doc.parts.insert(
+      20,
+      Part {
+        kind: PartKind::Footnote,
+        blocks: vec![Arc::new(Block::Para(Paragraph::with_text(
+          "TextBox footnote note",
+          CharProps::default(),
+        )))],
+        body: Default::default(),
+      },
+    );
+
+    let parsed = extract_document(&doc, DocumentFormat::Docx).expect("extract");
+    assert!(parsed.text.contains("Callout box insight"), "{}", parsed.text);
+    assert!(parsed.text.contains("TextBox footnote note"), "{}", parsed.text);
+    assert!(!parsed.text.contains("HiddenSelectionPaneTextBox"), "{}", parsed.text);
   }
 }

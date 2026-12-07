@@ -6,7 +6,16 @@ export class EdgelessClipboardEmbedFigmaConfig extends EdgelessClipboardConfig {
 
   override createBlock(figmaEmbed: BlockSnapshot): string | null {
     if (!this.surface) return null;
-    const { xywh, style, url, caption, title, description } = figmaEmbed.props;
+    const {
+      xywh,
+      style,
+      url,
+      caption,
+      title,
+      description,
+      deckRole,
+      morphKey,
+    } = figmaEmbed.props;
 
     const embedFigmaId = this.crud.addBlock(
       "myoxus:embed-figma",
@@ -17,6 +26,8 @@ export class EdgelessClipboardEmbedFigmaConfig extends EdgelessClipboardConfig {
         caption,
         title,
         description,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

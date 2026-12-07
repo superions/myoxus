@@ -5,6 +5,8 @@ import type { FolderStore } from "../stores/folder";
 import type { FolderLinkType } from "../types";
 import { FolderNode } from "./folder-node";
 
+const EMPTY_LINKED_DOC_IDS: ReadonlySet<string> = new Set();
+
 export class FolderTree extends Entity {
   constructor(private readonly folderStore: FolderStore) {
     super();
@@ -15,6 +17,20 @@ export class FolderTree extends Entity {
   });
 
   isLoading$ = this.folderStore.watchIsLoading();
+
+  readonly linkedDocIds$ = LiveData.from<ReadonlySet<string>>(
+    this.folderStore.watchLinkedDocIds(),
+    EMPTY_LINKED_DOC_IDS,
+  );
+
+  readonly allFolderRows$ = LiveData.from(
+    this.folderStore.watchAllFolderRows(),
+    [],
+  );
+
+  allFolderPaths() {
+    return this.folderStore.allFolderPaths();
+  }
 
   folderPathForLinkedDoc(docId: string) {
     return this.folderStore.folderPathForLinkedDoc(docId);

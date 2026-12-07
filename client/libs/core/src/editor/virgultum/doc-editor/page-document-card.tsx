@@ -40,6 +40,7 @@ import {
   useSelectionToolbarControls,
 } from "../../view-extensions/editor-view/editor-chrome/selection-toolbar";
 import { EmbedTargetPickerModal } from "../../view-extensions/editor-view/embed-target-picker";
+import { isSupportedOfficeFile } from "./office-block-insert";
 import {
   copyOrCutPageBlock,
   deletePageBlock,
@@ -109,9 +110,14 @@ function Excerpt({ model }: { model: BlockModel }) {
 export default function PageDocumentCard({
   model,
   readonly,
+  onSingleOfficeFile,
 }: {
   model: EmbedLinkedDocModel | EmbedSyncedDocModel;
   readonly: boolean;
+  onSingleOfficeFile?: (
+    file: File,
+    anchorModel: EmbedLinkedDocModel | EmbedSyncedDocModel,
+  ) => boolean;
 }) {
   const caption = usePageCaption(model, readonly);
   const t = useI18n(),
@@ -378,7 +384,7 @@ export default function PageDocumentCard({
     workbench?.openDoc(
       { docId: tr.docId, ...params },
       {
-        at: event.altKey && BUILD_CONFIG.isElectron ? "beside" : "new-tab",
+        at: event.altKey ? "beside" : "new-tab",
         show: true,
       },
     );
@@ -700,6 +706,14 @@ export default function PageDocumentCard({
       onPaste={(e) => {
         if (document.activeElement !== cardRef.current || !writable()) return;
         e.preventDefault();
+        const files = e.clipboardData?.files;
+        if (
+          files?.length === 1 &&
+          isSupportedOfficeFile(files[0]) &&
+          onSingleOfficeFile?.(files[0], model)
+        ) {
+          return;
+        }
         void pasteAfterPageBlock(model, e.clipboardData).catch(console.error);
       }}
     >

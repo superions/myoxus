@@ -12,11 +12,13 @@ import type {
 } from "@virgultum/editor/widgets/linked-doc";
 import Fuse from "fuse.js";
 import { decodeMenuHighlight } from "./menu-highlight";
-import { catchError, map, of } from "rxjs";
+import { catchError, combineLatest, map, of } from "rxjs";
 
+import { fuzzyMatchText, markFuzzyRanges } from "../../../utils/fuzzy-match";
 import { normalizeSearchText } from "../../../utils/normalize-search-text";
 import type { CollectionMeta, CollectionService } from "../../collection";
 import type { DocDisplayMetaService } from "../../doc-display-meta";
+import { DocumentCustomPropertiesService } from "../../document-custom-properties";
 import {
   type DocumentMetadataCacheService,
   observeConfirmedDocumentMetadataIndex,
@@ -51,6 +53,16 @@ export class SearchMenuService extends Service {
     private readonly metadata: DocumentMetadataCacheService,
   ) {
     super();
+  }
+
+  private get customPropertiesService(): DocumentCustomPropertiesService | null {
+    try {
+      return (
+        this.framework.getOptional(DocumentCustomPropertiesService) ?? null
+      );
+    } catch {
+      return null;
+    }
   }
 
   getDocMenuGroup(
@@ -176,13 +188,21 @@ export class SearchMenuService extends Service {
     };
   }
 
-  // only search docs by title, excluding blocks
+  // only search docs by title and custom aliases, excluding blocks
   private searchDocs$(query: string) {
     if (BUILD_CONFIG.isWeb) {
       const tokenizer = new GeneralTokenizer();
       const terms = tokenizer.tokenize(query).map((token) => token.term);
-      return observeConfirmedDocumentMetadataIndex(this.metadata).pipe(
-        map(({ rows }) => {
+      const customProperties = this.customPropertiesService;
+      void customProperties?.ensureWorkspaceAliasesLoaded();
+      const aliases$ = customProperties
+        ? customProperties.workspaceAliases$.asObservable()
+        : of(new Map<string, readonly string[]>());
+      return combineLatest([
+        observeConfirmedDocumentMetadataIndex(this.metadata),
+        aliases$,
+      ]).pipe(
+        map(([{ rows }, aliasesMap]) => {
           const allowed = new Set(
             rows.map((row) => row.externalId ?? row.docId),
           );
@@ -190,10 +210,52 @@ export class SearchMenuService extends Service {
             .flatMap((doc) => {
               if (doc.trash || !allowed.has(doc.id)) return [];
               const title = doc.title || "";
+              const aliases = aliasesMap.get(doc.id) ?? [];
+              const matchAlias = () => {
+                let best: { alias: string; highlights: string; score: number } | null =
+                  null;
+                for (const alias of aliases) {
+                  const hit = fuzzyMatchText(alias, query);
+                  if (hit.matched) {
+                    const score = hit.score / 1000;
+                    if (!best || score > best.score) {
+                      best = {
+                        alias,
+                        highlights: markFuzzyRanges(alias, hit.ranges),
+                        score,
+                      };
+                    }
+                  }
+                }
+                return best;
+              };
               const tokens = tokenizer
                 .tokenize(title)
                 .filter((t) => terms.some((term) => t.term.startsWith(term)));
-              if (!tokens.length) return [];
+              if (!tokens.length) {
+                const fuzzy = fuzzyMatchText(title, query);
+                const aliasHit = matchAlias();
+                if (!fuzzy.matched && !aliasHit) return [];
+                if (aliasHit && (!fuzzy.matched || aliasHit.score > fuzzy.score / 1000)) {
+                  const displayTitle = title || I18n.t("Untitled");
+                  return [
+                    {
+                      id: doc.id,
+                      title: displayTitle,
+                      highlights: `${displayTitle} (${aliasHit.highlights})`,
+                      score: aliasHit.score,
+                    },
+                  ];
+                }
+                return [
+                  {
+                    id: doc.id,
+                    title,
+                    highlights: markFuzzyRanges(title, fuzzy.ranges),
+                    score: fuzzy.score / 1000,
+                  },
+                ];
+              }
               const matched = terms.filter((term) =>
                 tokens.some((token) => token.term.startsWith(term)),
               ).length;

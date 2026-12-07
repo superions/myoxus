@@ -39,9 +39,28 @@ export class FrameTool extends BaseTool {
     return this.gfx.viewport.toModelCoord(p.x, p.y);
   }
 
+  private _cleanupActiveDrag(): void {
+    if (this._frame) {
+      this._frame.pop("xywh");
+      this._frame = null;
+    }
+    this._startPoint = null;
+    this.frameOverlay.clear();
+  }
+
+  override deactivate(): void {
+    this._cleanupActiveDrag();
+  }
+
+  override unmounted(): void {
+    this._cleanupActiveDrag();
+  }
+
   override dragEnd(): void {
     if (this._frame) {
       const frame = this._frame;
+      this._frame = null;
+      this._startPoint = null;
       frame.pop("xywh");
       this.gfx.tool.setTool(DefaultTool);
       this.gfx.selection.set({
@@ -53,6 +72,18 @@ export class FrameTool extends BaseTool {
         frame,
         getTopElements(this.frameManager.getContainedElementsInFrame(frame)),
       );
+
+      // Reconcile parent-frame containment once at final bounds instead of
+      // letting the 8px dragStart microtask prematurely nest the new frame.
+      const parentFrame = this.frameManager.getTargetFrameForElements(
+        [frame],
+        [frame],
+      );
+      if (parentFrame && !frame.containsBound(parentFrame.elementBound)) {
+        this.frameManager.addElementsToFrame(parentFrame, [frame]);
+      }
+      this.frameManager.syncSlideNumberElements();
+      this.doc.captureSync();
     }
 
     this._frame = null;
@@ -61,7 +92,7 @@ export class FrameTool extends BaseTool {
   }
 
   override dragMove(e: PointerEventState): void {
-    if (!this._startPoint) return;
+    if (this.doc.readonly || !this._startPoint) return;
 
     const currentPoint = this._toModelCoord(e.point);
     if (Vec.dist(this._startPoint, currentPoint) < 8 && !this._frame) return;
@@ -80,7 +111,13 @@ export class FrameTool extends BaseTool {
           presentationIndex: this.frameManager.generatePresentationIndex(),
         });
 
-      const id = this.doc.addBlock("myoxus:frame", props, this.gfx.surface);
+      const resumeAutoAttach = this.frameManager.suspendAutoFrameAttachment();
+      let id: string;
+      try {
+        id = this.doc.addBlock("myoxus:frame", props, this.gfx.surface);
+      } finally {
+        resumeAutoAttach();
+      }
 
       this.std.getOptional(TelemetryProvider)?.track("CanvasElementAdded", {
         control: "canvas:draw",
@@ -102,6 +139,7 @@ export class FrameTool extends BaseTool {
   }
 
   override dragStart(e: PointerEventState): void {
+    if (this.doc.readonly) return;
     this.doc.captureSync();
     const { point } = e;
     this._startPoint = this._toModelCoord(point);

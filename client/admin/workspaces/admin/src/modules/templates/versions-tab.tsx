@@ -33,7 +33,7 @@ import {
   SurfaceListItem,
   SurfaceListItemMain,
 } from "@myoxus/ui-facade";
-import { Suspense, useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { fetchTemplateRevisionExport } from "../../api/download-api";
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
@@ -48,6 +48,7 @@ import {
 import {
   type TemplateRevisionState,
   TemplateRevisionStateBadge,
+  templateRevisionStateLabel,
 } from "./badges";
 import { useConfirmTarget } from "./dialog-controller";
 import { templateDisplayLabel } from "./localized-builtins";
@@ -71,13 +72,16 @@ function VersionsSkeleton() {
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.style.visibility = "hidden";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  try {
+    link.href = url;
+    link.download = filename;
+    link.style.visibility = "hidden";
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -96,14 +100,21 @@ function RevisionsList({
     useTemplateRegistryRevalidate();
   const { trigger: publishTrigger, isMutating: isPublishing } =
     usePublishRevisionMutation();
-  const { revisions } = useTemplateRevisionsQuery(templateId, {
-    skip: 0,
-    take: 50,
-  });
+  const { revisions, error, isLoading, mutate } = useTemplateRevisionsQuery(
+    templateId,
+    {
+      skip: 0,
+      take: 50,
+    },
+  );
 
   const publishDialog = useConfirmTarget<{ id: string; version: string }>();
   const publishTarget = publishDialog.target;
   const [detailRevision, setDetailRevision] = useState<any | null>(null);
+  const exportingIdsRef = useRef(new Set<string>());
+  const [exportingIds, setExportingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   const handlePublishConfirm = useCallback(
     async () => {
@@ -133,30 +144,62 @@ function RevisionsList({
   // Export handler — downloads revision bundle via REST
   const handleExport = useCallback(
     async (revisionId: string, version: string) => {
-      await mutateWithToast(
-        async () => {
-          const response = await fetchTemplateRevisionExport(revisionId);
+      if (exportingIdsRef.current.has(revisionId)) return;
+      exportingIdsRef.current.add(revisionId);
+      setExportingIds(new Set(exportingIdsRef.current));
+      try {
+        await mutateWithToast(
+          async () => {
+            const response = await fetchTemplateRevisionExport(revisionId);
 
-          if (!response.ok) {
-            throw new Error(await readTemplateExportError(response));
-          }
+            if (!response.ok) {
+              throw new Error(await readTemplateExportError(response));
+            }
 
-          const blob = await response.blob();
-          const filename =
-            parseTemplateExportFilename(
-              response.headers.get("content-disposition"),
-            ) ?? `template-revision-${version}.zip`;
+            const blob = await response.blob();
+            const filename =
+              parseTemplateExportFilename(
+                response.headers.get("content-disposition"),
+              ) ?? `template-revision-${version}.zip`;
 
-          downloadBlob(blob, filename);
-          return filename;
-        },
-        i18n.t("admin.templates.versions.toast.export-success"),
-        i18n.t("admin.templates.versions.toast.export-failed"),
-      );
+            downloadBlob(blob, filename);
+            return filename;
+          },
+          i18n.t("admin.templates.versions.toast.export-success"),
+          i18n.t("admin.templates.versions.toast.export-failed"),
+        );
+      } finally {
+        exportingIdsRef.current.delete(revisionId);
+        setExportingIds(new Set(exportingIdsRef.current));
+      }
     },
 
     [i18n],
   );
+
+  if (error) {
+    return (
+      <SettingsNotice
+        tone="error"
+        title={i18n.t("com.myoxus.settings.common.load-error")}
+      >
+        {error.message}
+        <Group>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void mutate?.(undefined, { throwOnError: false })}
+          >
+            {i18n.t("admin.error.retry")}
+          </Button>
+        </Group>
+      </SettingsNotice>
+    );
+  }
+
+  if (isLoading && revisions.length === 0) {
+    return <SettingsSkeleton />;
+  }
 
   if (revisions.length === 0) {
     return (
@@ -210,9 +253,8 @@ function RevisionsList({
               </SettingsDefinitionItem>
               <SettingsDefinitionItem
                 label={i18n.t("admin.templates.versions.col.state")}
-                mono
               >
-                {detailRevision.state}
+                {templateRevisionStateLabel(i18n, detailRevision.state)}
               </SettingsDefinitionItem>
               <SettingsDefinitionItem
                 label={i18n.t("admin.templates.versions.col.created")}
@@ -273,8 +315,9 @@ function RevisionsList({
                     variant="plain"
                     prefix={<DownloadIcon />}
                     disabled={
-                      entry.state !== RevisionStateType.Published &&
-                      entry.state !== RevisionStateType.Deprecated
+                      exportingIds.has(entry.id) ||
+                      (entry.state !== RevisionStateType.Published &&
+                        entry.state !== RevisionStateType.Deprecated)
                     }
                     onClick={() => handleExport(entry.id, entry.version)}
                     title={i18n.t(
@@ -324,9 +367,8 @@ function RevisionsList({
               </SettingsDefinitionItem>
               <SettingsDefinitionItem
                 label={i18n.t("admin.templates.versions.col.state")}
-                mono
               >
-                {entry.state}
+                {templateRevisionStateLabel(i18n, entry.state)}
               </SettingsDefinitionItem>
               <SettingsDefinitionItem
                 label={i18n.t("admin.templates.versions.col.actions")}
@@ -349,9 +391,14 @@ function VersionsContent() {
   const i18n = useI18n();
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
 
-  const { entries: templates } = useTemplateCatalogQuery({
+  const {
+    entries: templates,
+    error,
+    isLoading,
+    mutate,
+  } = useTemplateCatalogQuery({
     skip: 0,
-    take: 100,
+    take: 500,
   });
 
   const selectedTemplate = templates.find(
@@ -381,7 +428,27 @@ function VersionsContent() {
         headingLevel={2}
       />
       <Stack>
-        {templates.length === 0 ? (
+        {error ? (
+          <SettingsNotice
+            tone="error"
+            title={i18n.t("com.myoxus.settings.common.load-error")}
+          >
+            {error.message}
+            <Group>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() =>
+                  void mutate?.(undefined, { throwOnError: false })
+                }
+              >
+                {i18n.t("admin.error.retry")}
+              </Button>
+            </Group>
+          </SettingsNotice>
+        ) : isLoading && templates.length === 0 ? (
+          <VersionsSkeleton />
+        ) : templates.length === 0 ? (
           <SettingsEmptyState
             title={i18n.t("admin.templates.versions.no-templates")}
             description={i18n.t("admin.templates.versions.no-templates-hint")}
@@ -404,18 +471,11 @@ function VersionsContent() {
             />
 
             {selectedTemplateId ? (
-              <Suspense
-                fallback={
-                  <Stack>
-                    <SettingsSkeleton />
-                  </Stack>
-                }
-              >
-                <RevisionsList
-                  templateId={selectedTemplateId}
-                  isBuiltin={isBuiltin}
-                />
-              </Suspense>
+              <RevisionsList
+                key={selectedTemplateId}
+                templateId={selectedTemplateId}
+                isBuiltin={isBuiltin}
+              />
             ) : (
               <SettingsEmptyState
                 title={i18n.t("admin.templates.versions.select-hint")}
@@ -433,9 +493,5 @@ function VersionsContent() {
 // ---------------------------------------------------------------------------
 
 export function VersionsTab() {
-  return (
-    <Suspense fallback={<VersionsSkeleton />}>
-      <VersionsContent />
-    </Suspense>
-  );
+  return <VersionsContent />;
 }

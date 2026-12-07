@@ -9,13 +9,17 @@ import {
   CalloutBlockSchemaExtension,
   CodeBlockSchemaExtension,
   DividerBlockSchemaExtension,
+  EmbedSyncedDocBlockSchemaExtension,
   FrameBlockSchemaExtension,
+  LatexBlockSchemaExtension,
   ListBlockSchemaExtension,
   MermaidBlockSchemaExtension,
   NoteBlockSchemaExtension,
   ParagraphBlockSchemaExtension,
   RootBlockSchemaExtension,
+  type CalloutBlockModel,
   type CodeBlockModel,
+  type EmbedSyncedDocModel,
   type ListBlockModel,
   type ParagraphBlockModel,
 } from "@virgultum/core/models";
@@ -23,8 +27,11 @@ import { Text } from "@virgultum/core/store";
 import { TestWorkspace } from "@virgultum/core/store/test";
 import { describe, expect, test } from "vitest";
 
-import { PageInteraction } from "./page-interaction";
+import { fuzzyMatchText } from "../../../utils/fuzzy-match";
+import { PageInteraction, type PickerStart } from "./page-interaction";
+import { OBSIDIAN_HIGHLIGHT_BACKGROUND } from "./page-markdown-input";
 import { readPageContent } from "./plain-page-model";
+import { parseWikilinkQuery } from "./wikilink-query";
 
 function createHarness(initialParagraphs: string[]) {
   const workspace = new TestWorkspace({ id: "page-interaction-spec" });
@@ -40,6 +47,8 @@ function createHarness(initialParagraphs: string[]) {
       CodeBlockSchemaExtension,
       CalloutBlockSchemaExtension,
       DividerBlockSchemaExtension,
+      LatexBlockSchemaExtension,
+      EmbedSyncedDocBlockSchemaExtension,
     ],
   });
   const rootId = store.addBlock("myoxus:page", { title: new Text("Title") });
@@ -72,13 +81,16 @@ function createHarness(initialParagraphs: string[]) {
   };
   renderDom();
 
+  const pickerEvents: PickerStart[] = [];
   const owner = new PageInteraction(
     store,
     root,
     () => readPageContent(store)?.lines ?? [],
     () => true,
     renderDom,
-    () => {},
+    (start) => {
+      pickerEvents.push(start);
+    },
     {} as FrameworkProvider,
   );
 
@@ -115,6 +127,7 @@ function createHarness(initialParagraphs: string[]) {
     owner,
     setCaret,
     renderDom,
+    pickerEvents,
     cleanup,
   };
 }
@@ -337,6 +350,211 @@ describe("PageInteraction native commands (SPE-06)", () => {
       expect(store.getModelById(paraIds[1])).toBeNull();
     } finally {
       cleanup();
+    }
+  });
+
+  test("supports Obsidian live Markdown typing (- [ ], inline marks, callouts, display math, ![[ embed)", () => {
+    const h = createHarness([
+      "-",
+      "**bold**",
+      "==marked==",
+      "$E=mc^2$",
+      "Price $5 and $10",
+      "snake_case_name",
+      "> [!warning]- Read carefully",
+      "$$",
+      "![",
+    ]);
+    try {
+      const dispatchInput = (
+        blockId: string,
+        offset: number,
+        inputType: string,
+        data: string | null,
+      ) => {
+        h.setCaret(blockId, offset);
+        const span = h.root.querySelector<HTMLElement>(
+          `[data-page-text="${CSS.escape(blockId)}"]`,
+        )!;
+        span.dispatchEvent(
+          new InputEvent("beforeinput", {
+            bubbles: true,
+            cancelable: true,
+            inputType,
+            data,
+          }),
+        );
+      };
+
+      // 1. `- ` then `[ ] ` converts bulleted list into todo item.
+      dispatchInput(h.paraIds[0], 1, "insertText", " ");
+      const bullet = h.note.children[0] as ListBlockModel;
+      expect(bullet.props.type).toBe("bulleted");
+      h.store.transact(() => bullet.text?.yText.insert(0, "[x]"));
+      h.renderDom();
+      dispatchInput(bullet.id, 3, "insertText", " ");
+      const todo = h.note.children[0] as ListBlockModel;
+      expect(todo.flavour).toBe("myoxus:list");
+      expect(todo.props.type).toBe("todo");
+      expect(todo.props.checked).toBe(true);
+
+      // 2. Inline **bold** + Space
+      dispatchInput(h.paraIds[1], 8, "insertText", " ");
+      expect(h.store.getModelById(h.paraIds[1])?.text?.toDelta()).toEqual([
+        { insert: "bold", attributes: { bold: true } },
+        { insert: " " },
+      ]);
+
+      // 3. Inline ==marked== + Space
+      dispatchInput(h.paraIds[2], 10, "insertText", " ");
+      expect(h.store.getModelById(h.paraIds[2])?.text?.toDelta()).toEqual([
+        {
+          insert: "marked",
+          attributes: { background: OBSIDIAN_HIGHLIGHT_BACKGROUND },
+        },
+        { insert: " " },
+      ]);
+
+      // 4. Inline $E=mc^2$ + Space
+      dispatchInput(h.paraIds[3], 8, "insertText", " ");
+      expect(h.store.getModelById(h.paraIds[3])?.text?.toDelta()).toEqual([
+        { insert: " ", attributes: { latex: "E=mc^2" } },
+        { insert: " " },
+      ]);
+
+      // 5. Currency `$5 and $10` and `snake_case_name` must stay literal on Space
+      dispatchInput(h.paraIds[4], 16, "insertText", " ");
+      expect(h.store.getModelById(h.paraIds[4])?.text?.toString()).toBe(
+        "Price $5 and $10 ",
+      );
+      dispatchInput(h.paraIds[5], 15, "insertText", " ");
+      expect(h.store.getModelById(h.paraIds[5])?.text?.toString()).toBe(
+        "snake_case_name ",
+      );
+
+      // 6. Obsidian callout `> [!warning]- Read carefully` on Enter
+      dispatchInput(h.paraIds[6], 28, "insertParagraph", null);
+      const callout = h.note.children[6] as CalloutBlockModel;
+      expect(callout.flavour).toBe("myoxus:callout");
+      expect(callout.props.type).toBe("warning");
+      expect(callout.props.foldable).toBe(true);
+      expect(callout.props.defaultOpen).toBe(false);
+      expect(callout.props.title?.toString()).toBe("Read carefully");
+      expect(callout.children).toHaveLength(1);
+
+      // 7. Display math `$$` + Space -> myoxus:latex block
+      dispatchInput(h.paraIds[7], 2, "insertText", " ");
+      expect(h.note.children[7]?.flavour).toBe("myoxus:latex");
+
+      // 8. `![[` triggers embed picker and inserts synced doc block
+      dispatchInput(h.paraIds[8], 2, "insertText", "[");
+      expect(h.pickerEvents.at(-1)?.trigger).toBe("![[");
+      const embedStart = h.pickerEvents.at(-1)!;
+      expect(
+        h.owner.consumeEmbedPicker(embedStart, "", "target-doc-9", {
+          mode: "page",
+          blockIds: ["h-1"],
+          blockSelection: "section",
+        }),
+      ).toBe(true);
+      const embed = h.note.children[8] as EmbedSyncedDocModel;
+      expect(embed.flavour).toBe("myoxus:embed-synced-doc");
+      expect(embed.props.pageId).toBe("target-doc-9");
+      expect(embed.props.params?.blockSelection).toBe("section");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("parses wikilink qualifiers (#, ^, |) and fuzzy-matches titles", () => {
+    expect(parseWikilinkQuery("Architecture#Overview|Arch")).toEqual({
+      docQuery: "Architecture",
+      targetKind: "section",
+      targetQuery: "Overview",
+      alias: "Arch",
+      hasTargetQualifier: true,
+    });
+    expect(parseWikilinkQuery("Notes#^block12|Ref")).toEqual({
+      docQuery: "Notes",
+      targetKind: "subtree",
+      targetQuery: "block12",
+      alias: "Ref",
+      hasTargetQualifier: true,
+    });
+    expect(parseWikilinkQuery("#Local Heading")).toEqual({
+      docQuery: "",
+      targetKind: "section",
+      targetQuery: "Local Heading",
+      alias: undefined,
+      hasTargetQualifier: true,
+    });
+
+    const fuzzy = fuzzyMatchText("Myoxus UX Architecture", "mxsux");
+    expect(fuzzy.matched).toBe(true);
+    expect(fuzzy.score).toBeGreaterThan(0);
+    expect(fuzzyMatchText("Myoxus UX", "zzz").matched).toBe(false);
+  });
+
+  test("triggers inline #tag picker without breaking Markdown headings or wikilink qualifiers", () => {
+    const h = createHarness(["#", "##", "Hello ", "#", "[[Note "]);
+    try {
+      const dispatchInput = (
+        blockId: string,
+        offset: number,
+        inputType: string,
+        data: string | null,
+      ) => {
+        h.setCaret(blockId, offset);
+        const span = h.root.querySelector<HTMLElement>(
+          `[data-page-text="${CSS.escape(blockId)}"]`,
+        )!;
+        span.dispatchEvent(
+          new InputEvent("beforeinput", {
+            bubbles: true,
+            cancelable: true,
+            inputType,
+            data,
+          }),
+        );
+      };
+      // `# ` at col 0 converts to H1 and does NOT fire the #tag picker
+      dispatchInput(h.paraIds[0], 1, "insertText", " ");
+      expect(
+        (h.note.children[0] as unknown as { props: { type: string } }).props
+          .type,
+      ).toBe("h1");
+      expect(h.pickerEvents).toHaveLength(0);
+
+      // `## ` at col 0 converts to H2 and does NOT fire the #tag picker
+      dispatchInput(h.paraIds[1], 2, "insertText", " ");
+      expect(
+        (h.note.children[1] as unknown as { props: { type: string } }).props
+          .type,
+      ).toBe("h2");
+      expect(h.pickerEvents).toHaveLength(0);
+
+      // Mid-line `#` after whitespace fires `#` picker immediately
+      dispatchInput(h.paraIds[2], 6, "insertText", "#");
+      expect(h.pickerEvents.at(-1)?.trigger).toBe("#");
+      const midStart = h.pickerEvents.at(-1)!;
+      expect(h.owner.pickerRange(midStart)?.query).toBe("");
+      expect(h.owner.consumeTagPicker(midStart, "")).toBe(true);
+      expect(h.note.children[2]?.text?.toString()).toBe("Hello ");
+
+      // Line-start `#` followed by tag char fires `#` picker anchored at offset 0
+      dispatchInput(h.paraIds[3], 1, "insertText", "p");
+      expect(h.pickerEvents.at(-1)?.trigger).toBe("#");
+      const startTag = h.pickerEvents.at(-1)!;
+      expect(h.owner.pickerRange(startTag)?.query).toBe("p");
+      expect(h.owner.consumeTagPicker(startTag, "p")).toBe(true);
+      expect(h.note.children[3]?.text?.toString()).toBe("");
+
+      // Unclosed wikilink `[[Note #` must NOT hijack into `#` tag picker
+      const countBefore = h.pickerEvents.length;
+      dispatchInput(h.paraIds[4], 7, "insertText", "#");
+      expect(h.pickerEvents).toHaveLength(countBefore);
+    } finally {
+      h.cleanup();
     }
   });
 });

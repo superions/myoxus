@@ -17,7 +17,15 @@ code = [
   "dep:tree-sitter-cpp",
 ]
 default = ["pdf", "docx", "html", "code"]
-docx = ["dep:zip", "dep:quick-xml"]
+docx = [
+  "dep:craft-cfb",
+  "dep:craft-docx",
+  "dep:craft-doc-binary",
+  "dep:craft-odf",
+  "dep:craft-rtf",
+  "dep:craft-wordmodel",
+  "dep:zip",
+]
 html = ["dep:readability", "dep:html2text", "dep:scraper", "dep:url"]
 pdf = ["dep:pdf-extract"]
 splitting = ["dep:text-splitter", "tokenizer-tiktoken"]
@@ -31,9 +39,14 @@ tracing   = { workspace = true }
 # PDF
 pdf-extract = { version = "0.12.1", optional = true }
 
-# DOCX (manual ZIP + XML parsing — lightweight, no image dependency)
-quick-xml = { workspace = true, optional = true }
-zip       = { workspace = true, optional = true }
+# Office documents (shared pure-Rust craft-libs codecs: .docx, .doc, .odt/.fodt, .rtf)
+craft-cfb        = { workspace = true, optional = true }
+craft-doc-binary = { workspace = true, optional = true }
+craft-docx       = { workspace = true, optional = true }
+craft-odf        = { workspace = true, optional = true }
+craft-rtf        = { workspace = true, optional = true }
+craft-wordmodel  = { workspace = true, optional = true }
+zip              = { workspace = true, optional = true }
 
 # HTML
 html2text   = { version = "0.16", optional = true }

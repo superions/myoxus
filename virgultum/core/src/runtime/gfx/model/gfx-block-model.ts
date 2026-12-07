@@ -28,6 +28,7 @@ import {
 } from "../../utils/tree.js";
 import type { GfxCompatibleInterface, PointTestOptions } from "./base.js";
 import type { GfxGroupModel } from "./model.js";
+import type { DeckRole } from "./presentation-types.js";
 import type { SurfaceBlockModel } from "./surface/surface-model.js";
 
 /**
@@ -37,6 +38,8 @@ export type GfxCompatibleProps = {
   xywh: SerializedXYWH;
   index: string;
   lockedBySelf?: boolean;
+  deckRole?: DeckRole;
+  morphKey?: string;
 };
 
 /**
@@ -101,6 +104,30 @@ export class GfxBlockElementModel<
 
   set lockedBySelf(lockedBySelf: boolean | undefined) {
     this.props.lockedBySelf = lockedBySelf;
+  }
+
+  get deckRole(): DeckRole | undefined {
+    return this.props.deckRole;
+  }
+
+  get deckRole$() {
+    return this.props.deckRole$;
+  }
+
+  set deckRole(deckRole: DeckRole | undefined) {
+    this.props.deckRole = deckRole;
+  }
+
+  get morphKey(): string | undefined {
+    return this.props.morphKey;
+  }
+
+  get morphKey$() {
+    return this.props.morphKey$;
+  }
+
+  set morphKey(morphKey: string | undefined) {
+    this.props.morphKey = morphKey;
   }
 
   /**

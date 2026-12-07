@@ -85,6 +85,11 @@ const WORKSPACE_DIALOGS = {
     const { ImportDialog } = await import("./import");
     return { default: ImportDialog };
   }),
+  "office-file-insert": lazy(async () => {
+    const { OfficeFileInsertDialog } =
+      await import("./import/office-file-insert-dialog");
+    return { default: OfficeFileInsertDialog };
+  }),
   "event-edit": lazy(async () => {
     const { EventEditDialog } = await import("./calendar/event-edit-dialog");
     return { default: EventEditDialog };

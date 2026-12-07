@@ -6,7 +6,8 @@ export class EdgelessClipboardEmbedHtmlConfig extends EdgelessClipboardConfig {
 
   override createBlock(htmlEmbed: BlockSnapshot): string | null {
     if (!this.surface) return null;
-    const { xywh, style, caption, html, design } = htmlEmbed.props;
+    const { xywh, style, caption, html, design, deckRole, morphKey } =
+      htmlEmbed.props;
 
     const embedHtmlId = this.crud.addBlock(
       "myoxus:embed-html",
@@ -16,6 +17,8 @@ export class EdgelessClipboardEmbedHtmlConfig extends EdgelessClipboardConfig {
         caption,
         html,
         design,
+        ...(deckRole !== undefined ? { deckRole } : {}),
+        ...(morphKey !== undefined ? { morphKey } : {}),
       },
       this.surface.model.id,
     );

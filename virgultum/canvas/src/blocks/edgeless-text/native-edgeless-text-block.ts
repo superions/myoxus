@@ -71,7 +71,12 @@ export class EdgelessTextBlockComponent extends NativeGfxBlockComponent<Edgeless
     const viewStyle = this.controller.getLayoutStyle();
     const textStyle = this.controller.getTextStyle();
     const children = this.model.children;
-    this.contentEditable = String(editing && !this.store.readonly$.value);
+    const hasTableChild = children.some(
+      (child) => child.flavour === "myoxus:table",
+    );
+    this.contentEditable = String(
+      editing && !this.store.readonly$.value && !hasTableChild,
+    );
     this.textContainer.dataset.maxWidth = String(this.model.props.hasMaxWidth);
     Object.assign(this.textContainer.style, viewStyle);
     this.content.style.pointerEvents = editing ? "auto" : "none";
