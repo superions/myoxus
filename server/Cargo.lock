@@ -5121,7 +5121,7 @@ checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 
 [[package]]
 name = "myoxus-api"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "altcha-lib-rs",
  "async-graphql",
@@ -5207,7 +5207,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-application"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "altcha-lib-rs",
  "argon2",
@@ -5288,7 +5288,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-cli"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5325,7 +5325,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-contracts"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "config",
  "serde",
@@ -5339,7 +5339,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-doc-pipeline"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "craft-cfb",
  "craft-doc-binary",
@@ -5371,7 +5371,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-domain"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5388,7 +5388,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-infrastructure"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5451,7 +5451,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-mcp"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "async-trait",
  "axum",
@@ -5480,7 +5480,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-mermaid-render"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "hex",
  "merman",
@@ -5491,7 +5491,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-pdf-export"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5536,7 +5536,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-public-render"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5565,7 +5565,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-tests"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "myoxus-api",
  "myoxus-application",
@@ -5585,7 +5585,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-worker"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5609,7 +5609,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-workspace-import"
-version = "0.42.15"
+version = "0.42.16"
 dependencies = [
  "hex",
  "rusqlite",
