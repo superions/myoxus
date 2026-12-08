@@ -23,8 +23,9 @@ use myoxus_application::scheduling::cron::CronSchedule;
 use myoxus_domain::git_sync::{AuthMethod, GitSyncRun, RunStatus, SyncDirection, TriggerMode};
 use myoxus_domain::scheduling::CronMisfirePolicy;
 use myoxus_infrastructure::git_sync::{
-  Git2Adapter, GitLabTokenRotationAdapter, GitSyncNativeOwnership, GitSyncStoreError, GitSyncTokenCredentialCodec,
-  PgGitSyncRepositoryCoordination, SqlxGitSyncStore,
+  Git2Adapter, GitLabTokenRotationAdapter, GitSyncBindingRepairMode, GitSyncBindingRepairRequest,
+  GitSyncNativeOwnership, GitSyncStoreError, GitSyncTokenCredentialCodec, PgGitSyncRepositoryCoordination,
+  SqlxGitSyncStore,
 };
 use serde::Serialize;
 use sqlx::PgPool;
@@ -66,6 +67,8 @@ pub enum GitSyncCommand {
   /// Queue a manual sync run for a profile (creates a durable Pending run; the
   /// server's pending dispatcher publishes it).
   Trigger(TriggerArgs),
+  /// Inspect or repair active bindings whose document workspace drifted from their profile.
+  RepairBindings(RepairBindingsArgs),
 }
 
 /// Arguments for `git-sync profiles`.
@@ -110,6 +113,31 @@ pub struct TriggerArgs {
   /// Maximum seconds to wait for dispatch or terminal completion.
   #[arg(long, default_value_t = 300)]
   pub timeout: u64,
+}
+
+/// Arguments for `git-sync repair-bindings`.
+#[derive(Args)]
+pub struct RepairBindingsArgs {
+  /// UUID of the affected source Git-Sync profile.
+  pub profile_id: String,
+  /// Repair mode when using --apply: reassign, align-workspace, or detach.
+  #[arg(long)]
+  pub mode: Option<String>,
+  /// Destination Git-Sync profile UUID (required with --mode reassign).
+  #[arg(long)]
+  pub target_profile: Option<String>,
+  /// Limit repair to specific binding UUIDs (repeatable; defaults to all mismatched bindings).
+  #[arg(long = "binding-id")]
+  pub binding_ids: Vec<String>,
+  /// Exact profileUpdatedAt timestamp from a dry-run preview (required with --apply).
+  #[arg(long)]
+  pub expected_profile_updated_at: Option<String>,
+  /// Add file-level scope exclusion(s) on the source profile for repaired paths.
+  #[arg(long, default_value_t = false)]
+  pub exclude_source_path: bool,
+  /// Apply the repair inside a serializable transaction. Omit for dry-run preview.
+  #[arg(long, default_value_t = false)]
+  pub apply: bool,
 }
 
 #[derive(Args)]
@@ -579,6 +607,7 @@ pub async fn run(cmd: GitSyncCommand, services: &Services, json: bool) -> anyhow
     GitSyncCommand::Schedule(args) => schedule(args, services, json).await,
     GitSyncCommand::SchedulePreview(args) => schedule_preview(args, json),
     GitSyncCommand::Trigger(args) => trigger(args, services, json).await,
+    GitSyncCommand::RepairBindings(args) => repair_bindings(args, &services.pool, json).await,
   }
 }
 
@@ -2268,6 +2297,140 @@ fn trigger_note(run: &GitSyncRun, inserted: bool) -> String {
     }
     _ => "Run selected.".to_string(),
   }
+}
+
+#[derive(Debug, Serialize, Tabled)]
+struct MismatchedBindingRow {
+  binding_id: String,
+  doc_id: String,
+  sync_id: String,
+  repo_path: String,
+  binding_workspace: String,
+  document_workspace: String,
+  baseline_commit: String,
+  open_conflicts: i64,
+}
+
+async fn repair_bindings(args: RepairBindingsArgs, pool: &PgPool, json: bool) -> anyhow::Result<()> {
+  let profile_id = Uuid::parse_str(&args.profile_id).context("invalid profile_id UUID")?;
+  let store = SqlxGitSyncStore::new(pool.clone());
+
+  if !args.apply {
+    let preview = store
+      .preview_binding_repair(profile_id)
+      .await
+      .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    if json {
+      print_json(&serde_json::json!({
+        "status": "dry_run",
+        "preview": preview,
+      }));
+      return Ok(());
+    }
+    println!(
+      "status=dry_run profile_id={} profile_workspace_id={} enabled={} profile_updated_at={} scope_revision={} mismatched_docs={} mismatched_files={} candidate_targets={}",
+      preview.profile_id,
+      preview.profile_workspace_id,
+      preview.profile_enabled,
+      preview.profile_updated_at,
+      preview.scope_revision,
+      preview.mismatched_document_bindings.len(),
+      preview.mismatched_file_bindings.len(),
+      preview.candidate_target_profiles.len(),
+    );
+    let rows = preview
+      .mismatched_document_bindings
+      .iter()
+      .map(|binding| MismatchedBindingRow {
+        binding_id: binding.binding_id.to_string(),
+        doc_id: binding.doc_id.to_string(),
+        sync_id: binding.sync_id.to_string(),
+        repo_path: binding.repo_path.clone(),
+        binding_workspace: binding.binding_workspace_id.to_string(),
+        document_workspace: binding
+          .document_workspace_id
+          .map(|id| id.to_string())
+          .unwrap_or_else(|| "(missing)".to_string()),
+        baseline_commit: binding
+          .baseline_commit_oid
+          .as_deref()
+          .map(|oid| oid.chars().take(12).collect())
+          .unwrap_or_else(|| "-".to_string()),
+        open_conflicts: binding.open_conflict_count,
+      })
+      .collect::<Vec<_>>();
+    print_output(&rows, false);
+    return Ok(());
+  }
+
+  let mode = match args.mode.as_deref() {
+    Some("reassign") => GitSyncBindingRepairMode::Reassign,
+    Some("align-workspace") => GitSyncBindingRepairMode::AlignWorkspace,
+    Some("detach") => GitSyncBindingRepairMode::Detach,
+    Some(other) => anyhow::bail!("invalid --mode '{other}'; expected reassign, align-workspace, or detach"),
+    None => anyhow::bail!("--apply requires --mode <reassign|align-workspace|detach>"),
+  };
+  let expected_raw = args
+    .expected_profile_updated_at
+    .as_deref()
+    .map(str::trim)
+    .filter(|value| !value.is_empty())
+    .ok_or_else(|| {
+      anyhow::anyhow!(
+        "MIX_GIT_SYNC_REPAIR_REVISION_REQUIRED: --apply requires --expected-profile-updated-at from a dry-run preview"
+      )
+    })?;
+  let expected_profile_updated_at = chrono::DateTime::parse_from_rfc3339(expected_raw)
+    .context("invalid --expected-profile-updated-at RFC3339 timestamp")?
+    .with_timezone(&chrono::Utc);
+  let target_profile_id = args
+    .target_profile
+    .as_deref()
+    .map(|raw| Uuid::parse_str(raw).context("invalid --target-profile UUID"))
+    .transpose()?;
+  let binding_ids = args
+    .binding_ids
+    .iter()
+    .map(|raw| Uuid::parse_str(raw).context("invalid --binding-id UUID"))
+    .collect::<anyhow::Result<Vec<_>>>()?;
+
+  let report = store
+    .apply_binding_repair(GitSyncBindingRepairRequest {
+      profile_id,
+      expected_profile_updated_at,
+      mode,
+      target_profile_id,
+      binding_ids,
+      exclude_source_path: args.exclude_source_path,
+    })
+    .await
+    .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+
+  if json {
+    print_json(&serde_json::json!({
+      "status": if report.repaired_bindings.is_empty() { "unchanged" } else { "applied" },
+      "report": report,
+    }));
+    return Ok(());
+  }
+  println!(
+    "status={} mode={:?} source_profile_id={} target_profile_id={} repaired={} excluded_source_paths={} remaining_mismatched={}",
+    if report.repaired_bindings.is_empty() {
+      "unchanged"
+    } else {
+      "applied"
+    },
+    report.mode,
+    report.source_profile_id,
+    report
+      .target_profile_id
+      .map(|id| id.to_string())
+      .unwrap_or_else(|| "-".to_string()),
+    report.repaired_bindings.len(),
+    report.excluded_source_paths.len(),
+    report.remaining_mismatched_document_bindings,
+  );
+  Ok(())
 }
 
 #[cfg(test)]

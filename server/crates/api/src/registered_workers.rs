@@ -44,6 +44,7 @@ pub fn build_registered_workers(config: &AppConfig, availability: RegisteredWork
     W::cron(R::DocumentVersionDaily, "0 30 4 * * *", serde_json::json!({})),
     W::cron(R::DocumentVersionGc, "0 45 4 * * *", serde_json::json!({})),
     W::cron(R::CleanWorkspaceImports, "0 0 5 * * *", serde_json::json!({})),
+    W::cron(R::ScanOrganizerIntegrity, "0 15 5 * * *", serde_json::json!({})),
     W::cron(R::CleanCopilotSessions, "0 30 1 * * *", serde_json::json!({})),
     W::cron(R::GenerateCopilotTitles, "0 45 1 * * *", serde_json::json!({})),
     W::interval(

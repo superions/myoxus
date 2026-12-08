@@ -11410,6 +11410,7 @@
   "com.myoxus.workspace-overview.description.empty": "Aucune description de l’espace pour le moment.",
   "com.myoxus.workspace-overview.description.heading": "À propos de cet espace",
   "com.myoxus.workspace-overview.documents.empty": "Aucun document accessible dans ce registre.",
+  "com.myoxus.workspace-overview.incomplete-warning": "Certaines entrées de dossier de cette vue d’ensemble n’ont pas pu être résolues en raison d’une incohérence dans la structure des dossiers. Les résultats affichés peuvent être incomplets jusqu’à la réparation de la structure des dossiers.",
   "com.myoxus.workspace-overview.introduction.heading": "Introduction",
   "com.myoxus.workspace-overview.introduction.unavailable": "L’introduction est actuellement indisponible.",
   "com.myoxus.workspace-overview.load-error": "La vue d’ensemble n’a pas pu être chargée.",

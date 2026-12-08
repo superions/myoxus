@@ -8302,6 +8302,7 @@ Workspace invite link details returned after link creation.
 | `documents`<br>\[[WorkspaceOverviewDocumentType](./objects.md#workspaceoverviewdocumenttype)!\]! |  |
 | `folder`<br>[WorkspaceOverviewFolderType](./objects.md#workspaceoverviewfoldertype) |  |
 | `hasMore`<br>`Boolean`! |  |
+| `incomplete`<br>`Boolean`! |  |
 | `introduction`<br>[WorkspaceOverviewDocumentType](./objects.md#workspaceoverviewdocumenttype) |  |
 | `introductionUnavailable`<br>`Boolean`! |  |
 | `limit`<br>`Int`! |  |

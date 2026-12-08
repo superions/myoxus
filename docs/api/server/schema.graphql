@@ -15537,6 +15537,7 @@ type WorkspaceOverviewPageType {
   documents: [WorkspaceOverviewDocumentType!]!
   folder: WorkspaceOverviewFolderType
   hasMore: Boolean!
+  incomplete: Boolean!
   introduction: WorkspaceOverviewDocumentType
   introductionUnavailable: Boolean!
   limit: Int!

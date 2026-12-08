@@ -844,11 +844,15 @@ pub(in crate::websocket) async fn handle_push_update(
       return;
     }
   };
+  let client_kind = connection_context
+    .as_ref()
+    .map(|context| context.client_kind.as_str())
+    .unwrap_or("unknown");
   trace!(
     external_id = %document_key,
     space_id = %data.space_id,
     update_size = data.update.len(),
-    client_kind = connection_context.as_ref().map(|context| context.client_kind.as_str()).unwrap_or("unknown"),
+    client_kind,
     "handle_push_update: processing"
   );
   let update_binary = match decode_external_update(&data.update) {
@@ -929,8 +933,13 @@ pub(in crate::websocket) async fn handle_push_update(
         warn!(
           external_id = %document_key,
           space_id = %data.space_id,
+          %user_id,
+          %sync_operation_id,
+          socket_id = %socket.id,
+          client_kind,
           update_size = update_binary.len(),
           error_name = name,
+          error_message = %message,
           "external Yjs update rejected before persistence"
         );
         ack.send(&json!({ "error": { "name": name, "message": message } })).ok();

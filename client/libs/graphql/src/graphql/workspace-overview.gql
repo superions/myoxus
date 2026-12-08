@@ -17,6 +17,7 @@ query workspaceOverview($id: String!, $folderId: String, $first: Int = 50, $offs
         canEdit
       }
       introductionUnavailable
+      incomplete
       documents { ...WorkspaceRegisterDocumentFields }
     }
   }

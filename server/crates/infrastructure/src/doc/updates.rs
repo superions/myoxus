@@ -21,6 +21,13 @@ use crate::document_version::edit_capture_state::lock_key as workspace_document_
 
 use super::{MutationWriteError, SqlxDocStore, registration};
 
+struct OrganizerIngressContext {
+  write_source: &'static str,
+  actor_user_id: Option<Uuid>,
+  sync_operation_id: Option<Uuid>,
+  client_kind: Option<&'static str>,
+}
+
 #[async_trait]
 impl DocUpdateStore for SqlxDocStore {
   /// Append one Yjs-v1 update to a document's update log.
@@ -71,11 +78,12 @@ impl DocUpdateStore for SqlxDocStore {
         .map_err(Self::map_db_err)?;
     }
 
-    sqlx::query_scalar::<_, i32>(
-      "SELECT 1 FROM docs WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE",
+    let is_organizer = sqlx::query_scalar::<_, bool>(
+      "SELECT COALESCE(external_id = $3, FALSE) FROM docs WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(workspace_id)
     .bind(doc_id)
+    .bind(format!("db${workspace_id}$folders"))
     .fetch_optional(&mut *tx)
     .await
     .map_err(Self::map_db_err)?
@@ -102,6 +110,22 @@ impl DocUpdateStore for SqlxDocStore {
     if current_revision != expected_revision {
       tx.rollback().await.map_err(Self::map_db_err)?;
       return Ok(DocRevisionCheckedUpdateOutcome::Stale { current_revision });
+    }
+    if is_organizer {
+      Self::check_organizer_duplicates_in_tx(
+        &mut tx,
+        workspace_id,
+        doc_id,
+        &current,
+        &payload,
+        OrganizerIngressContext {
+          write_source: "revision_checked",
+          actor_user_id: None,
+          sync_operation_id: None,
+          client_kind: None,
+        },
+      )
+      .await?;
     }
 
     let sequence: i64 = sqlx::query_scalar(
@@ -303,6 +327,120 @@ impl SqlxDocStore {
       .await
       .map_err(Self::map_db_err)?
       .ok_or_else(|| AuthError::NotFound("personal workspace".into()))
+  }
+
+  /// Enforce canonical Organizer link uniqueness under the document transaction
+  /// lock so Browser CRDT sync, MCP, imports, and concurrent server mutations
+  /// cannot introduce same-folder or cross-folder duplicates.
+  async fn check_organizer_duplicates_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    before_payload: &[u8],
+    incoming_payload: &[u8],
+    context: OrganizerIngressContext,
+  ) -> AuthResult<()> {
+    let mut after_payload = if before_payload.is_empty() {
+      incoming_payload.to_vec()
+    } else {
+      yjs::merge_updates(vec![before_payload.to_vec(), incoming_payload.to_vec()]).map_err(|error| {
+        tracing::warn!(
+          %workspace_id,
+          %doc_id,
+          write_source = context.write_source,
+          actor_user_id = ?context.actor_user_id,
+          sync_operation_id = ?context.sync_operation_id,
+          client_kind = ?context.client_kind,
+          payload_bytes = incoming_payload.len(),
+          error = %error,
+          "organizer.ingress_merge_failed"
+        );
+        AuthError::InvalidYjsUpdate
+      })?
+    };
+    let retired_keys = Self::permanently_deleted_organizer_keys_in_tx(tx, workspace_id).await?;
+    if !retired_keys.is_empty() {
+      match myoxus_application::organizer::remove_document_links(
+        &after_payload,
+        workspace_id,
+        workspace_id,
+        &retired_keys,
+      ) {
+        Ok(removal) if !removal.update.is_empty() => {
+          after_payload = yjs::merge_updates(vec![after_payload, removal.update]).map_err(|error| {
+            tracing::error!(
+              %workspace_id,
+              %doc_id,
+              write_source = context.write_source,
+              error = %error,
+              "organizer.ingress_retirement_normalize_failed"
+            );
+            AuthError::Storage("failed to normalize organizer update".into())
+          })?;
+        }
+        Ok(_) => {}
+        Err(error) => {
+          tracing::warn!(
+            %workspace_id,
+            %doc_id,
+            write_source = context.write_source,
+            error_kind = error.diagnostic_kind(),
+            error = %error,
+            "organizer.ingress_retirement_scan_failed"
+          );
+        }
+      }
+    }
+    match myoxus_application::organizer::detect_introduced_duplicate_links(workspace_id, before_payload, &after_payload)
+    {
+      Ok(None) => Ok(()),
+      Ok(Some(duplicate)) => {
+        tracing::warn!(
+          %workspace_id,
+          %doc_id,
+          write_source = context.write_source,
+          actor_user_id = ?context.actor_user_id,
+          sync_operation_id = ?context.sync_operation_id,
+          client_kind = ?context.client_kind,
+          payload_bytes = incoming_payload.len(),
+          error_kind = "duplicate_resource",
+          link_type = duplicate.link_type.as_str(),
+          target_workspace_id = %duplicate.target_workspace_id,
+          target_id = %duplicate.target_id,
+          entry_ids = ?duplicate.entry_ids,
+          parent_ids = ?duplicate.parent_ids,
+          "organizer.duplicate_link_rejected"
+        );
+        Err(AuthError::InvalidInput(duplicate.error_message()))
+      }
+      Err(myoxus_application::organizer::OrganizerError::Decode) => {
+        tracing::warn!(
+          %workspace_id,
+          %doc_id,
+          write_source = context.write_source,
+          actor_user_id = ?context.actor_user_id,
+          sync_operation_id = ?context.sync_operation_id,
+          client_kind = ?context.client_kind,
+          payload_bytes = incoming_payload.len(),
+          "organizer.ingress_decode_failed"
+        );
+        Err(AuthError::InvalidYjsUpdate)
+      }
+      Err(error) => {
+        tracing::error!(
+          %workspace_id,
+          %doc_id,
+          write_source = context.write_source,
+          actor_user_id = ?context.actor_user_id,
+          sync_operation_id = ?context.sync_operation_id,
+          client_kind = ?context.client_kind,
+          error_kind = error.diagnostic_kind(),
+          diagnostic = %error.diagnostic_summary(workspace_id),
+          "organizer.ingress_validation_failed"
+        );
+        Err(AuthError::Storage(error.diagnostic_summary(workspace_id)))
+      }
+    }
   }
 
   #[instrument(skip_all)]
@@ -674,6 +812,7 @@ impl SqlxDocStore {
       crate::document_metadata::reject_guide_content_write_locked(&mut tx, doc_id).await?;
     }
 
+    let mut preloaded_organizer_before: Option<Vec<u8>> = None;
     if let Some(ack) = &ack {
       let current = Self::load_full_doc_in_tx(&mut tx, ws_id, doc_id).await?;
       let snapshot = myoxus_application::organizer::OrganizerSnapshot::from_update(ws_id, &current)
@@ -681,6 +820,7 @@ impl SqlxDocStore {
       if snapshot.content_revision() != ack.organizer_revision {
         return Err(AuthError::InvalidInput("Project Organizer revision changed".into()));
       }
+      preloaded_organizer_before = Some(current);
     }
     let validated_external_update = match &update.target {
       DocWriteTarget::External(_) => Some(
@@ -741,6 +881,7 @@ impl SqlxDocStore {
     // side effects. The first accepted push still materializes an unknown key,
     // including the protocol's empty `[0, 0]` bootstrap update.
     let mut registration_projection = Default::default();
+    let is_external_write = validated_external_update.is_some();
     let next_state_vector = if let Some(validated) = validated_external_update {
       let (decoded, max_materialization_bytes) = validated.into_parts();
       let current_state_vector = if auto_created_doc {
@@ -804,6 +945,32 @@ impl SqlxDocStore {
       // write reconstructs it from snapshot and tail.
       None
     };
+
+    if is_organizer && matches!(update.space_kind, DocSpaceKind::Workspace) {
+      let before_payload = match preloaded_organizer_before {
+        Some(before) => before,
+        None if auto_created_doc => Vec::new(),
+        None => Self::load_full_doc_in_tx(&mut tx, ws_id, doc_id).await?,
+      };
+      Self::check_organizer_duplicates_in_tx(
+        &mut tx,
+        ws_id,
+        doc_id,
+        &before_payload,
+        &update.payload,
+        OrganizerIngressContext {
+          write_source: if is_external_write {
+            "external_crdt"
+          } else {
+            "internal_server"
+          },
+          actor_user_id: update.actor_user_id,
+          sync_operation_id: update.sync_operation_id,
+          client_kind: update.connection_context.as_ref().map(|ctx| ctx.client_kind.as_str()),
+        },
+      )
+      .await?;
+    }
 
     let received_at_server = chrono::Utc::now();
     let (effective_client_format, effective_client_capabilities, effective_initial_provenance) = match update.space_kind

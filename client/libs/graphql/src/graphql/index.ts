@@ -7183,7 +7183,7 @@ export const workspaceOverviewQuery: GraphQLQuery<
   id: "workspaceOverviewQuery",
   op: "workspaceOverview",
   kind: "query",
-  query: `query workspaceOverview($id: String!, $folderId: String, $first: Int = 50, $offset: Int = 0, $registerPresentation: WorkspaceOverviewRegisterPresentationInput) { workspace(id: $id) { id overview( folderId: $folderId first: $first offset: $offset registerPresentation: $registerPresentation ) { registerPresentation { ...workspaceOverviewRegisterPresentationFields } documentCount limit offset hasMore folder { id name } breadcrumbs { id name } children { id name } introduction { resource { workspaceId kind id } title updatedAt canEdit } introductionUnavailable documents { ...WorkspaceRegisterDocumentFields } } } }
+  query: `query workspaceOverview($id: String!, $folderId: String, $first: Int = 50, $offset: Int = 0, $registerPresentation: WorkspaceOverviewRegisterPresentationInput) { workspace(id: $id) { id overview( folderId: $folderId first: $first offset: $offset registerPresentation: $registerPresentation ) { registerPresentation { ...workspaceOverviewRegisterPresentationFields } documentCount limit offset hasMore folder { id name } breadcrumbs { id name } children { id name } introduction { resource { workspaceId kind id } title updatedAt canEdit } introductionUnavailable incomplete documents { ...WorkspaceRegisterDocumentFields } } } }
 ${_f_workspaceOverviewRegisterPresentationFields}
 ${_f_WorkspaceRegisterDocumentFields}
 ${_f_DocumentMetadataIndexFields}

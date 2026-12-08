@@ -487,10 +487,20 @@ fn validate_options(
   kind: WorkspaceContentOperationKind,
   options: &WorkspaceContentAuthorizationOptions,
 ) -> Result<(), WorkspaceContentAuthorizationError> {
+  let git_sync_allowed = match kind {
+    WorkspaceContentOperationKind::ExtractFolder => true,
+    WorkspaceContentOperationKind::Move => {
+      options.git_sync_plan.as_ref().is_none_or(|plan| plan.undo.is_some())
+        && options
+          .git_sync_blockers
+          .iter()
+          .all(|blocker| *blocker == WorkspaceContentBlocker::GitSyncHandoffUnavailable)
+    }
+    _ => options.git_sync_plan.is_none() && options.git_sync_blockers.is_empty(),
+  };
   if (kind != WorkspaceContentOperationKind::Copy && options.copy_document_acl)
     || (kind == WorkspaceContentOperationKind::ExtractFolder) != options.extract_target_principal.is_some()
-    || (kind != WorkspaceContentOperationKind::ExtractFolder
-      && (options.git_sync_plan.is_some() || !options.git_sync_blockers.is_empty()))
+    || !git_sync_allowed
   {
     return Err(WorkspaceContentAuthorizationError::InvalidState);
   }

@@ -34,12 +34,34 @@ impl WorkspaceSettingsService {
     patch: &mut WorkspaceOverviewSettingsPatch,
   ) -> AuthResult<()> {
     if matches!(patch.scope, OverviewSettingsScope::Folder(_)) || matches!(patch.folder_ids, Some(Some(_))) {
-      let snapshot = OrganizerService::new(self.documents.clone())
-        .snapshot(workspace_id)
+      let tolerant = OrganizerService::new(self.documents.clone())
+        .snapshot_tolerant(workspace_id)
         .await
-        .map_err(|_| AuthError::Storage("workspace Organizer could not be loaded".into()))?;
+        .map_err(|error| {
+          tracing::error!(
+            %workspace_id,
+            error_kind = error.diagnostic_kind(),
+            entry_ids = ?error.affected_entry_ids(),
+            diagnostic = %error.diagnostic_summary(workspace_id),
+            "workspace_overview.settings_organizer_load_failed"
+          );
+          AuthError::Storage(format!(
+            "workspace Organizer could not be loaded: {}",
+            error.diagnostic_summary(workspace_id)
+          ))
+        })?;
+      if !tolerant.inconsistencies.is_empty() {
+        tracing::warn!(
+          %workspace_id,
+          %user_id,
+          revision = %tolerant.snapshot.revision,
+          inconsistency_count = tolerant.inconsistencies.len(),
+          "workspace_overview.settings_validated_with_organizer_inconsistencies"
+        );
+      }
+      let snapshot = &tolerant.snapshot;
       if let OverviewSettingsScope::Folder(id) = &patch.scope {
-        match resolve_organizer_folder_id(&snapshot, id) {
+        match resolve_organizer_folder_id(snapshot, id) {
           Some(folder) if folder.path.is_empty() => patch.scope = OverviewSettingsScope::Workspace,
           Some(_) => {}
           None if patch.clears_folder_scope() => {}
@@ -48,7 +70,7 @@ impl WorkspaceSettingsService {
       }
       if let Some(Some(ids)) = &patch.folder_ids {
         for id in ids {
-          if !resolve_organizer_folder_id(&snapshot, id).is_some_and(|folder| !folder.path.is_empty()) {
+          if !resolve_organizer_folder_id(snapshot, id).is_some_and(|folder| !folder.path.is_empty()) {
             return Err(AuthError::InvalidInput(
               "selected overview folder does not exist".into(),
             ));

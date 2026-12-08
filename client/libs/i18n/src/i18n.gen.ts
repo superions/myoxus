@@ -22707,6 +22707,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workspace-overview.description.heading"](): string;
   /** No readable documents in this register. */
   ["com.myoxus.workspace-overview.documents.empty"](): string;
+  /** Some folder entries in this overview could not be resolved because the folder structure is inconsistent. Shown results may be incomplete until the folder structure is repaired. */
+  ["com.myoxus.workspace-overview.incomplete-warning"](): string;
   /** Introduction */
   ["com.myoxus.workspace-overview.introduction.heading"](): string;
   /** The introduction is currently unavailable. */

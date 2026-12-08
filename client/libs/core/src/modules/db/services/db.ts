@@ -60,6 +60,10 @@ export class WorkspaceDBService extends Service {
     ) as WorkspaceDBWithTables<MyoxusWorkspaceDbSchema>;
   }
 
+  get workspaceId(): string {
+    return this.workspaceService.workspace.id;
+  }
+
   userdataDB(userId: (string & {}) | "__local__") {
     // __local__ for local workspace
     const userdataDb = this.userdataDBPool.get(userId);

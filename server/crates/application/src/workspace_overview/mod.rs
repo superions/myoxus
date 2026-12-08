@@ -24,7 +24,10 @@ use myoxus_domain::workspace_overview::{OverviewRegisterPresentation, WorkspaceO
 use uuid::Uuid;
 
 use crate::auth::{AuthError, AuthResult};
-use crate::organizer::{OrganizerLinkType, OrganizerSnapshot, OrganizerSnapshotNode, resolve_organizer_folder_id};
+use crate::organizer::{
+  OrganizerInconsistency, OrganizerInconsistencyKind, OrganizerLinkType, OrganizerSnapshot, OrganizerSnapshotNode,
+  resolve_organizer_folder_id,
+};
 
 /// Organizer/user preference payloads share document storage with Pages. Reuse
 /// the established content-key boundary before projecting them as page facts.
@@ -69,6 +72,8 @@ pub struct OverviewPage {
   pub introduction_unavailable: bool,
   pub documents: Vec<OverviewDocument>,
   pub register_presentation: Option<OverviewRegisterPresentation>,
+  /// True when localized Organizer inconsistencies affected this overview scope.
+  pub incomplete: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -117,6 +122,18 @@ pub fn compose_workspace_overview(
   documents: Vec<OverviewDocument>,
   public: bool,
 ) -> AuthResult<WorkspaceOverview> {
+  compose_workspace_overview_with_inconsistencies(snapshot, settings, documents, public, &[])
+}
+
+/// Compose an overview from a tolerant Organizer snapshot while marking only
+/// affected scopes (workspace root, affected folders, or subtrees) incomplete.
+pub fn compose_workspace_overview_with_inconsistencies(
+  snapshot: &OrganizerSnapshot,
+  settings: &WorkspaceOverviewSettings,
+  documents: Vec<OverviewDocument>,
+  public: bool,
+  inconsistencies: &[OrganizerInconsistency],
+) -> AuthResult<WorkspaceOverview> {
   let mut facts = BTreeMap::new();
   for document in documents {
     if document.reference.kind() != WorkspaceContentResourceKind::Document
@@ -134,6 +151,7 @@ pub fn compose_workspace_overview(
       .as_ref()
       .map(|ids| ids.iter().map(String::as_str).collect()),
     public,
+    inconsistencies,
     pages: Vec::new(),
   };
   let children = composer.folders(&snapshot.roots, &[], composer.selected.is_none());
@@ -163,6 +181,7 @@ pub fn compose_workspace_overview(
       introduction_unavailable,
       documents,
       register_presentation: settings.register_presentation.clone(),
+      incomplete: !inconsistencies.is_empty(),
     },
     folders: composer.pages,
   })
@@ -189,6 +208,7 @@ struct Composer<'a> {
   facts: &'a BTreeMap<WorkspaceContentResourceRef, OverviewDocument>,
   selected: Option<BTreeSet<&'a str>>,
   public: bool,
+  inconsistencies: &'a [OrganizerInconsistency],
   pages: Vec<OverviewPage>,
 }
 
@@ -254,6 +274,13 @@ impl Composer<'_> {
         inside || child_admitted
       };
       if !self.public || admitted {
+        let descendant_folders = if subtree && !self.inconsistencies.is_empty() {
+          collect_descendant_folder_ids(&node.children)
+        } else {
+          BTreeSet::new()
+        };
+        let incomplete =
+          folder_affected_by_inconsistencies(&folder.id, &descendant_folders, subtree, self.inconsistencies);
         self.pages.push(OverviewPage {
           folder: Some(folder.clone()),
           breadcrumbs,
@@ -268,12 +295,46 @@ impl Composer<'_> {
             .and_then(|config| config.register_presentation.as_ref())
             .or(self.settings.register_presentation.as_ref())
             .cloned(),
+          incomplete,
         });
         result.push((folder, admitted));
       }
     }
     result
   }
+}
+
+fn collect_descendant_folder_ids(nodes: &[OrganizerSnapshotNode]) -> BTreeSet<String> {
+  let mut ids = BTreeSet::new();
+  let mut pending = nodes.iter().collect::<Vec<_>>();
+  while let Some(node) = pending.pop() {
+    if node.row.is_folder() && !node.row.is_workspace_root() {
+      ids.insert(node.row.id.clone());
+    }
+    pending.extend(node.children.iter());
+  }
+  ids
+}
+
+fn folder_affected_by_inconsistencies(
+  folder_id: &str,
+  descendant_folder_ids: &BTreeSet<String>,
+  subtree: bool,
+  inconsistencies: &[OrganizerInconsistency],
+) -> bool {
+  inconsistencies.iter().any(|issue| {
+    if issue.kind == OrganizerInconsistencyKind::MalformedRow && issue.parent_ids.is_empty() {
+      return true;
+    }
+    let matches_folder =
+      |candidate: &str| candidate == folder_id || (subtree && descendant_folder_ids.contains(candidate));
+    issue
+      .parent_ids
+      .iter()
+      .flatten()
+      .any(|parent_id| matches_folder(parent_id))
+      || issue.entry_ids.iter().any(|entry_id| matches_folder(entry_id))
+  })
 }
 
 fn collect_register_documents(

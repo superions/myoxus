@@ -157,6 +157,37 @@ impl SyncError {
     }
   }
 
+  /// Structured lifecycle phase where the failure occurred.
+  pub const fn phase(&self) -> &'static str {
+    match self {
+      Self::Retryable { phase, .. }
+      | Self::Permanent { phase, .. }
+      | Self::Database { phase, .. }
+      | Self::RemoteOutcomeUnknown { phase, .. }
+      | Self::Git { phase, .. } => phase,
+      Self::AlreadySyncing(_) => "profile_lock",
+      Self::Conversion(_) => "document_conversion",
+    }
+  }
+
+  /// Bind the concrete Git-Sync profile ID when a workspace-level helper
+  /// created a `SyncError` before the runner associated it with a profile.
+  pub fn with_profile_id(self, profile_id: Uuid) -> Self {
+    match self {
+      Self::Retryable { message, phase, .. } => Self::Retryable {
+        message,
+        profile_id,
+        phase,
+      },
+      Self::Permanent { message, phase, .. } => Self::Permanent {
+        message,
+        profile_id,
+        phase,
+      },
+      other => other,
+    }
+  }
+
   // ── Convenience constructors ────────────────────────────────────────
 
   pub fn retryable(msg: impl Into<String>, profile_id: Uuid, phase: &'static str) -> Self {

@@ -1257,6 +1257,7 @@ async fn run_sync_with_repository_guard(
   {
     Ok(result) => result,
     Err(error) => {
+      let error = error.with_profile_id(profile_id);
       persist_attempt_error(&store, &mut run, queue_job_id, &error, 0).await?;
       return Err(error);
     }
@@ -2460,6 +2461,17 @@ async fn persist_attempt_error(
   conflicts_found: i32,
 ) -> Result<(), SyncError> {
   if error.is_retryable() {
+    warn!(
+      run_id = %run.id,
+      profile_id = %run.profile_id,
+      queue_job_id,
+      phase = error.phase(),
+      retryable = true,
+      error_class = ?error.to_error_class(),
+      conflicts_found,
+      error = %error,
+      "git_sync.attempt_failed"
+    );
     match store
       .release_run_for_retry(run.id, queue_job_id, &error.to_string(), error.to_error_class())
       .await
@@ -2496,6 +2508,17 @@ async fn persist_attempt_error(
     ));
   }
 
+  error!(
+    run_id = %run.id,
+    profile_id = %run.profile_id,
+    queue_job_id,
+    phase = error.phase(),
+    retryable = false,
+    error_class = ?error.to_error_class(),
+    conflicts_found,
+    error = %error,
+    "git_sync.attempt_failed"
+  );
   persist::finalize_run(
     store,
     run,

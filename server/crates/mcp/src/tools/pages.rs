@@ -1362,23 +1362,44 @@ pub(super) fn entry_json(row: OrganizerRow) -> Value {
 }
 
 pub(super) fn map_organizer_error(error: OrganizerError) -> (i32, String) {
-  match error {
-    OrganizerError::FolderNotFound(_) | OrganizerError::EntryNotFound(_) => (-32004, error.to_string()),
-    OrganizerError::Storage | OrganizerError::Decode | OrganizerError::InvalidDocumentKey => {
-      (-32002, error.to_string())
-    }
+  let code = match &error {
+    OrganizerError::FolderNotFound(_) | OrganizerError::EntryNotFound(_) => -32004,
+    OrganizerError::Storage | OrganizerError::Decode | OrganizerError::InvalidDocumentKey => -32002,
     OrganizerError::MalformedRow(_)
     | OrganizerError::BrokenParent(_)
     | OrganizerError::Cycle(_)
-    | OrganizerError::DuplicateResource
+    | OrganizerError::DuplicateResource { .. }
+    | OrganizerError::InvalidRepairSelection(_)
     | OrganizerError::InvalidFolderName
     | OrganizerError::UnsupportedLinkType
     | OrganizerError::InvalidTarget
     | OrganizerError::InvalidWorkspaceTarget
     | OrganizerError::EntryAtRoot
     | OrganizerError::EmptyMutation
-    | OrganizerError::InvalidOrderKey => (-32602, error.to_string()),
-    OrganizerError::ReindexRequired => (-32009, error.to_string()),
-    OrganizerError::StaleRevision { .. } => (-32010, error.to_string()),
+    | OrganizerError::InvalidOrderKey => -32602,
+    OrganizerError::ReindexRequired | OrganizerError::RepairConflict { .. } => -32009,
+    OrganizerError::StaleRevision { .. } => -32010,
+  };
+  let entry_ids = error.affected_entry_ids();
+  if matches!(
+    error,
+    OrganizerError::Storage | OrganizerError::Decode | OrganizerError::InvalidDocumentKey
+  ) {
+    tracing::error!(
+      jsonrpc_code = code,
+      error_kind = error.diagnostic_kind(),
+      ?entry_ids,
+      error = %error,
+      "mcp.organizer_operation_failed"
+    );
+  } else {
+    tracing::warn!(
+      jsonrpc_code = code,
+      error_kind = error.diagnostic_kind(),
+      ?entry_ids,
+      error = %error,
+      "mcp.organizer_operation_failed"
+    );
   }
+  (code, error.to_string())
 }

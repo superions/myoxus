@@ -11410,6 +11410,7 @@
   "com.myoxus.workspace-overview.description.empty": "No workspace description yet.",
   "com.myoxus.workspace-overview.description.heading": "About this workspace",
   "com.myoxus.workspace-overview.documents.empty": "No readable documents in this register.",
+  "com.myoxus.workspace-overview.incomplete-warning": "Some folder entries in this overview could not be resolved because the folder structure is inconsistent. Shown results may be incomplete until the folder structure is repaired.",
   "com.myoxus.workspace-overview.introduction.heading": "Introduction",
   "com.myoxus.workspace-overview.introduction.unavailable": "The introduction is currently unavailable.",
   "com.myoxus.workspace-overview.load-error": "The overview could not be loaded.",

@@ -11590,6 +11590,7 @@ export interface WorkspaceOverviewQuery {
       offset: number;
       hasMore: boolean;
       introductionUnavailable: boolean;
+      incomplete: boolean;
       registerPresentation: WorkspaceOverviewRegisterPresentationFieldsFragment | null;
       folder: { id: string; name: string } | null;
       breadcrumbs: Array<{ id: string; name: string }>;

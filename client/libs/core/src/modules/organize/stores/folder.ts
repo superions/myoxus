@@ -1,3 +1,4 @@
+import { DebugLogger } from "@myoxus/debug";
 import { Store } from "@myoxus/infra";
 import {
   combineLatest,
@@ -15,6 +16,7 @@ const MCP_FOLDER_INDEX_MAP = "myoxus$mcp_folder_index";
 const MCP_FOLDER_INDEX_ORIGIN = "FolderStore:McpFolderIndex";
 const YJS_TABLE_DELETE_FLAG = "$$DELETED";
 const WORKSPACE_ROOT_TYPE = "workspace-root";
+const logger = new DebugLogger("myoxus:organizer");
 
 export type TemplateFolderResolution =
   | { status: "absent" | "ambiguous" }
@@ -114,18 +116,37 @@ export class FolderStore extends Store {
     return { status: "resolved", folderId, name: path[path.length - 1], path };
   }
 
+  private normalizeTargetWorkspaceId(
+    targetWorkspaceId?: string | null,
+  ): string | undefined {
+    const trimmed = targetWorkspaceId?.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    const currentWorkspaceId = this.dbService.workspaceId;
+    if (currentWorkspaceId && trimmed === currentWorkspaceId) {
+      return undefined;
+    }
+    return trimmed;
+  }
+
   folderPathForLinkedTarget(
     type: FolderLinkType,
     targetId: string,
     targetWorkspaceId?: string,
   ): string[] {
+    const normalizedTargetWorkspaceId =
+      this.normalizeTargetWorkspaceId(targetWorkspaceId);
     const link = this.dbService.db.folders
       .find({
         type,
         data: targetId,
       })
       .find(
-        (row) => !!row.parentId && row.targetWorkspaceId === targetWorkspaceId,
+        (row) =>
+          !!row.parentId &&
+          this.normalizeTargetWorkspaceId(row.targetWorkspaceId) ===
+            normalizedTargetWorkspaceId,
       );
     if (!link?.parentId) {
       return [];
@@ -142,6 +163,8 @@ export class FolderStore extends Store {
     targetId: string,
     targetWorkspaceId?: string,
   ) {
+    const normalizedTargetWorkspaceId =
+      this.normalizeTargetWorkspaceId(targetWorkspaceId);
     return this.dbService.db.folders
       .find$({
         type,
@@ -152,7 +175,9 @@ export class FolderStore extends Store {
           (links) =>
             links.find(
               (link) =>
-                !!link.parentId && link.targetWorkspaceId === targetWorkspaceId,
+                !!link.parentId &&
+                this.normalizeTargetWorkspaceId(link.targetWorkspaceId) ===
+                  normalizedTargetWorkspaceId,
             )?.parentId,
         ),
         switchMap((parentId) =>
@@ -172,6 +197,8 @@ export class FolderStore extends Store {
     targetId: string,
     targetWorkspaceId?: string,
   ): Observable<string[][]> {
+    const normalizedTargetWorkspaceId =
+      this.normalizeTargetWorkspaceId(targetWorkspaceId);
     return this.dbService.db.folders
       .find$({
         type,
@@ -181,7 +208,9 @@ export class FolderStore extends Store {
         map((links) => [
           ...new Set(
             links.flatMap((link) =>
-              link.parentId && link.targetWorkspaceId === targetWorkspaceId
+              link.parentId &&
+              this.normalizeTargetWorkspaceId(link.targetWorkspaceId) ===
+                normalizedTargetWorkspaceId
                 ? [link.parentId]
                 : [],
             ),
@@ -244,7 +273,11 @@ export class FolderStore extends Store {
       map((rows) => {
         const ids = new Set<string>();
         for (const row of rows) {
-          if (row.parentId && !row.targetWorkspaceId && row.data) {
+          if (
+            row.parentId &&
+            !this.normalizeTargetWorkspaceId(row.targetWorkspaceId) &&
+            row.data
+          ) {
             ids.add(row.data);
           }
         }
@@ -332,17 +365,109 @@ export class FolderStore extends Store {
   ) {
     const parent = this.dbService.db.folders.get(parentId);
     if (parent === null || !isContainer(parent.type)) {
+      logger.warn("rejected createLink: parent folder not found", {
+        workspaceId: this.dbService.workspaceId,
+        parentId,
+        type,
+        targetId: nodeId,
+      });
       throw new Error("Parent folder not found");
     }
 
-    const link = this.dbService.db.folders.create({
-      parentId,
-      type,
-      data: nodeId,
-      index: index,
-      targetWorkspaceId,
+    const ydoc = this.dbService.getWorkspaceDbDoc("folders");
+    const normalizedTargetWorkspaceId =
+      this.normalizeTargetWorkspaceId(targetWorkspaceId);
+    const existingLinks = this.dbService.db.folders
+      .find({
+        type,
+        data: nodeId,
+      })
+      .filter(
+        (row) =>
+          this.normalizeTargetWorkspaceId(row.targetWorkspaceId) ===
+          normalizedTargetWorkspaceId,
+      );
+
+    if (existingLinks.length > 0) {
+      // Enforce the canonical server uniqueness rule (type, targetWorkspaceId,
+      // data) across all folders: move/update one surviving row and remove any
+      // pre-existing duplicates for the same resource in one atomic Yjs update.
+      const sorted = [...existingLinks].sort((left, right) => {
+        const leftInParent = left.parentId === parentId ? 0 : 1;
+        const rightInParent = right.parentId === parentId ? 0 : 1;
+        if (leftInParent !== rightInParent) {
+          return leftInParent - rightInParent;
+        }
+        return left.id.localeCompare(right.id);
+      });
+      const [survivor, ...duplicates] = sorted;
+      const previousParentId = survivor.parentId ?? null;
+      const patch: {
+        parentId: string;
+        index: string;
+        targetWorkspaceId?: string | null;
+      } = {
+        parentId,
+        index,
+      };
+      const survivorWorkspaceId = survivor.targetWorkspaceId ?? undefined;
+      if (normalizedTargetWorkspaceId !== undefined) {
+        if (survivorWorkspaceId !== normalizedTargetWorkspaceId) {
+          patch.targetWorkspaceId = normalizedTargetWorkspaceId;
+        }
+      } else if (survivorWorkspaceId !== undefined) {
+        patch.targetWorkspaceId = null;
+      }
+      const duplicateIds = duplicates.map((row) => row.id);
+      ydoc.transact(() => {
+        this.dbService.db.folders.update(survivor.id, patch);
+        this.indexFolderRows([survivor.id]);
+        if (duplicateIds.length > 0) {
+          for (const duplicateId of duplicateIds) {
+            this.dbService.db.folders.delete(duplicateId);
+          }
+          this.removeFolderRowsFromIndex(duplicateIds);
+        }
+      });
+      if (duplicateIds.length > 0) {
+        logger.warn("converged duplicate organizer links during createLink", {
+          workspaceId: this.dbService.workspaceId,
+          type,
+          targetId: nodeId,
+          targetWorkspaceId: normalizedTargetWorkspaceId ?? null,
+          parentId,
+          survivorId: survivor.id,
+          removedDuplicateIds: duplicateIds,
+        });
+      } else {
+        logger.debug(
+          "reused existing canonical organizer link during createLink",
+          {
+            workspaceId: this.dbService.workspaceId,
+            type,
+            targetId: nodeId,
+            targetWorkspaceId: normalizedTargetWorkspaceId ?? null,
+            previousParentId,
+            parentId,
+            entryId: survivor.id,
+          },
+        );
+      }
+      return;
+    }
+
+    ydoc.transact(() => {
+      const link = this.dbService.db.folders.create({
+        parentId,
+        type,
+        data: nodeId,
+        index: index,
+        ...(normalizedTargetWorkspaceId !== undefined
+          ? { targetWorkspaceId: normalizedTargetWorkspaceId }
+          : {}),
+      });
+      this.indexFolderRows([link.id]);
     });
-    this.indexFolderRows([link.id]);
   }
 
   renameNode(nodeId: string, name: string) {
@@ -418,9 +543,15 @@ export class FolderStore extends Store {
     targetId: string,
     targetWorkspaceId?: string,
   ) {
+    const normalizedTargetWorkspaceId =
+      this.normalizeTargetWorkspaceId(targetWorkspaceId);
     const links = this.dbService.db.folders
       .find({ type, data: targetId })
-      .filter((link) => link.targetWorkspaceId === targetWorkspaceId);
+      .filter(
+        (link) =>
+          this.normalizeTargetWorkspaceId(link.targetWorkspaceId) ===
+          normalizedTargetWorkspaceId,
+      );
     for (const link of links) {
       this.dbService.db.folders.delete(link.id);
     }

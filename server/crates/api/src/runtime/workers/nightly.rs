@@ -491,10 +491,180 @@ impl myoxus_worker::JobHandler for NightlyQueueHandler {
         tracing::info!(purged, "workspace import retention cleanup completed");
         Ok(Some(serde_json::json!({ "imports_purged": purged })))
       }
+      "nightly.scanOrganizerIntegrity" => {
+        let report = scan_organizer_integrity(&self.pool, (*self.doc_service).clone()).await?;
+        Ok(Some(report))
+      }
       _ => {
         tracing::warn!(job_id = %job.id, job_name, "unknown nightly job type, skipping");
         Ok(None)
       }
     }
   }
+}
+
+/// Scan active workspace Organizers for duplicate resource links and other
+/// structural inconsistencies.
+///
+/// Only unambiguous same-folder duplicates are auto-repaired (with revision
+/// checking). Conflicting cross-folder placements and non-duplicate
+/// inconsistencies are logged with diagnostic identifiers and never guessed.
+pub async fn scan_organizer_integrity(
+  pool: &sqlx::PgPool,
+  doc_service: DocService,
+) -> Result<serde_json::Value, myoxus_worker::JobError> {
+  use myoxus_application::organizer::{OrganizerDuplicateRepairSelection, OrganizerError, OrganizerService};
+  use myoxus_worker::JobError;
+
+  let organizer = OrganizerService::new(doc_service);
+  let safe_selection = OrganizerDuplicateRepairSelection {
+    safe_only: true,
+    ..Default::default()
+  };
+
+  let mut cursor = uuid::Uuid::nil();
+  let mut scanned_workspaces = 0usize;
+  let mut inconsistent_workspaces = 0usize;
+  let mut auto_repaired_workspaces = 0usize;
+  let mut auto_removed_entries = 0usize;
+  let mut conflicting_duplicate_groups = 0usize;
+  let mut other_inconsistency_count = 0usize;
+  let mut skipped_stale_revisions = 0usize;
+  let mut failed_workspaces = 0usize;
+
+  loop {
+    let workspaces: Vec<uuid::Uuid> = sqlx::query_scalar(
+      "SELECT d.workspace_id
+       FROM docs d
+       JOIN workspaces w ON w.id = d.workspace_id
+       WHERE d.external_id = 'db$' || d.workspace_id::text || '$folders'
+         AND d.deleted_at IS NULL
+         AND w.deleted_at IS NULL
+         AND w.lifecycle_state = 'active'
+         AND d.workspace_id > $1
+       ORDER BY d.workspace_id ASC
+       LIMIT 100",
+    )
+    .bind(cursor)
+    .fetch_all(pool)
+    .await
+    .map_err(|error| JobError::Retryable(format!("scanOrganizerIntegrity: {error}")))?;
+
+    if workspaces.is_empty() {
+      break;
+    }
+
+    for workspace_id in workspaces {
+      cursor = workspace_id;
+      let plan = match organizer.plan_duplicate_repair(workspace_id, &safe_selection).await {
+        Ok(plan) => plan,
+        Err(error) => {
+          failed_workspaces += 1;
+          tracing::warn!(
+            %workspace_id,
+            error_kind = error.diagnostic_kind(),
+            entry_ids = ?error.affected_entry_ids(),
+            diagnostic = %error.diagnostic_summary(workspace_id),
+            "organizer.integrity_scan.workspace_failed"
+          );
+          continue;
+        }
+      };
+
+      scanned_workspaces += 1;
+      if !plan.groups.is_empty() || !plan.other_inconsistencies.is_empty() {
+        inconsistent_workspaces += 1;
+      }
+
+      if plan.has_planned_removals() {
+        match organizer.apply_duplicate_repair(&plan).await {
+          Ok(sequence) => {
+            auto_repaired_workspaces += 1;
+            auto_removed_entries += plan.removed_entry_ids.len();
+            tracing::info!(
+              %workspace_id,
+              removed_entries = ?plan.removed_entry_ids,
+              ?sequence,
+              "organizer.integrity_scan.same_folder_duplicates_repaired"
+            );
+          }
+          Err(OrganizerError::StaleRevision { .. }) => {
+            skipped_stale_revisions += 1;
+            tracing::info!(
+              %workspace_id,
+              "organizer.integrity_scan.skipped_stale_revision"
+            );
+          }
+          Err(error) => {
+            failed_workspaces += 1;
+            tracing::warn!(
+              %workspace_id,
+              error_kind = error.diagnostic_kind(),
+              entry_ids = ?error.affected_entry_ids(),
+              diagnostic = %error.diagnostic_summary(workspace_id),
+              "organizer.integrity_scan.auto_repair_failed"
+            );
+          }
+        }
+      }
+
+      for group in plan.conflicting_folder_groups() {
+        conflicting_duplicate_groups += 1;
+        let entry_ids = group
+          .entries
+          .iter()
+          .map(|entry| entry.entry_id.as_str())
+          .collect::<Vec<_>>();
+        let parent_ids = group
+          .entries
+          .iter()
+          .map(|entry| entry.parent_id.as_deref())
+          .collect::<Vec<_>>();
+        tracing::warn!(
+          %workspace_id,
+          error_kind = "duplicate_resource_conflict",
+          link_type = group.link_type.as_str(),
+          target_workspace_id = %group.target_workspace_id,
+          target_id = %group.target_id,
+          ?entry_ids,
+          ?parent_ids,
+          "organizer.integrity_scan.conflicting_duplicate_requires_manual_repair"
+        );
+      }
+
+      for issue in &plan.other_inconsistencies {
+        other_inconsistency_count += 1;
+        tracing::warn!(
+          %workspace_id,
+          error_kind = issue.kind.as_str(),
+          entry_ids = ?issue.entry_ids,
+          parent_ids = ?issue.parent_ids,
+          "organizer.integrity_scan.inconsistency_detected"
+        );
+      }
+    }
+  }
+
+  tracing::info!(
+    scanned_workspaces,
+    inconsistent_workspaces,
+    auto_repaired_workspaces,
+    auto_removed_entries,
+    conflicting_duplicate_groups,
+    other_inconsistency_count,
+    skipped_stale_revisions,
+    failed_workspaces,
+    "organizer integrity scan completed"
+  );
+
+  Ok(serde_json::json!({
+    "scannedWorkspaces": scanned_workspaces,
+    "inconsistentWorkspaces": inconsistent_workspaces,
+    "autoRepairedWorkspaces": auto_repaired_workspaces,
+    "autoRemovedEntries": auto_removed_entries,
+    "conflictingDuplicateGroups": conflicting_duplicate_groups,
+    "otherInconsistencies": other_inconsistency_count,
+    "skippedStaleRevisions": skipped_stale_revisions,
+    "failedWorkspaces": failed_workspaces,
+  }))
 }

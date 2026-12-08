@@ -124,12 +124,12 @@ pub struct LoadResult {
 ///
 /// ## Parallel conversion (PERF-04)
 /// Docs above `parallel_threshold` → parallel spawn_blocking per doc.
-#[instrument(skip_all)]
+#[instrument(skip_all, fields(%workspace_id))]
 pub async fn load_myoxus_docs(pool: &PgPool, workspace_id: Uuid) -> Result<LoadResult, SyncError> {
   load_myoxus_docs_since(pool, workspace_id, None, 10).await
 }
 
-#[instrument(skip_all)]
+#[instrument(skip_all, fields(%workspace_id))]
 pub async fn load_myoxus_docs_since(
   pool: &PgPool,
   workspace_id: Uuid,
@@ -248,7 +248,17 @@ pub async fn load_myoxus_docs_since(
   let organizer = OrganizerService::new(doc_service)
     .snapshot(workspace_id)
     .await
-    .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "organizer_snapshot"))?;
+    .map_err(|error| {
+      debug!(
+        %workspace_id,
+        phase = "organizer_snapshot",
+        error_kind = error.diagnostic_kind(),
+        entry_ids = ?error.affected_entry_ids(),
+        diagnostic = %error.diagnostic_summary(workspace_id),
+        "git_sync.organizer_snapshot_failed"
+      );
+      SyncError::permanent(error.to_string(), workspace_id, "organizer_snapshot")
+    })?;
   let organizer_projection = projection::project_organizer(&organizer, &document_ids_by_external_key);
   for doc in &mut docs {
     if let Some(placement) = organizer_projection.documents.get(&doc.doc_id) {

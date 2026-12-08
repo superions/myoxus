@@ -1696,3 +1696,196 @@ fn move_publication_preserves_identity_history_acl_and_rolls_back_conflicts() {
     },
   );
 }
+
+#[test]
+fn ordinary_move_rejects_documents_with_active_git_sync_bindings_at_preflight_and_publication() {
+  helpers::block_on_large_stack(
+    "ordinary_move_rejects_documents_with_active_git_sync_bindings_at_preflight_and_publication",
+    || async {
+      use futures_util::FutureExt;
+      use myoxus_domain::workspace_content_operation::WorkspaceContentBlocker;
+      use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
+
+      let (_app, pool, auth) = helpers::setup_app().await;
+      let (actor_id, _session) = helpers::seed_user(&pool, &auth, "xws_move_git_guard").await;
+      let source_workspace_id = helpers::create_workspace(&pool, actor_id).await;
+      let target_workspace_id = helpers::create_workspace(&pool, actor_id).await;
+      let mut fixture_operations = Vec::new();
+      let result = std::panic::AssertUnwindSafe(async {
+        seed_organizer_root(&pool, source_workspace_id, actor_id).await;
+        seed_organizer_root(&pool, target_workspace_id, actor_id).await;
+
+        let doc_id = Uuid::new_v4();
+        sqlx::query(
+          "INSERT INTO docs (id, workspace_id, external_id, title, created_by, updated_by)
+           VALUES ($1, $2, 'bound-doc', 'Bound doc', $3, $3)",
+        )
+        .bind(doc_id)
+        .bind(source_workspace_id)
+        .bind(actor_id)
+        .execute(&pool)
+        .await
+        .expect("seed bound document");
+        sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+          .bind(doc_id)
+          .bind(source_workspace_id)
+          .bind(vec![0_u8, 0])
+          .execute(&pool)
+          .await
+          .expect("seed bound doc update");
+        sqlx::query("INSERT INTO doc_user_permissions (user_id, doc_id, role) VALUES ($1, $2, 'Owner')")
+          .bind(actor_id)
+          .bind(doc_id)
+          .execute(&pool)
+          .await
+          .expect("seed doc ACL");
+
+        let profile_id = Uuid::new_v4();
+        let binding_id = Uuid::new_v4();
+        let sync_id = Uuid::new_v4();
+        sqlx::query(
+          "INSERT INTO git_sync_profiles
+             (id, workspace_id, owner_id, repo_url, branch, root_path, sync_direction, trigger_mode, auth_method, enabled)
+           VALUES ($1, $2, $3, $4, 'main', 'content/', 'Bidirectional', 'Manual', 'HttpsToken', true)",
+        )
+        .bind(profile_id)
+        .bind(source_workspace_id)
+        .bind(actor_id)
+        .bind(format!("https://git.example.test/myoxus/{profile_id}.git"))
+        .execute(&pool)
+        .await
+        .expect("seed source Git-Sync profile");
+        sqlx::query(
+          "INSERT INTO git_sync_document_bindings
+             (id, profile_id, workspace_id, doc_id, sync_id, repo_path, content_hash, last_commit_oid,
+              baseline_content_hash, baseline_commit_oid, baseline_myoxus_updated_at, baseline_captured_at, tombstone)
+           VALUES ($1, $2, $3, $4, $5, 'content/bound-doc.md', 'hash-1', $6, 'hash-1', $6, now(), now(), false)",
+        )
+        .bind(binding_id)
+        .bind(profile_id)
+        .bind(source_workspace_id)
+        .bind(doc_id)
+        .bind(sync_id)
+        .bind("a".repeat(40))
+        .execute(&pool)
+        .await
+        .expect("seed active Git-Sync document binding");
+
+        // 1. Preflight MUST flag GitSyncHandoffUnavailable for an ordinary Move.
+        let doc_service = DocService::new(Arc::new(
+          myoxus_infrastructure::doc::SqlxDocStore::new(pool.clone()),
+        ));
+        let graph_source = PgWorkspaceContentGraphSource::new(pool.clone(), doc_service);
+        let request = WorkspaceContentOperationRequest {
+          kind: WorkspaceContentOperationKind::Move,
+          source_workspace_id,
+          target_workspace_id,
+          selection: WorkspaceContentOperationSelection::Resources {
+            resources: vec![resource(
+              source_workspace_id,
+              WorkspaceContentResourceKind::Document,
+              "bound-doc",
+            )],
+          },
+          copy_document_acl: false,
+          extract_workspace_name: None,
+          git_sync_choice: None,
+          link_entry_id: None,
+          link_parent_id: None,
+          link_index: None,
+        };
+        let prepared = graph_source
+          .prepare_with_origin(actor_id, Uuid::new_v4(), &request, Vec::new(), None)
+          .await
+          .expect("prepare ordinary Move graph");
+        assert!(
+          prepared
+            .authorization_options
+            .git_sync_blockers
+            .contains(&WorkspaceContentBlocker::GitSyncHandoffUnavailable),
+          "ordinary Move touching an active Git-Sync binding must report GitSyncHandoffUnavailable blocker, got: {:?}",
+          prepared.authorization_options.git_sync_blockers
+        );
+
+        // 2. Publication guard MUST ALSO reject ordinary Move inside the SERIALIZABLE
+        // transaction, leaving docs and git_sync_document_bindings completely untouched.
+        let repository = Arc::new(PgWorkspaceContentOperationRepository::new(
+          pool.clone(),
+          crate::helpers::database_starter_catalog(),
+        ));
+        let storage_root = tempfile::tempdir().expect("temporary Move storage");
+        let storage = Arc::new(
+          StorageAdapter::new_fs(storage_root.path().to_str().expect("UTF-8 storage path")).expect("Move storage"),
+        );
+        let publisher = PgWorkspaceContentMovePublicationRepository::new(
+          pool.clone(),
+          storage,
+          crate::helpers::database_starter_catalog(),
+        );
+        let mapping = WorkspaceContentIdMapping::new(
+          resource(source_workspace_id, WorkspaceContentResourceKind::Document, "bound-doc"),
+          resource(target_workspace_id, WorkspaceContentResourceKind::Document, "bound-doc"),
+        )
+        .unwrap();
+        let batch = prepared_move_batch(
+          &pool,
+          &repository,
+          actor_id,
+          source_workspace_id,
+          target_workspace_id,
+          vec![mapping],
+          None,
+        )
+        .await;
+        fixture_operations.push(batch.operation.id);
+        let pub_err = publisher
+          .publish_move(batch, "ordinary-move-active-git-binding")
+          .await
+          .unwrap_err();
+        assert_eq!(
+          pub_err.failure.code,
+          WorkspaceContentErrorCode::GitSyncHandoffUnavailable,
+          "publication must reject ordinary Move with GitSyncHandoffUnavailable, got: {pub_err}"
+        );
+
+        // Ownership and source Git-Sync preflight remain 100% intact.
+        let doc_ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM docs WHERE id = $1")
+          .bind(doc_id)
+          .fetch_one(&pool)
+          .await
+          .unwrap();
+        assert_eq!(doc_ws, source_workspace_id);
+        let binding_ws: Uuid = sqlx::query_scalar("SELECT workspace_id FROM git_sync_document_bindings WHERE id = $1")
+          .bind(binding_id)
+          .fetch_one(&pool)
+          .await
+          .unwrap();
+        assert_eq!(binding_ws, source_workspace_id);
+        let git_store = SqlxGitSyncStore::new(pool.clone());
+        let profile = git_store.get_profile(profile_id).await.unwrap();
+        git_store
+          .assert_bound_documents_in_workspace(&profile)
+          .await
+          .expect("source Git-Sync profile remains consistent after rejected Move");
+      })
+      .catch_unwind()
+      .await;
+
+      sqlx::query("DELETE FROM workspace_content_operation_requests WHERE operation_id = ANY($1)")
+        .bind(&fixture_operations)
+        .execute(&pool)
+        .await
+        .expect("remove fixture Move requests");
+      sqlx::query("DELETE FROM workspace_content_operations WHERE id = ANY($1)")
+        .bind(&fixture_operations)
+        .execute(&pool)
+        .await
+        .expect("remove fixture Move operations");
+      helpers::cleanup_workspaces(&pool, &[source_workspace_id, target_workspace_id]).await;
+      helpers::cleanup_users(&pool, &[actor_id]).await;
+      if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+      }
+    },
+  );
+}

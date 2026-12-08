@@ -34,6 +34,7 @@ registered_jobs! {
   DocumentVersionDaily=>("nightly","nightly.documentVersionDaily"),
   DocumentVersionGc=>("nightly","nightly.documentVersionGc"),
   CleanWorkspaceImports=>("nightly","nightly.cleanExpiredWorkspaceImports"),
+  ScanOrganizerIntegrity=>("nightly","nightly.scanOrganizerIntegrity"),
   CleanCopilotSessions=>("copilot","copilot.session.cleanupEmptySessions"),
   GenerateCopilotTitles=>("copilot","copilot.session.generateMissingTitles"),
   CountPendingUpdates=>("doc","doc.recordPendingDocUpdatesCount"),

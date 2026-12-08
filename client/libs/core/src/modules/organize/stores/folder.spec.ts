@@ -24,7 +24,11 @@ const WorkspaceDBServiceForTest = createIdentifier<WorkspaceDBService>(
   "WorkspaceDBServiceForTest",
 );
 
-function createFolderStoreHarness({ resolveStore = true, ready = true } = {}) {
+function createFolderStoreHarness({
+  resolveStore = true,
+  ready = true,
+  workspaceId = "workspace-local",
+} = {}) {
   const foldersDoc = new YDoc({ guid: "db$folders" });
   const docProvider = {
     getDoc(guid: string) {
@@ -39,6 +43,7 @@ function createFolderStoreHarness({ resolveStore = true, ready = true } = {}) {
   );
   const ready$ = new BehaviorSubject(ready);
   const dbService = {
+    workspaceId,
     db: { folders: Object.assign(db.folders, { isReady$: ready$ }) },
     getWorkspaceDbDoc(tableName: keyof MyoxusWorkspaceDbSchema & string) {
       expect(tableName).toBe("folders");
@@ -369,5 +374,105 @@ describe("FolderStore MCP index", () => {
     expect(
       foldersDoc.getMap<boolean>(MCP_FOLDER_INDEX_MAP).get(link.id),
     ).toBeUndefined();
+  });
+
+  test("enforces canonical link uniqueness across same folder, cross-folder moves, local workspace normalization, and pre-existing duplicates", () => {
+    const workspaceId = "11111111-1111-4111-8111-111111111111";
+    const foreignWorkspaceId = "22222222-2222-4222-8222-222222222222";
+    const { db, foldersDoc, store } = createFolderStoreHarness({ workspaceId });
+    if (!store) throw new Error("FolderStore was not resolved");
+    const indexMap = foldersDoc.getMap<boolean>(MCP_FOLDER_INDEX_MAP);
+
+    const postgresMigration = store.createFolder(
+      null,
+      "Postgres Migration",
+      "a0",
+    );
+    const projekte = store.createFolder(null, "Projekte", "a1");
+
+    // 1. Re-linking the same doc into the same folder updates one canonical row.
+    store.createLink(projekte, "doc", "ticket-text", "a2");
+    const initial = db.folders.find({ type: "doc", data: "ticket-text" });
+    expect(initial).toHaveLength(1);
+    store.createLink(projekte, "doc", "ticket-text", "a3");
+    const afterSameFolder = db.folders.find({
+      type: "doc",
+      data: "ticket-text",
+    });
+    expect(afterSameFolder).toHaveLength(1);
+    expect(afterSameFolder[0].id).toBe(initial[0].id);
+    expect(afterSameFolder[0].index).toBe("a3");
+
+    // 2. Re-linking into a different folder moves the canonical row instead of duplicating.
+    store.createLink(postgresMigration, "doc", "ticket-text", "a4");
+    const afterCrossFolder = db.folders.find({
+      type: "doc",
+      data: "ticket-text",
+    });
+    expect(afterCrossFolder).toHaveLength(1);
+    expect(afterCrossFolder[0].id).toBe(initial[0].id);
+    expect(afterCrossFolder[0].parentId).toBe(postgresMigration);
+    expect(afterCrossFolder[0].index).toBe("a4");
+
+    // 3. Explicit current workspaceId maps to the same canonical local key,
+    // while a foreign targetWorkspaceId stays a distinct link.
+    store.createLink(projekte, "doc", "ticket-text", "a5", workspaceId);
+    const afterLocalSelf = db.folders.find({
+      type: "doc",
+      data: "ticket-text",
+    });
+    expect(afterLocalSelf).toHaveLength(1);
+    expect(afterLocalSelf[0].parentId).toBe(projekte);
+    expect(afterLocalSelf[0].targetWorkspaceId ?? null).toBeNull();
+
+    store.createLink(
+      postgresMigration,
+      "doc",
+      "ticket-text",
+      "a6",
+      foreignWorkspaceId,
+    );
+    expect(db.folders.find({ type: "doc", data: "ticket-text" })).toHaveLength(
+      2,
+    );
+
+    // 4. Pre-existing legacy duplicates are converged down to one row and pruned from MCP index.
+    const legacyDup1 = db.folders.create({
+      parentId: projekte,
+      type: "doc",
+      data: "ticket-text",
+      index: "a7",
+    });
+    const legacyDup2 = db.folders.create({
+      parentId: postgresMigration,
+      type: "doc",
+      data: "ticket-text",
+      index: "a8",
+    });
+    expect(
+      db.folders
+        .find({ type: "doc", data: "ticket-text" })
+        .filter((row) => !row.targetWorkspaceId),
+    ).toHaveLength(3);
+
+    store.createLink(projekte, "doc", "ticket-text", "a9");
+    const localAfterConverge = db.folders
+      .find({ type: "doc", data: "ticket-text" })
+      .filter((row) => !row.targetWorkspaceId);
+    expect(localAfterConverge).toHaveLength(1);
+    expect(localAfterConverge[0].parentId).toBe(projekte);
+    expect(localAfterConverge[0].index).toBe("a9");
+    expect(indexMap.get(localAfterConverge[0].id)).toBe(true);
+    for (const removedId of [initial[0].id, legacyDup1.id, legacyDup2.id]) {
+      if (removedId !== localAfterConverge[0].id) {
+        expect(indexMap.get(removedId)).toBeUndefined();
+      }
+    }
+    // Foreign workspace link remains untouched.
+    expect(
+      db.folders
+        .find({ type: "doc", data: "ticket-text" })
+        .filter((row) => row.targetWorkspaceId === foreignWorkspaceId),
+    ).toHaveLength(1);
   });
 });

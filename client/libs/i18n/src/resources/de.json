@@ -11410,6 +11410,7 @@
   "com.myoxus.workspace-overview.description.empty": "Noch keine Beschreibung des Arbeitsbereichs.",
   "com.myoxus.workspace-overview.description.heading": "Über diesen Arbeitsbereich",
   "com.myoxus.workspace-overview.documents.empty": "Keine lesbaren Dokumente in diesem Register.",
+  "com.myoxus.workspace-overview.incomplete-warning": "Einige Ordnereinträge in dieser Übersicht konnten wegen einer Inkonsistenz in der Ordnerstruktur nicht aufgelöst werden. Die angezeigten Ergebnisse können unvollständig sein, bis die Ordnerstruktur repariert wird.",
   "com.myoxus.workspace-overview.introduction.heading": "Einleitung",
   "com.myoxus.workspace-overview.introduction.unavailable": "Die Einleitung ist derzeit nicht verfügbar.",
   "com.myoxus.workspace-overview.load-error": "Die Übersicht konnte nicht geladen werden.",

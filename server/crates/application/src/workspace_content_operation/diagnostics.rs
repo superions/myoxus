@@ -82,7 +82,9 @@ pub fn organizer_failure(error: crate::organizer::OrganizerError) -> AuthError {
     OrganizerError::EntryNotFound(_) => WorkspaceContentErrorCode::OrganizerEntryMissing,
     OrganizerError::BrokenParent(_) => WorkspaceContentErrorCode::OrganizerParentMissing,
     OrganizerError::Cycle(_) => WorkspaceContentErrorCode::OrganizerCycle,
-    OrganizerError::DuplicateResource => WorkspaceContentErrorCode::OrganizerDuplicate,
+    OrganizerError::DuplicateResource { .. } => WorkspaceContentErrorCode::OrganizerDuplicate,
+    OrganizerError::RepairConflict { .. } => WorkspaceContentErrorCode::OrganizerDuplicate,
+    OrganizerError::InvalidRepairSelection(_) => WorkspaceContentErrorCode::OrganizerTargetInvalid,
     OrganizerError::InvalidFolderName => WorkspaceContentErrorCode::OrganizerNameInvalid,
     OrganizerError::UnsupportedLinkType => WorkspaceContentErrorCode::OrganizerLinkTypeInvalid,
     OrganizerError::InvalidTarget => WorkspaceContentErrorCode::OrganizerTargetInvalid,
@@ -93,9 +95,11 @@ pub fn organizer_failure(error: crate::organizer::OrganizerError) -> AuthError {
     OrganizerError::ReindexRequired => WorkspaceContentErrorCode::OrganizerReindexRequired,
     OrganizerError::StaleRevision { .. } => WorkspaceContentErrorCode::OrganizerRevisionStale,
   };
+  let entry_ids = error.affected_entry_ids();
   tracing::error!(
     error_kind = error.diagnostic_kind(),
     cause = code.as_str(),
+    entry_ids = ?entry_ids,
     "workspace_content.organizer_failed"
   );
   if code.retryable() {

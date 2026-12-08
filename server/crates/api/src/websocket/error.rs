@@ -7,6 +7,8 @@
 //!
 //! Extracted from `mod.rs` in P107-C.
 
+use std::borrow::Cow;
+
 use serde_json::json;
 use socketioxide::extract::SocketRef;
 
@@ -124,11 +126,22 @@ pub(super) fn classify_auth_error(err: &myoxus_application::auth::AuthError) -> 
 /// because retrying malformed input must not rewrite the contract.
 pub(super) fn stable_external_ingress_error(
   err: &myoxus_application::auth::AuthError,
-) -> Option<(&'static str, &'static str)> {
+) -> Option<(&'static str, Cow<'static, str>)> {
   use myoxus_application::auth::AuthError;
   match err {
-    AuthError::UpdateTooLarge { .. } => Some(("UPDATE_TOO_LARGE", "update exceeds the configured size limit")),
-    AuthError::InvalidYjsUpdate => Some(("INVALID_YJS_UPDATE", "invalid Yjs update")),
+    AuthError::UpdateTooLarge { .. } => Some((
+      "UPDATE_TOO_LARGE",
+      Cow::Borrowed("update exceeds the configured size limit"),
+    )),
+    AuthError::InvalidYjsUpdate => Some(("INVALID_YJS_UPDATE", Cow::Borrowed("invalid Yjs update"))),
+    AuthError::InvalidInput(message)
+      if message.starts_with(myoxus_application::organizer::ORGANIZER_DUPLICATE_INGRESS_CODE) =>
+    {
+      Some((
+        myoxus_application::organizer::ORGANIZER_DUPLICATE_INGRESS_CODE,
+        Cow::Owned(message.clone()),
+      ))
+    }
     _ => None,
   }
 }
@@ -175,11 +188,27 @@ mod tests {
   fn stable_external_ingress_errors_are_not_rewritten() {
     assert_eq!(
       stable_external_ingress_error(&AuthError::UpdateTooLarge { max_bytes: 32 }),
-      Some(("UPDATE_TOO_LARGE", "update exceeds the configured size limit"))
+      Some((
+        "UPDATE_TOO_LARGE",
+        Cow::Borrowed("update exceeds the configured size limit")
+      ))
     );
     assert_eq!(
       stable_external_ingress_error(&AuthError::InvalidYjsUpdate),
-      Some(("INVALID_YJS_UPDATE", "invalid Yjs update"))
+      Some(("INVALID_YJS_UPDATE", Cow::Borrowed("invalid Yjs update")))
+    );
+    let duplicate_msg = format!(
+      "{}: workspace_id={} link_type=doc target_workspace_id={} target_id=doc-1 entry_ids=[e1,e2]",
+      myoxus_application::organizer::ORGANIZER_DUPLICATE_INGRESS_CODE,
+      uuid::Uuid::nil(),
+      uuid::Uuid::nil()
+    );
+    assert_eq!(
+      stable_external_ingress_error(&AuthError::InvalidInput(duplicate_msg.clone())),
+      Some((
+        myoxus_application::organizer::ORGANIZER_DUPLICATE_INGRESS_CODE,
+        Cow::Owned(duplicate_msg)
+      ))
     );
     assert_eq!(
       stable_external_ingress_error(&AuthError::YjsValidationUnavailable),

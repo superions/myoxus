@@ -16,15 +16,18 @@ use uuid::Uuid;
 use crate::auth::{AuthError, AuthResult, AuthService};
 use crate::doc::DocService;
 use crate::document_metadata_policy::DocumentMetadataPolicyService;
-use crate::organizer::{OrganizerLinkType, OrganizerService, OrganizerSnapshot, OrganizerSnapshotNode};
+use crate::organizer::{
+  OrganizerInconsistency, OrganizerLinkType, OrganizerService, OrganizerSnapshot, OrganizerSnapshotNode,
+  TolerantOrganizerSnapshot,
+};
 use crate::permission::{AccessController, PermissionService, WorkspaceResource};
 use crate::public::{PublicRepository, PublicService};
 use crate::workspace::WorkspaceService;
 use crate::workspace_tags::WorkspaceTagService;
 
 use super::{
-  OverviewDocument, OverviewPage, OverviewRegisterFacts, compose_workspace_overview, is_overview_document_key,
-  ordinary_page,
+  OverviewDocument, OverviewPage, OverviewRegisterFacts, compose_workspace_overview_with_inconsistencies,
+  is_overview_document_key, ordinary_page,
 };
 
 /// Not a transport payload: adapters project the workspace identity and admitted
@@ -45,6 +48,7 @@ pub struct WorkspaceOverviewSource {
   pub workspace: Workspace,
   pub organizer: OrganizerSnapshot,
   pub documents: Vec<OverviewDocument>,
+  pub organizer_inconsistencies: Vec<OrganizerInconsistency>,
 }
 
 fn register_page(request: PageRequest, count: i64) -> PageRequest {
@@ -89,7 +93,7 @@ impl WorkspaceOverviewService {
     }
   }
 
-  #[instrument(skip_all, fields(%workspace_id, %user_id))]
+  #[instrument(skip_all, fields(%workspace_id, %user_id, folder_id = ?folder_id))]
   pub async fn read_authenticated(
     &self,
     user_id: Uuid,
@@ -99,15 +103,26 @@ impl WorkspaceOverviewService {
     page_request: PageRequest,
     presentation: Option<myoxus_domain::workspace_overview::OverviewRegisterPresentation>,
   ) -> AuthResult<WorkspaceOverviewRead> {
-    let (workspace, snapshot, facts) = self.authenticated_source(user_id, permission, workspace_id).await?;
+    let (workspace, tolerant, facts) = self.authenticated_source(user_id, permission, workspace_id).await?;
     let mut page = select_overview_page(
-      &snapshot,
+      &tolerant.snapshot,
       &workspace.overview_settings,
       facts,
       folder_id,
       presentation,
       false,
+      &tolerant.inconsistencies,
     )?;
+    if page.incomplete {
+      tracing::warn!(
+        %workspace_id,
+        %user_id,
+        folder_id = ?folder_id,
+        revision = %tolerant.snapshot.revision,
+        inconsistency_count = tolerant.inconsistencies.len(),
+        "workspace_overview.served_incomplete_authenticated_page"
+      );
+    }
     let document_count = page.documents.len() as i64;
     let register_page = register_page(page_request, document_count);
     page.documents = page
@@ -130,12 +145,12 @@ impl WorkspaceOverviewService {
     user_id: Uuid,
     permission: &PermissionService,
     workspace_id: Uuid,
-  ) -> AuthResult<(Workspace, OrganizerSnapshot, Vec<OverviewDocument>)> {
+  ) -> AuthResult<(Workspace, TolerantOrganizerSnapshot, Vec<OverviewDocument>)> {
     permission
       .assert(&WorkspaceResource { user_id, workspace_id }, WorkspaceAction::Read)
       .await?;
-    let (workspace, snapshot) = self.load(workspace_id).await?;
-    let sources = document_sources(&snapshot);
+    let (workspace, tolerant) = self.load(workspace_id).await?;
+    let sources = document_sources(&tolerant.snapshot);
     let mut facts = Vec::new();
     for source_id in sources {
       if source_id != workspace_id && self.workspace.get_workspace(source_id).await?.is_none() {
@@ -158,7 +173,7 @@ impl WorkspaceOverviewService {
     permission
       .assert(&WorkspaceResource { user_id, workspace_id }, WorkspaceAction::Read)
       .await?;
-    Ok((workspace, snapshot, facts))
+    Ok((workspace, tolerant, facts))
   }
 
   /// Git retains the caller's exact Organizer capture and its private read
@@ -250,6 +265,7 @@ impl WorkspaceOverviewService {
         workspace,
         organizer: snapshot.clone(),
         documents: facts,
+        organizer_inconsistencies: Vec::new(),
       },
       overview,
     ))
@@ -290,12 +306,13 @@ impl WorkspaceOverviewService {
         workspace,
         organizer: snapshot.clone(),
         documents: facts,
+        organizer_inconsistencies: Vec::new(),
       },
       overview,
     ))
   }
 
-  #[instrument(skip_all, fields(%workspace_id))]
+  #[instrument(skip_all, fields(%workspace_id, folder_id = ?folder_id))]
   pub async fn read_public<R: PublicRepository>(
     &self,
     public: &PublicService<R>,
@@ -304,13 +321,23 @@ impl WorkspaceOverviewService {
     page_request: PageRequest,
   ) -> AuthResult<WorkspaceOverviewRead> {
     let source = self.read_public_source(public, workspace_id).await?;
-    let overview = compose_workspace_overview(
+    let overview = compose_workspace_overview_with_inconsistencies(
       &source.organizer,
       &source.workspace.overview_settings,
       source.documents,
       true,
+      &source.organizer_inconsistencies,
     )?;
     let mut page = overview.page(&source.organizer, folder_id)?.clone();
+    if page.incomplete {
+      tracing::warn!(
+        %workspace_id,
+        folder_id = ?folder_id,
+        revision = %source.organizer.revision,
+        inconsistency_count = source.organizer_inconsistencies.len(),
+        "workspace_overview.served_incomplete_public_page"
+      );
+    }
     let document_count = page.documents.len() as i64;
     let register_page = register_page(page_request, document_count);
     page.documents = page
@@ -344,7 +371,7 @@ impl WorkspaceOverviewService {
     {
       return Err(AuthError::NotFound("public workspace".into()));
     }
-    let (mut workspace, snapshot) = self.load(workspace_id).await?;
+    let (mut workspace, tolerant) = self.load(workspace_id).await?;
     let definitions = self
       .metadata
       .field_definitions()
@@ -352,7 +379,7 @@ impl WorkspaceOverviewService {
       .map_err(|_| AuthError::Storage("public metadata definitions could not be loaded".into()))?;
     super::public::admit_public_presentation(&mut workspace.overview_settings, &definitions)?;
     let mut facts = Vec::new();
-    for source_id in document_sources(&snapshot) {
+    for source_id in document_sources(&tolerant.snapshot) {
       if public
         .decide_workspace(source_id)
         .await
@@ -429,22 +456,35 @@ impl WorkspaceOverviewService {
     hydrate_overview_register_display(&self.metadata, &self.tags, &mut facts).await?;
     Ok(WorkspaceOverviewSource {
       workspace,
-      organizer: snapshot,
+      organizer: tolerant.snapshot,
       documents: facts,
+      organizer_inconsistencies: tolerant.inconsistencies,
     })
   }
 
-  async fn load(&self, workspace_id: Uuid) -> AuthResult<(Workspace, OrganizerSnapshot)> {
+  async fn load(&self, workspace_id: Uuid) -> AuthResult<(Workspace, TolerantOrganizerSnapshot)> {
     let workspace = self
       .workspace
       .get_workspace(workspace_id)
       .await?
       .ok_or_else(|| AuthError::NotFound("workspace".into()))?;
-    let snapshot = OrganizerService::new(self.documents.clone())
-      .snapshot(workspace_id)
+    let tolerant = OrganizerService::new(self.documents.clone())
+      .snapshot_tolerant(workspace_id)
       .await
-      .map_err(|_| AuthError::Storage("workspace Organizer could not be loaded".into()))?;
-    Ok((workspace, snapshot))
+      .map_err(|error| {
+        tracing::error!(
+          %workspace_id,
+          error_kind = error.diagnostic_kind(),
+          entry_ids = ?error.affected_entry_ids(),
+          diagnostic = %error.diagnostic_summary(workspace_id),
+          "workspace_overview.organizer_load_failed"
+        );
+        AuthError::Storage(format!(
+          "workspace Organizer could not be loaded: {}",
+          error.diagnostic_summary(workspace_id)
+        ))
+      })?;
+    Ok((workspace, tolerant))
   }
 }
 
@@ -660,6 +700,7 @@ pub(super) fn select_overview_page(
   folder_id: Option<&str>,
   presentation: Option<myoxus_domain::workspace_overview::OverviewRegisterPresentation>,
   public: bool,
+  inconsistencies: &[OrganizerInconsistency],
 ) -> AuthResult<OverviewPage> {
   let mut settings = settings.clone();
   if let Some(presentation) = presentation {
@@ -676,6 +717,6 @@ pub(super) fn select_overview_page(
       settings.register_presentation = Some(presentation);
     }
   }
-  let overview = compose_workspace_overview(snapshot, &settings, facts, public)?;
+  let overview = compose_workspace_overview_with_inconsistencies(snapshot, &settings, facts, public, inconsistencies)?;
   Ok(overview.page(snapshot, folder_id)?.clone())
 }

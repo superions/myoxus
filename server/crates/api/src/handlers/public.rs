@@ -151,7 +151,7 @@ pub(crate) async fn public_workspace_handler(
     .map_err(|err| match err {
       AuthError::NotFound(_) | AuthError::ActionForbidden => StatusCode::NOT_FOUND,
       _ => {
-        warn!(%workspace_id, error = %err, "public overview read failed");
+        warn!(%workspace_id, folder_id = ?query.folder, error = %err, "public overview read failed");
         StatusCode::INTERNAL_SERVER_ERROR
       }
     })?;

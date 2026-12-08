@@ -1,13 +1,27 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { FolderNode } from "@myoxus/core/modules/organize";
+import { FolderNode } from "../../modules/organize/entities/folder-node";
+import { FolderStore } from "../../modules/organize/stores/folder";
+import {
+  Myoxus_WORKSPACE_DB_SCHEMA,
+  type MyoxusWorkspaceDbSchema,
+} from "../../modules/db/schema";
+import type { WorkspaceDBService } from "../../modules/db/services/db";
 import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
+import {
+  createIdentifier,
+  createORMClient,
+  Framework,
+  YjsDBAdapter,
+} from "@myoxus/infra";
 import type {
   DropTargetDropEvent,
   DropTargetGetFeedback,
 } from "@myoxus/ui-facade";
+import { BehaviorSubject } from "rxjs";
 import { describe, expect, test, vi } from "vitest";
+import { Doc as YDoc } from "yjs";
 
 import {
   applyFolderDrop,
@@ -187,5 +201,71 @@ describe("Structure-tree actions & DnD invariants (FIX-A3)", () => {
         }),
       }),
     );
+  });
+
+  test("external drag-and-drop onto same or different folder never creates duplicate Organizer links", () => {
+    const WorkspaceDBClient = createORMClient(Myoxus_WORKSPACE_DB_SCHEMA);
+    const WorkspaceDBServiceForTest = createIdentifier<WorkspaceDBService>(
+      "WorkspaceDBServiceForDndTest",
+    );
+    const foldersDoc = new YDoc({ guid: "db$folders" });
+    const db = new WorkspaceDBClient(
+      new YjsDBAdapter(Myoxus_WORKSPACE_DB_SCHEMA, {
+        getDoc: () => foldersDoc,
+      }),
+    );
+    const ready$ = new BehaviorSubject(true);
+    const dbService = {
+      workspaceId: "11111111-1111-4111-8111-111111111111",
+      db: { folders: Object.assign(db.folders, { isReady$: ready$ }) },
+      getWorkspaceDbDoc(_tableName: keyof MyoxusWorkspaceDbSchema & string) {
+        return foldersDoc;
+      },
+    } as unknown as WorkspaceDBService;
+
+    const framework = new Framework();
+    framework.impl(WorkspaceDBServiceForTest, dbService);
+    framework.store(FolderStore, [WorkspaceDBServiceForTest]);
+    framework.entity(FolderNode, [FolderStore]);
+    const store = framework.provider().get(FolderStore);
+
+    const folderAId = store.createFolder(null, "Postgres Migration", "a0");
+    const folderBId = store.createFolder(null, "Projekte", "a1");
+    const folderA = framework.provider().createEntity(FolderNode, {
+      id: folderAId,
+    });
+    const folderB = framework.provider().createEntity(FolderNode, {
+      id: folderBId,
+    });
+
+    try {
+      const externalDocDrop = {
+        source: {
+          data: {
+            entity: { type: "doc", id: "ticket-text" },
+            from: { at: "all-docs" },
+          },
+        },
+        treeInstruction: null,
+      } as unknown as DropTargetDropEvent<MyoxusDNDData>;
+
+      // Drop into Folder A, drop again into Folder A, then drop into Folder B.
+      applyFolderDrop(folderA, externalDocDrop);
+      applyFolderDrop(folderA, externalDocDrop);
+      expect(
+        db.folders.find({ type: "doc", data: "ticket-text" }),
+      ).toHaveLength(1);
+
+      applyFolderDrop(folderB, externalDocDrop);
+      const links = db.folders.find({ type: "doc", data: "ticket-text" });
+      expect(links).toHaveLength(1);
+      expect(links[0].parentId).toBe(folderBId);
+    } finally {
+      folderA.dispose();
+      folderB.dispose();
+      store.dispose();
+      ready$.complete();
+      foldersDoc.destroy();
+    }
   });
 });

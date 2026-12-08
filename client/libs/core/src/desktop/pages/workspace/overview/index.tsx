@@ -404,6 +404,15 @@ export const WorkspaceOverview = () => {
               <Loading />
             ) : (
               <>
+                {page.incomplete ? (
+                  <SettingsNotice
+                    tone="warning"
+                    role="status"
+                    data-testid="workspace-overview-incomplete-notice"
+                  >
+                    {t["com.myoxus.workspace-overview.incomplete-warning"]()}
+                  </SettingsNotice>
+                ) : null}
                 {page.introduction ||
                 (page.introductionUnavailable && canEdit) ||
                 page.children.length ? (

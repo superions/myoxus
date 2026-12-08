@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { DebugLogger } from "@myoxus/debug";
 import type { WorkspaceServerService } from "@myoxus/core/modules/server";
 import type { Workspace } from "@myoxus/core/modules/workspace";
 import {
@@ -13,6 +14,7 @@ import type { OverviewRegisterPresentation } from "./presentation";
 import type { Doc } from "yjs";
 
 const unavailableOverview = new Error("Workspace overview is unavailable");
+const logger = new DebugLogger("myoxus:workspace-overview");
 
 /** Reuse native lifecycle generations; no combined projection is persisted. */
 export function useWorkspaceOverviewRead({
@@ -128,15 +130,42 @@ export function useWorkspaceOverviewRead({
           workspace.engine.doc.waitForSynced(id, signal),
         ),
       );
-      return server!.gql({
-        query: workspaceOverviewQuery,
-        variables: {
-          id: sourceWorkspaceId,
+      try {
+        const result = await server!.gql({
+          query: workspaceOverviewQuery,
+          variables: {
+            id: sourceWorkspaceId,
+            folderId,
+            registerPresentation,
+            offset: effectiveOffset,
+          },
+        });
+        if (!result.workspace?.overview) {
+          logger.warn("workspace overview query returned empty payload", {
+            workspaceId: sourceWorkspaceId,
+            folderId,
+            offset: effectiveOffset,
+          });
+        } else if (result.workspace.overview.incomplete) {
+          logger.warn(
+            "workspace overview served with organizer inconsistencies",
+            {
+              workspaceId: sourceWorkspaceId,
+              folderId,
+              offset: effectiveOffset,
+            },
+          );
+        }
+        return result;
+      } catch (error) {
+        logger.warn("failed to load workspace overview", {
+          workspaceId: sourceWorkspaceId,
           folderId,
-          registerPresentation,
           offset: effectiveOffset,
-        },
-      });
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
     },
     options,
   );

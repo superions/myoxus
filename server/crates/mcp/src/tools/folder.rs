@@ -210,7 +210,15 @@ pub(super) async fn place_entry(
       .collect::<Vec<_>>();
     matching.sort_by(|left, right| left.id.cmp(&right.id));
     if matching.len() > 1 {
-      let candidates = matching.iter().map(|row| row.id.as_str()).collect::<Vec<_>>().join(",");
+      let candidate_entry_ids = matching.iter().map(|row| row.id.as_str()).collect::<Vec<_>>();
+      tracing::warn!(
+        workspace_id = %request.workspace_id,
+        user_id = %auth.user_id,
+        external_id = %resolved_document.external_id,
+        ?candidate_entry_ids,
+        "mcp.folder_entry_place.duplicate_entries_detected"
+      );
+      let candidates = candidate_entry_ids.join(",");
       return Err((
         -32009,
         format!("{ENTRY_DUPLICATE}: document has multiple organizer entries; candidate entry ids: {candidates}"),

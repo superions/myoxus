@@ -741,3 +741,466 @@ async fn workspace_overviews_preserve_other_scopes_and_reject_stale_or_denied_se
     std::panic::resume_unwind(panic);
   }
 }
+
+#[test]
+fn duplicate_organizer_links_preserve_unrelated_folder_overviews_keep_git_sync_strict_and_reject_concurrent_duplication()
+ {
+  helpers::block_on_large_stack(
+    "duplicate_organizer_links_preserve_unrelated_folder_overviews_keep_git_sync_strict_and_reject_concurrent_duplication",
+    || async {
+      use futures_util::FutureExt;
+      use myoxus_application::{
+        doc::DocSpaceKind,
+        organizer::{
+          CreateOrganizerFolder, CreateOrganizerLink, ORGANIZER_DUPLICATE_INGRESS_CODE,
+          OrganizerDuplicateRepairSelection, OrganizerError, OrganizerLinkType, OrganizerService,
+        },
+      };
+      use myoxus_domain::document_key::DocumentKey;
+      use yrs::{Doc, Map, ReadTxn, StateVector, Transact};
+
+      let (app, pool, auth_store, state) = helpers::setup_app_with_state().await;
+      let (owner, owner_session) = helpers::seed_user(&pool, &auth_store, "org-dup-owner").await;
+      let (reader, reader_session) = helpers::seed_user(&pool, &auth_store, "org-dup-reader").await;
+      let workspace = helpers::create_workspace(&pool, owner).await;
+      let outcome = std::panic::AssertUnwindSafe(async {
+        sqlx::query(
+          "INSERT INTO workspace_memberships (workspace_id,user_id,role,status) VALUES ($1,$2,'External','Accepted')",
+        )
+        .bind(workspace)
+        .bind(reader)
+        .execute(&pool)
+        .await
+        .unwrap();
+        state
+          .workspace()
+          .seed_root_doc(workspace, owner, yjs::create_initial_workspace_doc("LD Workspace"))
+          .await
+          .unwrap();
+
+        // Seed three documents:
+        // - "Debian Upgrade Note" (readable by Reader)
+        // - "Debian Restricted Note" (explicitly denied for Reader via Owner-only ACL / None)
+        // - "Ticket-Text" (linked in triplicate across Postgres Migration & Projekte)
+        // - "Safe Duplicate Note" (same-folder duplicate for nightly scan check)
+        let debian_doc = helpers::create_doc(&pool, workspace, owner).await;
+        let restricted_doc = helpers::create_doc(&pool, workspace, owner).await;
+        let ticket_doc = helpers::create_doc(&pool, workspace, owner).await;
+        let safe_doc = helpers::create_doc(&pool, workspace, owner).await;
+        let parallel_doc = helpers::create_doc(&pool, workspace, owner).await;
+        for (doc_id, ext_id, title) in [
+          (debian_doc, "doc-debian-public", "Debian Upgrade Note"),
+          (restricted_doc, "doc-debian-secret", "Debian Restricted Note"),
+          (ticket_doc, "ticket-text-doc", "Ticket-Text"),
+          (safe_doc, "doc-safe-dup", "Safe Duplicate Note"),
+          (parallel_doc, "doc-parallel", "Parallel Link Target"),
+        ] {
+          sqlx::query("UPDATE docs SET external_id = $2, title = $3 WHERE id = $1")
+            .bind(doc_id)
+            .bind(ext_id)
+            .bind(title)
+            .execute(&pool)
+            .await
+            .unwrap();
+          state
+            .doc()
+            .push_external_update_raw(
+              workspace,
+              DocumentKey::parse(ext_id).unwrap(),
+              yjs::markdown_to_yjs(title, "Body").unwrap(),
+              DocSpaceKind::Workspace,
+            )
+            .await
+            .unwrap();
+        }
+        // Grant `reader` (WorkspaceRole::External -> DocRole::None floor) explicit
+        // Read access to `debian_doc` only, leaving `restricted_doc` unreadable.
+        sqlx::query("INSERT INTO doc_user_permissions (user_id, doc_id, role) VALUES ($1, $2, 'Reader')")
+          .bind(reader)
+          .bind(debian_doc)
+          .execute(&pool)
+          .await
+          .unwrap();
+
+        // Seed a legacy pre-existing Organizer document containing:
+        // - healthy folder "Debian Upgrade" (`i8MhoB816JPmeF3LYNwxA`)
+        // - cross-folder + same-folder 3-way duplicate on "Ticket-Text"
+        // - same-folder 2-way duplicate on "Safe Duplicate Note"
+        let organizer_doc = Doc::new();
+        let index = organizer_doc.get_or_insert_map("myoxus$mcp_folder_index");
+        let rows: &[(&str, Option<&str>, &str, &str, &str)] = &[
+          ("i8MhoB816JPmeF3LYNwxA", None, "folder", "Debian Upgrade", "a0"),
+          ("folder-pg", None, "folder", "Postgres Migration", "a1"),
+          ("folder-projekte", None, "folder", "Projekte", "a2"),
+          ("folder-safe", None, "folder", "Safe Cleanup", "a3"),
+          (
+            "link-debian-ok",
+            Some("i8MhoB816JPmeF3LYNwxA"),
+            "doc",
+            "doc-debian-public",
+            "a0",
+          ),
+          (
+            "link-debian-secret",
+            Some("i8MhoB816JPmeF3LYNwxA"),
+            "doc",
+            "doc-debian-secret",
+            "a1",
+          ),
+          (
+            "HFrOuhXGb_pS5Cjyn6d1P",
+            Some("folder-pg"),
+            "doc",
+            "ticket-text-doc",
+            "a0",
+          ),
+          (
+            "iUoCNDio3Dtu7mZFTyFc7",
+            Some("folder-projekte"),
+            "doc",
+            "ticket-text-doc",
+            "a0",
+          ),
+          (
+            "ywrQRcNe88WllTJwMC0jB",
+            Some("folder-projekte"),
+            "doc",
+            "ticket-text-doc",
+            "a1",
+          ),
+          ("safe-dup-a", Some("folder-safe"), "doc", "doc-safe-dup", "a0"),
+          ("safe-dup-b", Some("folder-safe"), "doc", "doc-safe-dup", "a1"),
+        ];
+        {
+          let mut txn = organizer_doc.transact_mut();
+          index.insert(&mut txn, "$$DELETED", true);
+          for (id, _, _, _, _) in rows {
+            index.insert(&mut txn, *id, true);
+          }
+        }
+        for (id, parent_id, row_type, data, order) in rows {
+          let row = organizer_doc.get_or_insert_map(*id);
+          let mut txn = organizer_doc.transact_mut();
+          row.insert(&mut txn, "id", *id);
+          if let Some(parent_id) = parent_id {
+            row.insert(&mut txn, "parentId", *parent_id);
+          }
+          row.insert(&mut txn, "type", *row_type);
+          row.insert(&mut txn, "data", *data);
+          row.insert(&mut txn, "index", *order);
+        }
+        let legacy_payload = organizer_doc
+          .transact()
+          .encode_state_as_update_v1(&StateVector::default());
+        let organizer_doc_id = Uuid::new_v4();
+        let organizer_key = format!("db${workspace}$folders");
+        sqlx::query(
+          "INSERT INTO docs (id, workspace_id, external_id, title, created_by, updated_by)
+       VALUES ($1, $2, $3, '', $4, $4)",
+        )
+        .bind(organizer_doc_id)
+        .bind(workspace)
+        .bind(&organizer_key)
+        .bind(owner)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+          .bind(organizer_doc_id)
+          .bind(workspace)
+          .bind(&legacy_payload)
+          .execute(&pool)
+          .await
+          .unwrap();
+
+        let overview_query = r#"
+      query($id: String!, $folderId: String) {
+        workspace(id: $id) {
+          overview(folderId: $folderId) {
+            incomplete
+            folder { id name }
+            documents { title resource { id } }
+          }
+        }
+      }
+    "#;
+
+        // 1. Unrelated healthy folder "Debian Upgrade" loads cleanly with incomplete=false
+        // AND enforces per-document Reader permissions!
+        let debian_reader = helpers::gql(
+          &app,
+          reader_session,
+          json!({ "query": overview_query, "variables": { "id": workspace, "folderId": "i8MhoB816JPmeF3LYNwxA" } }),
+        )
+        .await;
+        assert!(
+          debian_reader.get("errors").is_none(),
+          "Debian Upgrade overview failed: {debian_reader}"
+        );
+        let debian_overview = &debian_reader["data"]["workspace"]["overview"];
+        assert_eq!(debian_overview["incomplete"], false);
+        assert_eq!(debian_overview["folder"]["name"], "Debian Upgrade");
+        let reader_titles = debian_overview["documents"]
+          .as_array()
+          .unwrap()
+          .iter()
+          .map(|doc| doc["title"].as_str().unwrap())
+          .collect::<Vec<_>>();
+        assert_eq!(reader_titles, vec!["Debian Upgrade Note"]);
+
+        // Owner still sees both documents in the healthy folder.
+        let debian_owner = helpers::gql(
+          &app,
+          owner_session,
+          json!({ "query": overview_query, "variables": { "id": workspace, "folderId": "i8MhoB816JPmeF3LYNwxA" } }),
+        )
+        .await;
+        assert!(
+          debian_owner.get("errors").is_none(),
+          "Owner Debian Upgrade overview failed: {debian_owner}"
+        );
+        let mut owner_titles = debian_owner["data"]["workspace"]["overview"]["documents"]
+          .as_array()
+          .unwrap()
+          .iter()
+          .map(|doc| doc["title"].as_str().unwrap())
+          .collect::<Vec<_>>();
+        owner_titles.sort();
+        assert_eq!(owner_titles, vec!["Debian Restricted Note", "Debian Upgrade Note"]);
+
+        // 2. Affected folders and workspace root load tolerantly with incomplete=true.
+        let projekte_res = helpers::gql(
+          &app,
+          owner_session,
+          json!({ "query": overview_query, "variables": { "id": workspace, "folderId": "folder-projekte" } }),
+        )
+        .await;
+        assert!(
+          projekte_res.get("errors").is_none(),
+          "Projekte overview failed: {projekte_res}"
+        );
+        assert_eq!(projekte_res["data"]["workspace"]["overview"]["incomplete"], true);
+
+        let root_res = helpers::gql(
+          &app,
+          owner_session,
+          json!({ "query": overview_query, "variables": { "id": workspace, "folderId": null } }),
+        )
+        .await;
+        assert!(
+          root_res.get("errors").is_none(),
+          "Workspace root overview failed: {root_res}"
+        );
+        assert_eq!(root_res["data"]["workspace"]["overview"]["incomplete"], true);
+
+        // 2b. `folder:` search filter must also remain usable for healthy folders
+        // while localized duplicates exist elsewhere, still respecting doc ACLs.
+        let folder_search_query =
+          "query($id:String!,$keyword:String!){workspace(id:$id){searchDocs(input:{keyword:$keyword}){docId title}}}";
+        let folder_search_reader = helpers::gql(
+          &app,
+          reader_session,
+          json!({
+            "query": folder_search_query,
+            "variables": { "id": workspace, "keyword": "folder:\"Debian Upgrade\"" }
+          }),
+        )
+        .await;
+        assert!(
+          folder_search_reader.get("errors").is_none(),
+          "folder: search failed: {folder_search_reader}"
+        );
+        let search_titles = folder_search_reader["data"]["workspace"]["searchDocs"]
+          .as_array()
+          .unwrap()
+          .iter()
+          .map(|doc| doc["title"].as_str().unwrap())
+          .collect::<Vec<_>>();
+        assert_eq!(search_titles, vec!["Debian Upgrade Note"]);
+
+        // 3. Strict Organizer snapshot (the exact path used by Git-Sync organizer_snapshot)
+        // MUST still fail closed with diagnostic workspace + entry IDs.
+        let organizer = OrganizerService::new(state.doc().clone());
+        let strict_err = organizer.snapshot(workspace).await.unwrap_err();
+        match &strict_err {
+          OrganizerError::DuplicateResource {
+            workspace_id: err_ws,
+            entry_ids,
+            ..
+          } => {
+            assert_eq!(*err_ws, workspace);
+            assert!(entry_ids.len() >= 2);
+          }
+          other => panic!("strict Git-Sync Organizer snapshot must fail closed on duplicates, got {other:?}"),
+        }
+
+        // 4. Nightly integrity scan auto-repairs the unambiguous same-folder duplicate
+        // while leaving the conflicting cross-folder duplicate untouched (never guesses).
+        let scan_report = myoxus_api::runtime::workers::nightly::scan_organizer_integrity(&pool, state.doc().clone())
+          .await
+          .expect("nightly organizer integrity scan");
+        assert!(scan_report["autoRemovedEntries"].as_u64().unwrap() >= 1);
+        assert!(scan_report["conflictingDuplicateGroups"].as_u64().unwrap() >= 1);
+        // Strict snapshot STILL fails because the conflicting cross-folder group was not guessed.
+        assert!(matches!(
+          organizer.snapshot(workspace).await,
+          Err(OrganizerError::DuplicateResource { .. })
+        ));
+
+        // 5. Targeted repair with explicit keep_entries fixes the remaining conflict;
+        // afterward BOTH strict Git-Sync snapshot AND overviews succeed with incomplete=false.
+        let plan = organizer
+          .plan_duplicate_repair(workspace, &OrganizerDuplicateRepairSelection::default())
+          .await
+          .unwrap();
+        let (applied_plan, applied_seq) = organizer
+          .apply_duplicate_repair_at_revision(
+            workspace,
+            &plan.revision,
+            &OrganizerDuplicateRepairSelection {
+              keep_entries: ["HFrOuhXGb_pS5Cjyn6d1P".to_string()].into_iter().collect(),
+              ..Default::default()
+            },
+          )
+          .await
+          .expect("apply explicit Organizer duplicate repair");
+        assert!(applied_seq.is_some());
+        assert_eq!(applied_plan.removed_entry_ids.len(), 2);
+
+        let clean_snapshot = organizer
+          .snapshot(workspace)
+          .await
+          .expect("strict Organizer snapshot must succeed after targeted repair");
+        assert!(!clean_snapshot.roots.is_empty());
+
+        let root_after = helpers::gql(
+          &app,
+          owner_session,
+          json!({ "query": overview_query, "variables": { "id": workspace, "folderId": null } }),
+        )
+        .await;
+        assert_eq!(root_after["data"]["workspace"]["overview"]["incomplete"], false);
+
+        // 6. Parallel server linking AND raw CRDT ingress both enforce uniqueness atomically
+        // across same-folder and cross-folder placements.
+        let (res_a, res_b) = tokio::join!(
+          organizer.create_link(
+            workspace,
+            CreateOrganizerLink {
+              id: "parallel-link-a".into(),
+              parent_id: "folder-pg".into(),
+              link_type: OrganizerLinkType::Doc,
+              target_id: "doc-parallel".into(),
+              target_workspace_id: None,
+              index: None,
+            },
+          ),
+          organizer.create_link(
+            workspace,
+            CreateOrganizerLink {
+              id: "parallel-link-b".into(),
+              parent_id: "folder-projekte".into(),
+              link_type: OrganizerLinkType::Doc,
+              target_id: "doc-parallel".into(),
+              target_workspace_id: None,
+              index: None,
+            },
+          ),
+        );
+        let ok_count = usize::from(res_a.is_ok()) + usize::from(res_b.is_ok());
+        assert_eq!(
+          ok_count, 1,
+          "exactly one parallel link write may succeed: {res_a:?}, {res_b:?}"
+        );
+        let dup_err = res_a.err().or_else(|| res_b.err()).unwrap();
+        assert!(
+          matches!(dup_err, OrganizerError::DuplicateResource { .. }),
+          "expected DuplicateResource, got {dup_err:?}"
+        );
+
+        // Raw CRDT push (simulating delayed/offline client sync) trying to introduce a
+        // second link for "doc-parallel" in the same folder is rejected at ingress.
+        let rogue_doc = Doc::new();
+        {
+          let idx = rogue_doc.get_or_insert_map("myoxus$mcp_folder_index");
+          let row = rogue_doc.get_or_insert_map("rogue-crdt-dup");
+          let mut txn = rogue_doc.transact_mut();
+          idx.insert(&mut txn, "$$DELETED", true);
+          idx.insert(&mut txn, "rogue-crdt-dup", true);
+          row.insert(&mut txn, "id", "rogue-crdt-dup");
+          row.insert(&mut txn, "parentId", "i8MhoB816JPmeF3LYNwxA");
+          row.insert(&mut txn, "type", "doc");
+          row.insert(&mut txn, "data", "doc-parallel");
+          row.insert(&mut txn, "index", "z9");
+        }
+        let rogue_update = rogue_doc.transact().encode_state_as_update_v1(&StateVector::default());
+        let crdt_err = state
+          .doc()
+          .push_external_update_raw(
+            workspace,
+            DocumentKey::parse(&organizer_key).unwrap(),
+            rogue_update,
+            DocSpaceKind::Workspace,
+          )
+          .await
+          .unwrap_err();
+        assert!(
+          crdt_err.to_string().contains(ORGANIZER_DUPLICATE_INGRESS_CODE),
+          "CRDT ingress must reject duplicate link with stable code, got: {crdt_err}"
+        );
+        // Unindexed raw CRDT push (simulating direct ORM write before index backfill)
+        // must equally be rejected at ingress rather than slipping past the index.
+        let unindexed_rogue = Doc::new();
+        {
+          let row = unindexed_rogue.get_or_insert_map("rogue-unindexed-dup");
+          let mut txn = unindexed_rogue.transact_mut();
+          row.insert(&mut txn, "id", "rogue-unindexed-dup");
+          row.insert(&mut txn, "parentId", "i8MhoB816JPmeF3LYNwxA");
+          row.insert(&mut txn, "type", "doc");
+          row.insert(&mut txn, "data", "doc-parallel");
+          row.insert(&mut txn, "index", "z9");
+        }
+        let unindexed_update = unindexed_rogue
+          .transact()
+          .encode_state_as_update_v1(&StateVector::default());
+        let unindexed_err = state
+          .doc()
+          .push_external_update_raw(
+            workspace,
+            DocumentKey::parse(&organizer_key).unwrap(),
+            unindexed_update,
+            DocSpaceKind::Workspace,
+          )
+          .await
+          .unwrap_err();
+        assert!(
+          unindexed_err.to_string().contains(ORGANIZER_DUPLICATE_INGRESS_CODE),
+          "unindexed CRDT ingress must also reject duplicate link, got: {unindexed_err}"
+        );
+        // Strict snapshot remains clean after both rejected CRDT pushes.
+        organizer.snapshot(workspace).await.expect("Organizer remains valid");
+
+        // Cleanly create a new folder to confirm benign Organizer writes still succeed.
+        organizer
+          .create_folder(
+            workspace,
+            CreateOrganizerFolder {
+              id: "folder-after-repair".into(),
+              parent_id: None,
+              name: "After Repair".into(),
+              index: None,
+            },
+          )
+          .await
+          .expect("benign Organizer folder create");
+      })
+      .catch_unwind()
+      .await;
+      helpers::cleanup_workspaces(&pool, &[workspace]).await;
+      helpers::cleanup_users(&pool, &[owner, reader]).await;
+      if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+      }
+    },
+  );
+}

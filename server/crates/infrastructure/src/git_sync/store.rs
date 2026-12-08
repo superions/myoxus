@@ -6,6 +6,7 @@
 
 use sqlx::PgPool;
 
+mod binding_repair;
 mod bootstrap;
 mod conflict_observation;
 mod lifecycle;
@@ -20,6 +21,11 @@ mod token_rotation;
 mod types;
 mod webhooks;
 
+pub use binding_repair::{
+  GitSyncBindingRepairMode, GitSyncBindingRepairPreview, GitSyncBindingRepairReport, GitSyncBindingRepairRequest,
+  GitSyncCandidateProfile, GitSyncMismatchedDocumentBinding, GitSyncMismatchedFileBinding,
+  GitSyncRepairedBindingSummary,
+};
 pub(crate) use profiles::rehome_credentials_before_profile_deletion;
 pub use retention::GitSyncHistoryCleanupBatch;
 pub use types::{

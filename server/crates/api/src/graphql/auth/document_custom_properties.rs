@@ -818,12 +818,28 @@ pub(crate) async fn search_docs_with_operators(
     HashMap::new()
   };
 
-  // Lazy-load Organizer folder paths when `folder:` is present.
+  // Lazy-load Organizer folder paths when `folder:` is present. Use the tolerant
+  // snapshot so localized Organizer inconsistencies (e.g. a duplicate link in
+  // one folder) do not silently blank out `folder:` search for healthy folders.
   let doc_folder_paths: HashMap<String, Vec<String>> = if !parsed.folders.is_empty() {
     let mut map = HashMap::new();
-    if let Ok(organizer) = OrganizerService::new(state.doc().clone()).snapshot(workspace_id).await {
-      let mut ancestors = Vec::new();
-      collect_folder_paths(&organizer.roots, &mut ancestors, &mut map);
+    match OrganizerService::new(state.doc().clone())
+      .snapshot_tolerant(workspace_id)
+      .await
+    {
+      Ok(tolerant) => {
+        let mut ancestors = Vec::new();
+        collect_folder_paths(&tolerant.snapshot.roots, &mut ancestors, &mut map);
+      }
+      Err(error) => {
+        tracing::warn!(
+          %workspace_id,
+          error_kind = error.diagnostic_kind(),
+          entry_ids = ?error.affected_entry_ids(),
+          diagnostic = %error.diagnostic_summary(workspace_id),
+          "search.folder_filter.organizer_load_failed"
+        );
+      }
     }
     map
   } else {

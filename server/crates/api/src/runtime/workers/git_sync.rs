@@ -140,6 +140,21 @@ impl myoxus_worker::JobHandler for GitSyncQueueHandler {
         {
           Ok(result) => Ok(Some(result)),
           Err(e) => {
+            // `persist_attempt_error` already logs every in-run failure with
+            // run/profile/phase context; only emit here if `run_sync` failed
+            // before reaching attempt persistence (e.g. run_admission or lock).
+            if matches!(e.phase(), "run_admission" | "profile_lock") {
+              tracing::warn!(
+                job_id = %job.id,
+                %profile_id,
+                %run_id,
+                phase = e.phase(),
+                retryable = e.is_retryable(),
+                error_class = ?e.to_error_class(),
+                error = %e,
+                "git_sync.worker_run_failed"
+              );
+            }
             if e.is_retryable() {
               Err(JobError::Retryable(e.to_string()))
             } else {

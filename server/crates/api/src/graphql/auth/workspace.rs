@@ -230,6 +230,7 @@ pub struct WorkspaceOverviewPageType {
   children: Vec<WorkspaceOverviewFolderType>,
   introduction: Option<WorkspaceOverviewDocumentType>,
   introduction_unavailable: bool,
+  incomplete: bool,
   documents: Vec<WorkspaceOverviewDocumentType>,
   document_count: i64,
   limit: i64,
@@ -253,6 +254,7 @@ impl From<myoxus_application::workspace_overview::WorkspaceOverviewRead> for Wor
       children: page.children.into_iter().map(Into::into).collect(),
       introduction: page.introduction.map(Into::into),
       introduction_unavailable: page.introduction_unavailable,
+      incomplete: page.incomplete,
       documents: page.documents.into_iter().map(Into::into).collect(),
     }
   }
@@ -376,7 +378,7 @@ impl WorkspaceType {
   /// Folder IDs are opaque Organizer identities. The native reader owns both
   /// current bulk document access and the root/direct-folder membership rules.
   #[graphql(complexity = 100)]
-  #[instrument(skip_all, fields(workspace_id = %self.id))]
+  #[instrument(skip_all, fields(workspace_id = %self.id, folder_id = ?folder_id))]
   async fn overview(
     &self,
     ctx: &Context<'_>,
@@ -402,7 +404,21 @@ impl WorkspaceType {
         register_presentation.map(Into::into),
       )
       .await
-      .map_err(map_gql_error)?;
+      .map_err(|error| {
+        if !matches!(
+          error,
+          myoxus_application::auth::AuthError::NotFound(_) | myoxus_application::auth::AuthError::ActionForbidden
+        ) {
+          tracing::error!(
+            workspace_id = %self.id,
+            user_id = %session.user.id,
+            folder_id = ?folder_id,
+            error = %error,
+            "graphql.workspace.overview_failed"
+          );
+        }
+        map_gql_error(error)
+      })?;
     Ok(read.into())
   }
 

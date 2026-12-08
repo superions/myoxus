@@ -13,6 +13,7 @@
 
 mod order_key;
 mod reindex;
+mod repair;
 mod retirement;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -25,6 +26,7 @@ use uuid::Uuid;
 use yrs::updates::decoder::Decode;
 use yrs::{Any, Doc, Map, MapRef, Out as YrsValue, ReadTxn, StateVector, Transact, TransactionMut, Update};
 
+use crate::auth::AuthError;
 use crate::doc::{DocRevisionCheckedUpdateOutcome, DocService, DocSpaceKind, canonical_yjs_revision};
 use crate::workspace_content_operation::WorkspaceContentReferenceDecision;
 use myoxus_domain::document_key::DocumentKey;
@@ -35,7 +37,14 @@ use myoxus_domain::workspace_content_operation::{
 use self::order_key::{OrderKeyError, generate_order_key_between, is_valid_order_key, validate_order_key};
 
 pub use self::reindex::{OrganizerReindexGroup, OrganizerReindexPlan, OrganizerReindexRowChange};
+pub use self::repair::{
+  OrganizerDuplicateClassification, OrganizerDuplicateEntry, OrganizerDuplicateEntryAction, OrganizerDuplicateGroup,
+  OrganizerDuplicateRepairPlan, OrganizerDuplicateRepairSelection, OrganizerDuplicateResolution,
+};
 pub use self::retirement::{OrganizerDocumentLinkRemoval, remove_document_links};
+
+/// Stable error code emitted when CRDT ingress rejects a newly introduced duplicate link.
+pub const ORGANIZER_DUPLICATE_INGRESS_CODE: &str = "ORGANIZER_DUPLICATE_RESOURCE";
 
 const FOLDER_INDEX_MAP: &str = "myoxus$mcp_folder_index";
 const DELETED_FLAG: &str = "$$DELETED";
@@ -55,7 +64,7 @@ pub trait OrganizerDocumentPort: Clone + Send + Sync + 'static {
     Err(OrganizerError::Storage)
   }
   async fn persist_organizer_update(&self, workspace_id: Uuid, update: Vec<u8>) -> Result<(), OrganizerError>;
-  async fn persist_organizer_reindex(
+  async fn persist_organizer_revision_checked(
     &self,
     _workspace_id: Uuid,
     _expected_revision: &str,
@@ -71,14 +80,30 @@ impl OrganizerDocumentPort for DocService {
     self
       .load_full_doc_consistent(workspace_id, workspace_id)
       .await
-      .map_err(|_| OrganizerError::Storage)
+      .map_err(|error| {
+        tracing::error!(
+          %workspace_id,
+          stage = "load_workspace_root",
+          error = %error,
+          "organizer.storage_operation_failed"
+        );
+        OrganizerError::Storage
+      })
   }
   async fn load_organizer_document(&self, workspace_id: Uuid) -> Result<Vec<u8>, OrganizerError> {
     let document_key = organizer_document_key(workspace_id)?;
     let Some(doc_id) = self
       .resolve_document_key(workspace_id, DocSpaceKind::Workspace, &document_key)
       .await
-      .map_err(|_| OrganizerError::Storage)?
+      .map_err(|error| {
+        tracing::error!(
+          %workspace_id,
+          stage = "resolve_organizer_document",
+          error = %error,
+          "organizer.storage_operation_failed"
+        );
+        OrganizerError::Storage
+      })?
     else {
       return Ok(Vec::new());
     };
@@ -87,7 +112,16 @@ impl OrganizerDocumentPort for DocService {
     self
       .load_full_doc_consistent(workspace_id, doc_id)
       .await
-      .map_err(|_| OrganizerError::Storage)
+      .map_err(|error| {
+        tracing::error!(
+          %workspace_id,
+          %doc_id,
+          stage = "load_organizer_document",
+          error = %error,
+          "organizer.storage_operation_failed"
+        );
+        OrganizerError::Storage
+      })
   }
 
   async fn persist_organizer_update(&self, workspace_id: Uuid, update: Vec<u8>) -> Result<(), OrganizerError> {
@@ -100,10 +134,10 @@ impl OrganizerDocumentPort for DocService {
       )
       .await
       .map(|_| ())
-      .map_err(|_| OrganizerError::Storage)
+      .map_err(|error| map_organizer_write_error(workspace_id, "persist_update", error))
   }
 
-  async fn persist_organizer_reindex(
+  async fn persist_organizer_revision_checked(
     &self,
     workspace_id: Uuid,
     expected_revision: &str,
@@ -117,7 +151,7 @@ impl OrganizerDocumentPort for DocService {
         update,
       )
       .await
-      .map_err(|_| OrganizerError::Storage)?
+      .map_err(|error| map_organizer_write_error(workspace_id, "persist_revision_checked", error))?
     {
       DocRevisionCheckedUpdateOutcome::Appended { sequence } => Ok(sequence),
       DocRevisionCheckedUpdateOutcome::Stale { current_revision } => Err(OrganizerError::StaleRevision {
@@ -126,6 +160,29 @@ impl OrganizerDocumentPort for DocService {
       }),
     }
   }
+}
+
+fn map_organizer_write_error(workspace_id: Uuid, stage: &'static str, error: AuthError) -> OrganizerError {
+  if let AuthError::InvalidInput(message) = &error
+    && let Some(parsed) = parse_duplicate_ingress_error(workspace_id, message)
+  {
+    tracing::warn!(
+      %workspace_id,
+      stage,
+      error_kind = parsed.diagnostic_kind(),
+      entry_ids = ?parsed.affected_entry_ids(),
+      diagnostic = %parsed.diagnostic_summary(workspace_id),
+      "organizer.write_rejected_duplicate"
+    );
+    return parsed;
+  }
+  tracing::error!(
+    %workspace_id,
+    stage,
+    error = %error,
+    "organizer.storage_operation_failed"
+  );
+  OrganizerError::Storage
 }
 
 fn organizer_document_key(workspace_id: Uuid) -> Result<DocumentKey, OrganizerError> {
@@ -151,8 +208,17 @@ pub enum OrganizerError {
   BrokenParent(String),
   #[error("organizer hierarchy contains a cycle at `{0}`")]
   Cycle(String),
-  #[error("organizer contains a duplicate resource link")]
-  DuplicateResource,
+  #[error(
+    "organizer contains a duplicate resource link ({})",
+    format_duplicate_resource_display(*workspace_id, *link_type, *target_workspace_id, target_id.as_deref(), entry_ids)
+  )]
+  DuplicateResource {
+    workspace_id: Uuid,
+    link_type: Option<OrganizerLinkType>,
+    target_workspace_id: Option<Uuid>,
+    target_id: Option<String>,
+    entry_ids: Vec<String>,
+  },
   #[error("organizer folder name must contain 1 to 256 characters")]
   InvalidFolderName,
   #[error("organizer link type is not supported")]
@@ -174,6 +240,13 @@ pub enum OrganizerError {
     expected_revision: String,
     current_revision: String,
   },
+  #[error(
+    "MIX_ORGANIZER_REPAIR_CONFLICT: conflicting duplicate placements require explicit selection (workspace={workspace_id}, entries=[{}])",
+    entry_ids.join(", ")
+  )]
+  RepairConflict { workspace_id: Uuid, entry_ids: Vec<String> },
+  #[error("MIX_ORGANIZER_REPAIR_SELECTION_INVALID: {0}")]
+  InvalidRepairSelection(String),
 }
 
 impl From<OrderKeyError> for OrganizerError {
@@ -183,6 +256,24 @@ impl From<OrderKeyError> for OrganizerError {
 }
 
 impl OrganizerError {
+  pub fn duplicate_resource(
+    workspace_id: Uuid,
+    link_type: Option<OrganizerLinkType>,
+    target_workspace_id: Option<Uuid>,
+    target_id: Option<String>,
+    mut entry_ids: Vec<String>,
+  ) -> Self {
+    entry_ids.sort();
+    entry_ids.dedup();
+    Self::DuplicateResource {
+      workspace_id,
+      link_type,
+      target_workspace_id,
+      target_id,
+      entry_ids,
+    }
+  }
+
   /// Safe diagnostic identity, independent of potentially malformed row data.
   pub const fn diagnostic_kind(&self) -> &'static str {
     match self {
@@ -194,7 +285,7 @@ impl OrganizerError {
       Self::EntryNotFound(_) => "entry_not_found",
       Self::BrokenParent(_) => "broken_parent",
       Self::Cycle(_) => "cycle",
-      Self::DuplicateResource => "duplicate_resource",
+      Self::DuplicateResource { .. } => "duplicate_resource",
       Self::InvalidFolderName => "invalid_folder_name",
       Self::UnsupportedLinkType => "unsupported_link_type",
       Self::InvalidTarget => "invalid_target",
@@ -204,8 +295,325 @@ impl OrganizerError {
       Self::InvalidOrderKey => "invalid_order_key",
       Self::ReindexRequired => "reindex_required",
       Self::StaleRevision { .. } => "stale_revision",
+      Self::RepairConflict { .. } => "repair_conflict",
+      Self::InvalidRepairSelection(_) => "invalid_repair_selection",
     }
   }
+
+  /// Affected Organizer entry/folder IDs for structured diagnostics.
+  pub fn affected_entry_ids(&self) -> Vec<&str> {
+    match self {
+      Self::MalformedRow(id)
+      | Self::FolderNotFound(id)
+      | Self::EntryNotFound(id)
+      | Self::BrokenParent(id)
+      | Self::Cycle(id) => vec![id.as_str()],
+      Self::DuplicateResource { entry_ids, .. } | Self::RepairConflict { entry_ids, .. } => {
+        entry_ids.iter().map(String::as_str).collect()
+      }
+      _ => Vec::new(),
+    }
+  }
+
+  /// Structured diagnostic summary preserving error kind, workspace, target identity, and affected entry IDs.
+  pub fn diagnostic_summary(&self, workspace_id: Uuid) -> String {
+    let mut parts = vec![
+      format!("error_kind={}", self.diagnostic_kind()),
+      format!("workspace_id={workspace_id}"),
+    ];
+    if let Self::DuplicateResource {
+      link_type,
+      target_workspace_id,
+      target_id,
+      ..
+    } = self
+    {
+      if let Some(link_type) = link_type {
+        parts.push(format!("link_type={}", link_type.as_str()));
+      }
+      if let Some(target_workspace_id) = target_workspace_id
+        && *target_workspace_id != workspace_id
+      {
+        parts.push(format!("target_workspace_id={target_workspace_id}"));
+      }
+      if let Some(target_id) = target_id {
+        parts.push(format!("target_id={target_id}"));
+      }
+    }
+    let entries = self.affected_entry_ids();
+    if !entries.is_empty() {
+      parts.push(format!("entry_ids=[{}]", entries.join(",")));
+    }
+    parts.join(" ")
+  }
+}
+
+fn format_duplicate_resource_display(
+  workspace_id: Uuid,
+  link_type: Option<OrganizerLinkType>,
+  target_workspace_id: Option<Uuid>,
+  target_id: Option<&str>,
+  entry_ids: &[String],
+) -> String {
+  let mut parts = vec![format!("workspace={workspace_id}")];
+  if let Some(link_type) = link_type {
+    parts.push(format!("link_type={}", link_type.as_str()));
+  }
+  if let Some(target_workspace_id) = target_workspace_id
+    && target_workspace_id != workspace_id
+  {
+    parts.push(format!("target_workspace={target_workspace_id}"));
+  }
+  if let Some(target_id) = target_id {
+    parts.push(format!("target_id={target_id}"));
+  }
+  parts.push(format!("entries=[{}]", entry_ids.join(", ")));
+  parts.join(", ")
+}
+
+/// Classification of a localized structural inconsistency observed during tolerant Organizer reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrganizerInconsistencyKind {
+  MalformedRow,
+  DuplicateWorkspaceRoot,
+  DuplicateRowId,
+  DuplicateResourceLink,
+  BrokenParent,
+  EntryAtRoot,
+  Cycle,
+  UnsupportedLinkType,
+  InvalidLinkTarget,
+}
+
+impl OrganizerInconsistencyKind {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::MalformedRow => "malformed_row",
+      Self::DuplicateWorkspaceRoot => "duplicate_workspace_root",
+      Self::DuplicateRowId => "duplicate_row_id",
+      Self::DuplicateResourceLink => "duplicate_resource_link",
+      Self::BrokenParent => "broken_parent",
+      Self::EntryAtRoot => "entry_at_root",
+      Self::Cycle => "cycle",
+      Self::UnsupportedLinkType => "unsupported_link_type",
+      Self::InvalidLinkTarget => "invalid_link_target",
+    }
+  }
+}
+
+/// Structured, log-safe diagnostic for one localized Organizer inconsistency.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrganizerInconsistency {
+  pub kind: OrganizerInconsistencyKind,
+  pub workspace_id: Uuid,
+  pub entry_ids: Vec<String>,
+  pub parent_ids: Vec<Option<String>>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub link_type: Option<OrganizerLinkType>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub target_workspace_id: Option<Uuid>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub target_id: Option<String>,
+}
+
+impl OrganizerInconsistency {
+  /// Compact, log-safe structured summary preserving error kind, IDs, parents, and target reference.
+  pub fn diagnostic_summary(&self) -> String {
+    let mut parts = vec![format!("kind={}", self.kind.as_str())];
+    if !self.entry_ids.is_empty() {
+      parts.push(format!("entry_ids=[{}]", self.entry_ids.join(",")));
+    }
+    if !self.parent_ids.is_empty() {
+      let parents = self
+        .parent_ids
+        .iter()
+        .map(|parent| parent.as_deref().unwrap_or("(root)"))
+        .collect::<Vec<_>>();
+      parts.push(format!("parent_ids=[{}]", parents.join(",")));
+    }
+    if let Some(link_type) = self.link_type {
+      parts.push(format!("link_type={}", link_type.as_str()));
+    }
+    if let Some(target_workspace_id) = self.target_workspace_id
+      && target_workspace_id != self.workspace_id
+    {
+      parts.push(format!("target_workspace_id={target_workspace_id}"));
+    }
+    if let Some(target_id) = &self.target_id {
+      parts.push(format!("target_id={target_id}"));
+    }
+    parts.join(" ")
+  }
+}
+
+/// Tolerant Organizer projection preserving healthy subtrees alongside structured diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TolerantOrganizerSnapshot {
+  pub snapshot: OrganizerSnapshot,
+  pub inconsistencies: Vec<OrganizerInconsistency>,
+}
+
+/// Structured description of a newly introduced duplicate resource link caught at write ingress.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IntroducedOrganizerDuplicate {
+  pub workspace_id: Uuid,
+  pub link_type: OrganizerLinkType,
+  pub target_workspace_id: Uuid,
+  pub target_id: String,
+  pub entry_ids: Vec<String>,
+  pub parent_ids: Vec<Option<String>>,
+}
+
+impl IntroducedOrganizerDuplicate {
+  pub fn error_message(&self) -> String {
+    format!(
+      "{ORGANIZER_DUPLICATE_INGRESS_CODE}: workspace_id={} link_type={} target_workspace_id={} target_id={} entry_ids=[{}]",
+      self.workspace_id,
+      self.link_type.as_str(),
+      self.target_workspace_id,
+      self.target_id,
+      self.entry_ids.join(",")
+    )
+  }
+}
+
+fn parse_duplicate_ingress_error(fallback_workspace_id: Uuid, message: &str) -> Option<OrganizerError> {
+  let rest = message
+    .strip_prefix(ORGANIZER_DUPLICATE_INGRESS_CODE)?
+    .trim_start_matches(':')
+    .trim();
+  let mut workspace_id = fallback_workspace_id;
+  let mut link_type = None;
+  let mut target_workspace_id = None;
+  let mut target_id = None;
+  let mut entry_ids = Vec::new();
+
+  // Split `entry_ids=[...]` from the end first so spaces inside `target_id`
+  // cannot corrupt tokenization.
+  let head = if let Some((before_entries, entries_part)) = rest.rsplit_once(" entry_ids=[") {
+    let inner = entries_part.trim_end().trim_end_matches(']');
+    entry_ids = inner
+      .split(',')
+      .filter(|item| !item.is_empty())
+      .map(str::to_string)
+      .collect();
+    before_entries
+  } else {
+    rest
+  };
+
+  let before_target = if let Some((prefix, target_part)) = head.split_once(" target_id=") {
+    if !target_part.is_empty() {
+      target_id = Some(target_part.to_string());
+    }
+    prefix
+  } else {
+    head
+  };
+
+  for token in before_target.split_whitespace() {
+    if let Some(value) = token.strip_prefix("workspace_id=") {
+      if let Ok(parsed) = Uuid::parse_str(value) {
+        workspace_id = parsed;
+      }
+    } else if let Some(value) = token.strip_prefix("link_type=") {
+      link_type = OrganizerLinkType::parse(value).ok();
+    } else if let Some(value) = token.strip_prefix("target_workspace_id=") {
+      target_workspace_id = Uuid::parse_str(value).ok();
+    } else if let Some(value) = token.strip_prefix("target_id=")
+      && !value.is_empty()
+    {
+      target_id = Some(value.to_string());
+    } else if let Some(value) = token.strip_prefix("entry_ids=[") {
+      let inner = value.trim_end_matches(']');
+      entry_ids = inner
+        .split(',')
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect();
+    }
+  }
+  Some(OrganizerError::duplicate_resource(
+    workspace_id,
+    link_type,
+    target_workspace_id,
+    target_id,
+    entry_ids,
+  ))
+}
+
+/// Detect whether applying an Organizer update introduces any new duplicate resource link.
+///
+/// Pre-existing legacy duplicates are tolerated when untouched or reduced (for
+/// example during repair or unrelated folder edits), while any newly created or
+/// expanded duplicate link group—same folder or across folders—is rejected.
+pub fn detect_introduced_duplicate_links(
+  workspace_id: Uuid,
+  before_payload: &[u8],
+  after_payload: &[u8],
+) -> Result<Option<IntroducedOrganizerDuplicate>, OrganizerError> {
+  let (before_doc, _) = OrganizerDocument::decode_tolerant(workspace_id, before_payload.to_vec())?;
+  let (after_doc, _) = OrganizerDocument::decode_tolerant(workspace_id, after_payload.to_vec())?;
+
+  let mut before_groups = BTreeMap::<(OrganizerLinkType, Uuid, String), BTreeSet<String>>::new();
+  for row in before_doc.rows.iter().filter(|row| !row.is_folder()) {
+    let Ok(link_type) = row.link_type() else {
+      continue;
+    };
+    before_groups
+      .entry((
+        link_type,
+        row.effective_target_workspace_id(workspace_id),
+        row.data.clone(),
+      ))
+      .or_default()
+      .insert(row.id.clone());
+  }
+
+  let mut after_groups = BTreeMap::<(OrganizerLinkType, Uuid, String), Vec<&OrganizerRow>>::new();
+  for row in after_doc.rows.iter().filter(|row| !row.is_folder()) {
+    let Ok(link_type) = row.link_type() else {
+      continue;
+    };
+    after_groups
+      .entry((
+        link_type,
+        row.effective_target_workspace_id(workspace_id),
+        row.data.clone(),
+      ))
+      .or_default()
+      .push(row);
+  }
+
+  for ((link_type, target_workspace_id, target_id), rows) in after_groups {
+    if rows.len() <= 1 {
+      continue;
+    }
+    let preexisting_unchanged = before_groups
+      .get(&(link_type, target_workspace_id, target_id.clone()))
+      .is_some_and(|before_ids| before_ids.len() > 1 && rows.iter().all(|row| before_ids.contains(&row.id)));
+    if preexisting_unchanged {
+      continue;
+    }
+    let mut entry_ids = rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
+    entry_ids.sort();
+    entry_ids.dedup();
+    let mut parent_ids = rows.iter().map(|row| row.parent_id.clone()).collect::<Vec<_>>();
+    parent_ids.sort();
+    parent_ids.dedup();
+    return Ok(Some(IntroducedOrganizerDuplicate {
+      workspace_id,
+      link_type,
+      target_workspace_id,
+      target_id,
+      entry_ids,
+      parent_ids,
+    }));
+  }
+  Ok(None)
 }
 
 /// Supported non-folder targets in the organizer document.
@@ -575,9 +983,43 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
     Self { port }
   }
 
+  #[tracing::instrument(skip(self), fields(%workspace_id))]
   pub async fn snapshot(&self, workspace_id: Uuid) -> Result<OrganizerSnapshot, OrganizerError> {
     let document = self.load_document(workspace_id).await?;
-    document.snapshot(workspace_id)
+    document.snapshot(workspace_id).inspect_err(|error| {
+      tracing::warn!(
+        %workspace_id,
+        revision = %document.revision,
+        error_kind = error.diagnostic_kind(),
+        entry_ids = ?error.affected_entry_ids(),
+        diagnostic = %error.diagnostic_summary(workspace_id),
+        "organizer.snapshot.validation_failed"
+      );
+    })
+  }
+
+  /// Tolerant read projection for overview displays. Preserves valid folders
+  /// and unambiguous links while reporting localized inconsistencies explicitly.
+  /// Strict consumers such as Git-Sync must continue using [`Self::snapshot`].
+  #[tracing::instrument(skip(self), fields(%workspace_id))]
+  pub async fn snapshot_tolerant(&self, workspace_id: Uuid) -> Result<TolerantOrganizerSnapshot, OrganizerError> {
+    let (document, decode_inconsistencies) = self.load_document_tolerant(workspace_id).await?;
+    let tolerant = document.tolerant_snapshot(workspace_id, decode_inconsistencies);
+    if !tolerant.inconsistencies.is_empty() {
+      let inconsistencies = tolerant
+        .inconsistencies
+        .iter()
+        .map(OrganizerInconsistency::diagnostic_summary)
+        .collect::<Vec<_>>();
+      tracing::warn!(
+        %workspace_id,
+        revision = %tolerant.snapshot.revision,
+        inconsistency_count = tolerant.inconsistencies.len(),
+        ?inconsistencies,
+        "organizer.snapshot_tolerant.inconsistencies_isolated"
+      );
+    }
+    Ok(tolerant)
   }
 
   /// Build a deterministic index-only repair plan without persistence.
@@ -594,9 +1036,127 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
     }
     self
       .port
-      .persist_organizer_reindex(plan.workspace_id, &plan.revision, plan.delta.clone())
+      .persist_organizer_revision_checked(plan.workspace_id, &plan.revision, plan.delta.clone())
       .await
       .map(Some)
+  }
+
+  /// Preview a targeted duplicate link repair plan without persisting changes.
+  #[tracing::instrument(skip(self, selection), fields(%workspace_id, safe_only = selection.safe_only))]
+  pub async fn plan_duplicate_repair(
+    &self,
+    workspace_id: Uuid,
+    selection: &OrganizerDuplicateRepairSelection,
+  ) -> Result<OrganizerDuplicateRepairPlan, OrganizerError> {
+    let (document, decode_inconsistencies) = self.load_document_tolerant(workspace_id).await?;
+    let tolerant = document.tolerant_snapshot(workspace_id, decode_inconsistencies);
+    let plan = repair::plan(
+      workspace_id,
+      &document.source,
+      &document.revision,
+      &document.rows,
+      &tolerant,
+      selection,
+    )
+    .inspect_err(|error| {
+      tracing::warn!(
+        %workspace_id,
+        revision = %document.revision,
+        safe_only = selection.safe_only,
+        error_kind = error.diagnostic_kind(),
+        error = %error,
+        "organizer.duplicate_repair.plan_rejected"
+      );
+    })?;
+    if !plan.groups.is_empty() || !plan.other_inconsistencies.is_empty() {
+      tracing::info!(
+        %workspace_id,
+        revision = %plan.revision,
+        safe_only = plan.safe_only,
+        duplicate_group_count = plan.groups.len(),
+        removable_entry_count = plan.removed_entry_ids.len(),
+        unresolved_conflict_count = plan.unresolved_conflict_count(),
+        other_inconsistency_count = plan.other_inconsistencies.len(),
+        removed_entry_ids = ?plan.removed_entry_ids,
+        unresolved_entry_ids = ?plan.unresolved_entry_ids,
+        "organizer.duplicate_repair.planned"
+      );
+    }
+    Ok(plan)
+  }
+
+  /// Apply a previously previewed duplicate repair plan against its exact revision.
+  #[tracing::instrument(skip(self, plan), fields(workspace_id = %plan.workspace_id, revision = %plan.revision, safe_only = plan.safe_only))]
+  pub async fn apply_duplicate_repair(
+    &self,
+    plan: &OrganizerDuplicateRepairPlan,
+  ) -> Result<Option<i64>, OrganizerError> {
+    if !plan.safe_only && plan.has_unresolved_conflicts() {
+      tracing::warn!(
+        workspace_id = %plan.workspace_id,
+        revision = %plan.revision,
+        unresolved_entry_ids = ?plan.unresolved_entry_ids,
+        "organizer.duplicate_repair.blocked_by_unresolved_conflicts"
+      );
+      return Err(OrganizerError::RepairConflict {
+        workspace_id: plan.workspace_id,
+        entry_ids: plan.unresolved_entry_ids.clone(),
+      });
+    }
+    if plan.removed_entry_ids.is_empty() || plan.delta.is_empty() {
+      return Ok(None);
+    }
+    let sequence = self
+      .port
+      .persist_organizer_revision_checked(plan.workspace_id, &plan.revision, plan.delta.clone())
+      .await
+      .inspect_err(|error| {
+        tracing::warn!(
+          workspace_id = %plan.workspace_id,
+          revision = %plan.revision,
+          error_kind = error.diagnostic_kind(),
+          removed_entry_ids = ?plan.removed_entry_ids,
+          error = %error,
+          "organizer.duplicate_repair.apply_failed"
+        );
+      })?;
+    tracing::info!(
+      workspace_id = %plan.workspace_id,
+      revision = %plan.revision,
+      sequence,
+      safe_only = plan.safe_only,
+      removed_entries = ?plan.removed_entry_ids,
+      kept_entries = ?plan.kept_entry_ids(),
+      skipped_conflict_groups = plan.unresolved_conflict_count(),
+      "organizer.duplicate_repair.applied"
+    );
+    Ok(Some(sequence))
+  }
+
+  /// Re-plan against live Organizer state and apply only if its current revision
+  /// matches `expected_revision` from a prior dry-run preview.
+  #[tracing::instrument(skip(self, selection), fields(%workspace_id, expected_revision, safe_only = selection.safe_only))]
+  pub async fn apply_duplicate_repair_at_revision(
+    &self,
+    workspace_id: Uuid,
+    expected_revision: &str,
+    selection: &OrganizerDuplicateRepairSelection,
+  ) -> Result<(OrganizerDuplicateRepairPlan, Option<i64>), OrganizerError> {
+    let plan = self.plan_duplicate_repair(workspace_id, selection).await?;
+    if plan.revision != expected_revision {
+      tracing::warn!(
+        %workspace_id,
+        expected_revision,
+        current_revision = %plan.revision,
+        "organizer.duplicate_repair.stale_revision"
+      );
+      return Err(OrganizerError::StaleRevision {
+        expected_revision: expected_revision.to_string(),
+        current_revision: plan.revision,
+      });
+    }
+    let sequence = self.apply_duplicate_repair(&plan).await?;
+    Ok((plan, sequence))
   }
 
   /// Build one deterministic, target-relative organizer update for Copy.
@@ -724,7 +1284,13 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
     target.validate_inserted_rows(&rows)?;
     for row in &rows {
       if target.rows.iter().any(|current| current.id == row.id && current != row) {
-        return Err(OrganizerError::DuplicateResource);
+        return Err(OrganizerError::duplicate_resource(
+          target_workspace_id,
+          row.link_type().ok(),
+          Some(row.effective_target_workspace_id(target_workspace_id)),
+          Some(row.data.clone()),
+          vec![row.id.clone()],
+        ));
       }
       if !row.is_folder() {
         target.assert_unique_link(row, Some(&row.id), target_workspace_id)?;
@@ -846,7 +1412,13 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
           || row.data != source_workspace_id.to_string()
           || row.effective_target_workspace_id(target_workspace_id) != source_workspace_id
       }) {
-        return Err(OrganizerError::DuplicateResource);
+        return Err(OrganizerError::duplicate_resource(
+          target_workspace_id,
+          Some(OrganizerLinkType::Workspace),
+          Some(source_workspace_id),
+          Some(source_workspace_id.to_string()),
+          vec![folder_id.to_string()],
+        ));
       }
       row.cloned()
     } else {
@@ -1005,7 +1577,13 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
         .iter()
         .any(|current| current.id == row.id && current != row && undo_placeholder.as_ref() != Some(current))
       {
-        return Err(OrganizerError::DuplicateResource);
+        return Err(OrganizerError::duplicate_resource(
+          target_workspace_id,
+          row.link_type().ok(),
+          Some(row.effective_target_workspace_id(target_workspace_id)),
+          Some(row.data.clone()),
+          vec![row.id.clone()],
+        ));
       }
       if !row.is_folder() {
         target.assert_unique_link(row, Some(&row.id), target_workspace_id)?;
@@ -1044,7 +1622,13 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
     let mut document = self.load_document(workspace_id).await?;
     document.validate(workspace_id)?;
     if document.rows.iter().any(|row| row.id == request.id) {
-      return Err(OrganizerError::DuplicateResource);
+      return Err(OrganizerError::duplicate_resource(
+        workspace_id,
+        None,
+        None,
+        None,
+        vec![request.id],
+      ));
     }
     let parent_id = request.parent_id.or_else(|| document.workspace_root_id());
     if let Some(parent_id) = &parent_id {
@@ -1145,6 +1729,7 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
     Ok(deleted_ids)
   }
 
+  #[tracing::instrument(skip(self, request), fields(%workspace_id, entry_id = %request.id, parent_id = %request.parent_id, link_type = request.link_type.as_str()))]
   pub async fn create_link(
     &self,
     workspace_id: Uuid,
@@ -1152,10 +1737,31 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
   ) -> Result<OrganizerRow, OrganizerError> {
     validate_link_target(request.link_type, &request.target_id, request.target_workspace_id)?;
     let mut document = self.load_document(workspace_id).await?;
-    document.validate(workspace_id)?;
+    document.validate(workspace_id).inspect_err(|error| {
+      tracing::warn!(
+        %workspace_id,
+        entry_id = %request.id,
+        error_kind = error.diagnostic_kind(),
+        diagnostic = %error.diagnostic_summary(workspace_id),
+        "organizer.create_link.precondition_failed"
+      );
+    })?;
     document.assert_folder(&request.parent_id)?;
     if document.rows.iter().any(|row| row.id == request.id) {
-      return Err(OrganizerError::DuplicateResource);
+      let err = OrganizerError::duplicate_resource(
+        workspace_id,
+        Some(request.link_type),
+        Some(request.target_workspace_id.unwrap_or(workspace_id)),
+        Some(request.target_id),
+        vec![request.id],
+      );
+      tracing::warn!(
+        %workspace_id,
+        error_kind = err.diagnostic_kind(),
+        diagnostic = %err.diagnostic_summary(workspace_id),
+        "organizer.create_link.duplicate_rejected"
+      );
+      return Err(err);
     }
     let index = document.resolve_placement_index(Some(&request.parent_id), None, request.index.as_deref())?;
     let row = OrganizerRow {
@@ -1166,7 +1772,18 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
       index,
       target_workspace_id: request.target_workspace_id,
     };
-    document.assert_unique_link(&row, None, workspace_id)?;
+    document
+      .assert_unique_link(&row, None, workspace_id)
+      .inspect_err(|error| {
+        tracing::warn!(
+          %workspace_id,
+          entry_id = %row.id,
+          parent_id = ?row.parent_id,
+          error_kind = error.diagnostic_kind(),
+          diagnostic = %error.diagnostic_summary(workspace_id),
+          "organizer.create_link.duplicate_rejected"
+        );
+      })?;
     let update = document.write_row(&row, true)?;
     self.port.persist_organizer_update(workspace_id, update).await?;
     Ok(row)
@@ -1203,7 +1820,13 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
           update: Vec::new(),
         })
       } else {
-        Err(OrganizerError::DuplicateResource)
+        Err(OrganizerError::duplicate_resource(
+          workspace_id,
+          Some(request.link_type),
+          Some(request.target_workspace_id.unwrap_or(workspace_id)),
+          Some(request.target_id),
+          vec![request.id],
+        ))
       };
     }
     let index = document.resolve_placement_index(Some(&request.parent_id), None, request.index.as_deref())?;
@@ -1258,7 +1881,13 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
       AssistantFolderDestination::New { name, parent } => {
         validate_folder_name(name)?;
         if document.rows.iter().any(|row| row.id == *folder_id) {
-          return Err(OrganizerError::DuplicateResource);
+          return Err(OrganizerError::duplicate_resource(
+            workspace,
+            None,
+            None,
+            None,
+            vec![folder_id.clone()],
+          ));
         }
         let parent_id = parent.clone().or_else(|| document.workspace_root_id());
         if let Some(parent) = &parent_id {
@@ -1319,7 +1948,13 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
     for (id, kind, target) in links {
       validate_link_target(kind, &target, None)?;
       if document.rows.iter().any(|row| row.id == id) {
-        return Err(OrganizerError::DuplicateResource);
+        return Err(OrganizerError::duplicate_resource(
+          workspace,
+          Some(kind),
+          Some(workspace),
+          Some(target),
+          vec![id],
+        ));
       }
       let row = OrganizerRow {
         id,
@@ -1336,6 +1971,7 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
     Ok(ProjectStarterPlacementProjection { revision, update })
   }
 
+  #[tracing::instrument(skip(self, patch), fields(%workspace_id, entry_id))]
   pub async fn update_link(
     &self,
     workspace_id: Uuid,
@@ -1351,7 +1987,15 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
       return Err(OrganizerError::EmptyMutation);
     }
     let mut document = self.load_document(workspace_id).await?;
-    document.validate(workspace_id)?;
+    document.validate(workspace_id).inspect_err(|error| {
+      tracing::warn!(
+        %workspace_id,
+        entry_id,
+        error_kind = error.diagnostic_kind(),
+        diagnostic = %error.diagnostic_summary(workspace_id),
+        "organizer.update_link.precondition_failed"
+      );
+    })?;
     let current = document
       .rows
       .iter()
@@ -1382,7 +2026,18 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
       index: index_update.clone().unwrap_or(current.index),
       target_workspace_id,
     };
-    document.assert_unique_link(&updated, Some(entry_id), workspace_id)?;
+    document
+      .assert_unique_link(&updated, Some(entry_id), workspace_id)
+      .inspect_err(|error| {
+        tracing::warn!(
+          %workspace_id,
+          entry_id,
+          parent_id = ?updated.parent_id,
+          error_kind = error.diagnostic_kind(),
+          diagnostic = %error.diagnostic_summary(workspace_id),
+          "organizer.update_link.duplicate_rejected"
+        );
+      })?;
     let row = document.doc.get_or_insert_map(entry_id);
     let update = document.mutate(|txn| {
       if let Some(parent_id) = patch.parent_id {
@@ -1405,18 +2060,55 @@ impl<P: OrganizerDocumentPort> OrganizerService<P> {
     Ok(updated)
   }
 
+  #[tracing::instrument(skip(self), fields(%workspace_id, entry_id))]
   pub async fn delete_link(&self, workspace_id: Uuid, entry_id: &str) -> Result<(), OrganizerError> {
-    let mut document = self.load_document(workspace_id).await?;
-    document.validate(workspace_id)?;
-    if !document.rows.iter().any(|row| row.id == entry_id && !row.is_folder()) {
+    // Allow removing an individual link even when the Organizer contains
+    // duplicate links or other localized inconsistencies elsewhere.
+    let (mut document, decode_inconsistencies) = self.load_document_tolerant(workspace_id).await?;
+    let target_row = document
+      .rows
+      .iter()
+      .find(|row| row.id == entry_id && !row.is_folder())
+      .cloned();
+    let Some(target_row) = target_row else {
+      tracing::warn!(%workspace_id, entry_id, "organizer.delete_link.entry_not_found");
       return Err(OrganizerError::EntryNotFound(entry_id.to_string()));
-    }
+    };
+    let had_inconsistencies = !decode_inconsistencies.is_empty() || document.validate(workspace_id).is_err();
     let update = document.delete_rows(&[entry_id.to_string()]);
-    self.port.persist_organizer_update(workspace_id, update).await
+    self.port.persist_organizer_update(workspace_id, update).await?;
+    tracing::info!(
+      %workspace_id,
+      entry_id,
+      parent_id = ?target_row.parent_id,
+      row_type = %target_row.row_type,
+      target_id = %target_row.data,
+      had_inconsistencies,
+      "organizer.delete_link.applied"
+    );
+    Ok(())
   }
 
   async fn load_document(&self, workspace_id: Uuid) -> Result<OrganizerDocument, OrganizerError> {
-    OrganizerDocument::decode(self.port.load_organizer_document(workspace_id).await?)
+    let payload = self.port.load_organizer_document(workspace_id).await?;
+    OrganizerDocument::decode(payload).inspect_err(|error| {
+      if matches!(error, OrganizerError::MalformedRow(_)) {
+        tracing::warn!(
+          %workspace_id,
+          error_kind = error.diagnostic_kind(),
+          entry_ids = ?error.affected_entry_ids(),
+          diagnostic = %error.diagnostic_summary(workspace_id),
+          "organizer.document.malformed_row"
+        );
+      }
+    })
+  }
+
+  async fn load_document_tolerant(
+    &self,
+    workspace_id: Uuid,
+  ) -> Result<(OrganizerDocument, Vec<OrganizerInconsistency>), OrganizerError> {
+    OrganizerDocument::decode_tolerant(workspace_id, self.port.load_organizer_document(workspace_id).await?)
   }
 }
 
@@ -1429,15 +2121,7 @@ struct OrganizerDocument {
 
 impl OrganizerDocument {
   fn decode(payload: Vec<u8>) -> Result<Self, OrganizerError> {
-    let revision = canonical_yjs_revision(&payload).map_err(|_| OrganizerError::Decode)?;
-    let doc = Doc::new();
-    if !payload.is_empty() {
-      let update = Update::decode_v1(&payload).map_err(|_| OrganizerError::Decode)?;
-      doc
-        .transact_mut()
-        .apply_update(update)
-        .map_err(|_| OrganizerError::Decode)?;
-    }
+    let (doc, revision) = decode_yjs_document(&payload)?;
     let rows = decode_rows(&doc)?;
     Ok(Self {
       doc,
@@ -1447,6 +2131,23 @@ impl OrganizerDocument {
     })
   }
 
+  fn decode_tolerant(
+    workspace_id: Uuid,
+    payload: Vec<u8>,
+  ) -> Result<(Self, Vec<OrganizerInconsistency>), OrganizerError> {
+    let (doc, revision) = decode_yjs_document(&payload)?;
+    let (rows, inconsistencies) = decode_rows_tolerant(&doc, workspace_id);
+    Ok((
+      Self {
+        doc,
+        rows,
+        revision,
+        source: payload,
+      },
+      inconsistencies,
+    ))
+  }
+
   fn validate(&self, workspace_id: Uuid) -> Result<(), OrganizerError> {
     let workspace_roots = self
       .rows
@@ -1454,13 +2155,33 @@ impl OrganizerDocument {
       .filter(|row| row.is_workspace_root())
       .collect::<Vec<_>>();
     if workspace_roots.len() > 1 || workspace_roots.iter().any(|row| row.parent_id.is_some()) {
-      return Err(OrganizerError::DuplicateResource);
+      return Err(OrganizerError::duplicate_resource(
+        workspace_id,
+        None,
+        None,
+        None,
+        workspace_roots.iter().map(|row| row.id.clone()).collect(),
+      ));
     }
-    let ids = self.rows.iter().map(|row| row.id.as_str()).collect::<HashSet<_>>();
-    if ids.len() != self.rows.len() {
-      return Err(OrganizerError::DuplicateResource);
+    let mut rows_by_id = BTreeMap::<&str, usize>::new();
+    for row in &self.rows {
+      *rows_by_id.entry(row.id.as_str()).or_default() += 1;
     }
-    let mut links = BTreeSet::new();
+    let duplicate_ids = rows_by_id
+      .into_iter()
+      .filter(|&(_, count)| count > 1)
+      .map(|(id, _)| id.to_string())
+      .collect::<Vec<_>>();
+    if !duplicate_ids.is_empty() {
+      return Err(OrganizerError::duplicate_resource(
+        workspace_id,
+        None,
+        None,
+        None,
+        duplicate_ids,
+      ));
+    }
+    let mut links = BTreeMap::<(OrganizerLinkType, Uuid, &str), Vec<String>>::new();
     for row in &self.rows {
       if let Some(parent_id) = &row.parent_id {
         self.assert_folder(parent_id)?;
@@ -1474,19 +2195,283 @@ impl OrganizerDocument {
         if matches!(link_type, OrganizerLinkType::Workspace | OrganizerLinkType::FolderLink) {
           validate_link_target(link_type, &row.data, row.target_workspace_id)?;
         }
-        if !links.insert((
-          link_type,
-          row.effective_target_workspace_id(workspace_id),
-          row.data.as_str(),
-        )) {
-          return Err(OrganizerError::DuplicateResource);
-        }
+        links
+          .entry((
+            link_type,
+            row.effective_target_workspace_id(workspace_id),
+            row.data.as_str(),
+          ))
+          .or_default()
+          .push(row.id.clone());
       }
+    }
+    if let Some(((link_type, target_workspace_id, target_id), entry_ids)) =
+      links.into_iter().find(|(_, entry_ids)| entry_ids.len() > 1)
+    {
+      return Err(OrganizerError::duplicate_resource(
+        workspace_id,
+        Some(link_type),
+        Some(target_workspace_id),
+        Some(target_id.to_string()),
+        entry_ids,
+      ));
     }
     for row in self.rows.iter().filter(|row| row.is_folder()) {
       self.ancestor_chain(&row.id)?;
     }
     Ok(())
+  }
+
+  /// Build a fault-tolerant snapshot that keeps valid folders and unambiguous
+  /// links usable while isolating localized inconsistencies for diagnostics.
+  fn tolerant_snapshot(
+    &self,
+    workspace_id: Uuid,
+    mut inconsistencies: Vec<OrganizerInconsistency>,
+  ) -> TolerantOrganizerSnapshot {
+    // 1. Deduplicate identical row IDs deterministically.
+    let mut by_id = BTreeMap::<&str, Vec<&OrganizerRow>>::new();
+    for row in &self.rows {
+      by_id.entry(row.id.as_str()).or_default().push(row);
+    }
+    let mut unique_rows = Vec::with_capacity(by_id.len());
+    for (id, rows) in by_id {
+      if rows.len() > 1 {
+        let mut parent_ids = rows.iter().map(|row| row.parent_id.clone()).collect::<Vec<_>>();
+        parent_ids.sort();
+        parent_ids.dedup();
+        inconsistencies.push(OrganizerInconsistency {
+          kind: OrganizerInconsistencyKind::DuplicateRowId,
+          workspace_id,
+          entry_ids: vec![id.to_string()],
+          parent_ids,
+          link_type: None,
+          target_workspace_id: None,
+          target_id: None,
+        });
+      }
+      unique_rows.push(rows[0]);
+    }
+
+    // 2. Enforce at most one top-level workspace-root container.
+    let mut workspace_roots = unique_rows
+      .iter()
+      .copied()
+      .filter(|row| row.is_workspace_root())
+      .collect::<Vec<_>>();
+    workspace_roots.sort_by(|left, right| left.id.cmp(&right.id));
+    let canonical_workspace_root = workspace_roots
+      .iter()
+      .copied()
+      .find(|row| row.parent_id.is_none())
+      .map(|row| row.id.as_str());
+    let invalid_workspace_roots = workspace_roots
+      .iter()
+      .filter(|row| Some(row.id.as_str()) != canonical_workspace_root)
+      .collect::<Vec<_>>();
+    if !invalid_workspace_roots.is_empty() {
+      let mut entry_ids = workspace_roots.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
+      entry_ids.sort();
+      let mut parent_ids = workspace_roots
+        .iter()
+        .map(|row| row.parent_id.clone())
+        .collect::<Vec<_>>();
+      parent_ids.sort();
+      parent_ids.dedup();
+      inconsistencies.push(OrganizerInconsistency {
+        kind: OrganizerInconsistencyKind::DuplicateWorkspaceRoot,
+        workspace_id,
+        entry_ids,
+        parent_ids,
+        link_type: None,
+        target_workspace_id: None,
+        target_id: None,
+      });
+    }
+
+    // 3. Validate folder hierarchy: isolate broken parents and cycles without
+    // blocking healthy sibling subtrees.
+    let candidate_folders = unique_rows
+      .iter()
+      .copied()
+      .filter(|row| row.is_folder() && (!row.is_workspace_root() || Some(row.id.as_str()) == canonical_workspace_root))
+      .map(|row| (row.id.as_str(), row))
+      .collect::<BTreeMap<_, _>>();
+    let mut valid_folders = BTreeMap::<&str, &OrganizerRow>::new();
+    let mut reported_cycles = BTreeSet::<Vec<String>>::new();
+    for (&folder_id, &folder_row) in &candidate_folders {
+      let mut current = Some(folder_id);
+      let mut trail: Vec<&str> = Vec::new();
+      let mut trail_index = BTreeMap::<&str, usize>::new();
+      let mut valid = true;
+      while let Some(id) = current {
+        if let Some(&cycle_start) = trail_index.get(id) {
+          let mut cycle_ids = trail[cycle_start..]
+            .iter()
+            .map(|item| (*item).to_string())
+            .collect::<Vec<_>>();
+          cycle_ids.sort();
+          if reported_cycles.insert(cycle_ids.clone()) {
+            inconsistencies.push(OrganizerInconsistency {
+              kind: OrganizerInconsistencyKind::Cycle,
+              workspace_id,
+              entry_ids: cycle_ids,
+              parent_ids: Vec::new(),
+              link_type: None,
+              target_workspace_id: None,
+              target_id: None,
+            });
+          }
+          if !trail[cycle_start..].contains(&folder_id) {
+            inconsistencies.push(OrganizerInconsistency {
+              kind: OrganizerInconsistencyKind::BrokenParent,
+              workspace_id,
+              entry_ids: vec![folder_id.to_string()],
+              parent_ids: vec![folder_row.parent_id.clone()],
+              link_type: None,
+              target_workspace_id: None,
+              target_id: None,
+            });
+          }
+          valid = false;
+          break;
+        }
+        let Some(row) = candidate_folders.get(id) else {
+          inconsistencies.push(OrganizerInconsistency {
+            kind: OrganizerInconsistencyKind::BrokenParent,
+            workspace_id,
+            entry_ids: vec![folder_id.to_string()],
+            parent_ids: vec![folder_row.parent_id.clone()],
+            link_type: None,
+            target_workspace_id: None,
+            target_id: None,
+          });
+          valid = false;
+          break;
+        };
+        trail_index.insert(id, trail.len());
+        trail.push(id);
+        current = row.parent_id.as_deref();
+      }
+      if valid {
+        valid_folders.insert(folder_id, folder_row);
+      }
+    }
+
+    // 4. Validate non-folder link rows and isolate localized link defects.
+    let mut candidate_links = Vec::new();
+    for row in unique_rows.into_iter().filter(|row| !row.is_folder()) {
+      let Ok(link_type) = row.link_type() else {
+        inconsistencies.push(OrganizerInconsistency {
+          kind: OrganizerInconsistencyKind::UnsupportedLinkType,
+          workspace_id,
+          entry_ids: vec![row.id.clone()],
+          parent_ids: vec![row.parent_id.clone()],
+          link_type: None,
+          target_workspace_id: row.target_workspace_id,
+          target_id: Some(row.data.clone()),
+        });
+        continue;
+      };
+      let target_workspace_id = row.effective_target_workspace_id(workspace_id);
+      if let Some(parent_id) = row.parent_id.as_deref() {
+        if !valid_folders.contains_key(parent_id) {
+          inconsistencies.push(OrganizerInconsistency {
+            kind: OrganizerInconsistencyKind::BrokenParent,
+            workspace_id,
+            entry_ids: vec![row.id.clone()],
+            parent_ids: vec![row.parent_id.clone()],
+            link_type: Some(link_type),
+            target_workspace_id: Some(target_workspace_id),
+            target_id: Some(row.data.clone()),
+          });
+          continue;
+        }
+      } else if link_type != OrganizerLinkType::Workspace {
+        inconsistencies.push(OrganizerInconsistency {
+          kind: OrganizerInconsistencyKind::EntryAtRoot,
+          workspace_id,
+          entry_ids: vec![row.id.clone()],
+          parent_ids: vec![None],
+          link_type: Some(link_type),
+          target_workspace_id: Some(target_workspace_id),
+          target_id: Some(row.data.clone()),
+        });
+        continue;
+      }
+      if matches!(link_type, OrganizerLinkType::Workspace | OrganizerLinkType::FolderLink)
+        && validate_link_target(link_type, &row.data, row.target_workspace_id).is_err()
+      {
+        inconsistencies.push(OrganizerInconsistency {
+          kind: OrganizerInconsistencyKind::InvalidLinkTarget,
+          workspace_id,
+          entry_ids: vec![row.id.clone()],
+          parent_ids: vec![row.parent_id.clone()],
+          link_type: Some(link_type),
+          target_workspace_id: Some(target_workspace_id),
+          target_id: Some(row.data.clone()),
+        });
+        continue;
+      }
+      candidate_links.push((link_type, target_workspace_id, row));
+    }
+
+    // 5. Group surviving links by canonical uniqueness key. Same-folder
+    // duplicates retain one deterministic display entry while flagging the
+    // folder incomplete; conflicting cross-folder duplicates are quarantined so
+    // tolerant reads never guess which folder owns the placement.
+    let mut links_by_key = BTreeMap::<(OrganizerLinkType, Uuid, &str), Vec<&OrganizerRow>>::new();
+    for (link_type, target_workspace_id, row) in candidate_links {
+      links_by_key
+        .entry((link_type, target_workspace_id, row.data.as_str()))
+        .or_default()
+        .push(row);
+    }
+    let mut surviving_rows = valid_folders.into_values().collect::<Vec<_>>();
+    for ((link_type, target_workspace_id, target_id), mut rows) in links_by_key {
+      if rows.len() == 1 {
+        surviving_rows.push(rows[0]);
+        continue;
+      }
+      rows.sort_by(|left, right| left.index.cmp(&right.index).then_with(|| left.id.cmp(&right.id)));
+      let mut entry_ids = rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
+      entry_ids.sort();
+      let mut parent_ids = rows.iter().map(|row| row.parent_id.clone()).collect::<Vec<_>>();
+      parent_ids.sort();
+      parent_ids.dedup();
+      inconsistencies.push(OrganizerInconsistency {
+        kind: OrganizerInconsistencyKind::DuplicateResourceLink,
+        workspace_id,
+        entry_ids,
+        parent_ids: parent_ids.clone(),
+        link_type: Some(link_type),
+        target_workspace_id: Some(target_workspace_id),
+        target_id: Some(target_id.to_string()),
+      });
+      if parent_ids.len() == 1 && parent_ids[0].is_some() {
+        surviving_rows.push(rows[0]);
+      }
+    }
+
+    inconsistencies.sort();
+    inconsistencies.dedup();
+
+    let mut children = BTreeMap::<Option<&str>, Vec<&OrganizerRow>>::new();
+    for row in surviving_rows {
+      children.entry(row.parent_id.as_deref()).or_default().push(row);
+    }
+    for rows in children.values_mut() {
+      rows.sort_by(|left, right| left.index.cmp(&right.index).then_with(|| left.id.cmp(&right.id)));
+    }
+    let roots = build_snapshot_nodes(None, &children);
+    TolerantOrganizerSnapshot {
+      snapshot: OrganizerSnapshot {
+        workspace_id,
+        revision: self.revision.clone(),
+        roots,
+      },
+      inconsistencies,
+    }
   }
 
   fn resolve_placement_index(
@@ -1661,14 +2646,27 @@ impl OrganizerDocument {
   ) -> Result<(), OrganizerError> {
     let candidate_type = candidate.link_type()?;
     let candidate_workspace = candidate.effective_target_workspace_id(workspace_id);
-    if self.rows.iter().any(|row| {
-      !row.is_folder()
-        && Some(row.id.as_str()) != ignored_id
-        && row.link_type().ok() == Some(candidate_type)
-        && row.effective_target_workspace_id(workspace_id) == candidate_workspace
-        && row.data == candidate.data
-    }) {
-      Err(OrganizerError::DuplicateResource)
+    let mut conflicting = self
+      .rows
+      .iter()
+      .filter(|row| {
+        !row.is_folder()
+          && Some(row.id.as_str()) != ignored_id
+          && row.link_type().ok() == Some(candidate_type)
+          && row.effective_target_workspace_id(workspace_id) == candidate_workspace
+          && row.data == candidate.data
+      })
+      .map(|row| row.id.clone())
+      .collect::<Vec<_>>();
+    if !conflicting.is_empty() {
+      conflicting.push(candidate.id.clone());
+      Err(OrganizerError::duplicate_resource(
+        workspace_id,
+        Some(candidate_type),
+        Some(candidate_workspace),
+        Some(candidate.data.clone()),
+        conflicting,
+      ))
     } else {
       Ok(())
     }
@@ -1810,29 +2808,101 @@ impl OrganizerDocument {
   }
 }
 
-fn decode_rows(doc: &Doc) -> Result<Vec<OrganizerRow>, OrganizerError> {
-  let ids = {
-    let index = doc.get_or_insert_map(FOLDER_INDEX_MAP);
-    let txn = doc.transact();
-    let mut ids = index
-      .iter(&txn)
-      .filter_map(|(id, value)| match value {
-        YrsValue::Any(Any::Bool(true)) if id != DELETED_FLAG => Some(id.to_string()),
-        _ => None,
-      })
-      .collect::<Vec<_>>();
-    if ids.is_empty() {
-      ids.extend(txn.root_refs().filter_map(|(id, value)| {
-        if id == FOLDER_INDEX_MAP {
-          return None;
-        }
-        value.cast::<MapRef>().ok().map(|_| id.to_string())
-      }));
+fn decode_yjs_document(payload: &[u8]) -> Result<(Doc, String), OrganizerError> {
+  let revision = canonical_yjs_revision(payload).map_err(|error| {
+    tracing::error!(
+      payload_bytes = payload.len(),
+      error = %error,
+      "organizer.yjs_revision_failed"
+    );
+    OrganizerError::Decode
+  })?;
+  let doc = Doc::new();
+  if !payload.is_empty() {
+    let update = Update::decode_v1(payload).map_err(|error| {
+      tracing::error!(
+        payload_bytes = payload.len(),
+        error = %error,
+        "organizer.yjs_decode_failed"
+      );
+      OrganizerError::Decode
+    })?;
+    doc.transact_mut().apply_update(update).map_err(|error| {
+      tracing::error!(
+        payload_bytes = payload.len(),
+        error = %error,
+        "organizer.yjs_apply_failed"
+      );
+      OrganizerError::Decode
+    })?;
+  }
+  Ok((doc, revision))
+}
+
+fn collect_candidate_row_ids(doc: &Doc) -> Vec<String> {
+  let index = doc.get_or_insert_map(FOLDER_INDEX_MAP);
+  let txn = doc.transact();
+  let mut ids = BTreeSet::new();
+  for (id, value) in index.iter(&txn) {
+    if matches!(value, YrsValue::Any(Any::Bool(true))) && id != DELETED_FLAG {
+      ids.insert(id.to_string());
     }
-    ids.sort();
-    ids.dedup();
-    ids
-  };
+  }
+  // Always union canonical root maps with `myoxus$mcp_folder_index`. Browser
+  // ORM mutations write row maps independently from index backfills, and
+  // freshly decoded Yjs root refs lack Map type tags until resolved through
+  // `txn.get_map(name)`. Require row-defining keys (`type` and `data`) for
+  // unindexed maps so unrelated collaborative metadata maps are preserved
+  // while unindexed folders/links cannot bypass CRDT duplicate checks or stay
+  // invisible to server snapshots and repair.
+  for (name, _) in txn.root_refs() {
+    if name == FOLDER_INDEX_MAP || ids.contains(name) {
+      continue;
+    }
+    if let Some(map) = txn.get_map(name)
+      && !matches!(map.get(&txn, DELETED_FLAG), Some(YrsValue::Any(Any::Bool(true))))
+      && map.get(&txn, "type").is_some()
+      && map.get(&txn, "data").is_some()
+    {
+      ids.insert(name.to_string());
+    }
+  }
+  ids.into_iter().collect()
+}
+
+fn decode_single_row<T: ReadTxn>(root_id: &str, map: &MapRef, txn: &T) -> Result<Option<OrganizerRow>, OrganizerError> {
+  if matches!(map.get(txn, DELETED_FLAG), Some(YrsValue::Any(Any::Bool(true)))) {
+    return Ok(None);
+  }
+  let id = map_optional_string(map, txn, "id")
+    .map_err(|_| OrganizerError::MalformedRow(root_id.to_string()))?
+    .unwrap_or_else(|| root_id.to_string());
+  let row_type = map_optional_string(map, txn, "type")
+    .map_err(|_| OrganizerError::MalformedRow(id.clone()))?
+    .ok_or_else(|| OrganizerError::MalformedRow(id.clone()))?;
+  let data = map_optional_string(map, txn, "data")
+    .map_err(|_| OrganizerError::MalformedRow(id.clone()))?
+    .ok_or_else(|| OrganizerError::MalformedRow(id.clone()))?;
+  let target_workspace_id =
+    match map_optional_string(map, txn, "targetWorkspaceId").map_err(|_| OrganizerError::MalformedRow(id.clone()))? {
+      Some(value) => Some(Uuid::parse_str(&value).map_err(|_| OrganizerError::MalformedRow(id.clone()))?),
+      None => None,
+    };
+  Ok(Some(OrganizerRow {
+    id,
+    parent_id: map_optional_string(map, txn, "parentId")
+      .map_err(|_| OrganizerError::MalformedRow(root_id.to_string()))?,
+    data,
+    row_type,
+    index: map_optional_string(map, txn, "index")
+      .map_err(|_| OrganizerError::MalformedRow(root_id.to_string()))?
+      .unwrap_or_default(),
+    target_workspace_id,
+  }))
+}
+
+fn decode_rows(doc: &Doc) -> Result<Vec<OrganizerRow>, OrganizerError> {
+  let ids = collect_candidate_row_ids(doc);
   let row_maps = ids
     .iter()
     .map(|id| (id, doc.get_or_insert_map(id.as_str())))
@@ -1840,37 +2910,41 @@ fn decode_rows(doc: &Doc) -> Result<Vec<OrganizerRow>, OrganizerError> {
   let txn = doc.transact();
   let mut rows = Vec::new();
   for (root_id, map) in row_maps {
-    if matches!(map.get(&txn, DELETED_FLAG), Some(YrsValue::Any(Any::Bool(true)))) {
-      continue;
+    if let Some(row) = decode_single_row(root_id, &map, &txn)? {
+      rows.push(row);
     }
-    let id = map_optional_string(&map, &txn, "id")
-      .map_err(|_| OrganizerError::MalformedRow(root_id.clone()))?
-      .unwrap_or_else(|| root_id.clone());
-    let row_type = map_optional_string(&map, &txn, "type")
-      .map_err(|_| OrganizerError::MalformedRow(id.clone()))?
-      .ok_or_else(|| OrganizerError::MalformedRow(id.clone()))?;
-    let data = map_optional_string(&map, &txn, "data")
-      .map_err(|_| OrganizerError::MalformedRow(id.clone()))?
-      .ok_or_else(|| OrganizerError::MalformedRow(id.clone()))?;
-    let target_workspace_id = match map_optional_string(&map, &txn, "targetWorkspaceId")
-      .map_err(|_| OrganizerError::MalformedRow(id.clone()))?
-    {
-      Some(value) => Some(Uuid::parse_str(&value).map_err(|_| OrganizerError::MalformedRow(id.clone()))?),
-      None => None,
-    };
-    rows.push(OrganizerRow {
-      id,
-      parent_id: map_optional_string(&map, &txn, "parentId")
-        .map_err(|_| OrganizerError::MalformedRow(root_id.clone()))?,
-      data,
-      row_type,
-      index: map_optional_string(&map, &txn, "index")
-        .map_err(|_| OrganizerError::MalformedRow(root_id.clone()))?
-        .unwrap_or_default(),
-      target_workspace_id,
-    });
   }
   Ok(rows)
+}
+
+fn decode_rows_tolerant(doc: &Doc, workspace_id: Uuid) -> (Vec<OrganizerRow>, Vec<OrganizerInconsistency>) {
+  let ids = collect_candidate_row_ids(doc);
+  let row_maps = ids
+    .iter()
+    .map(|id| (id, doc.get_or_insert_map(id.as_str())))
+    .collect::<Vec<_>>();
+  let txn = doc.transact();
+  let mut rows = Vec::new();
+  let mut inconsistencies = Vec::new();
+  for (root_id, map) in row_maps {
+    match decode_single_row(root_id, &map, &txn) {
+      Ok(Some(row)) => rows.push(row),
+      Ok(None) => {}
+      Err(OrganizerError::MalformedRow(entry_id)) => {
+        inconsistencies.push(OrganizerInconsistency {
+          kind: OrganizerInconsistencyKind::MalformedRow,
+          workspace_id,
+          entry_ids: vec![entry_id],
+          parent_ids: Vec::new(),
+          link_type: None,
+          target_workspace_id: None,
+          target_id: None,
+        });
+      }
+      Err(_) => {}
+    }
+  }
+  (rows, inconsistencies)
 }
 
 fn map_optional_string<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> Result<Option<String>, ()> {
@@ -2208,9 +3282,37 @@ mod tests {
     async fn persist_organizer_update(&self, workspace_id: Uuid, update: Vec<u8>) -> Result<(), OrganizerError> {
       let mut payloads = self.payloads.lock().expect("payload lock");
       let current = payloads.remove(&workspace_id).unwrap_or_default();
-      let merged = yjs::merge_updates(vec![current, update]).map_err(|_| OrganizerError::Storage)?;
+      let merged = if current.is_empty() {
+        update
+      } else {
+        yjs::merge_updates(vec![current, update]).map_err(|_| OrganizerError::Storage)?
+      };
       payloads.insert(workspace_id, merged);
       Ok(())
+    }
+
+    async fn persist_organizer_revision_checked(
+      &self,
+      workspace_id: Uuid,
+      expected_revision: &str,
+      update: Vec<u8>,
+    ) -> Result<i64, OrganizerError> {
+      let mut payloads = self.payloads.lock().expect("payload lock");
+      let current = payloads.get(&workspace_id).cloned().unwrap_or_default();
+      let current_revision = crate::doc::canonical_yjs_revision(&current).map_err(|_| OrganizerError::Decode)?;
+      if current_revision != expected_revision {
+        return Err(OrganizerError::StaleRevision {
+          expected_revision: expected_revision.to_string(),
+          current_revision,
+        });
+      }
+      let merged = if current.is_empty() {
+        update
+      } else {
+        yjs::merge_updates(vec![current, update]).map_err(|_| OrganizerError::Storage)?
+      };
+      payloads.insert(workspace_id, merged);
+      Ok(1)
     }
   }
 
@@ -2472,7 +3574,7 @@ mod tests {
       )
       .await
       .expect("create tag");
-    assert_eq!(
+    assert!(matches!(
       service
         .create_link(
           workspace_id,
@@ -2486,8 +3588,13 @@ mod tests {
           },
         )
         .await,
-      Err(OrganizerError::DuplicateResource)
-    );
+      Err(OrganizerError::DuplicateResource {
+        workspace_id: ws,
+        link_type: Some(OrganizerLinkType::Tag),
+        ref entry_ids,
+        ..
+      }) if ws == workspace_id && entry_ids == &vec!["tag-a".to_string(), "tag-b".to_string()]
+    ));
   }
 
   #[tokio::test]
@@ -2528,7 +3635,7 @@ mod tests {
     assert!(replay.update.is_empty());
     assert_eq!(replay.row.id, request.id);
 
-    assert_eq!(
+    assert!(matches!(
       service
         .project_operation_link(
           workspace_id,
@@ -2539,8 +3646,12 @@ mod tests {
         )
         .await
         .expect_err("entry identity cannot be reused for another target"),
-      OrganizerError::DuplicateResource
-    );
+      OrganizerError::DuplicateResource {
+        workspace_id: ws,
+        ref entry_ids,
+        ..
+      } if ws == workspace_id && entry_ids == &vec!["operation-link".to_string()]
+    ));
   }
 
   #[tokio::test]
@@ -3581,6 +4692,522 @@ mod tests {
         .folders
         .iter()
         .any(|page| page.folder.as_ref().is_some_and(|folder| folder.id == "ancestor"))
+    );
+  }
+
+  fn build_raw_organizer_update(rows: &[(&str, Option<&str>, &str, &str, &str, Option<&str>)]) -> Vec<u8> {
+    let doc = Doc::new();
+    let index = doc.get_or_insert_map(FOLDER_INDEX_MAP);
+    {
+      let mut txn = doc.transact_mut();
+      index.insert(&mut txn, DELETED_FLAG, true);
+      for (id, _, _, _, _, _) in rows {
+        index.insert(&mut txn, *id, true);
+      }
+    }
+    for (id, parent_id, row_type, data, order, target_workspace_id) in rows {
+      let row = doc.get_or_insert_map(*id);
+      let mut txn = doc.transact_mut();
+      row.insert(&mut txn, "id", *id);
+      if let Some(parent_id) = parent_id {
+        row.insert(&mut txn, "parentId", *parent_id);
+      }
+      row.insert(&mut txn, "type", *row_type);
+      row.insert(&mut txn, "data", *data);
+      row.insert(&mut txn, "index", *order);
+      if let Some(target_workspace_id) = target_workspace_id {
+        row.insert(&mut txn, "targetWorkspaceId", *target_workspace_id);
+      }
+    }
+    doc.transact().encode_state_as_update_v1(&StateVector::default())
+  }
+
+  #[tokio::test]
+  async fn tolerant_organizer_isolates_duplicates_cycles_broken_parents_and_enables_targeted_repair() {
+    use crate::workspace_overview::{OverviewDocument, compose_workspace_overview_with_inconsistencies};
+    use myoxus_domain::workspace_content_operation::WorkspaceContentResourceKind;
+    use myoxus_domain::workspace_overview::{
+      FolderOverviewSettings, OverviewRegisterPresentation, OverviewRegisterSelection, WorkspaceOverviewSettings,
+    };
+
+    let workspace_id = Uuid::new_v4();
+    let port = WorkspaceMemoryPort::default();
+    let service = OrganizerService::new(port.clone());
+
+    // Reproduce the office duplicate scenario plus unrelated localized defects:
+    // - "Debian Upgrade" is a completely healthy folder
+    // - "Ticket-Text" has 3 active links across "Postgres Migration" and "Projekte"
+    // - "SameFolderDup" has 2 duplicate links inside one folder ("Safe Folder")
+    // - "BrokenChild" points to a nonexistent parent folder
+    // - "CycleA" <-> "CycleB" form a folder cycle
+    let raw = build_raw_organizer_update(&[
+      ("debian-upgrade", None, "folder", "Debian Upgrade", "a0", None),
+      ("postgres-migration", None, "folder", "Postgres Migration", "a1", None),
+      ("projekte", None, "folder", "Projekte", "a2", None),
+      ("safe-folder", None, "folder", "Safe Folder", "a3", None),
+      ("parent-of-projekte", None, "folder", "Parent Subtree", "a4", None),
+      (
+        "projekte-sub",
+        Some("parent-of-projekte"),
+        "folder",
+        "Sub Projekte",
+        "a0",
+        None,
+      ),
+      ("cycle-a", Some("cycle-b"), "folder", "Cycle A", "a5", None),
+      ("cycle-b", Some("cycle-a"), "folder", "Cycle B", "a6", None),
+      ("broken-folder", Some("missing-parent"), "folder", "Orphan", "a7", None),
+      (
+        "link-debian-doc",
+        Some("debian-upgrade"),
+        "doc",
+        "doc-debian",
+        "a0",
+        None,
+      ),
+      (
+        "HFrOuhXGb_pS5Cjyn6d1P",
+        Some("postgres-migration"),
+        "doc",
+        "ticket-text",
+        "a0",
+        None,
+      ),
+      (
+        "iUoCNDio3Dtu7mZFTyFc7",
+        Some("projekte"),
+        "doc",
+        "ticket-text",
+        "a0",
+        None,
+      ),
+      (
+        "ywrQRcNe88WllTJwMC0jB",
+        Some("projekte"),
+        "doc",
+        "ticket-text",
+        "a1",
+        None,
+      ),
+      ("safe-dup-1", Some("safe-folder"), "doc", "doc-safe", "a0", None),
+      ("safe-dup-2", Some("safe-folder"), "doc", "doc-safe", "a1", None),
+      ("sub-dup-1", Some("projekte-sub"), "doc", "doc-sub", "a0", None),
+      ("sub-dup-2", Some("projekte-sub"), "doc", "doc-sub", "a1", None),
+    ]);
+    port.payloads.lock().unwrap().insert(workspace_id, raw.clone());
+
+    // Strict snapshot (used by Git-Sync) MUST fail closed with diagnostic details
+    // on duplicate links alone as well as on combined structural defects.
+    let dup_only = build_raw_organizer_update(&[
+      ("postgres-migration", None, "folder", "Postgres Migration", "a1", None),
+      ("projekte", None, "folder", "Projekte", "a2", None),
+      (
+        "HFrOuhXGb_pS5Cjyn6d1P",
+        Some("postgres-migration"),
+        "doc",
+        "ticket-text",
+        "a0",
+        None,
+      ),
+      (
+        "iUoCNDio3Dtu7mZFTyFc7",
+        Some("projekte"),
+        "doc",
+        "ticket-text",
+        "a0",
+        None,
+      ),
+      (
+        "ywrQRcNe88WllTJwMC0jB",
+        Some("projekte"),
+        "doc",
+        "ticket-text",
+        "a1",
+        None,
+      ),
+    ]);
+    port.payloads.lock().unwrap().insert(workspace_id, dup_only);
+    let dup_err = service.snapshot(workspace_id).await.unwrap_err();
+    match &dup_err {
+      OrganizerError::DuplicateResource {
+        workspace_id: err_ws,
+        entry_ids,
+        ..
+      } => {
+        assert_eq!(*err_ws, workspace_id);
+        assert_eq!(entry_ids.len(), 3);
+      }
+      other => panic!("expected DuplicateResource, got {other:?}"),
+    }
+    assert!(
+      dup_err
+        .diagnostic_summary(workspace_id)
+        .contains(&workspace_id.to_string())
+    );
+    assert!(
+      dup_err
+        .diagnostic_summary(workspace_id)
+        .contains("HFrOuhXGb_pS5Cjyn6d1P")
+    );
+
+    port.payloads.lock().unwrap().insert(workspace_id, raw.clone());
+    let strict_err = service.snapshot(workspace_id).await.unwrap_err();
+    assert!(matches!(strict_err, OrganizerError::BrokenParent(ref id) if id == "missing-parent"));
+    assert!(
+      strict_err
+        .diagnostic_summary(workspace_id)
+        .contains(&workspace_id.to_string())
+    );
+
+    // Tolerant snapshot keeps healthy folders usable and records every defect kind.
+    let tolerant = service
+      .snapshot_tolerant(workspace_id)
+      .await
+      .expect("tolerant snapshot");
+    assert!(
+      tolerant
+        .inconsistencies
+        .iter()
+        .any(|issue| issue.kind == OrganizerInconsistencyKind::DuplicateResourceLink
+          && issue.target_id.as_deref() == Some("ticket-text")
+          && issue.entry_ids
+            == vec![
+              "HFrOuhXGb_pS5Cjyn6d1P".to_string(),
+              "iUoCNDio3Dtu7mZFTyFc7".to_string(),
+              "ywrQRcNe88WllTJwMC0jB".to_string(),
+            ]),
+      "cross-folder duplicate must preserve all 3 entry IDs: {:?}",
+      tolerant.inconsistencies
+    );
+    assert!(
+      tolerant
+        .inconsistencies
+        .iter()
+        .any(|issue| issue.kind == OrganizerInconsistencyKind::Cycle),
+      "cycle must be reported"
+    );
+    assert!(
+      tolerant
+        .inconsistencies
+        .iter()
+        .any(|issue| issue.kind == OrganizerInconsistencyKind::BrokenParent),
+      "broken parent must be reported"
+    );
+
+    let now = chrono::Utc::now();
+    let make_doc = |key: &str| OverviewDocument {
+      reference: WorkspaceContentResourceRef::new(workspace_id, WorkspaceContentResourceKind::Document, key).unwrap(),
+      doc_id: Uuid::new_v4(),
+      title: key.to_string(),
+      updated_at: now,
+      public_mode: None,
+      is_page: true,
+      can_edit: true,
+      register: None,
+    };
+    let mut settings = WorkspaceOverviewSettings::default();
+    settings.folders.insert(
+      "parent-of-projekte".into(),
+      FolderOverviewSettings {
+        introduction: None,
+        register_presentation: Some(OverviewRegisterPresentation {
+          selection: OverviewRegisterSelection {
+            subtree: true,
+            ..Default::default()
+          },
+          ..Default::default()
+        }),
+      },
+    );
+    let overview = compose_workspace_overview_with_inconsistencies(
+      &tolerant.snapshot,
+      &settings,
+      vec![
+        make_doc("doc-debian"),
+        make_doc("ticket-text"),
+        make_doc("doc-safe"),
+        make_doc("doc-sub"),
+      ],
+      false,
+      &tolerant.inconsistencies,
+    )
+    .expect("tolerant overview composition");
+
+    // Unrelated healthy folder "Debian Upgrade" is usable and NOT incomplete.
+    let debian_page = overview
+      .page(&tolerant.snapshot, Some("debian-upgrade"))
+      .expect("Debian Upgrade page");
+    assert!(
+      !debian_page.incomplete,
+      "healthy unrelated folder must not be marked incomplete"
+    );
+    assert_eq!(debian_page.documents.len(), 1);
+    assert_eq!(debian_page.documents[0].title, "doc-debian");
+
+    // Affected folders, subtree parent, and workspace root are marked incomplete.
+    assert!(overview.root.incomplete);
+    let projekte_page = overview
+      .page(&tolerant.snapshot, Some("projekte"))
+      .expect("Projekte page");
+    assert!(projekte_page.incomplete);
+    assert!(
+      projekte_page.documents.is_empty(),
+      "conflicting cross-folder duplicate must be quarantined instead of guessing a folder"
+    );
+    let pg_page = overview
+      .page(&tolerant.snapshot, Some("postgres-migration"))
+      .expect("Postgres Migration page");
+    assert!(pg_page.incomplete);
+    assert!(pg_page.documents.is_empty());
+    let safe_page = overview
+      .page(&tolerant.snapshot, Some("safe-folder"))
+      .expect("Safe Folder page");
+    assert!(safe_page.incomplete);
+    assert_eq!(
+      safe_page.documents.len(),
+      1,
+      "same-folder duplicate retains one display entry"
+    );
+    let subtree_parent = overview
+      .page(&tolerant.snapshot, Some("parent-of-projekte"))
+      .expect("Parent Subtree page");
+    assert!(
+      subtree_parent.incomplete,
+      "subtree parent must reflect descendant inconsistency"
+    );
+
+    // delete_link() must work on an Organizer that still contains duplicates.
+    service
+      .delete_link(workspace_id, "ywrQRcNe88WllTJwMC0jB")
+      .await
+      .expect("delete_link must not fail pre-deletion on global duplicates");
+
+    // Planning duplicate repair classifies same-folder as AutoResolvable and
+    // cross-folder as ManualDecisionRequired; applying without selection refuses to guess.
+    let plan = service
+      .plan_duplicate_repair(workspace_id, &OrganizerDuplicateRepairSelection::default())
+      .await
+      .expect("plan duplicate repair");
+    assert_eq!(plan.unresolved_conflict_count(), 1);
+    assert!(matches!(
+      service
+        .apply_duplicate_repair_at_revision(
+          workspace_id,
+          &plan.revision,
+          &OrganizerDuplicateRepairSelection::default(),
+        )
+        .await,
+      Err(OrganizerError::RepairConflict { ref entry_ids, .. })
+        if entry_ids.contains(&"HFrOuhXGb_pS5Cjyn6d1P".to_string())
+    ));
+
+    // Stale revision fails closed without writing.
+    assert!(matches!(
+      service
+        .apply_duplicate_repair_at_revision(
+          workspace_id,
+          "stale-revision-token",
+          &OrganizerDuplicateRepairSelection {
+            safe_only: true,
+            ..Default::default()
+          }
+        )
+        .await,
+      Err(OrganizerError::StaleRevision { .. })
+    ));
+
+    // safe_only cleans same-folder duplicates while leaving conflicting cross-folder untouched.
+    let (safe_plan, safe_seq) = service
+      .apply_duplicate_repair_at_revision(
+        workspace_id,
+        &plan.revision,
+        &OrganizerDuplicateRepairSelection {
+          safe_only: true,
+          ..Default::default()
+        },
+      )
+      .await
+      .expect("safe_only repair");
+    assert!(safe_seq.is_some());
+    assert_eq!(safe_plan.removed_entry_ids.len(), 2);
+    assert_eq!(safe_plan.unresolved_conflict_count(), 1);
+
+    // Explicit keep_entries resolves the remaining cross-folder conflict cleanly.
+    let next_plan = service
+      .plan_duplicate_repair(workspace_id, &OrganizerDuplicateRepairSelection::default())
+      .await
+      .expect("re-plan remaining conflict");
+    let (resolved_plan, resolved_seq) = service
+      .apply_duplicate_repair_at_revision(
+        workspace_id,
+        &next_plan.revision,
+        &OrganizerDuplicateRepairSelection {
+          keep_entries: ["HFrOuhXGb_pS5Cjyn6d1P".to_string()].into_iter().collect(),
+          ..Default::default()
+        },
+      )
+      .await
+      .expect("explicit conflict resolution");
+    assert!(resolved_seq.is_some());
+    assert_eq!(
+      resolved_plan.removed_entry_ids,
+      vec!["iUoCNDio3Dtu7mZFTyFc7".to_string()]
+    );
+    assert_eq!(
+      resolved_plan.kept_entry_ids(),
+      vec!["HFrOuhXGb_pS5Cjyn6d1P".to_string()]
+    );
+
+    // detect_introduced_duplicate_links blocks new same-folder and cross-folder
+    // duplicates while tolerating untouched pre-existing duplicates.
+    let clean_base = build_raw_organizer_update(&[
+      ("f1", None, "folder", "F1", "a0", None),
+      ("f2", None, "folder", "F2", "a1", None),
+      ("e1", Some("f1"), "doc", "doc-1", "a0", None),
+    ]);
+    let same_folder_dup = build_raw_organizer_update(&[
+      ("f1", None, "folder", "F1", "a0", None),
+      ("f2", None, "folder", "F2", "a1", None),
+      ("e1", Some("f1"), "doc", "doc-1", "a0", None),
+      ("e2", Some("f1"), "doc", "doc-1", "a1", None),
+    ]);
+    let cross_folder_dup = build_raw_organizer_update(&[
+      ("f1", None, "folder", "F1", "a0", None),
+      ("f2", None, "folder", "F2", "a1", None),
+      ("e1", Some("f1"), "doc", "doc-1", "a0", None),
+      ("e2", Some("f2"), "doc", "doc-1", "a0", None),
+    ]);
+    assert!(
+      detect_introduced_duplicate_links(workspace_id, &clean_base, &same_folder_dup)
+        .unwrap()
+        .is_some()
+    );
+    assert!(
+      detect_introduced_duplicate_links(workspace_id, &clean_base, &cross_folder_dup)
+        .unwrap()
+        .is_some()
+    );
+    assert!(
+      detect_introduced_duplicate_links(workspace_id, &cross_folder_dup, &cross_folder_dup)
+        .unwrap()
+        .is_none(),
+      "pre-existing unchanged duplicate must not block unrelated edits"
+    );
+  }
+
+  #[tokio::test]
+  async fn unindexed_rows_cycle_descendants_and_ingress_diagnostics_stay_consistent() {
+    let workspace_id = Uuid::new_v4();
+    let foreign_workspace_id = Uuid::new_v4();
+
+    // 1. Unindexed duplicate row (created without touching myoxus$mcp_folder_index)
+    // must be detected by CRDT ingress, strict snapshot, tolerant snapshot, and repair.
+    let base = build_raw_organizer_update(&[
+      ("f1", None, "folder", "Projekte", "a0", None),
+      ("f2", None, "folder", "Postgres Migration", "a1", None),
+      ("e1", Some("f1"), "doc", "ticket-text", "a0", None),
+    ]);
+    let rogue = Doc::new();
+    rogue
+      .transact_mut()
+      .apply_update(Update::decode_v1(&base).unwrap())
+      .unwrap();
+    let unindexed = rogue.get_or_insert_map("e-unindexed");
+    let aux_meta = rogue.get_or_insert_map("fixture$collaboration");
+    {
+      let mut txn = rogue.transact_mut();
+      unindexed.insert(&mut txn, "id", "e-unindexed");
+      unindexed.insert(&mut txn, "parentId", "f2");
+      unindexed.insert(&mut txn, "type", "doc");
+      unindexed.insert(&mut txn, "data", "ticket-text");
+      unindexed.insert(&mut txn, "index", "a0");
+      aux_meta.insert(&mut txn, "revision", "v1");
+    }
+    let with_unindexed_dup = rogue.transact().encode_state_as_update_v1(&StateVector::default());
+
+    let introduced = detect_introduced_duplicate_links(workspace_id, &base, &with_unindexed_dup)
+      .unwrap()
+      .expect("unindexed duplicate row must not bypass CRDT ingress check");
+    assert_eq!(introduced.entry_ids, vec!["e-unindexed".to_string(), "e1".to_string()]);
+
+    let port = WorkspaceMemoryPort::default();
+    port
+      .payloads
+      .lock()
+      .unwrap()
+      .insert(workspace_id, with_unindexed_dup.clone());
+    let service = OrganizerService::new(port.clone());
+
+    let strict_err = service.snapshot(workspace_id).await.unwrap_err();
+    assert!(matches!(strict_err, OrganizerError::DuplicateResource { .. }));
+    assert!(strict_err.to_string().contains("link_type=doc"));
+    assert!(strict_err.to_string().contains("target_id=ticket-text"));
+    assert!(strict_err.diagnostic_summary(workspace_id).contains("link_type=doc"));
+    assert!(
+      strict_err
+        .diagnostic_summary(workspace_id)
+        .contains("target_id=ticket-text")
+    );
+    assert!(strict_err.diagnostic_summary(workspace_id).contains("e-unindexed"));
+
+    let plan = service
+      .plan_duplicate_repair(workspace_id, &OrganizerDuplicateRepairSelection::default())
+      .await
+      .expect("repair plan sees unindexed duplicates");
+    assert_eq!(plan.groups.len(), 1);
+    assert_eq!(plan.groups[0].entries.len(), 2);
+
+    service
+      .delete_link(workspace_id, "e-unindexed")
+      .await
+      .expect("delete_link tombstones unindexed duplicate");
+    assert!(service.snapshot(workspace_id).await.is_ok());
+
+    // 2. Folder sorting alphabetically before a cycle must still record BrokenParent.
+    let cycle_with_earlier_descendant = build_raw_organizer_update(&[
+      ("aaa-child", Some("bbb-cycle"), "folder", "Child", "a0", None),
+      ("bbb-cycle", Some("ccc-cycle"), "folder", "B", "a1", None),
+      ("ccc-cycle", Some("bbb-cycle"), "folder", "C", "a2", None),
+      ("healthy", None, "folder", "Debian Upgrade", "a3", None),
+    ]);
+    port
+      .payloads
+      .lock()
+      .unwrap()
+      .insert(workspace_id, cycle_with_earlier_descendant);
+    let tolerant = service
+      .snapshot_tolerant(workspace_id)
+      .await
+      .expect("tolerant snapshot with earlier cycle child");
+    assert!(tolerant.snapshot.folder("healthy").is_some());
+    assert!(tolerant.inconsistencies.iter().any(|issue| {
+      issue.kind == OrganizerInconsistencyKind::Cycle
+        && issue.entry_ids == vec!["bbb-cycle".to_string(), "ccc-cycle".to_string()]
+    }));
+    assert!(tolerant.inconsistencies.iter().any(|issue| {
+      issue.kind == OrganizerInconsistencyKind::BrokenParent && issue.entry_ids == vec!["aaa-child".to_string()]
+    }));
+
+    // 3. Ingress duplicate parser preserves target_id even when it contains spaces.
+    let msg = IntroducedOrganizerDuplicate {
+      workspace_id,
+      link_type: OrganizerLinkType::Doc,
+      target_workspace_id: foreign_workspace_id,
+      target_id: "legacy doc key".to_string(),
+      entry_ids: vec!["entry-a".to_string(), "entry-b".to_string()],
+      parent_ids: vec![Some("f1".to_string()), Some("f2".to_string())],
+    }
+    .error_message();
+    let parsed = parse_duplicate_ingress_error(Uuid::nil(), &msg).expect("parse ingress message");
+    assert_eq!(
+      parsed,
+      OrganizerError::duplicate_resource(
+        workspace_id,
+        Some(OrganizerLinkType::Doc),
+        Some(foreign_workspace_id),
+        Some("legacy doc key".to_string()),
+        vec!["entry-a".to_string(), "entry-b".to_string()],
+      )
     );
   }
 }

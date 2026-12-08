@@ -441,6 +441,7 @@ const MAX_GRAPH_INVENTORY_RESOURCES: usize = 4_096;
 
 #[async_trait]
 impl WorkspaceContentGraphSourcePort for PgWorkspaceContentGraphSource {
+  #[instrument(skip(self, request, mapping_overrides), fields(%operation_id, %actor_id, kind = ?request.kind, source_workspace_id = %request.source_workspace_id, target_workspace_id = %request.target_workspace_id, ?origin_operation_id))]
   async fn prepare_with_origin(
     &self,
     actor_id: UserId,
@@ -460,6 +461,68 @@ impl WorkspaceContentGraphSourcePort for PgWorkspaceContentGraphSource {
         &prepared.input,
       )
       .await?;
+    }
+    if request.kind == WorkspaceContentOperationKind::Move && prepared.authorization_options.git_sync_plan.is_none() {
+      // Ordinary Workspace Move does not execute a Git-Sync scope handoff.
+      // Block at preflight whenever any moved source document still owns an
+      // active Git-Sync binding so ownership cannot drift from profile_id.
+      let doc_ids = prepared
+        .input
+        .resources
+        .iter()
+        .filter(|resource| {
+          resource.resource.kind() == WorkspaceContentResourceKind::Document
+            && resource.resource.workspace_id() == request.source_workspace_id
+        })
+        .filter_map(|resource| resource.permission_resource_id)
+        .collect::<Vec<_>>();
+      if !doc_ids.is_empty() {
+        let active_bindings = sqlx::query(
+          "SELECT id, profile_id, doc_id
+           FROM git_sync_document_bindings
+           WHERE doc_id = ANY($1)
+             AND NOT tombstone
+           ORDER BY id ASC",
+        )
+        .bind(&doc_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(PgWorkspaceContentOperationRepository::storage)?;
+        if !active_bindings.is_empty() {
+          let binding_ids = active_bindings
+            .iter()
+            .map(|row| row.get::<Uuid, _>("id"))
+            .collect::<Vec<_>>();
+          let profile_ids = active_bindings
+            .iter()
+            .map(|row| row.get::<Uuid, _>("profile_id"))
+            .collect::<std::collections::BTreeSet<_>>();
+          let bound_doc_ids = active_bindings
+            .iter()
+            .map(|row| row.get::<Uuid, _>("doc_id"))
+            .collect::<std::collections::BTreeSet<_>>();
+          tracing::warn!(
+            %operation_id,
+            %actor_id,
+            source_workspace_id = %request.source_workspace_id,
+            target_workspace_id = %request.target_workspace_id,
+            ?profile_ids,
+            ?binding_ids,
+            doc_ids = ?bound_doc_ids,
+            "workspace_content.move_preflight_blocked_active_git_sync_bindings"
+          );
+          if !prepared
+            .authorization_options
+            .git_sync_blockers
+            .contains(&WorkspaceContentBlocker::GitSyncHandoffUnavailable)
+          {
+            prepared
+              .authorization_options
+              .git_sync_blockers
+              .push(WorkspaceContentBlocker::GitSyncHandoffUnavailable);
+          }
+        }
+      }
     }
     Ok(prepared)
   }

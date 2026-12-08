@@ -682,20 +682,45 @@ impl SqlxGitSyncStore {
   /// Absence from the source document inventory must not turn that binding
   /// into a Git deletion; real deletion inside the source remains admissible.
   pub async fn assert_bound_documents_in_workspace(&self, profile: &GitSyncProfile) -> GitSyncResult<()> {
-    let moved: bool = sqlx::query_scalar(
-      "SELECT EXISTS(
-         SELECT 1 FROM git_sync_document_bindings binding
-         LEFT JOIN docs document ON document.id = binding.doc_id
-         WHERE binding.profile_id = $1 AND NOT binding.tombstone
-           AND (binding.workspace_id <> $2 OR (document.id IS NOT NULL AND document.workspace_id <> $2))
-       )",
+    let rows = sqlx::query(
+      "SELECT binding.id AS binding_id,
+              binding.doc_id,
+              binding.workspace_id AS binding_workspace_id,
+              document.workspace_id AS document_workspace_id
+       FROM git_sync_document_bindings binding
+       LEFT JOIN docs document ON document.id = binding.doc_id
+       WHERE binding.profile_id = $1 AND NOT binding.tombstone
+         AND (binding.workspace_id <> $2 OR (document.id IS NOT NULL AND document.workspace_id <> $2))
+       ORDER BY binding.id ASC",
     )
     .bind(profile.id)
     .bind(profile.workspace_id)
-    .fetch_one(&self.pool)
+    .fetch_all(&self.pool)
     .await
     .map_err(Self::map_db_err)?;
-    if moved {
+    if !rows.is_empty() {
+      let binding_ids = rows
+        .iter()
+        .map(|row| row.get::<Uuid, _>("binding_id"))
+        .collect::<Vec<_>>();
+      let doc_ids = rows.iter().map(|row| row.get::<Uuid, _>("doc_id")).collect::<Vec<_>>();
+      let binding_workspace_ids = rows
+        .iter()
+        .map(|row| row.get::<Uuid, _>("binding_workspace_id"))
+        .collect::<Vec<_>>();
+      let document_workspace_ids = rows
+        .iter()
+        .map(|row| row.get::<Option<Uuid>, _>("document_workspace_id"))
+        .collect::<Vec<_>>();
+      tracing::warn!(
+        profile_id = %profile.id,
+        workspace_id = %profile.workspace_id,
+        ?binding_ids,
+        ?doc_ids,
+        ?binding_workspace_ids,
+        ?document_workspace_ids,
+        "git_sync.scope_preflight.bound_document_workspace_mismatch"
+      );
       return Err(GitSyncStoreError::Validation(
         "a bound document moved to another Workspace without a Git-Sync scope handoff".into(),
       ));
@@ -707,18 +732,38 @@ impl SqlxGitSyncStore {
   /// Reject a partial file handoff before an import or outbound delete can
   /// mistake another Workspace's bytes for missing source content.
   pub async fn assert_bound_files_in_workspace(&self, profile: &GitSyncProfile) -> GitSyncResult<()> {
-    let moved: bool = sqlx::query_scalar(
-      "SELECT EXISTS(
-         SELECT 1 FROM git_sync_file_bindings
-         WHERE profile_id = $1 AND NOT tombstoned AND workspace_id <> $2
-       )",
+    let rows = sqlx::query(
+      "SELECT id AS binding_id, blob_key, workspace_id AS binding_workspace_id
+       FROM git_sync_file_bindings
+       WHERE profile_id = $1 AND NOT tombstoned AND workspace_id <> $2
+       ORDER BY id ASC",
     )
     .bind(profile.id)
     .bind(profile.workspace_id)
-    .fetch_one(&self.pool)
+    .fetch_all(&self.pool)
     .await
     .map_err(Self::map_db_err)?;
-    if moved {
+    if !rows.is_empty() {
+      let binding_ids = rows
+        .iter()
+        .map(|row| row.get::<Uuid, _>("binding_id"))
+        .collect::<Vec<_>>();
+      let blob_keys = rows
+        .iter()
+        .map(|row| row.get::<String, _>("blob_key"))
+        .collect::<Vec<_>>();
+      let binding_workspace_ids = rows
+        .iter()
+        .map(|row| row.get::<Uuid, _>("binding_workspace_id"))
+        .collect::<Vec<_>>();
+      tracing::warn!(
+        profile_id = %profile.id,
+        workspace_id = %profile.workspace_id,
+        ?binding_ids,
+        ?blob_keys,
+        ?binding_workspace_ids,
+        "git_sync.scope_preflight.bound_file_workspace_mismatch"
+      );
       return Err(GitSyncStoreError::Validation(
         "a bound file moved to another Workspace without a Git-Sync scope handoff".into(),
       ));

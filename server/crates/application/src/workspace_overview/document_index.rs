@@ -53,7 +53,7 @@ impl WorkspaceOverviewService {
           self.authenticated_source(actor, permission, source_id).await?,
         );
       }
-      let (_, organizer, facts) = &sources[&source_id];
+      let (workspace_record, tolerant, facts) = &sources[&source_id];
       query.validate(source_id).map_err(|_| unavailable())?;
       let presentation = query.presentation(
         definition
@@ -62,12 +62,13 @@ impl WorkspaceOverviewService {
           .unwrap_or_else(|| vec!["system:title".into()]),
       );
       let page = select_overview_page(
-        organizer,
-        &sources[&source_id].0.overview_settings,
+        &tolerant.snapshot,
+        &workspace_record.overview_settings,
         facts.clone(),
         query.folder_id.as_deref(),
         Some(presentation),
         false,
+        &tolerant.inconsistencies,
       )?;
       let rows = self.directory_output(&definition, page, origin, false, locale).await?;
       outputs.push((definition, rows));
@@ -148,6 +149,7 @@ impl WorkspaceOverviewService {
         // rows, so an existing folder with revoked results must render empty;
         // public overview routes still omit that folder and return 404.
         false,
+        &source.organizer_inconsistencies,
       )?;
       let output = self.directory_output(&definition, page, origin, true, locale).await?;
       outputs.push((definition, output));

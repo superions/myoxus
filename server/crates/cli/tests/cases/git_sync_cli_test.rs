@@ -1156,7 +1156,6 @@ async fn inv_cli_gitsync02_trigger_dedupes_pending_runs_and_respects_effective_p
   restore_app_config(&pool, "git_sync.allowed_directions", previous_directions).await;
   cleanup_seed(&pool, &seed).await;
 }
-
 #[tokio::test]
 async fn token_rotation_cli_uses_minimal_arguments_and_scrubbed_shared_states() {
   let pool = setup_pool().await;
@@ -1326,4 +1325,344 @@ async fn inv_cli_gitsync05_cron_preview_status_and_manual_trigger_share_durable_
   restore_app_config(&pool, "git_sync.enabled", previous_enabled).await;
   restore_app_config(&pool, "git_sync.allowed_directions", previous_directions).await;
   cleanup_seed(&pool, &seed).await;
+}
+
+#[tokio::test]
+async fn git_sync_cli_repair_bindings_reassigns_aligns_and_detaches_while_preserving_sync_identities_and_baselines() {
+  use myoxus_infrastructure::git_sync::SqlxGitSyncStore;
+
+  let pool = setup_pool().await;
+  let user_id = Uuid::new_v4();
+  let source_ws = Uuid::new_v4();
+  let target_ws = Uuid::new_v4();
+  sqlx::query("INSERT INTO users (id, email, name, email_verified_at) VALUES ($1, $2, $3, now())")
+    .bind(user_id)
+    .bind(format!("git-repair-{user_id}@test.local"))
+    .bind("Git repair fixture")
+    .execute(&pool)
+    .await
+    .expect("insert user");
+  for (ws, name) in [(source_ws, "LD znuny"), (target_ws, "Znuny-OTV")] {
+    sqlx::query(
+      "INSERT INTO workspaces (id, owner_user_id, name, public, enable_ai, enable_sharing, enable_url_preview, enable_doc_embedding)
+       VALUES ($1, $2, $3, false, true, true, true, true)",
+    )
+    .bind(ws)
+    .bind(user_id)
+    .bind(format!("{name}-{ws}"))
+    .execute(&pool)
+    .await
+    .expect("insert workspace");
+    sqlx::query(
+      "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at)
+       VALUES ($1, $2, 'Owner', 'Accepted', now())",
+    )
+    .bind(ws)
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("insert membership");
+  }
+
+  let repo_url = format!("https://git.example.test/myoxus/repair-{source_ws}.git");
+  let source_profile_id = Uuid::new_v4();
+  let target_profile_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO git_sync_profiles
+       (id, workspace_id, owner_id, repo_url, branch, root_path, sync_direction, trigger_mode, auth_method, enabled)
+     VALUES ($1, $2, $3, $4, 'main', 'content/', 'Bidirectional', 'Manual', 'HttpsToken', false),
+            ($5, $6, $3, $4, 'main', 'content/', 'Bidirectional', 'Manual', 'HttpsToken', false)",
+  )
+  .bind(source_profile_id)
+  .bind(source_ws)
+  .bind(user_id)
+  .bind(&repo_url)
+  .bind(target_profile_id)
+  .bind(target_ws)
+  .execute(&pool)
+  .await
+  .expect("insert disabled source & target profiles");
+
+  // Reproduce the exact LD znuny -> Znuny-OTV state:
+  // - 2 moved docs now in target_ws with active bindings still on source_profile_id
+  // - 1 doc actually in source_ws whose binding.workspace_id drifted (for align-workspace)
+  // - 1 moved doc in target_ws for detach --exclude-source-path
+  let doc_a = Uuid::new_v4();
+  let doc_b = Uuid::new_v4();
+  let doc_align = Uuid::new_v4();
+  let doc_detach = Uuid::new_v4();
+  for (id, ws, ext, title) in [
+    (doc_a, target_ws, "znuny-a", "Besonderheiten und Integrationen"),
+    (doc_b, target_ws, "znuny-b", "Datenblatt"),
+    (doc_align, source_ws, "znuny-align", "Still in LD znuny"),
+    (doc_detach, target_ws, "znuny-detach", "Detached doc"),
+  ] {
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, external_id, title, created_by, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $5)",
+    )
+    .bind(id)
+    .bind(ws)
+    .bind(ext)
+    .bind(title)
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("insert fixture doc");
+  }
+
+  let binding_a = Uuid::new_v4();
+  let sync_a = Uuid::new_v4();
+  let binding_b = Uuid::new_v4();
+  let sync_b = Uuid::new_v4();
+  let binding_align = Uuid::new_v4();
+  let sync_align = Uuid::new_v4();
+  let binding_detach = Uuid::new_v4();
+  let sync_detach = Uuid::new_v4();
+  let baseline_oid = "b".repeat(40);
+  let baseline_ts = chrono::Utc::now() - chrono::Duration::hours(2);
+  for (bid, doc_id, sync_id, path, hash) in [
+    (binding_a, doc_a, sync_a, "content/znuny-otv/besonderheiten.md", "sha-a"),
+    (binding_b, doc_b, sync_b, "content/znuny-otv/datenblatt.md", "sha-b"),
+    (
+      binding_align,
+      doc_align,
+      sync_align,
+      "content/local-drifted.md",
+      "sha-align",
+    ),
+    (
+      binding_detach,
+      doc_detach,
+      sync_detach,
+      "content/znuny-otv/detached.md",
+      "sha-detach",
+    ),
+  ] {
+    sqlx::query(
+      "INSERT INTO git_sync_document_bindings
+         (id, profile_id, workspace_id, doc_id, sync_id, repo_path, last_commit_oid, content_hash, structure_hash,
+          tombstone, baseline_content_hash, baseline_commit_oid, baseline_myoxus_updated_at, baseline_captured_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'struct-1', false, $8, $7, $9, $9)",
+    )
+    .bind(bid)
+    .bind(source_profile_id)
+    .bind(target_ws)
+    .bind(doc_id)
+    .bind(sync_id)
+    .bind(path)
+    .bind(&baseline_oid)
+    .bind(hash)
+    .bind(baseline_ts)
+    .execute(&pool)
+    .await
+    .expect("insert drifted binding");
+  }
+
+  let store = SqlxGitSyncStore::new(pool.clone());
+  let source_profile = store.get_profile(source_profile_id).await.unwrap();
+  assert!(
+    store
+      .assert_bound_documents_in_workspace(&source_profile)
+      .await
+      .is_err(),
+    "scope preflight must fail before repair"
+  );
+
+  // 1. Dry-run preview reports all 4 mismatched bindings and candidate target profile.
+  let source_str = source_profile_id.to_string();
+  let target_str = target_profile_id.to_string();
+  let preview = run_cli(&["git-sync", "repair-bindings", &source_str]);
+  assert_eq!(preview["status"], "dry_run");
+  assert_eq!(
+    preview["preview"]["mismatchedDocumentBindings"]
+      .as_array()
+      .unwrap()
+      .len(),
+    4
+  );
+  assert_eq!(
+    preview["preview"]["candidateTargetProfiles"][0]["profileId"],
+    target_str
+  );
+  let updated_at = preview["preview"]["profileUpdatedAt"]
+    .as_str()
+    .expect("profileUpdatedAt")
+    .to_string();
+
+  // 2. Stale timestamp MUST fail closed.
+  let stale = cli_output(&[
+    "git-sync",
+    "repair-bindings",
+    &source_str,
+    "--mode",
+    "reassign",
+    "--target-profile",
+    &target_str,
+    "--expected-profile-updated-at",
+    "2020-01-01T00:00:00Z",
+    "--exclude-source-path",
+    "--apply",
+  ]);
+  assert!(!stale.status.success());
+  let stale_stderr = String::from_utf8_lossy(&stale.stderr);
+  assert!(
+    stale_stderr.contains("MIX_GIT_SYNC_REPAIR_STALE"),
+    "expected MIX_GIT_SYNC_REPAIR_STALE in stderr, got: {stale_stderr}"
+  );
+
+  // 3. Reassigning overlapping paths without --exclude-source-path MUST fail closed.
+  let no_fence = cli_output(&[
+    "git-sync",
+    "repair-bindings",
+    &source_str,
+    "--mode",
+    "reassign",
+    "--target-profile",
+    &target_str,
+    "--binding-id",
+    &binding_a.to_string(),
+    "--expected-profile-updated-at",
+    &updated_at,
+    "--apply",
+  ]);
+  assert!(!no_fence.status.success());
+  let no_fence_stderr = String::from_utf8_lossy(&no_fence.stderr);
+  assert!(
+    no_fence_stderr.contains("--exclude-source-path"),
+    "expected --exclude-source-path in stderr, got: {no_fence_stderr}"
+  );
+
+  // 4. Reassign bindings A and B with --exclude-source-path preserving sync_id & baselines.
+  let reassigned = run_cli(&[
+    "git-sync",
+    "repair-bindings",
+    &source_str,
+    "--mode",
+    "reassign",
+    "--target-profile",
+    &target_str,
+    "--binding-id",
+    &binding_a.to_string(),
+    "--binding-id",
+    &binding_b.to_string(),
+    "--expected-profile-updated-at",
+    &updated_at,
+    "--exclude-source-path",
+    "--apply",
+  ]);
+  assert_eq!(reassigned["status"], "applied");
+  assert_eq!(reassigned["report"]["repairedBindings"].as_array().unwrap().len(), 2);
+  assert_eq!(reassigned["report"]["excludedSourcePaths"].as_array().unwrap().len(), 2);
+  assert_eq!(reassigned["report"]["preservedSyncIdentitiesAndBaselines"], true);
+
+  for (bid, expected_sync, expected_hash) in [(binding_a, sync_a, "sha-a"), (binding_b, sync_b, "sha-b")] {
+    let row: (Uuid, Uuid, Uuid, Option<String>, Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+      "SELECT profile_id, workspace_id, sync_id, content_hash, structure_hash, baseline_content_hash, baseline_commit_oid
+       FROM git_sync_document_bindings WHERE id = $1",
+    )
+    .bind(bid)
+    .fetch_one(&pool)
+    .await
+    .expect("verify reassigned binding");
+    assert_eq!(row.0, target_profile_id);
+    assert_eq!(row.1, target_ws);
+    assert_eq!(row.2, expected_sync, "sync_id must be preserved");
+    assert_eq!(row.3.as_deref(), Some(expected_hash));
+    assert_eq!(row.4.as_deref(), Some("struct-1"));
+    assert_eq!(
+      row.5.as_deref(),
+      Some(expected_hash),
+      "baseline_content_hash must be preserved"
+    );
+    assert_eq!(
+      row.6.as_deref(),
+      Some(baseline_oid.as_str()),
+      "baseline_commit_oid must be preserved"
+    );
+  }
+
+  // 5. Align binding_align whose doc actually belongs to source_ws.
+  let preview_2 = run_cli(&["git-sync", "repair-bindings", &source_str]);
+  let updated_at_2 = preview_2["preview"]["profileUpdatedAt"].as_str().unwrap().to_string();
+  let aligned = run_cli(&[
+    "git-sync",
+    "repair-bindings",
+    &source_str,
+    "--mode",
+    "align-workspace",
+    "--binding-id",
+    &binding_align.to_string(),
+    "--expected-profile-updated-at",
+    &updated_at_2,
+    "--apply",
+  ]);
+  assert_eq!(aligned["status"], "applied");
+  let aligned_row: (Uuid, Uuid, bool, Option<String>) = sqlx::query_as(
+    "SELECT workspace_id, sync_id, tombstone, baseline_commit_oid FROM git_sync_document_bindings WHERE id = $1",
+  )
+  .bind(binding_align)
+  .fetch_one(&pool)
+  .await
+  .unwrap();
+  assert_eq!(aligned_row.0, source_ws);
+  assert_eq!(aligned_row.1, sync_align);
+  assert!(!aligned_row.2);
+  assert_eq!(aligned_row.3.as_deref(), Some(baseline_oid.as_str()));
+
+  // 6. Detach binding_detach with --exclude-source-path, preserving sync_id & baseline.
+  let preview_3 = run_cli(&["git-sync", "repair-bindings", &source_str]);
+  let updated_at_3 = preview_3["preview"]["profileUpdatedAt"].as_str().unwrap().to_string();
+  let detached = run_cli(&[
+    "git-sync",
+    "repair-bindings",
+    &source_str,
+    "--mode",
+    "detach",
+    "--binding-id",
+    &binding_detach.to_string(),
+    "--expected-profile-updated-at",
+    &updated_at_3,
+    "--exclude-source-path",
+    "--apply",
+  ]);
+  assert_eq!(detached["status"], "applied");
+  assert_eq!(detached["report"]["remainingMismatchedDocumentBindings"], 0);
+  let detached_row: (Uuid, Uuid, bool, Option<String>) = sqlx::query_as(
+    "SELECT workspace_id, sync_id, tombstone, baseline_commit_oid FROM git_sync_document_bindings WHERE id = $1",
+  )
+  .bind(binding_detach)
+  .fetch_one(&pool)
+  .await
+  .unwrap();
+  assert_eq!(detached_row.0, source_ws);
+  assert_eq!(detached_row.1, sync_detach);
+  assert!(detached_row.2);
+  assert_eq!(detached_row.3.as_deref(), Some(baseline_oid.as_str()));
+
+  // 7. Both profiles now pass assert_bound_documents_in_workspace and source has 3 file-level exclusions!
+  let source_after = store.get_profile(source_profile_id).await.unwrap();
+  let target_after = store.get_profile(target_profile_id).await.unwrap();
+  store
+    .assert_bound_documents_in_workspace(&source_after)
+    .await
+    .expect("source profile scope preflight passes after repair");
+  store
+    .assert_bound_documents_in_workspace(&target_after)
+    .await
+    .expect("target profile scope preflight passes after repair");
+  let exclusions = store.scope_exclusions(source_profile_id).await.unwrap();
+  assert_eq!(exclusions.len(), 3);
+  assert!(exclusions.iter().all(|fence| !fence.is_directory));
+
+  sqlx::query("DELETE FROM workspaces WHERE id = ANY($1)")
+    .bind([source_ws, target_ws])
+    .execute(&pool)
+    .await
+    .expect("cleanup workspaces");
+  sqlx::query("DELETE FROM users WHERE id = $1")
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup user");
 }

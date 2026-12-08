@@ -214,3 +214,190 @@ async fn inv_cli_organizer_reindex_is_dry_run_by_default_revision_safe_and_singl
     .await
     .expect("delete fixture user");
 }
+
+#[tokio::test]
+async fn inv_cli_organizer_repair_duplicates_previews_refuses_guessing_checks_revision_and_repairs() {
+  let pool = setup_pool().await;
+  let user_id = Uuid::new_v4();
+  let workspace_id = Uuid::new_v4();
+  sqlx::query("INSERT INTO users (id, email, name, email_verified_at) VALUES ($1, $2, $3, now())")
+    .bind(user_id)
+    .bind(format!("organizer-dup-{user_id}@test.local"))
+    .bind("Organizer duplicate repair fixture")
+    .execute(&pool)
+    .await
+    .expect("insert fixture user");
+  sqlx::query(
+    "INSERT INTO workspaces (id, owner_user_id, name, public, enable_ai, enable_sharing, enable_url_preview, enable_doc_embedding)
+     VALUES ($1, $2, $3, false, true, true, true, true)",
+  )
+  .bind(workspace_id)
+  .bind(user_id)
+  .bind(format!("Organizer dup {workspace_id}"))
+  .execute(&pool)
+  .await
+  .expect("insert fixture workspace");
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at)
+     VALUES ($1, $2, 'Owner', 'Accepted', now())",
+  )
+  .bind(workspace_id)
+  .bind(user_id)
+  .execute(&pool)
+  .await
+  .expect("insert fixture membership");
+
+  // Seed legacy pre-existing Organizer state with 3 duplicate entries across 2 folders.
+  let doc_yjs = Doc::new();
+  let index = doc_yjs.get_or_insert_map("myoxus$mcp_folder_index");
+  let rows: &[(&str, Option<&str>, &str, &str, &str)] = &[
+    ("folder-pg", None, "folder", "Postgres Migration", "a0"),
+    ("folder-projekte", None, "folder", "Projekte", "a1"),
+    ("HFrOuhXGb_pS5Cjyn6d1P", Some("folder-pg"), "doc", "ticket-text", "a0"),
+    (
+      "iUoCNDio3Dtu7mZFTyFc7",
+      Some("folder-projekte"),
+      "doc",
+      "ticket-text",
+      "a0",
+    ),
+    (
+      "ywrQRcNe88WllTJwMC0jB",
+      Some("folder-projekte"),
+      "doc",
+      "ticket-text",
+      "a1",
+    ),
+  ];
+  {
+    let mut txn = doc_yjs.transact_mut();
+    index.insert(&mut txn, "$$DELETED", true);
+    for (id, _, _, _, _) in rows {
+      index.insert(&mut txn, *id, true);
+    }
+  }
+  for (id, parent_id, row_type, data, order) in rows {
+    let row = doc_yjs.get_or_insert_map(*id);
+    let mut txn = doc_yjs.transact_mut();
+    row.insert(&mut txn, "id", *id);
+    if let Some(parent_id) = parent_id {
+      row.insert(&mut txn, "parentId", *parent_id);
+    }
+    row.insert(&mut txn, "type", *row_type);
+    row.insert(&mut txn, "data", *data);
+    row.insert(&mut txn, "index", *order);
+  }
+  let payload = doc_yjs.transact().encode_state_as_update_v1(&StateVector::default());
+  let organizer_doc_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO docs (id, workspace_id, external_id, title, created_by, updated_by)
+     VALUES ($1, $2, $3, '', $4, $4)",
+  )
+  .bind(organizer_doc_id)
+  .bind(workspace_id)
+  .bind(format!("db${workspace_id}$folders"))
+  .bind(user_id)
+  .execute(&pool)
+  .await
+  .expect("insert Organizer doc row");
+  sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+    .bind(organizer_doc_id)
+    .bind(workspace_id)
+    .bind(&payload)
+    .execute(&pool)
+    .await
+    .expect("seed legacy Organizer duplicate update");
+
+  let workspace = workspace_id.to_string();
+  let preview = run_cli(&["organizer", "repair-duplicates", "--workspace-id", &workspace]);
+  assert_eq!(preview["status"], "dry_run");
+  assert_eq!(preview["duplicateGroupCount"], 1);
+  assert_eq!(preview["unresolvedConflictCount"], 1);
+  let revision = preview["revision"].as_str().expect("preview revision").to_string();
+
+  // Applying without explicit selection on conflicting folders MUST fail closed.
+  let conflict_output = support::cli_command()
+    .env("MYOXUS__DATABASE__URL", database_url())
+    .arg("--json")
+    .args([
+      "organizer",
+      "repair-duplicates",
+      "--workspace-id",
+      &workspace,
+      "--expected-revision",
+      &revision,
+      "--apply",
+    ])
+    .output()
+    .expect("run conflicting apply");
+  assert!(
+    !conflict_output.status.success(),
+    "conflicting apply without choice must fail"
+  );
+  assert!(
+    String::from_utf8_lossy(&conflict_output.stderr).contains("MIX_ORGANIZER_REPAIR_CONFLICT"),
+    "expected conflict error, got stderr: {}",
+    String::from_utf8_lossy(&conflict_output.stderr)
+  );
+
+  // Applying with a stale revision MUST fail closed.
+  let stale_output = support::cli_command()
+    .env("MYOXUS__DATABASE__URL", database_url())
+    .arg("--json")
+    .args([
+      "organizer",
+      "repair-duplicates",
+      "--workspace-id",
+      &workspace,
+      "--expected-revision",
+      "stale-rev",
+      "--keep-entry",
+      "HFrOuhXGb_pS5Cjyn6d1P",
+      "--apply",
+    ])
+    .output()
+    .expect("run stale apply");
+  assert!(!stale_output.status.success(), "stale revision apply must fail");
+  assert!(
+    String::from_utf8_lossy(&stale_output.stderr).contains("MIX_ORGANIZER_REPAIR_STALE"),
+    "expected stale revision error, got stderr: {}",
+    String::from_utf8_lossy(&stale_output.stderr)
+  );
+
+  // Explicit --keep-entry + matching --expected-revision repairs cleanly.
+  let applied = run_cli(&[
+    "organizer",
+    "repair-duplicates",
+    "--workspace-id",
+    &workspace,
+    "--expected-revision",
+    &revision,
+    "--keep-entry",
+    "HFrOuhXGb_pS5Cjyn6d1P",
+    "--apply",
+  ]);
+  assert_eq!(applied["status"], "applied");
+  assert_eq!(applied["keptEntries"], serde_json::json!(["HFrOuhXGb_pS5Cjyn6d1P"]));
+  assert_eq!(
+    applied["removedEntries"],
+    serde_json::json!(["iUoCNDio3Dtu7mZFTyFc7", "ywrQRcNe88WllTJwMC0jB"])
+  );
+
+  let doc = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
+  let organizer = OrganizerService::new(doc);
+  organizer
+    .snapshot(workspace_id)
+    .await
+    .expect("strict Organizer snapshot must pass after CLI duplicate repair");
+
+  sqlx::query("DELETE FROM workspaces WHERE id = $1")
+    .bind(workspace_id)
+    .execute(&pool)
+    .await
+    .expect("delete fixture workspace");
+  sqlx::query("DELETE FROM users WHERE id = $1")
+    .bind(user_id)
+    .execute(&pool)
+    .await
+    .expect("delete fixture user");
+}

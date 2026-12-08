@@ -25,5 +25,9 @@ pub use ssh_host_keys::{
   SshRemoteEndpoint, decide_ssh_host_key, fingerprint_sha256, fingerprint_sha256_from_digest,
   ssh_endpoint_from_repo_url,
 };
-pub use store::{GitSyncResult, GitSyncStoreError, PendingGitSyncDispatch, SqlxGitSyncStore};
+pub use store::{
+  GitSyncBindingRepairMode, GitSyncBindingRepairPreview, GitSyncBindingRepairReport, GitSyncBindingRepairRequest,
+  GitSyncCandidateProfile, GitSyncMismatchedDocumentBinding, GitSyncMismatchedFileBinding,
+  GitSyncRepairedBindingSummary, GitSyncResult, GitSyncStoreError, PendingGitSyncDispatch, SqlxGitSyncStore,
+};
 pub use token_rotation::GitSyncTokenCredentialCodec;

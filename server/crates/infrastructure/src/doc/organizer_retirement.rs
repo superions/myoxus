@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{SqlxDocStore, workspace_document_lock_key};
 
 impl SqlxDocStore {
-  async fn permanently_deleted_organizer_keys_in_tx(
+  pub(super) async fn permanently_deleted_organizer_keys_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     workspace_id: Uuid,
   ) -> AuthResult<Vec<String>> {

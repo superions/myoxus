@@ -214,6 +214,7 @@ mod tests {
       introduction_unavailable: false,
       documents: vec![document],
       register_presentation: Some(presentation),
+      incomplete: false,
     };
     let paths = GitOverviewPathPlan {
       documents: HashMap::from([(

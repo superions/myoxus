@@ -536,10 +536,68 @@ impl PgWorkspaceContentMovePublicationRepository {
             }
           }
         }
-        let request: serde_json::Value = sqlx::query_scalar("SELECT request FROM workspace_content_operation_requests WHERE operation_id=$1")
-          .bind(batch.operation.id).fetch_one(&mut *tx).await.map_err(PgWorkspaceContentOperationRepository::storage)?;
+        let request_row = sqlx::query(
+          "SELECT request, git_sync_undo_plan FROM workspace_content_operation_requests WHERE operation_id=$1",
+        )
+        .bind(batch.operation.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(PgWorkspaceContentOperationRepository::storage)?;
+        let request: serde_json::Value = request_row.get("request");
+        let has_git_sync_undo_plan = request_row
+          .get::<Option<serde_json::Value>, _>("git_sync_undo_plan")
+          .is_some();
         let request: WorkspaceContentOperationRequest = serde_json::from_value(request)
           .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::RequestInvalid.as_str().into()))?;
+        if !is_extract && !has_git_sync_undo_plan {
+          // Reject ordinary Moves before mutating docs or git_sync_bindings when
+          // any moved document owns an active Git-Sync binding without a handoff.
+          let moved_doc_ids = batch
+            .revision_manifest
+            .documents
+            .iter()
+            .map(|document| document.doc_id)
+            .collect::<Vec<_>>();
+          if !moved_doc_ids.is_empty() {
+            let active_bindings = sqlx::query(
+              "SELECT id, profile_id, doc_id
+               FROM git_sync_document_bindings
+               WHERE doc_id = ANY($1)
+                 AND NOT tombstone
+               FOR UPDATE",
+            )
+            .bind(&moved_doc_ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(PgWorkspaceContentOperationRepository::storage)?;
+            if !active_bindings.is_empty() {
+              let binding_ids = active_bindings
+                .iter()
+                .map(|row| row.get::<Uuid, _>("id"))
+                .collect::<Vec<_>>();
+              let profile_ids = active_bindings
+                .iter()
+                .map(|row| row.get::<Uuid, _>("profile_id"))
+                .collect::<BTreeSet<_>>();
+              let doc_ids = active_bindings
+                .iter()
+                .map(|row| row.get::<Uuid, _>("doc_id"))
+                .collect::<BTreeSet<_>>();
+              tracing::warn!(
+                operation_id = %batch.operation.id,
+                %source_workspace_id,
+                %target_workspace_id,
+                ?profile_ids,
+                ?binding_ids,
+                ?doc_ids,
+                "workspace_content.move_rejected_active_git_sync_bindings"
+              );
+              return Err(publication_failure(
+                WorkspaceContentErrorCode::GitSyncHandoffUnavailable,
+              ));
+            }
+          }
+        }
         if let WorkspaceContentOperationSelection::Resources { resources } = request.selection {
           for resource in resources.iter().filter(|resource| resource.kind() == WorkspaceContentResourceKind::Tag) {
             if let Some(mapping) = batch.mappings.iter().find(|mapping| mapping.source == *resource) {
