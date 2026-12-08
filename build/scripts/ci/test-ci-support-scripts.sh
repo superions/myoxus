@@ -2361,6 +2361,17 @@ grep -q '/buildkit/web-frontend' "$tmpdir/prune-all.log"
 expect_failure unsafe-cache-root \
   bash build/scripts/ci/prune-ci-runner-cache.sh --cache-root /var/cache --apply
 
+section "server-binaries artifact metadata"
+for script in \
+  build/scripts/ci/build-container-image.sh \
+  build/scripts/ci/build-server-binaries-docker.sh \
+  build/scripts/ci/run-server-build-artifacts.sh; do
+  grep -Fq "SOURCE_REVISION" "$script"
+  grep -Fq "SERVER_VERSION" "$script"
+  ! grep -Fq ".source-revision" "$script"
+  ! grep -Fq ".server-version" "$script"
+done
+
 node --test build/scripts/ci/test-macos-build-only.mjs build/scripts/ci/test-macos-bundle-closure.mjs
 node --test build/scripts/ci/test-macos-client-release.mjs
 echo "CI helper fixture tests passed."

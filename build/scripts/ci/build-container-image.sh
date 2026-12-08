@@ -309,8 +309,9 @@ if [ "$release_role" = server ] && [ -n "${SERVER_EXPORT_BINARIES_DIR:-}" ]; the
   done
   docker rm "$identity_container" >/dev/null
   identity_container=""
-  printf '%s\n' "$github_sha" >"$export_bin_dir/.source-revision"
-  printf '%s\n' "$product_version" >"$export_bin_dir/.server-version"
+  # Keep metadata files non-hidden so actions/upload-artifact includes them by default.
+  printf '%s\n' "$github_sha" >"$export_bin_dir/SOURCE_REVISION"
+  printf '%s\n' "$product_version" >"$export_bin_dir/SERVER_VERSION"
   bash "$tools_root/build/scripts/ci/write-sha256sums.sh" "$export_bin_dir"
   bash "$tools_root/build/scripts/ci/verify-sha256sums.sh" "$export_bin_dir" >/dev/null
 fi

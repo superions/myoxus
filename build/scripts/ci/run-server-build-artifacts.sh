@@ -86,10 +86,10 @@ if [ -n "${SERVER_PREBUILT_BIN_DIR:-}" ]; then
   if [ -f "$prebuilt_dir/SHA256SUMS" ]; then
     bash build/scripts/ci/verify-sha256sums.sh "$prebuilt_dir" >/dev/null
   fi
-  test -f "$prebuilt_dir/.source-revision" || { echo "Prebuilt binary directory lacks .source-revision" >&2; exit 1; }
-  test -f "$prebuilt_dir/.server-version" || { echo "Prebuilt binary directory lacks .server-version" >&2; exit 1; }
-  prebuilt_sha="$(tr -d '[:space:]' <"$prebuilt_dir/.source-revision")"
-  prebuilt_version="$(tr -d '[:space:]' <"$prebuilt_dir/.server-version")"
+  test -f "$prebuilt_dir/SOURCE_REVISION" || { echo "Prebuilt binary directory lacks SOURCE_REVISION" >&2; exit 1; }
+  test -f "$prebuilt_dir/SERVER_VERSION" || { echo "Prebuilt binary directory lacks SERVER_VERSION" >&2; exit 1; }
+  prebuilt_sha="$(tr -d '[:space:]' <"$prebuilt_dir/SOURCE_REVISION")"
+  prebuilt_version="$(tr -d '[:space:]' <"$prebuilt_dir/SERVER_VERSION")"
   [ "$prebuilt_sha" = "$git_sha" ] || {
     echo "Prebuilt binaries belong to $prebuilt_sha, expected $git_sha" >&2
     exit 1

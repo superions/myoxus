@@ -79,8 +79,9 @@ for binary in myoxus-server myoxus-cli myoxus-pdf-compiler; do
   chmod 0755 "$output_dir/$binary"
 done
 
-printf '%s\n' "$github_sha" >"$output_dir/.source-revision"
-printf '%s\n' "$product_version" >"$output_dir/.server-version"
+# Keep metadata files non-hidden so actions/upload-artifact includes them by default.
+printf '%s\n' "$github_sha" >"$output_dir/SOURCE_REVISION"
+printf '%s\n' "$product_version" >"$output_dir/SERVER_VERSION"
 bash "$tools_root/build/scripts/ci/write-sha256sums.sh" "$output_dir"
 bash "$tools_root/build/scripts/ci/verify-sha256sums.sh" "$output_dir" >/dev/null
 
