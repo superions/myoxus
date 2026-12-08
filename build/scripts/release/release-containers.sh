@@ -28,6 +28,7 @@ Usage:
   build/scripts/release/release-containers.sh retry-frontends <version>
   build/scripts/release/release-containers.sh publish-server <version>
   build/scripts/release/release-containers.sh publish-frontends <version>
+  build/scripts/release/release-containers.sh recover-packages <version> [--target packages|deb|rpm] [--no-wait]
 
 Targets:
   all         Build and verify OCI containers (Server/Web/Admin + agent plugins)
@@ -58,6 +59,10 @@ Commands:
            Resume failed server or frontend jobs without restarting green work.
   publish-server / publish-frontends
            Publish completed images and run acceptance, never build.
+  recover-packages (alias: publish-packages)
+           Package and verify DEB/RPM for an existing release tag from already
+           built server binaries (runner cache or promoted OCI image) using
+           current branch CI scripts; never rebuilds containers or compiles Rust.
 
 Optional flags & environment:
   --target <target>              Select all|containers|packages|deb|rpm
@@ -747,6 +752,8 @@ main() {
   if test -z "$target"; then
     if test "$command" = verify; then
       target=containers
+    elif test "$command" = recover-packages || test "$command" = publish-packages; then
+      target=packages
     else
       target=all
     fi
@@ -829,8 +836,12 @@ main() {
       ;;
     retry)
       component_operation all "$version" retry
-      if [ "$NO_WAIT" != true ] && target_includes_containers "$target"; then
-        verify_registry_release "$version"
+      if [ "$NO_WAIT" != true ]; then
+        local commit
+        commit="$(resolve_component_commit server "$version")"
+        section "Waiting for retried Forgejo release run (timeout=${WAIT_TIMEOUT}s)"
+        run_forgejo_client read:repository "$WAIT_TIMEOUT" wait "$target" "$version" "$commit" "$BRANCH"
+        verify_release_outputs "$target" "$version"
       fi
       ;;
     retry-server|retry-frontends|publish-server|publish-frontends)
@@ -840,6 +851,31 @@ main() {
       component_operation "$component" "$version" "$operation"
       if [ "$NO_WAIT" != true ]; then
         verify_registry_release "$version"
+      fi
+      ;;
+    recover-packages|publish-packages)
+      if [ "$target" = all ]; then target=packages; fi
+      case "$target" in
+        packages|deb|rpm) ;;
+        *) fail "recover-packages supports --target packages, deb, or rpm (got '$target')" ;;
+      esac
+      local commit remote_target tag="server-v$version"
+      commit="$(resolve_component_commit server "$version")"
+      remote_target="$(git ls-remote --tags "$REMOTE" "refs/tags/$tag^{}" | awk '{print $1}')"
+      if test -z "$remote_target"; then
+        remote_target="$(git ls-remote --tags "$REMOTE" "refs/tags/$tag" | awk '{print $1}')"
+      fi
+      test "$remote_target" = "$commit" ||
+        fail "remote tag $tag does not resolve to the expected release commit $commit"
+      section "Recovering native server packages for $version ($commit, target=$target; no container build, no Rust compile)"
+      run_forgejo_client write:repository 120 recover-packages "$target" "$version" "$commit" "$BRANCH"
+      if [ "$NO_WAIT" = true ]; then
+        echo "Dispatched without waiting (--no-wait). Inspect progress with:"
+        echo "  build/scripts/release/release-containers.sh status $version"
+      else
+        section "Waiting for native package recovery run (timeout=${WAIT_TIMEOUT}s)"
+        run_forgejo_client read:repository "$WAIT_TIMEOUT" wait-recover-packages "$target" "$version" "$commit" "$BRANCH"
+        verify_native_release "$target" "$version"
       fi
       ;;
     *)

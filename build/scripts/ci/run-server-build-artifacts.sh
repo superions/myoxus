@@ -7,7 +7,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+TOOLS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+REPO_ROOT="${SERVER_SOURCE_ROOT:-$TOOLS_ROOT}"
 SERVER_BUILD_DIR="${SERVER_BUILD_DIR:-dist/server-build}"
 SERVER_BUNDLE_NAME="${SERVER_BUNDLE_NAME:-myoxus-server-linux-x64}"
 SERVER_BINARY_RENAMES="${SERVER_BINARY_RENAMES:-server:myoxus-server}"
@@ -47,14 +48,14 @@ for tool in "${required_tools[@]}"; do
   command -v "$tool" >/dev/null || { echo "Native packaging requires $tool" >&2; exit 1; }
 done
 if [ -n "${SERVER_PREBUILT_BIN_DIR:-}" ]; then
-  bash build/scripts/ci/verify-runner-toolchain.sh --rust
+  bash "$TOOLS_ROOT/build/scripts/ci/verify-runner-toolchain.sh" --rust
 else
-  bash build/scripts/ci/verify-runner-toolchain.sh --rust --rust-components
+  bash "$TOOLS_ROOT/build/scripts/ci/verify-runner-toolchain.sh" --rust --rust-components
 fi
 # Public source archives have no private Git history; validate their shipped bytes.
 node build/scripts/ci/verify-server-source-provenance.mjs --source-tree
 bash build/scripts/release/test-server-legal.sh
-bash build/scripts/ci/prepare-artifact-dir.sh "$SERVER_BUILD_DIR"
+bash "$TOOLS_ROOT/build/scripts/ci/prepare-artifact-dir.sh" "$SERVER_BUILD_DIR"
 
 bundle_dir="$SERVER_BUILD_DIR/bundle/$SERVER_BUNDLE_NAME"
 git_sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
@@ -84,7 +85,7 @@ if [ -n "${SERVER_PREBUILT_BIN_DIR:-}" ]; then
   prebuilt_dir="$SERVER_PREBUILT_BIN_DIR"
   test -d "$prebuilt_dir" || { echo "Missing SERVER_PREBUILT_BIN_DIR: $prebuilt_dir" >&2; exit 1; }
   if [ -f "$prebuilt_dir/SHA256SUMS" ]; then
-    bash build/scripts/ci/verify-sha256sums.sh "$prebuilt_dir" >/dev/null
+    bash "$TOOLS_ROOT/build/scripts/ci/verify-sha256sums.sh" "$prebuilt_dir" >/dev/null
   fi
   test -f "$prebuilt_dir/SOURCE_REVISION" || { echo "Prebuilt binary directory lacks SOURCE_REVISION" >&2; exit 1; }
   test -f "$prebuilt_dir/SERVER_VERSION" || { echo "Prebuilt binary directory lacks SERVER_VERSION" >&2; exit 1; }
@@ -103,7 +104,7 @@ if [ -n "${SERVER_PREBUILT_BIN_DIR:-}" ]; then
     test -x "$prebuilt_dir/$binary" || { echo "Missing executable prebuilt binary: $prebuilt_dir/$binary" >&2; exit 1; }
     install -m 0755 "$prebuilt_dir/$binary" "$bundle_dir/bin/$binary"
   done
-  bash build/scripts/ci/collect-server-runtime-assets.sh \
+  bash "$TOOLS_ROOT/build/scripts/ci/collect-server-runtime-assets.sh" \
     server \
     docs/ops/deployment \
     "$bundle_dir" \
@@ -120,7 +121,7 @@ elif [ -n "${SERVER_REUSE_RUN:-}" ]; then
   candidates=("${CI_RUNNER_CACHE:-/var/cache/ci-runner}/artifacts/${GITHUB_REPOSITORY:?}/server-build/$SERVER_REUSE_RUN-"*)
   test "${#candidates[@]}" -eq 1 && test -d "${candidates[0]}"
   previous="${candidates[0]}"
-  bash build/scripts/ci/verify-sha256sums.sh "$previous" >/dev/null
+  bash "$TOOLS_ROOT/build/scripts/ci/verify-sha256sums.sh" "$previous" >/dev/null
   retained="$previous/bundle/$SERVER_BUNDLE_NAME"
   revision=$(jq -er '.metadata.component.properties[] | select(.name == "myoxus:git-revision") | .value' "$retained/legal/sbom/server.cdx.json")
   [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
@@ -145,7 +146,7 @@ elif [ -n "${SERVER_REUSE_RUN:-}" ]; then
       build/scripts/ci/package-server-deb.sh build/scripts/ci/package-server-rpm.sh \
       build/scripts/ci/stage-server-package.sh build/scripts/ci/create-server-bundle-archive.sh; then
     cp -a "$previous/." "$SERVER_BUILD_DIR/"
-    bash build/scripts/ci/verify-server-build-artifacts.sh "$SERVER_BUILD_DIR"
+    bash "$TOOLS_ROOT/build/scripts/ci/verify-server-build-artifacts.sh" "$SERVER_BUILD_DIR"
     echo "Reused complete native artifacts from run $SERVER_REUSE_RUN; no compilation or repackaging."
     exit 0
   fi
@@ -159,11 +160,11 @@ else
     cargo build --locked --release --bins -p myoxus-api -p myoxus-cli -p myoxus-pdf-export
   )
 
-  bash build/scripts/ci/collect-server-binaries.sh \
+  bash "$TOOLS_ROOT/build/scripts/ci/collect-server-binaries.sh" \
     server \
     "${CARGO_TARGET_DIR:-server/target}/release" \
     "$bundle_dir/bin"
-  bash build/scripts/ci/collect-server-runtime-assets.sh \
+  bash "$TOOLS_ROOT/build/scripts/ci/collect-server-runtime-assets.sh" \
     server \
     docs/ops/deployment \
     "$bundle_dir" \
@@ -178,7 +179,7 @@ else
 
 fi
 
-bash build/scripts/ci/create-server-bundle-archive.sh \
+bash "$TOOLS_ROOT/build/scripts/ci/create-server-bundle-archive.sh" \
   "$SERVER_BUILD_DIR/bundle" \
   "$SERVER_BUNDLE_NAME" \
   "$SERVER_BUILD_DIR/archives"
@@ -186,21 +187,21 @@ bash build/scripts/ci/create-server-bundle-archive.sh \
 mkdir -p "$SERVER_BUILD_DIR/packages"
 package_version="${server_version}+git.${git_sha:0:12}"
 if [ "$build_deb" = true ]; then
-  bash build/scripts/ci/package-server-deb.sh \
+  bash "$TOOLS_ROOT/build/scripts/ci/package-server-deb.sh" \
     "$SERVER_BUILD_DIR/bundle/$SERVER_BUNDLE_NAME" \
     "$SERVER_BUILD_DIR/packages/deb" \
     "$package_version" \
     amd64
 fi
 if [ "$build_rpm" = true ]; then
-  bash build/scripts/ci/package-server-rpm.sh \
+  bash "$TOOLS_ROOT/build/scripts/ci/package-server-rpm.sh" \
     "$bundle_dir" \
     "$SERVER_BUILD_DIR/packages/rpm" \
     "$package_version" \
     x86_64
 fi
 
-bash build/scripts/ci/write-server-build-summary.sh "$SERVER_BUILD_DIR"
-bash build/scripts/ci/write-artifact-manifest.sh "$SERVER_BUILD_DIR"
-bash build/scripts/ci/write-sha256sums.sh "$SERVER_BUILD_DIR"
-bash build/scripts/ci/verify-server-build-artifacts.sh "$SERVER_BUILD_DIR"
+bash "$TOOLS_ROOT/build/scripts/ci/write-server-build-summary.sh" "$SERVER_BUILD_DIR"
+bash "$TOOLS_ROOT/build/scripts/ci/write-artifact-manifest.sh" "$SERVER_BUILD_DIR"
+bash "$TOOLS_ROOT/build/scripts/ci/write-sha256sums.sh" "$SERVER_BUILD_DIR"
+bash "$TOOLS_ROOT/build/scripts/ci/verify-server-build-artifacts.sh" "$SERVER_BUILD_DIR"

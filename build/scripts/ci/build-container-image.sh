@@ -297,10 +297,15 @@ if [ "$release_role" = server ]; then
   bash "$tools_root/build/scripts/ci/scan-server-dependencies.sh" \
     "$commit_image" dist/container-security/final --image
 fi
-if [ "$release_role" = server ] && [ -n "${SERVER_EXPORT_BINARIES_DIR:-}" ]; then
+if [ "$release_role" = server ] && { [ -n "${SERVER_EXPORT_BINARIES_DIR:-}" ] || [ -n "${GITHUB_REPOSITORY:-}" ]; }; then
   # Export the exact compiled server binaries from the verified container image
-  # so native DEB/RPM packaging reuses the identical build without recompiling.
-  export_bin_dir="$SERVER_EXPORT_BINARIES_DIR"
+  # so native DEB/RPM packaging and package recovery reuse the identical build
+  # without recompiling Rust or rebuilding containers.
+  export_bin_dir="${SERVER_EXPORT_BINARIES_DIR:-$(mktemp -d)}"
+  export_bin_temp=false
+  if [ -z "${SERVER_EXPORT_BINARIES_DIR:-}" ]; then
+    export_bin_temp=true
+  fi
   bash "$tools_root/build/scripts/ci/prepare-artifact-dir.sh" "$export_bin_dir"
   identity_container="$(docker create "$commit_image" /__myoxus_binary_export__)"
   for binary in myoxus-server myoxus-cli myoxus-pdf-compiler; do
@@ -314,6 +319,19 @@ if [ "$release_role" = server ] && [ -n "${SERVER_EXPORT_BINARIES_DIR:-}" ]; the
   printf '%s\n' "$product_version" >"$export_bin_dir/SERVER_VERSION"
   bash "$tools_root/build/scripts/ci/write-sha256sums.sh" "$export_bin_dir"
   bash "$tools_root/build/scripts/ci/verify-sha256sums.sh" "$export_bin_dir" >/dev/null
+  if [ -n "${GITHUB_REPOSITORY:-}" ]; then
+    binary_cache_parent="${runner_cache}/artifacts/${GITHUB_REPOSITORY}/server-binaries"
+    binary_cache_target="${binary_cache_parent}/${github_sha}"
+    mkdir -p "$binary_cache_parent"
+    binary_cache_tmp="$(mktemp -d "${binary_cache_parent}/.staging-${github_sha}.XXXXXX")"
+    cp -a "$export_bin_dir"/. "$binary_cache_tmp"/
+    bash "$tools_root/build/scripts/ci/verify-sha256sums.sh" "$binary_cache_tmp" >/dev/null
+    rm -rf "$binary_cache_target"
+    mv "$binary_cache_tmp" "$binary_cache_target"
+  fi
+  if [ "$export_bin_temp" = true ]; then
+    rm -rf "$export_bin_dir"
+  fi
 fi
 if [ "$publish_containers" = "true" ]; then
   mkdir -p "$recovery_dir"

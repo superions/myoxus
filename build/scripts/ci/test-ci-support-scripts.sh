@@ -739,6 +739,41 @@ await runContainerOperation(["dispatch", "rpm", "1.2.3", revision], async (apiPa
 });
 assert.equal(dispatchCalls.filter(([, body]) => body !== undefined).length, 1);
 
+const recoverCalls = [];
+await runContainerOperation(["recover-packages", "packages", "1.2.3", revision, "wip"], async (apiPath, body) => {
+  recoverCalls.push([apiPath, body]);
+  if (apiPath.includes("/actions/runs?")) return { workflow_runs: [] };
+  if (apiPath.includes("recover-native-packages.yml/dispatches")) {
+    assert.equal(body.ref, "wip");
+    assert.deepEqual(body.inputs, {
+      version: "1.2.3",
+      source_revision: revision,
+      package_formats: "all",
+    });
+    return { id: 1001, html_url: "https://git.blume29.de/myoxus/myoxus/actions/runs/1001" };
+  }
+  throw new Error(`unexpected ${apiPath}`);
+});
+assert.equal(recoverCalls.filter(([, body]) => body !== undefined).length, 1);
+
+await runContainerOperation(["verify-native", "packages", "1.2.3", revision, "wip"], async (apiPath) => {
+  if (apiPath.includes("workflow_id=release-linux.yml")) return { workflow_runs: [{
+    id: 900, workflow_id: "release-linux.yml", commit_sha: revision,
+    prettyref: "server-v1.2.3", status: "failure",
+    event_payload: JSON.stringify({ inputs: { release_target: "all" } }),
+  }] };
+  if (apiPath.includes("workflow_id=recover-native-packages.yml")) return { workflow_runs: [{
+    id: 1001, workflow_id: "recover-native-packages.yml", commit_sha: "b".repeat(40),
+    prettyref: "wip", status: "success", html_url: "fixture-recover",
+    event_payload: JSON.stringify({ inputs: { version: "1.2.3", source_revision: revision, package_formats: "all" } }),
+  }] };
+  if (apiPath.endsWith("/1001/jobs")) return [
+    { id: 10, name: "Native server packages (no compile)", status: "success", attempt: 1 },
+    { id: 11, name: "Retain accepted server packages for publication", status: "success", attempt: 1 },
+  ];
+  throw new Error(`unexpected ${apiPath}`);
+});
+
 const mtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "myoxus-mtime-cache-"));
 try {
   const vendorFile = path.join(mtimeRoot, "vendor.rs");
@@ -2361,16 +2396,47 @@ grep -q '/buildkit/web-frontend' "$tmpdir/prune-all.log"
 expect_failure unsafe-cache-root \
   bash build/scripts/ci/prune-ci-runner-cache.sh --cache-root /var/cache --apply
 
-section "server-binaries artifact metadata"
+section "server-binaries artifact metadata and zero-compile resolution"
 for script in \
   build/scripts/ci/build-container-image.sh \
   build/scripts/ci/build-server-binaries-docker.sh \
+  build/scripts/ci/resolve-server-binaries.sh \
   build/scripts/ci/run-server-build-artifacts.sh; do
   grep -Fq "SOURCE_REVISION" "$script"
   grep -Fq "SERVER_VERSION" "$script"
   ! grep -Fq ".source-revision" "$script"
   ! grep -Fq ".server-version" "$script"
 done
+resolve_sha="0123456789abcdef0123456789abcdef01234567"
+resolve_cache="$tmpdir/resolve-cache"
+resolve_work="$tmpdir/resolve-work"
+mkdir -p "$resolve_work"
+cached_bins="$resolve_cache/artifacts/myoxus/myoxus/server-binaries/$resolve_sha"
+mkdir -p "$cached_bins"
+for bin in myoxus-server myoxus-cli myoxus-pdf-compiler; do
+  printf '#!/bin/sh\necho %s\n' "$bin" >"$cached_bins/$bin"
+  chmod 0755 "$cached_bins/$bin"
+done
+printf '%s\n' "$resolve_sha" >"$cached_bins/SOURCE_REVISION"
+printf '1.2.3\n' >"$cached_bins/SERVER_VERSION"
+bash build/scripts/ci/write-sha256sums.sh "$cached_bins"
+(
+  cd "$resolve_work"
+  CI_RUNNER_CACHE="$resolve_cache" \
+  GITHUB_REPOSITORY="myoxus/myoxus" \
+  GITHUB_SHA="$resolve_sha" \
+  EXPECTED_VERSION="1.2.3" \
+  SERVER_BINARIES_DIR="dist/resolve-out" \
+  ALLOW_COMPILE="false" \
+    bash "$REPO_ROOT/build/scripts/ci/resolve-server-binaries.sh"
+)
+bash build/scripts/ci/verify-sha256sums.sh "$resolve_work/dist/resolve-out" >/dev/null
+expect_failure missing-binaries-no-compile \
+  bash -c 'cd "$1" && CI_RUNNER_CACHE="$2" GITHUB_REPOSITORY="myoxus/myoxus" GITHUB_SHA="fedcba9876543210fedcba9876543210fedcba98" EXPECTED_VERSION="1.2.3" SERVER_BINARIES_DIR="dist/resolve-miss" ALLOW_COMPILE="false" bash "$3/build/scripts/ci/resolve-server-binaries.sh"' \
+    _ "$resolve_work" "$resolve_cache" "$REPO_ROOT"
+expect_failure wrong-version-no-compile \
+  bash -c 'cd "$1" && CI_RUNNER_CACHE="$2" GITHUB_REPOSITORY="myoxus/myoxus" GITHUB_SHA="$4" EXPECTED_VERSION="9.9.9" SERVER_BINARIES_DIR="dist/resolve-wrong-ver" ALLOW_COMPILE="false" bash "$3/build/scripts/ci/resolve-server-binaries.sh"' \
+    _ "$resolve_work" "$resolve_cache" "$REPO_ROOT" "$resolve_sha"
 
 node --test build/scripts/ci/test-macos-build-only.mjs build/scripts/ci/test-macos-bundle-closure.mjs
 node --test build/scripts/ci/test-macos-client-release.mjs

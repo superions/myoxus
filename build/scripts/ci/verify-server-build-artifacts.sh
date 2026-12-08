@@ -8,6 +8,7 @@ if [ $# -ne 1 ]; then
   exit 2
 fi
 
+tools_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 build_dir="$(cd "$1" && pwd)"
 bundle_root="$build_dir/bundle"
 archive_dir="$build_dir/archives"
@@ -199,7 +200,7 @@ if ! grep -q 'bundle/.*/static/fonts/manifest.json' "$build_dir/ARTIFACTS.md"; t
   exit 1
 fi
 
-bash build/scripts/ci/verify-artifact-manifest.sh "$build_dir" >/dev/null
-bash build/scripts/ci/verify-sha256sums.sh "$build_dir" >/dev/null
+bash "$tools_root/build/scripts/ci/verify-artifact-manifest.sh" "$build_dir" >/dev/null
+bash "$tools_root/build/scripts/ci/verify-sha256sums.sh" "$build_dir" >/dev/null
 
 echo "Server build artifact verification passed."

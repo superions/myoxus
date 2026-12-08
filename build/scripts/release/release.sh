@@ -15,6 +15,7 @@ Usage:
   build/scripts/release/release.sh containers [version]
   build/scripts/release/release.sh packages [version] [packages|deb|rpm]
   build/scripts/release/release.sh clients [version] [clients|linux|windows|macos]
+  build/scripts/release/release.sh recover-packages <version> [packages|deb|rpm]
   build/scripts/release/release.sh verify-server <version> [all|containers|packages|deb|rpm]
   build/scripts/release/release.sh verify-containers <version>
   build/scripts/release/release.sh verify-clients <version> [clients|linux|windows|macos]
@@ -31,6 +32,8 @@ Commands:
                      one desktop source tag from the resulting commit, then
                      dispatch, wait for and verify Linux, Windows and macOS.
                      Without a version, select the next unused desktop patch.
+  recover-packages   Recover DEB/RPM for an existing release tag from already
+                     built binaries without rebuilding containers or compiling.
   verify-server      Verify existing server/frontend release outputs for the
                      selected target (default: all).
   verify-containers  Verify existing Server/Web/Admin OCI images.
@@ -136,6 +139,13 @@ main() {
       local scope="${arg3:-clients}"
       if test -n "$version"; then validate_version "$version"; fi
       "$CLIENT_RELEASE" release "$version" "$scope"
+      ;;
+    recover-packages)
+      test -n "$arg2" || { usage; exit 2; }
+      validate_version "$arg2"
+      local target="${arg3:-packages}"
+      is_package_target "$target" || { usage; exit 2; }
+      "$CONTAINER_RELEASE" recover-packages "$arg2" --target "$target"
       ;;
     verify-server)
       test -n "$arg2" || { usage; exit 2; }

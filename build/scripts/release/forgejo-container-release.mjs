@@ -8,6 +8,7 @@ const origin = process.env.MYOXUS_FORGEJO_URL ?? "https://git.blume29.de";
 const repository = "/api/v1/repos/myoxus/myoxus";
 const WORKFLOW = "release-linux.yml";
 const RECOVERY_WORKFLOW = "recover-container-release.yml";
+const NATIVE_RECOVERY_WORKFLOW = "recover-native-packages.yml";
 export const RELEASE_TARGETS = ["all", "containers", "packages", "deb", "rpm"];
 const failed = new Set([
   "failure",
@@ -102,6 +103,22 @@ export function selectRetryJobs(jobs, component) {
   );
 }
 
+function nativePackageFormatsForTarget(target) {
+  if (target === "all" || target === "packages") return "all";
+  if (target === "deb" || target === "rpm") return target;
+  throw new Error(
+    `Unsupported native package target '${target}'; expected packages, deb, or rpm`,
+  );
+}
+
+function packageFormatsSatisfyTarget(formats, target) {
+  if (!formats) return false;
+  if (target === "all" || target === "packages") return formats === "all";
+  if (target === "deb") return formats === "all" || formats === "deb";
+  if (target === "rpm") return formats === "all" || formats === "rpm";
+  return false;
+}
+
 function matchesReleaseRun(run, { tag, revision, target, notBefore = 0 }) {
   if (run.workflow_id !== WORKFLOW || run.commit_sha !== revision) return false;
   if (![tag, `refs/tags/${tag}`].includes(run.prettyref)) return false;
@@ -109,6 +126,28 @@ function matchesReleaseRun(run, { tag, revision, target, notBefore = 0 }) {
     const payload = parsePayload(run.event_payload);
     const runTarget = payload?.inputs?.release_target ?? "";
     if (runTarget !== target) return false;
+  }
+  if (notBefore) {
+    const created = Date.parse(run.created ?? run.created_at ?? "");
+    if (!Number.isFinite(created) || created < notBefore) return false;
+  }
+  return true;
+}
+
+function matchesNativeRecoveryRun(
+  run,
+  { version, revision, target, notBefore = 0 },
+) {
+  if (run.workflow_id !== NATIVE_RECOVERY_WORKFLOW) return false;
+  const payload = parsePayload(run.event_payload);
+  const inputs = payload?.inputs;
+  if (inputs?.version !== version || inputs?.source_revision !== revision)
+    return false;
+  if (
+    target &&
+    !packageFormatsSatisfyTarget(inputs?.package_formats || "all", target)
+  ) {
+    return false;
   }
   if (notBefore) {
     const created = Date.parse(run.created ?? run.created_at ?? "");
@@ -162,6 +201,8 @@ export async function runContainerOperation(args, request) {
     "dispatch",
     "wait",
     "verify-native",
+    "recover-packages",
+    "wait-recover-packages",
   ];
   if (
     !validOps.includes(operation) ||
@@ -191,6 +232,126 @@ export async function runContainerOperation(args, request) {
     );
     if (result?.html_url) console.log(result.html_url);
     return;
+  }
+
+  if (operation === "recover-packages") {
+    const packageFormats = nativePackageFormatsForTarget(scope);
+    const existingRuns = await listWorkflowRuns(request, {
+      workflowId: NATIVE_RECOVERY_WORKFLOW,
+      ref,
+    });
+    const reusable = existingRuns.find(
+      (run) =>
+        matchesNativeRecoveryRun(run, {
+          version,
+          revision,
+          target: scope,
+        }) && active.has(String(run.status).toLowerCase()),
+    );
+    if (reusable) {
+      console.log(
+        `Reusing active ${NATIVE_RECOVERY_WORKFLOW} run ${reusable.id} for server-v${version} [formats=${packageFormats}] — ${reusable.html_url}`,
+      );
+      return reusable;
+    }
+    const dispatchedAt = Date.now() - 5_000;
+    const result = await request(
+      `${repository}/actions/workflows/${NATIVE_RECOVERY_WORKFLOW}/dispatches?return_run_info=true`,
+      {
+        ref,
+        inputs: {
+          version,
+          source_revision: revision,
+          package_formats: packageFormats,
+        },
+      },
+    );
+    let run = result?.id ? result : (result?.workflow_run ?? null);
+    for (let attempt = 0; !run?.id && attempt < 15; attempt += 1) {
+      const runs = await listWorkflowRuns(request, {
+        workflowId: NATIVE_RECOVERY_WORKFLOW,
+        ref,
+      });
+      run = runs.find((candidate) =>
+        matchesNativeRecoveryRun(candidate, {
+          version,
+          revision,
+          target: scope,
+          notBefore: dispatchedAt,
+        }),
+      );
+      if (!run?.id) await delay(2_000);
+    }
+    if (!run?.id) {
+      throw new Error(
+        `Dispatched ${NATIVE_RECOVERY_WORKFLOW} for server-v${version} [formats=${packageFormats}], but Forgejo returned no run ID.`,
+      );
+    }
+    console.log(
+      `Dispatched ${NATIVE_RECOVERY_WORKFLOW} run ${run.id} for server-v${version} [formats=${packageFormats}] (no container build, no Rust compile) — ${run.html_url ?? `${origin}/myoxus/myoxus/actions/runs/${run.id}`}`,
+    );
+    return run;
+  }
+
+  if (operation === "wait-recover-packages") {
+    const packageFormats = nativePackageFormatsForTarget(scope);
+    const pollSeconds = Number(process.env.MYOXUS_RELEASE_POLL_SECONDS ?? "20");
+    const timeoutSeconds = Number(
+      process.env.MYOXUS_RELEASE_TIMEOUT_SECONDS ?? "3600",
+    );
+    const deadline = Date.now() + timeoutSeconds * 1000;
+    const runs = await listWorkflowRuns(request, {
+      workflowId: NATIVE_RECOVERY_WORKFLOW,
+      ref,
+    });
+    const run = runs.find((candidate) =>
+      matchesNativeRecoveryRun(candidate, {
+        version,
+        revision,
+        target: scope,
+      }),
+    );
+    if (!run) {
+      throw new Error(
+        `No matching ${NATIVE_RECOVERY_WORKFLOW} run for server-v${version} (${revision}) [formats=${packageFormats}].`,
+      );
+    }
+    const seenStates = new Map();
+    while (true) {
+      const current = await request(`${repository}/actions/runs/${run.id}`);
+      const jobs = await fetchRunJobs(request, run.id);
+      for (const job of jobs) {
+        const previous = seenStates.get(job.name);
+        if (previous !== job.status) {
+          seenStates.set(job.name, job.status);
+          console.log(
+            `  [run ${run.id}] ${job.name}: ${previous ? `${previous} -> ` : ""}${job.status}`,
+          );
+        }
+      }
+      const status = String(current.status ?? "").toLowerCase();
+      if (status === "success") {
+        console.log(
+          `Native package recovery run ${run.id} succeeded [formats=${packageFormats}] — ${current.html_url}`,
+        );
+        return current;
+      }
+      if (failed.has(status)) {
+        const failedJobs = jobs
+          .filter((job) => failed.has(job.status))
+          .map((job) => `${job.name} (job ${job.id})`)
+          .join(", ");
+        throw new Error(
+          `Native package recovery run ${run.id} ended in '${status}'${failedJobs ? `: ${failedJobs}` : ""} — ${current.html_url}`,
+        );
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Timed out waiting for native package recovery run ${run.id} after ${timeoutSeconds}s — ${current.html_url}`,
+        );
+      }
+      await delay(pollSeconds * 1000);
+    }
   }
 
   if (operation === "dispatch") {
@@ -269,33 +430,50 @@ export async function runContainerOperation(args, request) {
         revision,
         tag,
       });
+      const releaseCandidates = runs.filter((candidate) => {
+        if (matchesReleaseRun(candidate, { tag, revision, target }))
+          return true;
+        if (operation !== "verify-native") return false;
+        if (target === "deb" || target === "rpm") {
+          return (
+            matchesReleaseRun(candidate, {
+              tag,
+              revision,
+              target: "packages",
+            }) || matchesReleaseRun(candidate, { tag, revision, target: "all" })
+          );
+        }
+        if (target === "packages") {
+          return matchesReleaseRun(candidate, { tag, revision, target: "all" });
+        }
+        return false;
+      });
+      if (operation !== "verify-native") {
+        return releaseCandidates[0] ?? null;
+      }
+      const recoveryRuns = await listWorkflowRuns(request, {
+        workflowId: NATIVE_RECOVERY_WORKFLOW,
+        ref,
+      });
+      const recoveryCandidates = recoveryRuns.filter((candidate) =>
+        matchesNativeRecoveryRun(candidate, { version, revision, target }),
+      );
+      const combined = [...releaseCandidates, ...recoveryCandidates].sort(
+        (left, right) => Number(right.id) - Number(left.id),
+      );
       return (
-        runs.find((candidate) =>
-          matchesReleaseRun(candidate, { tag, revision, target }),
+        combined.find(
+          (candidate) => String(candidate.status).toLowerCase() === "success",
         ) ??
-        (operation === "verify-native" && (target === "deb" || target === "rpm")
-          ? (runs.find((candidate) =>
-              matchesReleaseRun(candidate, {
-                tag,
-                revision,
-                target: "packages",
-              }),
-            ) ??
-            runs.find((candidate) =>
-              matchesReleaseRun(candidate, { tag, revision, target: "all" }),
-            ))
-          : operation === "verify-native" && target === "packages"
-            ? runs.find((candidate) =>
-                matchesReleaseRun(candidate, { tag, revision, target: "all" }),
-              )
-            : null)
+        combined[0] ??
+        null
       );
     };
 
     let run = await findMatchingRun();
     if (!run) {
       throw new Error(
-        `No matching ${WORKFLOW} run for ${tag} (${revision}) with target '${target}'.`,
+        `No matching ${WORKFLOW} or ${NATIVE_RECOVERY_WORKFLOW} run for ${tag} (${revision}) with target '${target}'.`,
       );
     }
 
@@ -303,7 +481,7 @@ export async function runContainerOperation(args, request) {
       const jobs = await showRun(request, `${target} ${version}`, run);
       if (String(run.status).toLowerCase() !== "success") {
         throw new Error(
-          `Release run ${run.id} is '${run.status}', not 'success'.`,
+          `Native package run ${run.id} is '${run.status}', not 'success'.`,
         );
       }
       const retain = jobs.find(
@@ -400,7 +578,17 @@ export async function runContainerOperation(args, request) {
       );
     });
     if (recovery) await showRun(request, `${scope} ${version}`, recovery);
-    if (!run && !recovery) {
+    const nativeRecoveryRuns = await listWorkflowRuns(request, {
+      workflowId: NATIVE_RECOVERY_WORKFLOW,
+      ref,
+    });
+    const nativeRecovery = nativeRecoveryRuns.find((value) =>
+      matchesNativeRecoveryRun(value, { version, revision }),
+    );
+    if (nativeRecovery) {
+      await showRun(request, `native-recovery ${version}`, nativeRecovery);
+    }
+    if (!run && !recovery && !nativeRecovery) {
       throw new Error(
         `No matching release or recovery run for ${tag} at ${revision}.`,
       );

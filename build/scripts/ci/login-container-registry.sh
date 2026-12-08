@@ -3,7 +3,7 @@
 
 set -euo pipefail
 
-if [ "${PUBLISH_CONTAINERS:-false}" != "true" ]; then
+if [ "${PUBLISH_CONTAINERS:-false}" != "true" ] && [ "${REGISTRY_LOGIN_REQUIRED:-false}" != "true" ]; then
   echo "Registry publish disabled; keeping container images local."
   exit 0
 fi

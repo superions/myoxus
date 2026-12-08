@@ -27,6 +27,7 @@ printf '%s\n' \
   publish-github-release.yml \
   recover-container-release.yml \
   recover-desktop-release.yml \
+  recover-native-packages.yml \
   refresh-desktop-dependencies.yml \
   refresh-vulnerability-database.yml \
   release-desktop.yml \
