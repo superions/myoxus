@@ -5,7 +5,7 @@
 ## Supported Versions
 
 Security fixes are provided for the current Myoxus release line. The current
-release is **0.42.17**.
+release is **0.42.18**.
 
 | Release line | Supported |
 | --- | --- |

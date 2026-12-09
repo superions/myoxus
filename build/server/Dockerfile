@@ -3,20 +3,61 @@
 FROM gcr.io/distroless/base-debian13:nonroot AS distroless-base
 FROM node:26-trixie-slim AS node-toolchain
 
-# Only libgcc_s is missing from base-debian13. Keep Debian package metadata and
-# copyright material; do not copy the preparation image's OS/tool dependencies.
+# Add libgcc_s (missing from base-debian13) and overlay strictly newer signed
+# Debian 13 security updates for existing Distroless runtime packages so
+# upstream Distroless snapshot lag never ships fixable High/Critical CVEs.
+# Keep exact Debian package metadata and copyright material; never copy the
+# preparation image's APT or shell/tool dependencies into the final image.
 FROM debian:trixie-slim AS runtime-files
 COPY --from=distroless-base /var/lib/dpkg/status.d /tmp/base-status
 COPY --from=distroless-base /etc/passwd /runtime/etc/passwd
 COPY --from=distroless-base /etc/group /runtime/etc/group
-RUN apt-get update \
+RUN set -eu \
+  && apt-get update \
   && apt-get install -y --no-install-recommends libgcc-s1 \
-  && mkdir -p /runtime/var/lib/dpkg/status.d /runtime/usr/share/doc/myoxus-server \
+  && mkdir -p /runtime/var/lib/dpkg/status.d /runtime/usr/share/doc/myoxus-server /tmp/pkg-updates \
   && dpkg-query -L libgcc-s1 | grep '/libgcc_s\.so\.1$' \
        | xargs -r cp --parents --target-directory=/runtime \
   && for package in libgcc-s1 gcc-14-base; do \
        dpkg-query -s "$package" > "/runtime/var/lib/dpkg/status.d/$package"; \
        cp -a --parents "/usr/share/doc/$package" /runtime; \
+     done \
+  && for package in libc6 libssl3t64 libzstd1 zlib1g tzdata tzdata-legacy netbase media-types; do \
+       [ -f "/tmp/base-status/$package" ] || continue; \
+       base_ver="$(awk '/^Version: / { print substr($0, 10); exit }' "/tmp/base-status/$package")"; \
+       cand_ver="$(apt-cache policy "$package" | awk '/Candidate:/ { print $2; exit }')"; \
+       if [ -n "$base_ver" ] && [ -n "$cand_ver" ] && [ "$cand_ver" != "(none)" ] && dpkg --compare-versions "$cand_ver" gt "$base_ver"; then \
+         echo "Overlaying Debian security update: $package $base_ver -> $cand_ver"; \
+         rm -f /tmp/pkg-updates/*.deb; \
+         (cd /tmp/pkg-updates && apt-get download "${package}=${cand_ver}"); \
+         deb_file="$(echo /tmp/pkg-updates/*.deb)"; \
+         dpkg-deb -x "$deb_file" /runtime; \
+         dpkg-deb -f "$deb_file" > "/runtime/var/lib/dpkg/status.d/$package"; \
+         if dpkg-deb --ctrl-tarfile "$deb_file" | tar -tf - ./md5sums >/dev/null 2>&1; then \
+           dpkg-deb --ctrl-tarfile "$deb_file" | tar -xOf - ./md5sums > "/runtime/var/lib/dpkg/status.d/$package.md5sums"; \
+         fi; \
+         rm -f "/tmp/base-status/$package" "/tmp/base-status/$package.md5sums"; \
+       fi; \
+     done \
+  && if [ -f /tmp/base-status/ca-certificates ]; then \
+       base_ver="$(awk '/^Version: / { print substr($0, 10); exit }' /tmp/base-status/ca-certificates)"; \
+       cand_ver="$(apt-cache policy ca-certificates | awk '/Candidate:/ { print $2; exit }')"; \
+       if [ -n "$base_ver" ] && [ -n "$cand_ver" ] && [ "$cand_ver" != "(none)" ] && dpkg --compare-versions "$cand_ver" gt "$base_ver"; then \
+         echo "Overlaying Debian security update: ca-certificates $base_ver -> $cand_ver"; \
+         apt-get install -y --no-install-recommends ca-certificates; \
+         mkdir -p /runtime/etc/ssl/certs; \
+         cp -a /etc/ssl/certs/ca-certificates.crt /runtime/etc/ssl/certs/ca-certificates.crt; \
+         dpkg-query -s ca-certificates > /runtime/var/lib/dpkg/status.d/ca-certificates; \
+         cp -a --parents /usr/share/doc/ca-certificates /runtime; \
+         rm -f /tmp/base-status/ca-certificates /tmp/base-status/ca-certificates.md5sums; \
+       fi; \
+     fi \
+  && rm -rf /tmp/pkg-updates \
+  && for merged_dir in /runtime/bin /runtime/sbin /runtime/lib /runtime/lib64; do \
+       if [ -e "$merged_dir" ]; then \
+         echo "Refusing to overlay non-merged-usr path onto Distroless: $merged_dir" >&2; \
+         exit 1; \
+       fi; \
      done \
   && awk 'BEGIN { RS=""; FS="\n" } \
        { name=""; version=""; arch=""; \

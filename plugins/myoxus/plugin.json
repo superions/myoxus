@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "myoxus",
   "displayName": "Myoxus",
-  "version": "0.42.17",
+  "version": "0.42.18",
   "description": "Search, read, and edit documents on your self-hosted Myoxus server directly over OAuth 2.0 MCP.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
