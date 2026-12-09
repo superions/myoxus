@@ -141,6 +141,47 @@ with tarfile.open(archive, 'r|') as source, tarfile.open(archive+'.inventory', '
             target.addfile(entry, source.extractfile(entry) if entry.isfile() else None)
 os.replace(archive+'.inventory', archive)
 PY
+elif [ "${MYOXUS_AUTO_REFRESH_INVENTORIES:-false}" = "true" ]; then
+  # During automated releases, refresh derived client/virgultum provenance
+  # inventories in place if new Myoxus files were added without pre-running
+  # refresh-source-inventories.mjs. Skip tar rewriting when already clean.
+  needs_refresh=false
+  if [ "$RESOLVED_SHA" = "$(git rev-parse HEAD)" ]; then
+    if ! node build/scripts/ci/verify-client-source-provenance.mjs >/dev/null 2>&1 || \
+       ! node build/scripts/ci/verify-virgultum-source-provenance.mjs >/dev/null 2>&1; then
+      needs_refresh=true
+    fi
+  else
+    needs_refresh=true
+  fi
+  if [ "$needs_refresh" = true ]; then
+    inventory_root="$EXPORT_WORK_DIR/inventory"
+    mkdir "$inventory_root"
+    tar -xf "$ARCHIVE" -C "$inventory_root"
+    node --input-type=module - "$inventory_root" <<'JS'
+import { refreshSourceInventories } from './build/scripts/release/refresh-source-inventories.mjs';
+await refreshSourceInventories(process.argv[2]);
+JS
+    "${MYOXUS_EXPORT_PYTHON:-python3}" - "$ARCHIVE" "$inventory_root" <<'PY'
+import io, os, sys, tarfile
+archive, root = sys.argv[1:]
+metadata = {
+    'client/REUSE.toml',
+    'client/provenance/components.json',
+    'virgultum/provenance/sources.json',
+    'virgultum/provenance/licenses.json',
+}
+with tarfile.open(archive, 'r|') as source, tarfile.open(archive+'.inventory', 'w|', format=tarfile.PAX_FORMAT) as target:
+    for entry in source:
+        if entry.name in metadata:
+            content = open(os.path.join(root, entry.name), 'rb').read()
+            entry.size = len(content)
+            target.addfile(entry, io.BytesIO(content))
+        else:
+            target.addfile(entry, source.extractfile(entry) if entry.isfile() else None)
+os.replace(archive+'.inventory', archive)
+PY
+  fi
 fi
 
 # Hash the archive's regular files directly. Consumers still verify/extract

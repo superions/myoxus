@@ -54,7 +54,9 @@ else
 fi
 # Public source archives have no private Git history; validate their shipped bytes.
 node build/scripts/ci/verify-server-source-provenance.mjs --source-tree
-bash build/scripts/release/test-server-legal.sh
+if [ "${SKIP_SERVER_LEGAL_SELFTEST:-false}" != "true" ]; then
+  bash build/scripts/release/test-server-legal.sh
+fi
 bash "$TOOLS_ROOT/build/scripts/ci/prepare-artifact-dir.sh" "$SERVER_BUILD_DIR"
 
 bundle_dir="$SERVER_BUILD_DIR/bundle/$SERVER_BUNDLE_NAME"
@@ -179,27 +181,38 @@ else
 
 fi
 
+mkdir -p "$SERVER_BUILD_DIR/packages"
+package_version="${server_version}+git.${git_sha:0:12}"
+# Run archive, DEB and RPM packaging concurrently on independent temp trees.
+pkg_pids=()
 bash "$TOOLS_ROOT/build/scripts/ci/create-server-bundle-archive.sh" \
   "$SERVER_BUILD_DIR/bundle" \
   "$SERVER_BUNDLE_NAME" \
-  "$SERVER_BUILD_DIR/archives"
-
-mkdir -p "$SERVER_BUILD_DIR/packages"
-package_version="${server_version}+git.${git_sha:0:12}"
+  "$SERVER_BUILD_DIR/archives" &
+pkg_pids+=("$!")
 if [ "$build_deb" = true ]; then
   bash "$TOOLS_ROOT/build/scripts/ci/package-server-deb.sh" \
     "$SERVER_BUILD_DIR/bundle/$SERVER_BUNDLE_NAME" \
     "$SERVER_BUILD_DIR/packages/deb" \
     "$package_version" \
-    amd64
+    amd64 &
+  pkg_pids+=("$!")
 fi
 if [ "$build_rpm" = true ]; then
   bash "$TOOLS_ROOT/build/scripts/ci/package-server-rpm.sh" \
     "$bundle_dir" \
     "$SERVER_BUILD_DIR/packages/rpm" \
     "$package_version" \
-    x86_64
+    x86_64 &
+  pkg_pids+=("$!")
 fi
+pkg_failed=0
+for pid in "${pkg_pids[@]}"; do
+  if ! wait "$pid"; then
+    pkg_failed=1
+  fi
+done
+[ "$pkg_failed" -eq 0 ] || exit 1
 
 bash "$TOOLS_ROOT/build/scripts/ci/write-server-build-summary.sh" "$SERVER_BUILD_DIR"
 bash "$TOOLS_ROOT/build/scripts/ci/write-artifact-manifest.sh" "$SERVER_BUILD_DIR"

@@ -445,25 +445,30 @@ export async function prepareRelease({
     throw new Error("Preparation output must be new or empty");
   fs.mkdirSync(path.join(output, "assets"), { recursive: true });
   const assets = [];
-  for (const asset of input.assets) {
-    const bytes = await request(fetchImpl, asset.url, {
-      raw: true,
-      token: forgejoToken,
-    });
-    if (
-      hash(bytes) !== asset.sha256 ||
-      (asset.size !== undefined && bytes.length !== asset.size)
-    )
-      throw new Error(`Reviewed bytes differ: ${asset.name}`);
-    fs.writeFileSync(path.join(output, "assets", asset.name), bytes, {
-      flag: "wx",
-    });
-    assets.push({
-      name: asset.name,
-      size: bytes.length,
-      sha256: asset.sha256,
-      ...(asset.url ? { origin: asset.url } : {}),
-    });
+  for (let index = 0; index < input.assets.length; index += 4) {
+    const batch = await Promise.all(
+      input.assets.slice(index, index + 4).map(async (asset) => {
+        const bytes = await request(fetchImpl, asset.url, {
+          raw: true,
+          token: forgejoToken,
+        });
+        if (
+          hash(bytes) !== asset.sha256 ||
+          (asset.size !== undefined && bytes.length !== asset.size)
+        )
+          throw new Error(`Reviewed bytes differ: ${asset.name}`);
+        fs.writeFileSync(path.join(output, "assets", asset.name), bytes, {
+          flag: "wx",
+        });
+        return {
+          name: asset.name,
+          size: bytes.length,
+          sha256: asset.sha256,
+          ...(asset.url ? { origin: asset.url } : {}),
+        };
+      }),
+    );
+    assets.push(...batch);
   }
   // Source qualification belongs to GH-04/GH-06 and artifact qualification to
   // the existing producers. Copying only binds their accepted evidence/bytes.
@@ -846,30 +851,34 @@ async function findRelease(tag, fetchImpl, token) {
 }
 
 async function verifyAnonymousDownloads(plan, fetchImpl) {
-  for (const asset of plan.assets) {
-    const url = `https://github.com/${REPOSITORY}/releases/download/${encodeURIComponent(plan.tag)}/${encodeURIComponent(asset.name)}`;
-    const response = await fetchImpl(url, {
-      signal: AbortSignal.timeout(900000),
-      redirect: "follow",
-    });
-    if (!response.ok)
-      throw new Error(
-        `Anonymous download failed: ${asset.name} HTTP ${response.status}`,
-      );
-    const sha = createHash("sha256");
-    let size = 0;
-    for await (const bytes of response.body) {
-      size += bytes.length;
-      if (size > asset.size)
-        throw new Error(
-          `Anonymous download exceeds reviewed size: ${asset.name}`,
-        );
-      sha.update(bytes);
-    }
-    if (size !== asset.size || sha.digest("hex") !== asset.sha256)
-      throw new Error(
-        `Anonymous download differs from reviewed bytes: ${asset.name}`,
-      );
+  for (let index = 0; index < plan.assets.length; index += 4) {
+    await Promise.all(
+      plan.assets.slice(index, index + 4).map(async (asset) => {
+        const url = `https://github.com/${REPOSITORY}/releases/download/${encodeURIComponent(plan.tag)}/${encodeURIComponent(asset.name)}`;
+        const response = await fetchImpl(url, {
+          signal: AbortSignal.timeout(900000),
+          redirect: "follow",
+        });
+        if (!response.ok)
+          throw new Error(
+            `Anonymous download failed: ${asset.name} HTTP ${response.status}`,
+          );
+        const sha = createHash("sha256");
+        let size = 0;
+        for await (const bytes of response.body) {
+          size += bytes.length;
+          if (size > asset.size)
+            throw new Error(
+              `Anonymous download exceeds reviewed size: ${asset.name}`,
+            );
+          sha.update(bytes);
+        }
+        if (size !== asset.size || sha.digest("hex") !== asset.sha256)
+          throw new Error(
+            `Anonymous download differs from reviewed bytes: ${asset.name}`,
+          );
+      }),
+    );
   }
 }
 
@@ -1046,24 +1055,26 @@ export async function dispatchContainerCopy(
           prerelease: true,
         },
       });
-      for (const entry of missing) {
-        const tarPath = path.join(stageDir, `oci-${entry.role}.tar`);
-        try {
-          const { size, sha256 } = await exportOci(entry, tarPath);
-          console.log(
-            `Staged ${entry.role} OCI archive (${(size / 1048576).toFixed(1)} MiB, sha256:${sha256.slice(0, 12)})`,
-          );
-          const asset = await uploadAsset(
-            `https://uploads.github.com/repos/${REPOSITORY}/releases/${staging.id}/assets?name=${encodeURIComponent(`oci-${entry.role}.tar`)}`,
-            tarPath,
-            token,
-          );
-          inputs[`${entry.role}_asset_id`] = String(asset.id);
-          inputs[`${entry.role}_asset_sha256`] = sha256;
-        } finally {
-          fs.rmSync(tarPath, { force: true });
-        }
-      }
+      await Promise.all(
+        missing.map(async (entry) => {
+          const tarPath = path.join(stageDir, `oci-${entry.role}.tar`);
+          try {
+            const { size, sha256 } = await exportOci(entry, tarPath);
+            console.log(
+              `Staged ${entry.role} OCI archive (${(size / 1048576).toFixed(1)} MiB, sha256:${sha256.slice(0, 12)})`,
+            );
+            const asset = await uploadAsset(
+              `https://uploads.github.com/repos/${REPOSITORY}/releases/${staging.id}/assets?name=${encodeURIComponent(`oci-${entry.role}.tar`)}`,
+              tarPath,
+              token,
+            );
+            inputs[`${entry.role}_asset_id`] = String(asset.id);
+            inputs[`${entry.role}_asset_sha256`] = sha256;
+          } finally {
+            fs.rmSync(tarPath, { force: true });
+          }
+        }),
+      );
     }
     const dispatch = await request(
       fetchImpl,
@@ -1096,7 +1107,7 @@ export async function dispatchContainerCopy(
         verifyContainers(containers, version);
         return;
       }
-      await sleep(10_000);
+      await sleep(5_000);
     }
     throw new Error(`Timed out waiting for GHCR copy: ${url}`);
   } finally {

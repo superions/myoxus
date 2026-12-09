@@ -59,4 +59,10 @@ if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload || true; f
 EOF
 chmod 0755 "$root/DEBIAN/postinst" "$root/DEBIAN/prerm" "$root/DEBIAN/postrm"
 mkdir -p "$output"
-dpkg-deb --build --root-owner-group "$root" "$output/myoxus-server_${version}_${arch}.deb"
+# Keep universal xz format compatibility across Debian 12/13 and Ubuntu 22.04/24.04
+# while enabling multi-threaded compression (-z3 --threads-max=0 when supported).
+deb_compress_args=(-Zxz -z3)
+if dpkg-deb --help 2>/dev/null | grep -q -- '--threads-max'; then
+  deb_compress_args+=(--threads-max=0)
+fi
+dpkg-deb "${deb_compress_args[@]}" --build --root-owner-group "$root" "$output/myoxus-server_${version}_${arch}.deb"

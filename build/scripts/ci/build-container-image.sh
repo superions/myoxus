@@ -76,12 +76,10 @@ cache_root="${runner_cache}/buildkit/${artifact}"
 cache_new="${cache_root}-new"
 cache_lock="${runner_cache}/locks/container-build.lock"
 cache_min_free_gib="${CI_BUILDKIT_CACHE_MIN_FREE_GIB:-24}"
-# Static scratch artifacts need intermediate builder layers in the exported cache.
-default_cache_export_mode=min
-if [ "$release_role" != server ]; then
-  default_cache_export_mode=max
-fi
-cache_export_mode="${CI_BUILDKIT_CACHE_EXPORT_MODE:-$default_cache_export_mode}"
+# The persistent docker-container BuildKit daemon owns warm layer/cachemount
+# storage. Default to none so releases do not pay minutes exporting redundant
+# local cache tarballs; callers may still opt into min or max explicitly.
+cache_export_mode="${CI_BUILDKIT_CACHE_EXPORT_MODE:-none}"
 artifact_lock="${runner_cache}/locks/container-${artifact}.lock"
 recovery_dir="${runner_cache}/container-recovery/${artifact}/${github_sha}"
 recovery_receipt="$recovery_dir/image-id"
@@ -94,9 +92,9 @@ case "$cache_min_free_gib" in
     ;;
 esac
 case "$cache_export_mode" in
-  min|max) ;;
+  none|min|max) ;;
   *)
-    echo "CI_BUILDKIT_CACHE_EXPORT_MODE must be min or max" >&2
+    echo "CI_BUILDKIT_CACHE_EXPORT_MODE must be none, min, or max" >&2
     exit 2
     ;;
 esac
@@ -133,21 +131,19 @@ elif [ "$publish_containers" = true ] && docker pull "$commit_image"; then
 fi
 
 if [ "$reuse_image" = false ]; then
-  # Shared locking keeps new jobs compatible with older jobs that still take
-  # this lock exclusively. Separate slots cap heavy builds at two per runner.
+  # Shared locking keeps new jobs compatible with runner-maintenance exclusive
+  # locks. Dedicated server vs frontend slots cap heavy builds at two while
+  # ensuring frontend builds never starve the server critical path.
   exec 9>"$cache_lock"
-  echo "Waiting for a runner container-build slot (maximum two builds)"
+  slot_kind="frontend"
+  if [ "$release_role" = server ]; then
+    slot_kind="server"
+  fi
+  echo "Waiting for dedicated runner ${slot_kind}-build slot"
   flock -s 9
-  while :; do
-    for build_slot in 1 2; do
-      exec 10>"${runner_cache}/locks/container-build-slot-${build_slot}.lock"
-      if flock -n 10; then
-        echo "Acquired runner container-build slot ${build_slot}"
-        break 2
-      fi
-    done
-    sleep 1
-  done
+  exec 10>"${runner_cache}/locks/container-build-slot-${slot_kind}.lock"
+  flock 10
+  echo "Acquired dedicated runner ${slot_kind}-build slot"
 fi
 
 cache_export_active=true
@@ -216,41 +212,70 @@ if [ "$reuse_image" = false ]; then
     container_build_args+=(--secret "id=myoxus_source_provenance,src=$MYOXUS_SOURCE_PROVENANCE")
     container_build_args+=(--build-arg "MYOXUS_SOURCE_PROVENANCE_SHA256=$source_provenance_sha256")
   fi
-  if [ -d "$cache_root" ] && [ "$available_kib" -lt "$required_kib" ]; then
-    echo "Free space is below ${cache_min_free_gib} GiB; discarding the rebuildable ${artifact} cache"
-    rm -rf -- "$cache_root"
-  fi
-  if [ -d "$cache_root" ]; then
-    container_build_args+=(--cache-from "type=local,src=${cache_root}")
+  if [ "$cache_export_mode" != none ]; then
+    if [ -d "$cache_root" ] && [ "$available_kib" -lt "$required_kib" ]; then
+      echo "Free space is below ${cache_min_free_gib} GiB; discarding the rebuildable ${artifact} cache"
+      rm -rf -- "$cache_root"
+    fi
+    if [ -d "$cache_root" ]; then
+      container_build_args+=(--cache-from "type=local,src=${cache_root}")
+    fi
   fi
 
   if [ "$release_role" = server ]; then
-    # Refresh the libgcc preparation in both passes; the Distroless parent is
-    # refreshed by --pull. Final assembly must not restore an older OS layer.
-    container_build_args+=(--no-cache-filter runtime-files,server-runtime)
     # Host environment does not cross the BuildKit boundary automatically.
     if [ -n "${CARGO_BUILD_JOBS:-}" ]; then
       container_build_args+=(--build-arg "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}")
     fi
-    runtime_image="myoxus-runtime-check:${github_sha}"
-    # Build only the OS target, never the Rust builder.
-    docker buildx build --pull --platform linux/amd64 --file "$dockerfile" \
-      --target server-runtime --no-cache-filter runtime-files,server-runtime \
-      --build-arg "GITHUB_SHA=${github_sha}" \
-      --build-arg "SOURCE_DATE_EPOCH=${source_date_epoch}" \
-      --build-arg "${version_build_arg}=${product_version}" \
-      --tag "$runtime_image" --load .
-    bash build/scripts/ci/scan-server-dependencies.sh \
-      "$runtime_image" dist/container-security/runtime --image
+    # Reuse the nightly/preflight Grype-verified server-runtime base layers
+    # without building runtime-files twice. Auto-refreshes if missing or stale.
+    runtime_stamp_file="$(mktemp)"
+    DOCKERFILE="$dockerfile" bash "$tools_root/build/scripts/ci/ensure-server-runtime-base.sh" \
+      --stamp-output "$runtime_stamp_file" \
+      --report-dir dist/container-security/runtime
+    runtime_stamp="$(tr -d '[:space:]' <"$runtime_stamp_file")"
+    rm -f "$runtime_stamp_file"
+    container_build_args+=(--build-arg "RUNTIME_REFRESH_STAMP=${runtime_stamp}")
+
+    # Reuse verified prebuilt server binaries (explicit or runner cache) so
+    # container assembly / retries NEVER recompile Rust unnecessarily.
+    prebuilt_bin_dir="${SERVER_PREBUILT_BIN_DIR:-}"
+    if [ -z "$prebuilt_bin_dir" ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+      candidate_bin_dir="${runner_cache}/artifacts/${GITHUB_REPOSITORY}/server-binaries/${github_sha}"
+      if [ -f "$candidate_bin_dir/SHA256SUMS" ] && [ -f "$candidate_bin_dir/SOURCE_REVISION" ] && [ -f "$candidate_bin_dir/SERVER_VERSION" ] &&
+        [ "$(tr -d '[:space:]' <"$candidate_bin_dir/SOURCE_REVISION")" = "$github_sha" ] &&
+        [ "$(tr -d '[:space:]' <"$candidate_bin_dir/SERVER_VERSION")" = "$product_version" ] &&
+        bash "$tools_root/build/scripts/ci/verify-sha256sums.sh" "$candidate_bin_dir" >/dev/null 2>&1; then
+        prebuilt_bin_dir="$candidate_bin_dir"
+      fi
+    fi
+    if [ -n "$prebuilt_bin_dir" ]; then
+      test -f "$prebuilt_bin_dir/SHA256SUMS" && bash "$tools_root/build/scripts/ci/verify-sha256sums.sh" "$prebuilt_bin_dir" >/dev/null
+      [ "$(tr -d '[:space:]' <"$prebuilt_bin_dir/SOURCE_REVISION")" = "$github_sha" ]
+      [ "$(tr -d '[:space:]' <"$prebuilt_bin_dir/SERVER_VERSION")" = "$product_version" ]
+      for binary in myoxus-server myoxus-cli myoxus-pdf-compiler; do
+        test -x "$prebuilt_bin_dir/$binary"
+      done
+      echo "Assembling server OCI image from verified prebuilt binaries (zero Rust compilation): $prebuilt_bin_dir"
+      container_build_args+=(
+        --build-arg "SERVER_BINARIES_SOURCE=prebuilt-binaries"
+        --build-context "prebuilt-binaries=${prebuilt_bin_dir}"
+      )
+    fi
+  fi
+
+  if [ "$cache_export_mode" != none ]; then
+    container_build_args+=(--cache-to "type=local,dest=${cache_new},mode=${cache_export_mode}")
   fi
 
   docker buildx build \
     "${container_build_args[@]}" \
-    --cache-to "type=local,dest=${cache_new},mode=${cache_export_mode}" \
     --load \
     .
-  rm -rf -- "$cache_root"
-  mv "$cache_new" "$cache_root"
+  if [ "$cache_export_mode" != none ]; then
+    rm -rf -- "$cache_root"
+    mv "$cache_new" "$cache_root"
+  fi
   cache_export_active=false
   # Release the build slot before verification/upload. The artifact lock still
   # protects its image/cache, and the compatibility lock covers only heavy work.
@@ -297,7 +322,10 @@ if [ "$release_role" = server ]; then
   bash "$tools_root/build/scripts/ci/scan-server-dependencies.sh" \
     "$commit_image" dist/container-security/final --image
 fi
-if [ "$release_role" = server ] && { [ -n "${SERVER_EXPORT_BINARIES_DIR:-}" ] || [ -n "${GITHUB_REPOSITORY:-}" ]; }; then
+if [ "$release_role" = server ] && {
+  [ -n "${SERVER_EXPORT_BINARIES_DIR:-}" ] ||
+  { [ -n "${GITHUB_REPOSITORY:-}" ] && [ ! -f "${runner_cache}/artifacts/${GITHUB_REPOSITORY}/server-binaries/${github_sha}/SHA256SUMS" ]; }
+}; then
   # Export the exact compiled server binaries from the verified container image
   # so native DEB/RPM packaging and package recovery reuse the identical build
   # without recompiling Rust or rebuilding containers.

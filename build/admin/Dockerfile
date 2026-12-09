@@ -8,17 +8,17 @@ COPY .yarn/ .yarn/
 COPY .npmrc .nvmrc ./
 
 COPY tools/ tools/
-COPY build/scripts/release/write-release-identity.mjs build/scripts/release/write-release-identity.mjs
 COPY virgultum/ virgultum/
-COPY assets/ assets/
 COPY client/admin/workspaces/ client/admin/workspaces/
 COPY client/libs/ client/libs/
-COPY build/scripts/frontends/verify-public-static-root.sh build/scripts/frontends/verify-public-static-root.sh
 COPY tsconfig.json tsconfig.web.json ./
 
-RUN --mount=type=cache,id=myoxus-admin-yarn-cache,target=/usr/local/share/.cache/yarn,sharing=locked \
+RUN --mount=type=cache,id=myoxus-yarn-cache,target=/usr/local/share/.cache/yarn,sharing=locked \
     YARN_CACHE_FOLDER=/usr/local/share/.cache/yarn \
     node .yarn/releases/yarn-4.19.0.cjs workspaces focus @myoxus/admin @myoxus-tools/cli
+COPY build/scripts/release/write-release-identity.mjs build/scripts/release/write-release-identity.mjs
+COPY assets/ assets/
+COPY build/scripts/frontends/verify-public-static-root.sh build/scripts/frontends/verify-public-static-root.sh
 RUN rm -rf client/admin/workspaces/admin/dist client/libs/i18n/dist
 COPY build/scripts/icons/document-icons.mjs build/scripts/icons/document-icons.mjs
 COPY server/static/icons/document-icons.json server/static/icons/document-icons.json
@@ -50,12 +50,12 @@ RUN build/scripts/frontends/verify-public-static-root.sh /out/frontends/admin
 
 FROM scratch AS artifact
 
+COPY --from=build /out/frontends/admin/ /myoxus-artifact/admin/
+COPY --from=build /out/release.json /myoxus-artifact/release.json
+
 ARG GITHUB_SHA=localdev
 ARG MYOXUS_CLIENT_VERSION
 LABEL org.opencontainers.image.title="Myoxus Admin static artifact" \
       org.opencontainers.image.version="${MYOXUS_CLIENT_VERSION}" \
       org.opencontainers.image.revision="${GITHUB_SHA}" \
       org.opencontainers.image.source="https://github.com/superions/myoxus"
-
-COPY --from=build /out/release.json /myoxus-artifact/release.json
-COPY --from=build /out/frontends/admin/ /myoxus-artifact/admin/

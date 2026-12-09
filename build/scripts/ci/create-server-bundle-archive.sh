@@ -31,7 +31,7 @@ mkdir -p "$archive_dir"
 
 if command -v zstd >/dev/null 2>&1; then
   archive_path="$archive_dir/$bundle_name.tar.zst"
-  tar -C "$bundle_parent" -cf - "$bundle_name" | zstd -19 -T0 -o "$archive_path"
+  tar -C "$bundle_parent" -cf - "$bundle_name" | zstd -3 -T0 -o "$archive_path"
 else
   archive_path="$archive_dir/$bundle_name.tar.gz"
   tar -C "$bundle_parent" -czf "$archive_path" "$bundle_name"

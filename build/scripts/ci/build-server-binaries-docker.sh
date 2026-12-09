@@ -36,23 +36,16 @@ cache_lock="${runner_cache}/locks/container-build.lock"
 artifact_lock="${runner_cache}/locks/container-server.lock"
 mkdir -p "$(dirname "$cache_lock")"
 
-# Share both the per-artifact lock and the two-slot runner build budget with
-# container builds so heavy Cargo compilations never race on the same host.
+# Dedicated server build slot guarantees frontends never starve server Rust
+# compilation while still capping total heavy runner builds at two (server + frontend).
 exec 8>"$artifact_lock"
 flock 8
 exec 9>"$cache_lock"
-echo "Waiting for a runner server-build slot (maximum two builds)"
+echo "Waiting for dedicated runner server-build slot"
 flock -s 9
-while :; do
-  for build_slot in 1 2; do
-    exec 10>"${runner_cache}/locks/container-build-slot-${build_slot}.lock"
-    if flock -n 10; then
-      echo "Acquired runner server-build slot ${build_slot}"
-      break 2
-    fi
-  done
-  sleep 1
-done
+exec 10>"${runner_cache}/locks/container-build-slot-server.lock"
+flock 10
+echo "Acquired dedicated runner server-build slot"
 
 build_args=(
   --pull

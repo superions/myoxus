@@ -26,6 +26,7 @@ const checkedPaths = [
   "build/scripts/frontends/verify-public-static-root.sh",
   "build/scripts/release/write-release-identity.mjs",
   "build/scripts/release/release-containers.sh",
+  "build/scripts/ci/build-container-image.sh",
   "build/server/docker-compose.selfhost.yml",
   "build/server/docker-compose.registry.yml",
   "build/server/docker-stack.registry.yml",

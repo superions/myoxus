@@ -109,12 +109,55 @@ archive_path="$(find "$archive_dir" -maxdepth 1 -type f \( -name '*.tar.zst' -o 
 verification_tmp="$(mktemp -d)"
 trap 'rm -rf "$verification_tmp"' EXIT
 archive_listing="$verification_tmp/archive-contents.txt"
-tar -tf "$archive_path" > "$archive_listing"
-grep -q '/legal/sbom/server.cdx.json$' "$archive_listing"
-grep -q '/legal/provenance/components.json$' "$archive_listing"
 archive_contents="$verification_tmp/archive"
 mkdir -p "$archive_contents"
-tar -xf "$archive_path" -C "$archive_contents"
+
+# Extract bundle archive, DEB and RPM in parallel to minimize I/O wait.
+extract_pids=()
+(
+  tar -tf "$archive_path" > "$archive_listing"
+  tar -xf "$archive_path" -C "$archive_contents"
+) &
+extract_pids+=("$!")
+
+deb_path=""
+deb_contents=""
+if [ "$verify_deb" = true ]; then
+  deb_count="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d '[:space:]')"
+  if [ "$deb_count" -lt 1 ]; then
+    echo "No Debian server package found under $deb_dir" >&2
+    exit 1
+  fi
+  deb_path="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' | sort | head -1)"
+  deb_contents="$verification_tmp/deb"
+  mkdir -p "$deb_contents"
+  dpkg-deb --extract "$deb_path" "$deb_contents" &
+  extract_pids+=("$!")
+fi
+
+rpm_path=""
+if [ "$verify_rpm" = true ]; then
+  rpm_path="$(find "$rpm_dir" -maxdepth 1 -type f -name '*.rpm' | sort | head -1)"
+  test -n "$rpm_path"
+  mkdir -p "$verification_tmp/rpm"
+  (
+    rpm -qp --provides "$rpm_path" > "$verification_tmp/rpm-provides.txt"
+    cd "$verification_tmp/rpm"
+    rpm2cpio "$rpm_path" | cpio -idm --quiet
+  ) &
+  extract_pids+=("$!")
+fi
+
+extract_failed=0
+for pid in "${extract_pids[@]}"; do
+  if ! wait "$pid"; then
+    extract_failed=1
+  fi
+done
+[ "$extract_failed" -eq 0 ] || exit 1
+
+grep -q '/legal/sbom/server.cdx.json$' "$archive_listing"
+grep -q '/legal/provenance/components.json$' "$archive_listing"
 archive_bundle="$archive_contents/$(basename "$bundle_dir")"
 cmp -s "$archive_bundle/static/features/release.yaml" "$bundle_dir/static/features/release.yaml"
 cmp -s "$archive_bundle/templates/features/release.yaml" "$archive_bundle/static/features/release.yaml"
@@ -127,15 +170,6 @@ done
 
 package_roots=()
 if [ "$verify_deb" = true ]; then
-  deb_count="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d '[:space:]')"
-  if [ "$deb_count" -lt 1 ]; then
-    echo "No Debian server package found under $deb_dir" >&2
-    exit 1
-  fi
-  deb_path="$(find "$deb_dir" -maxdepth 1 -type f -name '*.deb' | sort | head -1)"
-  deb_contents="$verification_tmp/deb"
-  mkdir -p "$deb_contents"
-  dpkg-deb --extract "$deb_path" "$deb_contents"
   deb_legal="$deb_contents/usr/share/doc/myoxus-server"
   for relative_path in LICENSE THIRD_PARTY_NOTICES.md SOURCE.md provenance/components.json sbom/server.cdx.json; do
     test -s "$deb_legal/$relative_path"
@@ -145,12 +179,7 @@ if [ "$verify_deb" = true ]; then
 fi
 
 if [ "$verify_rpm" = true ]; then
-  rpm_path="$(find "$rpm_dir" -maxdepth 1 -type f -name '*.rpm' | sort | head -1)"
-  test -n "$rpm_path"
-  rpm -qp --provides "$rpm_path" > "$verification_tmp/rpm-provides.txt"
   grep -Fxq 'group(myoxus)' "$verification_tmp/rpm-provides.txt"
-  mkdir -p "$verification_tmp/rpm"
-  (cd "$verification_tmp/rpm"; rpm2cpio "$rpm_path" | cpio -idm --quiet)
   package_roots+=("$verification_tmp/rpm")
 fi
 

@@ -1,18 +1,24 @@
 # syntax=docker/dockerfile:1.7
 
+# Optional caller-supplied verified binaries context (--build-context prebuilt-binaries=...).
+# Default SERVER_BINARIES_SOURCE=server-binaries preserves standalone docker build.
+ARG SERVER_BINARIES_SOURCE=server-binaries
+
 FROM gcr.io/distroless/base-debian13:nonroot AS distroless-base
 FROM node:26-trixie-slim AS node-toolchain
 
 # Add libgcc_s (missing from base-debian13) and overlay strictly newer signed
-# Debian 13 security updates for existing Distroless runtime packages so
+# Debian 13 security updates for ALL updatable Distroless runtime packages so
 # upstream Distroless snapshot lag never ships fixable High/Critical CVEs.
 # Keep exact Debian package metadata and copyright material; never copy the
 # preparation image's APT or shell/tool dependencies into the final image.
 FROM debian:trixie-slim AS runtime-files
+ARG RUNTIME_REFRESH_STAMP=local
 COPY --from=distroless-base /var/lib/dpkg/status.d /tmp/base-status
 COPY --from=distroless-base /etc/passwd /runtime/etc/passwd
 COPY --from=distroless-base /etc/group /runtime/etc/group
 RUN set -eu \
+  && echo "Runtime refresh stamp: ${RUNTIME_REFRESH_STAMP}" \
   && apt-get update \
   && apt-get install -y --no-install-recommends libgcc-s1 \
   && mkdir -p /runtime/var/lib/dpkg/status.d /runtime/usr/share/doc/myoxus-server /tmp/pkg-updates \
@@ -22,9 +28,13 @@ RUN set -eu \
        dpkg-query -s "$package" > "/runtime/var/lib/dpkg/status.d/$package"; \
        cp -a --parents "/usr/share/doc/$package" /runtime; \
      done \
-  && for package in libc6 libssl3t64 libzstd1 zlib1g tzdata tzdata-legacy netbase media-types; do \
-       [ -f "/tmp/base-status/$package" ] || continue; \
-       base_ver="$(awk '/^Version: / { print substr($0, 10); exit }' "/tmp/base-status/$package")"; \
+  && for status_file in /tmp/base-status/*; do \
+       [ -f "$status_file" ] || continue; \
+       package="$(basename "$status_file")"; \
+       case "$package" in \
+         *.md5sums|ca-certificates|base-files|base-passwd) continue ;; \
+       esac; \
+       base_ver="$(awk '/^Version: / { print substr($0, 10); exit }' "$status_file")"; \
        cand_ver="$(apt-cache policy "$package" | awk '/Candidate:/ { print $2; exit }')"; \
        if [ -n "$base_ver" ] && [ -n "$cand_ver" ] && [ "$cand_ver" != "(none)" ] && dpkg --compare-versions "$cand_ver" gt "$base_ver"; then \
          echo "Overlaying Debian security update: $package $base_ver -> $cand_ver"; \
@@ -80,6 +90,8 @@ RUN set -eu \
               /writable/runtime-assets/style \
   && chmod 700 /writable/run /writable/runtime-config
 
+# Keep server-runtime free of per-commit labels so BuildKit reuses the
+# pre-verified runtime layers across releases without rebuilding OS packages.
 FROM distroless-base AS server-runtime
 COPY --from=runtime-files /runtime/ /
 # Keep package parents root-owned; explicitly grant only these existing writable
@@ -89,30 +101,23 @@ COPY --from=runtime-files --chown=1000:999 /writable/run /run/myoxus
 COPY --from=runtime-files --chown=1000:999 /writable/runtime-config /opt/myoxus/runtime-config
 COPY --from=runtime-files --chown=1000:999 /writable/runtime-assets /opt/myoxus/runtime-assets
 
-ARG GITHUB_SHA=localdev
-ARG MYOXUS_SERVER_VERSION
-
-LABEL org.opencontainers.image.title="Myoxus Server" \
-      org.opencontainers.image.version="${MYOXUS_SERVER_VERSION}" \
-      org.opencontainers.image.revision="${GITHUB_SHA}" \
-      org.opencontainers.image.source="https://github.com/superions/myoxus"
-
 FROM rust:1-slim-trixie AS builder-base
 
 WORKDIR /app
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends pkg-config libssl-dev ca-certificates build-essential \
+  && apt-get install -y --no-install-recommends pkg-config libssl-dev ca-certificates build-essential lld \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=node-toolchain /usr/local/bin/node /usr/local/bin/node
 
 # Both tool bootstrap and server compilation inherit the caller's Cargo budget.
 ARG CARGO_BUILD_JOBS
 
-# Keep the SBOM generator independent of server sources and release metadata.
+# Keep the SBOM generator independent of server sources and Cargo registry lock
+# so installing cargo-cyclonedx never blocks server compilation.
 FROM builder-base AS sbom-tools
-RUN --mount=type=cache,id=myoxus-server-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=myoxus-server-cargo-git,target=/usr/local/cargo/git,sharing=locked \
+RUN --mount=type=cache,id=myoxus-sbom-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=myoxus-sbom-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=myoxus-server-cargo-cyclonedx-target,target=/tmp/cargo-cyclonedx-target,sharing=locked \
     CARGO_TARGET_DIR=/tmp/cargo-cyclonedx-target cargo install --locked cargo-cyclonedx --version 0.5.10
 
@@ -149,6 +154,7 @@ RUN --mount=type=cache,id=myoxus-server-cargo-registry,target=/usr/local/cargo/r
     --mount=type=cache,id=myoxus-server-target-rust-stable-release,target=/app/server/target,sharing=locked \
     set -eux; \
     if [ -n "${CARGO_BUILD_JOBS:-}" ]; then export CARGO_BUILD_JOBS; fi; \
+    export RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }-C link-arg=-fuse-ld=lld"; \
     cd /app/server; \
     # Sync source mtimes by content SHA-256 against the shared target cache so \
     # unchanged vendored/workspace crates stay Fresh while changed or reverted \
@@ -174,15 +180,36 @@ RUN --mount=type=cache,id=myoxus-server-cargo-registry,target=/usr/local/cargo/r
     cp target/release/myoxus-cli /tmp/myoxus-server-build/myoxus-cli; \
     cp target/release/myoxus-pdf-compiler /tmp/myoxus-server-build/myoxus-pdf-compiler
 
-# Reusable export target for native DEB/RPM packaging without building an image.
+# Reusable export target for native DEB/RPM packaging and zero-compile OCI assembly.
 FROM scratch AS server-binaries
 COPY --from=server-compile /tmp/myoxus-server-build/myoxus-server /myoxus-server
 COPY --from=server-compile /tmp/myoxus-server-build/myoxus-cli /myoxus-cli
 COPY --from=server-compile /tmp/myoxus-server-build/myoxus-pdf-compiler /myoxus-pdf-compiler
 
-FROM server-compile AS builder
+# Select either freshly compiled binaries (default) or prebuilt-binaries context.
+FROM ${SERVER_BINARIES_SOURCE} AS resolved-binaries
+
+FROM builder-base AS builder
+ARG MYOXUS_SERVER_VERSION
 ARG MYOXUS_SOURCE_PROVENANCE_SHA256=""
 COPY --from=sbom-tools /usr/local/cargo/bin/cargo-cyclonedx /usr/local/cargo/bin/cargo-cyclonedx
+COPY --from=resolved-binaries /myoxus-server /tmp/myoxus-server-build/myoxus-server
+COPY --from=resolved-binaries /myoxus-cli /tmp/myoxus-server-build/myoxus-cli
+COPY --from=resolved-binaries /myoxus-pdf-compiler /tmp/myoxus-server-build/myoxus-pdf-compiler
+
+# Cargo metadata inputs for SBOM/legal assembly (does not trigger Rust compilation).
+COPY server/Cargo.toml server/Cargo.lock ./server/
+COPY vendor/cargo ./vendor/cargo
+COPY vendor/craft-libs ./vendor/craft-libs
+COPY vendor/deckcraft ./vendor/deckcraft
+COPY vendor/wordcraft ./vendor/wordcraft
+COPY server/crates ./server/crates
+
+RUN set -eu; \
+    chmod 0755 /tmp/myoxus-server-build/myoxus-server /tmp/myoxus-server-build/myoxus-cli /tmp/myoxus-server-build/myoxus-pdf-compiler; \
+    declared_version="$(awk 'found && /^[[:space:]]*\[/ { exit } found && /^[[:space:]]*version[[:space:]]*=/ { line=$0; sub(/^[^"]*"/, "", line); sub(/".*$/, "", line); print line; exit } /^[[:space:]]*\[workspace.package\][[:space:]]*$/ { found=1 }' server/Cargo.toml)"; \
+    [ -n "${MYOXUS_SERVER_VERSION:-}" ] || { echo "MYOXUS_SERVER_VERSION is required" >&2; exit 1; }; \
+    [ "$MYOXUS_SERVER_VERSION" = "$declared_version" ] || { echo "Server build version $MYOXUS_SERVER_VERSION does not match server/Cargo.toml $declared_version" >&2; exit 1; }
 
 COPY LICENSE ./LICENSE
 COPY build/scripts/release/assemble-server-legal.mjs ./build/scripts/release/assemble-server-legal.mjs
@@ -207,7 +234,8 @@ COPY server/config/features.user.yaml ./server/config/features.user.yaml
 COPY server/config/features.workspace.yaml ./server/config/features.workspace.yaml
 COPY docs/ops/deployment/systemd ./docs/ops/deployment/systemd
 COPY build/scripts/ci/collect-server-runtime-assets.sh ./build/scripts/ci/collect-server-runtime-assets.sh
-RUN bash /app/build/scripts/ci/collect-server-runtime-assets.sh \
+RUN mkdir -p /app/server/static \
+  && bash /app/build/scripts/ci/collect-server-runtime-assets.sh \
       /app/server /app/docs/ops/deployment /tmp/myoxus-server-assets \
       /tmp/myoxus-server-build/myoxus-cli
 
@@ -233,10 +261,9 @@ FROM server-runtime
 
 WORKDIR /opt/myoxus
 
-COPY --from=builder /tmp/myoxus-server-build/myoxus-server /usr/local/bin/myoxus-server
-COPY --from=builder /tmp/myoxus-server-build/myoxus-cli /usr/local/bin/myoxus-cli
-COPY --from=builder /tmp/myoxus-server-build/myoxus-pdf-compiler /usr/local/bin/myoxus-pdf-compiler
-COPY --from=builder /tmp/myoxus-server-legal /usr/share/doc/myoxus-server
+# Place large, rarely changing static assets and defaults BEFORE per-commit
+# binaries and legal/SBOM outputs so OCI layers stay cached across releases.
+COPY server/static ./static
 # Package-owned defaults and examples only. Operator-local configuration must
 # never enter the image; runtime overrides belong to MYOXUS__* settings,
 # secrets or the server-owned configuration store.
@@ -245,9 +272,20 @@ COPY server/config/local.yaml.example ./config/local.yaml.example
 COPY server/config/features.user.yaml ./config/features.user.yaml
 COPY server/config/features.workspace.yaml ./config/features.workspace.yaml
 COPY --from=builder /tmp/myoxus-server-assets/templates ./templates
-COPY server/static ./static
 # Keep the artifact-owned expectation authoritative over raw static authoring.
 COPY --from=builder /tmp/myoxus-server-assets/static/features ./static/features
+COPY --from=builder /tmp/myoxus-server-build/myoxus-server /usr/local/bin/myoxus-server
+COPY --from=builder /tmp/myoxus-server-build/myoxus-cli /usr/local/bin/myoxus-cli
+COPY --from=builder /tmp/myoxus-server-build/myoxus-pdf-compiler /usr/local/bin/myoxus-pdf-compiler
+COPY --from=builder /tmp/myoxus-server-legal /usr/share/doc/myoxus-server
+
+ARG GITHUB_SHA=localdev
+ARG MYOXUS_SERVER_VERSION
+
+LABEL org.opencontainers.image.title="Myoxus Server" \
+      org.opencontainers.image.version="${MYOXUS_SERVER_VERSION}" \
+      org.opencontainers.image.revision="${GITHUB_SHA}" \
+      org.opencontainers.image.source="https://github.com/superions/myoxus"
 
 USER myoxus
 

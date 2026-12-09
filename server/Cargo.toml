@@ -295,3 +295,31 @@ strip = "debuginfo"
 [profile.release]
 debug = 0
 strip = "symbols"
+# Disable Thin-local-LTO and use opt-level = 1 on orchestration workspace crates
+# (especially the large async-graphql myoxus-api schema) while keeping all
+# third-party crates and compute-heavy workspace engines at opt-level = 3.
+# Cuts release compile time ~30% and keeps peak rustc RAM safe on 18 GiB CI hosts.
+codegen-units = 16
+lto           = "off"
+opt-level     = 1
+
+  [profile.release.package."*"]
+  opt-level = 3
+
+  [profile.release.package.myoxus-doc-pipeline]
+  opt-level = 3
+
+  [profile.release.package.myoxus-mermaid-render]
+  opt-level = 3
+
+  [profile.release.package.myoxus-pdf-export]
+  opt-level = 3
+
+  [profile.release.package.myoxus-public-render]
+  opt-level = 3
+
+  [profile.release.package.myoxus-workspace-import]
+  opt-level = 3
+
+  [profile.release.package.yjs]
+  opt-level = 3

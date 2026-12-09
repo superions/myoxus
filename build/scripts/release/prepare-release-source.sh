@@ -27,7 +27,12 @@ if [[ -n "${SOURCE_TAG:-}" ]]; then
   recovery_only=true
 elif [[ -n "$rolling_revision" && "$rolling_revision" != "$revision" && ! -f "$report" ]]; then
   if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
-    git fetch --no-tags --unshallow origin wip
+    # Most releases advance wip by only a handful of commits; deepen incrementally
+    # before paying for a full repository unshallow.
+    git fetch --no-tags --deepen=50 origin wip || true
+    if ! git cat-file -e "${rolling_revision}^{commit}" 2>/dev/null; then
+      git fetch --no-tags --unshallow origin wip
+    fi
   fi
   if ! git merge-base --is-ancestor "$rolling_revision" "$revision"; then
     recovery_only=true
@@ -50,7 +55,8 @@ if [ ! -f "$report" ]; then
     if [ -d "$candidate" ]; then
       mv "$candidate" "$(mktemp -d "$root/.incomplete-$revision.XXXXXX")/preparation"
     fi
-    build/scripts/release/publish-github-mirror.sh prepare \
+    MYOXUS_AUTO_REFRESH_INVENTORIES=true \
+      build/scripts/release/publish-github-mirror.sh prepare \
       --revision "$revision" --previous-source "$rolling_revision" \
       --expected-parent "$parent" --workdir "$candidate"
   fi
@@ -85,6 +91,28 @@ if ! curl --fail --silent --show-error --max-time 30 "$url" -o "$candidate/publi
   curl --fail --silent --show-error --max-time 30 "$url" -o "$candidate/published-correspondence.json"
 fi
 test "$(sha256sum "$candidate/published-correspondence.json" | cut -d' ' -f1)" = "$sha"
+# Compact the 4.2 GiB transient export/extraction trees immediately after
+# publishing source correspondence, retaining only the metadata and the 7 tiny
+# legal/plugin files read by assemble-github-release-input.mjs.
+rm -rf -- "$candidate/source-export.tar" "$candidate/extracted"
+if [ -d "$candidate/snapshot" ]; then
+  compact_snap="$(mktemp -d "$candidate/.snapshot-compact.XXXXXX")"
+  for rel in \
+    LICENSE \
+    client/REUSE.toml \
+    client/provenance/components.json \
+    client/provenance/LICENSE-UPSTREAM-MIT.txt \
+    virgultum/provenance/licenses.json \
+    plugins/myoxus/plugin.json \
+    plugins/codex/plugin.json; do
+    if [ -f "$candidate/snapshot/$rel" ]; then
+      mkdir -p "$compact_snap/$(dirname "$rel")"
+      cp -p "$candidate/snapshot/$rel" "$compact_snap/$rel"
+    fi
+  done
+  rm -rf -- "$candidate/snapshot"
+  mv "$compact_snap" "$candidate/snapshot"
+fi
 {
   echo "source_url=$url"
   echo "source_sha256=$sha"

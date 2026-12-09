@@ -60,7 +60,10 @@ if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload || :; fi
 EOF
 # Preserve the reviewed native payload, including its existing debug/strip and
 # source/SBOM correspondence. RPM still derives ELF dependencies normally.
+# Use multi-threaded zstd payload (natively supported by Fedora / RPM >= 4.14)
+# to avoid single-threaded xz stalls during release packaging.
 rpmbuild --define "_topdir $work" --define '_build_id_links none' \
+  --define '_binary_payload w3T0.zstdio' \
   --define '__os_install_post %{nil}' --target "$arch" -bb "$work/SPECS/myoxus-server.spec"
 mkdir -p "$output"
 cp "$work/RPMS/$arch/"*.rpm "$output/"

@@ -12,14 +12,17 @@ REGISTRY_NAMESPACE="myoxus"
 POLL_INTERVAL="${MYOXUS_RELEASE_POLL_SECONDS:-20}"
 WAIT_TIMEOUT="${MYOXUS_RELEASE_TIMEOUT_SECONDS:-7200}"
 NO_WAIT=false
+FORGEJO_ONLY=false
+RELEASE_NOTES="${MYOXUS_RELEASE_NOTES:-}"
 
 usage() {
   cat <<'EOF'
 Usage:
-  build/scripts/release/release-containers.sh [version] [--target all|containers|packages|deb|rpm] [--no-wait]
-  build/scripts/release/release-containers.sh release [version] [--target all|containers|packages|deb|rpm] [--no-wait]
+  build/scripts/release/release-containers.sh [version] [--target all|containers|packages|deb|rpm] [--forgejo-only] [--notes <text>] [--no-wait]
+  build/scripts/release/release-containers.sh release [version] [--target all|containers|packages|deb|rpm] [--forgejo-only] [--notes <text>] [--no-wait]
   build/scripts/release/release-containers.sh prepare [version]
-  build/scripts/release/release-containers.sh publish <version> [--target all|containers|packages|deb|rpm] [--no-wait]
+  build/scripts/release/release-containers.sh publish <version> [--target all|containers|packages|deb|rpm] [--forgejo-only] [--notes <text>] [--no-wait]
+  build/scripts/release/release-containers.sh publish-github <version> [--target all|containers|deb|rpm] [--notes <text>] [--no-wait]
   build/scripts/release/release-containers.sh check <version>
   build/scripts/release/release-containers.sh verify <version> [--target containers|all|packages|deb|rpm]
   build/scripts/release/release-containers.sh status <version>
@@ -64,8 +67,14 @@ Commands:
            built server binaries (runner cache or promoted OCI image) using
            current branch CI scripts; never rebuilds containers or compiles Rust.
 
+  publish-github
+           Copy already accepted Forgejo containers, agent plugins and native
+           packages to GitHub Releases & GHCR without rebuilding anything.
+
 Optional flags & environment:
   --target <target>              Select all|containers|packages|deb|rpm
+  --forgejo-only                 Stop after Forgejo verification; skip GitHub/GHCR
+  --notes <text>                 Explicit public GitHub Release notes
   --no-wait                      Dispatch Forgejo run and exit immediately
   MYOXUS_RELEASE_REMOTE          Git remote (default: origin)
   MYOXUS_RELEASE_BRANCH          release branch (default: wip)
@@ -219,11 +228,10 @@ NODE
 set_versions() {
   local version="$1"
   section "Setting authoritative release versions to $version"
-  require_command cargo
   node - "$version" <<'NODE'
 const { execFileSync } = require("node:child_process");
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
-const { resolve, sep } = require("node:path");
+const { join, resolve, sep } = require("node:path");
 
 const version = process.argv[2];
 
@@ -258,30 +266,58 @@ function updateServerWorkspace(path) {
   writeFileSync(path, source.slice(0, start) + updated + source.slice(end));
 }
 
+function resolveWorkspacePackageNames() {
+  try {
+    const metadata = JSON.parse(execFileSync(
+      "cargo",
+      [
+        "metadata",
+        "--manifest-path", "server/Cargo.toml",
+        "--format-version", "1",
+        "--no-deps",
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ));
+    const serverRoot = `${resolve("server")}${sep}`;
+    return metadata.packages
+      .filter(pkg =>
+        pkg.source === null &&
+        pkg.version === version &&
+        pkg.manifest_path.startsWith(serverRoot),
+      )
+      .map(pkg => pkg.name);
+  } catch {
+    // Allow running release orchestration on hosts without Cargo installed (e.g. macOS)
+    // by reading the workspace member manifests directly from server/Cargo.toml.
+    const rootToml = readFileSync("server/Cargo.toml", "utf8");
+    const membersMatch = rootToml.match(/\[workspace\][\s\S]*?members\s*=\s*\[([\s\S]*?)\]/);
+    if (!membersMatch) {
+      throw new Error("Could not parse [workspace].members from server/Cargo.toml");
+    }
+    const members = [...membersMatch[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+    const names = [];
+    for (const member of members) {
+      const manifestPath = join("server", member, "Cargo.toml");
+      if (!existsSync(manifestPath)) continue;
+      const pkgToml = readFileSync(manifestPath, "utf8");
+      const pkgSection = pkgToml.split("[package]")[1]?.split(/\n\s*\[/)[0] ?? "";
+      const name = pkgSection.match(/^\s*name\s*=\s*"([^"]+)"/m)?.[1];
+      const usesWorkspaceVersion = /^\s*version\.workspace\s*=\s*true\b/m.test(pkgSection);
+      if (name && usesWorkspaceVersion) names.push(name);
+    }
+    return names;
+  }
+}
+
 function updateServerLock(path) {
-  const metadata = JSON.parse(execFileSync(
-    "cargo",
-    [
-      "metadata",
-      "--manifest-path", "server/Cargo.toml",
-      "--format-version", "1",
-      "--no-deps",
-    ],
-    { encoding: "utf8" },
-  ));
-  const serverRoot = `${resolve("server")}${sep}`;
-  const releasePackages = metadata.packages.filter(pkg =>
-    pkg.source === null &&
-    pkg.version === version &&
-    pkg.manifest_path.startsWith(serverRoot),
-  );
+  const releasePackages = resolveWorkspacePackageNames();
   if (releasePackages.length === 0) {
-    throw new Error("cargo metadata returned no versioned server workspace packages");
+    throw new Error("No versioned server workspace packages found");
   }
 
   let lock = readFileSync(path, "utf8");
-  for (const pkg of releasePackages) {
-    const name = pkg.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const pkgName of releasePackages) {
+    const name = pkgName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const pattern = new RegExp(
       `(\\[\\[package\\]\\]\\nname = "${name}"\\nversion = ")[^"]+("\\n)`,
       "g",
@@ -292,7 +328,7 @@ function updateServerLock(path) {
       return `${prefix}${version}${suffix}`;
     });
     if (replacements !== 1) {
-      throw new Error(`${path}: expected one package entry for ${pkg.name}, found ${replacements}`);
+      throw new Error(`${path}: expected one package entry for ${pkgName}, found ${replacements}`);
     }
   }
   writeFileSync(path, lock);
@@ -669,6 +705,22 @@ verify_release_outputs() {
   fi
 }
 
+publish_github_release() {
+  local target="$1"
+  local version="$2"
+  local commit
+  commit="$(resolve_component_commit server "$version")"
+  section "Publishing accepted release $version to GitHub Releases & GHCR (target=$target, no rebuild)"
+  run_forgejo_client write:repository 120 publish-github "$target" "$version" "$commit" "$BRANCH" "$RELEASE_NOTES"
+  if [ "$NO_WAIT" = true ]; then
+    echo "Dispatched GitHub publication without waiting (--no-wait). Inspect progress with:"
+    echo "  build/scripts/release/release-containers.sh status $version"
+    return 0
+  fi
+  section "Waiting for GitHub Release & GHCR publication (timeout=${WAIT_TIMEOUT}s)"
+  run_forgejo_client read:repository "$WAIT_TIMEOUT" wait-github "$target" "$version" "$commit" "$BRANCH"
+}
+
 prepare_release() {
   local version="$1"
   require_clean_worktree
@@ -701,6 +753,19 @@ main() {
         ;;
       --no-wait)
         NO_WAIT=true
+        shift
+        ;;
+      --forgejo-only)
+        FORGEJO_ONLY=true
+        shift
+        ;;
+      --notes)
+        (($# >= 2)) || { usage; exit 2; }
+        RELEASE_NOTES="$2"
+        shift 2
+        ;;
+      --notes=*)
+        RELEASE_NOTES="${1#--notes=}"
         shift
         ;;
       --)
@@ -804,6 +869,9 @@ main() {
       dispatch_release_pipeline "$target" "$version"
       if [ "$NO_WAIT" != true ]; then
         verify_release_outputs "$target" "$version"
+        if [ "$FORGEJO_ONLY" != true ] && target_includes_containers "$target"; then
+          publish_github_release "$target" "$version"
+        fi
       fi
       ;;
     prepare)
@@ -823,7 +891,17 @@ main() {
       dispatch_release_pipeline "$target" "$version"
       if [ "$NO_WAIT" != true ]; then
         verify_release_outputs "$target" "$version"
+        if [ "$FORGEJO_ONLY" != true ] && target_includes_containers "$target"; then
+          publish_github_release "$target" "$version"
+        fi
       fi
+      ;;
+    publish-github)
+      case "$target" in
+        all|containers|deb|rpm) ;;
+        *) fail "publish-github supports --target all, containers, deb, or rpm (got '$target')" ;;
+      esac
+      publish_github_release "$target" "$version"
       ;;
     check)
       verify_release_contract "$version"

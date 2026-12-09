@@ -128,6 +128,9 @@ test "$(bash "$version_fixture/build/scripts/release/release.sh" packages rpm)" 
 test "$(bash "$version_fixture/build/scripts/release/release.sh" packages 1.2.12 rpm)" = $'<release>\n<1.2.12>\n<--target>\n<rpm>'
 test "$(bash "$version_fixture/build/scripts/release/release.sh" verify-containers 1.2.12)" = $'<verify>\n<1.2.12>\n<--target>\n<containers>'
 test "$(bash "$version_fixture/build/scripts/release/release.sh" verify-server 1.2.12 rpm)" = $'<verify>\n<1.2.12>\n<--target>\n<rpm>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" server --forgejo-only)" = $'<release>\n<--target>\n<all>\n<--forgejo-only>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" publish-github 1.2.12)" = $'<publish-github>\n<1.2.12>\n<--target>\n<all>'
+test "$(bash "$version_fixture/build/scripts/release/release.sh" publish-github 1.2.12 containers)" = $'<publish-github>\n<1.2.12>\n<--target>\n<containers>'
 cp "$version_fixture/build/scripts/release/release-containers.sh" "$version_fixture/build/scripts/release/release-clients.sh"
 test "$(bash "$version_fixture/build/scripts/release/release.sh" clients)" = $'<release>\n<>\n<clients>'
 expect_failure extra-container-version \
@@ -236,7 +239,10 @@ bash -c '
   publish_release_refs() { git show HEAD:SECURITY.md | cmp - SECURITY.md; }
   dispatch_release_pipeline() { test "$1" = all && test "$2" = 1.2.11; }
   verify_release_outputs() { test "$1" = all && test "$2" = 1.2.11; }
+  publish_github_release() { test "$1" = all && test "$2" = 1.2.11 && printf 'published-github\n' > "$REPO_ROOT/.github-published"; }
   main release
+  test -f "$REPO_ROOT/.github-published"
+  rm -f "$REPO_ROOT/.github-published"
 ' bash "$REPO_ROOT/build/scripts/release/release-containers.sh" \
   "$policy_fixture" "$version_remote"
 grep -Fq 'release is **1.2.11**.' "$policy_fixture/SECURITY.md"
@@ -716,14 +722,41 @@ for (const pkgTarget of ["packages", "deb", "rpm"]) {
 assert.deepEqual(
   selectRetryJobs([
     { id: 1, name: "Container preflight", status: "success" },
-    { id: 2, name: "Server image", status: "success" },
-    { id: 3, name: "Native server packages", status: "success" },
-    { id: 4, name: "Install native server deb", status: "success" },
-    { id: 5, name: "Install native server rpm", status: "failure" },
-    { id: 6, name: "Retain accepted server packages for publication", status: "skipped" },
+    { id: 2, name: "Compile server binaries", status: "success" },
+    { id: 3, name: "Server image", status: "success" },
+    { id: 4, name: "Native server packages", status: "success" },
+    { id: 5, name: "Install native server deb", status: "success" },
+    { id: 6, name: "Install native server rpm", status: "failure" },
+    { id: 7, name: "Retain accepted server packages for publication", status: "skipped" },
   ], "all").map((j) => j.id),
-  [5],
+  [6],
 );
+assert.deepEqual(
+  selectRetryJobs([
+    { id: 1, name: "Container preflight", status: "success" },
+    { id: 2, name: "Compile server binaries", status: "failure" },
+    { id: 3, name: "Server image", status: "skipped" },
+  ], "all").map((j) => j.id),
+  [2],
+);
+
+const githubPublishCalls = [];
+await runContainerOperation(["publish-github", "all", "1.2.3", revision, "wip", "Release notes"], async (apiPath, body) => {
+  githubPublishCalls.push([apiPath, body]);
+  if (apiPath.includes("/actions/runs?")) return { workflow_runs: [] };
+  if (apiPath.includes("publish-github-release.yml/dispatches")) {
+    assert.equal(body.ref, "wip");
+    assert.deepEqual(body.inputs, {
+      mode: "release",
+      version: "1.2.3",
+      notes: "Release notes",
+      native_packages: "all",
+    });
+    return { id: 1111, html_url: "https://git.blume29.de/myoxus/myoxus/actions/runs/1111" };
+  }
+  throw new Error(`unexpected ${apiPath}`);
+});
+assert.equal(githubPublishCalls.filter(([, body]) => body !== undefined).length, 1);
 
 const dispatchCalls = [];
 await runContainerOperation(["dispatch", "rpm", "1.2.3", revision], async (apiPath, body) => {
@@ -1099,6 +1132,8 @@ const releaseLinuxSource = readFileSync(
 const workflow = parse(releaseLinuxSource);
 const expectedReleaseJobs = [
   "container-preflight",
+  "public-source",
+  "server-compile",
   "server-image",
   "web-frontend-image",
   "admin-frontend-image",
@@ -1109,8 +1144,12 @@ const expectedReleaseJobs = [
   "native-release",
 ];
 const actualReleaseJobs = Object.keys(workflow.jobs).sort();
-for (const job of ["server-image", "web-frontend-image", "admin-frontend-image"]) {
-  if (workflow.jobs[job].needs !== "container-preflight") {
+const jobNeedsList = (job) => {
+  const needs = workflow.jobs[job]?.needs;
+  return Array.isArray(needs) ? needs : needs ? [needs] : [];
+};
+for (const job of ["public-source", "server-compile", "server-image", "web-frontend-image", "admin-frontend-image"]) {
+  if (!jobNeedsList(job).includes("container-preflight")) {
     throw new Error(`${job} must wait for the early dependency security gate`);
   }
 }
@@ -1121,6 +1160,16 @@ if (!earlySecurity || earlySecurity["continue-on-error"] || !String(earlySecurit
   throw new Error("Server preflight must block on vulnerable locked dependencies");
 }
 const preflightSteps = workflow.jobs["container-preflight"].steps;
+const runtimePrecheck = preflightSteps.find(
+  step => String(step.run).includes("ensure-server-runtime-base.sh"),
+);
+if (!runtimePrecheck || runtimePrecheck["continue-on-error"]) {
+  throw new Error("Server preflight must ensure a fresh Grype-verified server runtime base before builds");
+}
+const vulnRefreshSource = readFileSync(".forgejo/workflows/refresh-vulnerability-database.yml", "utf8");
+if (!vulnRefreshSource.includes("ensure-server-runtime-base.sh") || !vulnRefreshSource.includes("scan-server-dependencies.sh")) {
+  throw new Error("Nightly vulnerability refresh must also refresh and Grype-scan the hardened server runtime base");
+}
 const releasePolicy = preflightSteps.find(
   step => String(step.run).includes(
     "node build/scripts/ci/generate-security-policy.mjs --check",
@@ -1139,11 +1188,12 @@ if (
   );
 }
 if (
-  !Array.isArray(workflow.jobs["native-packages"].needs) ||
-  !workflow.jobs["native-packages"].needs.includes("server-image") ||
+  !jobNeedsList("server-image").includes("server-compile") ||
+  !jobNeedsList("native-packages").includes("server-compile") ||
+  !String(workflow.jobs["server-image"].steps.map(s => s.run ?? "").join("\n")).includes("resolve-server-binaries.sh") ||
   !String(workflow.jobs["native-packages"].steps.map(s => s.run ?? "").join("\n")).includes("SERVER_PREBUILT_BIN_DIR")
 ) {
-  throw new Error("native-packages must reuse compiled binaries from server-image without recompiling");
+  throw new Error("server-image and native-packages must both reuse compiled binaries from server-compile without recompiling");
 }
 const serverBuildWorkflow = parse(
   readFileSync(".forgejo/workflows/server-build.yml", "utf8"),
@@ -2437,6 +2487,122 @@ expect_failure missing-binaries-no-compile \
 expect_failure wrong-version-no-compile \
   bash -c 'cd "$1" && CI_RUNNER_CACHE="$2" GITHUB_REPOSITORY="myoxus/myoxus" GITHUB_SHA="$4" EXPECTED_VERSION="9.9.9" SERVER_BINARIES_DIR="dist/resolve-wrong-ver" ALLOW_COMPILE="false" bash "$3/build/scripts/ci/resolve-server-binaries.sh"' \
     _ "$resolve_work" "$resolve_cache" "$REPO_ROOT" "$resolve_sha"
+
+section "auto-generated provenance inventories"
+node --input-type=module <<'NODE'
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { refreshClientInventories } from "./build/scripts/release/refresh-source-inventories.mjs";
+import { validateProvenance } from "./build/scripts/ci/verify-client-source-provenance.mjs";
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "myoxus-auto-prov-"));
+try {
+  const upstreamMit = fs.readFileSync("client/provenance/LICENSE-UPSTREAM-MIT.txt");
+  const upstreamSha = createHash("sha256").update(upstreamMit).digest("hex");
+  const write = (rel, content) => {
+    const abs = path.join(root, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content);
+  };
+  write("client/provenance/LICENSE-UPSTREAM-MIT.txt", upstreamMit);
+  write("client/libs/graphql/package.json", JSON.stringify({ name: "@myoxus/graphql", license: "AGPL-3.0-or-later" }) + "\n");
+  write("client/libs/graphql/src/new-query.gql", "query AutoClassified { ok }\n");
+  write("client/apps/electron/src/new-helper.ts", "export const autoClassified = true;\n");
+  const initialFiles = [
+    "client/apps/electron/src/new-helper.ts",
+    "client/libs/graphql/package.json",
+    "client/libs/graphql/src/new-query.gql",
+  ].sort();
+  write("client/provenance/components.json", JSON.stringify({
+    schemaVersion: 1,
+    policy: {
+      canonicalMyoxusCopyright: "2026-present Daniel Scharf and Myoxus contributors",
+      upstreamCopyright: "2022-2026 TOEVERYTHING PTE. LTD. and its affiliates.",
+      upstreamCutoff: { revision: "e31cca33540af2737dc9e520b70acac170c0709e", date: "2026-03-04" },
+      upstreamMitLicense: {
+        path: "client/provenance/LICENSE-UPSTREAM-MIT.txt",
+        sha256: upstreamSha,
+        originalCopyrightNotice: "2022-present TOEVERYTHING PTE. LTD. and its affiliates.",
+      },
+      scopedFiles: {
+        roots: ["client/libs", "client/apps/electron"],
+        pathCount: 0,
+        pathSha256: "0".repeat(64),
+      },
+      bundledAssets: { extensions: ["png"], pathCount: 0, contentSha256: "0".repeat(64) },
+      packageLicenses: {},
+      sourceLicensing: {
+        unit: "file",
+        retainedMitFileLicense: "MIT",
+        newIndependentFileLicense: "AGPL-3.0-or-later",
+      },
+    },
+    components: [
+      {
+        id: "client-shared-forkline",
+        paths: ["client/libs/graphql/**"],
+        origin: "F1/F2/M0",
+        licenseExpression: "MIT AND AGPL-3.0-or-later",
+        upstreamCutoff: { revision: "e31cca33540af2737dc9e520b70acac170c0709e", date: "2026-03-04" },
+        copyrightNotices: [
+          "2022-2026 TOEVERYTHING PTE. LTD. and its affiliates.",
+          "2026-present Daniel Scharf and Myoxus contributors",
+        ],
+      },
+      {
+        id: "client-electron-myoxus",
+        paths: ["client/apps/electron/src/existing.ts"],
+        origin: "M0",
+        licenseExpression: "AGPL-3.0-or-later",
+        copyrightNotices: ["2026-present Daniel Scharf and Myoxus contributors"],
+      },
+    ],
+  }, null, 2) + "\n");
+  write("client/REUSE.toml", 'version = 1\n\n[[annotations]]\npath = []\nSPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"\nSPDX-License-Identifier = "AGPL-3.0-or-later"\nX-Myoxus-Origin = "M0"\n');
+
+  // New unannotated .gql and Electron .ts files must auto-classify without aborting.
+  refreshClientInventories(root);
+  assert.deepEqual(validateProvenance(root), []);
+
+  // Genuine third-party copyright or non-AGPL SPDX header must still fail closed.
+  write("client/libs/graphql/src/third-party.ts", "// SPDX-License-Identifier: MIT\n// Copyright (c) 2024 Someone Else\nexport const x = 1;\n");
+  assert.throws(() => refreshClientInventories(root), /Non-AGPL SPDX license needs explicit review/);
+  fs.rmSync(path.join(root, "client/libs/graphql/src/third-party.ts"));
+
+  // Virgultum new unannotated files must also auto-classify into M0/AGPL during refreshSourceInventories.
+  const { refreshSourceInventories } = await import("./build/scripts/release/refresh-source-inventories.mjs");
+  const { generateVirgultumProvenance } = await import("./build/scripts/ci/generate-virgultum-source-provenance.mjs");
+  write("virgultum/provenance/LICENSE-MPL-2.0.txt", fs.readFileSync("virgultum/provenance/LICENSE-MPL-2.0.txt"));
+  write("virgultum/scripts/vitest-global.js", "export {};\n");
+  write("virgultum/tsconfig.json", "{}\n");
+  write("virgultum/example/package.json", JSON.stringify({ name: "@virgultum/example", license: "AGPL-3.0-or-later" }) + "\n");
+  write("virgultum/example/src/new-feature.ts", "export const feature = 1;\n");
+  write("virgultum/provenance/sources.json", JSON.stringify({
+    schemaVersion: 1,
+    policy: { newMyoxusLicense: "AGPL-3.0-or-later", retainedMitFileLicense: "MIT" },
+    annotations: [
+      {
+        origin: "M0",
+        licenseExpression: "AGPL-3.0-or-later",
+        copyrightNotices: ["2026-present Daniel Scharf and Myoxus contributors"],
+        files: [],
+      },
+    ],
+  }, null, 2) + "\n");
+  await refreshSourceInventories(root);
+  const virgultumReport = generateVirgultumProvenance(root);
+  assert.equal(virgultumReport.generatedFrom.trackedPathCount, 4);
+  assert.equal(virgultumReport.packages[0].origin, "M0");
+  // Third-party copyright inside virgultum still fails closed.
+  write("virgultum/example/src/foreign.ts", "// Copyright (c) 2024 Foreign Author\nexport const x = 2;\n");
+  await assert.rejects(() => refreshSourceInventories(root), /Third-party copyright line needs explicit review/);
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}
+NODE
 
 node --test build/scripts/ci/test-macos-build-only.mjs build/scripts/ci/test-macos-bundle-closure.mjs
 node --test build/scripts/ci/test-macos-client-release.mjs

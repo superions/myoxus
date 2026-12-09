@@ -9,6 +9,7 @@ const repository = "/api/v1/repos/myoxus/myoxus";
 const WORKFLOW = "release-linux.yml";
 const RECOVERY_WORKFLOW = "recover-container-release.yml";
 const NATIVE_RECOVERY_WORKFLOW = "recover-native-packages.yml";
+const GITHUB_RELEASE_WORKFLOW = "publish-github-release.yml";
 export const RELEASE_TARGETS = ["all", "containers", "packages", "deb", "rpm"];
 const failed = new Set([
   "failure",
@@ -56,15 +57,27 @@ export function selectRetryJobs(jobs, component) {
   );
   if (preflight.length) return preflight;
 
-  const isServerBuild = (job) => job.name === "Server image";
+  const isSourcePrep = (job) =>
+    job.name === "Prepare public source correspondence";
+  const isServerCompile = (job) => job.name === "Compile server binaries";
+  const isServerImage = (job) => job.name === "Server image";
   const isFrontendBuild = (job) =>
     /^Frontend images?(?:$|[- (])/.test(job.name);
+
+  // Earliest parallel tier after preflight: source correspondence + Rust compile.
+  const firstTier = candidates.filter((job) => {
+    if (isSourcePrep(job)) return true;
+    if (component === "frontends") return false;
+    return isServerCompile(job);
+  });
+  if (firstTier.length) return firstTier;
+
   const ownsBuild = (job) =>
     component === "server"
-      ? isServerBuild(job)
+      ? isServerImage(job)
       : component === "frontends"
         ? isFrontendBuild(job)
-        : isServerBuild(job) || isFrontendBuild(job);
+        : isServerImage(job) || isFrontendBuild(job);
 
   // Forgejo can resume only the first dependent child after a failed
   // prerequisite. A selected, still-skipped sibling needs its own native retry.
@@ -156,6 +169,33 @@ function matchesNativeRecoveryRun(
   return true;
 }
 
+function matchesGithubReleaseRun(
+  run,
+  { version, nativePackages, notBefore = 0 },
+) {
+  if (run.workflow_id !== GITHUB_RELEASE_WORKFLOW) return false;
+  const payload = parsePayload(run.event_payload);
+  const inputs = payload?.inputs;
+  if (inputs?.mode !== "release" || inputs?.version !== version) return false;
+  if (nativePackages && (inputs?.native_packages || "all") !== nativePackages) {
+    return false;
+  }
+  if (notBefore) {
+    const created = Date.parse(run.created ?? run.created_at ?? "");
+    if (!Number.isFinite(created) || created < notBefore) return false;
+  }
+  return true;
+}
+
+function githubNativePackagesForTarget(target) {
+  if (target === "all") return "all";
+  if (target === "containers" || target === "none") return "none";
+  if (target === "deb" || target === "rpm") return target;
+  throw new Error(
+    `Unsupported GitHub release target '${target}'; expected all, containers, deb, rpm, or none`,
+  );
+}
+
 async function listWorkflowRuns(request, { workflowId, revision, tag, ref }) {
   const query = new URLSearchParams({
     workflow_id: workflowId,
@@ -193,7 +233,8 @@ async function showRun(request, label, value) {
 }
 
 export async function runContainerOperation(args, request) {
-  const [operation, scope, version, revision, ref = "wip"] = args;
+  const [operation, scope, version, revision, ref = "wip", extraNotes = ""] =
+    args;
   const validOps = [
     "status",
     "retry",
@@ -203,6 +244,8 @@ export async function runContainerOperation(args, request) {
     "verify-native",
     "recover-packages",
     "wait-recover-packages",
+    "publish-github",
+    "wait-github",
   ];
   if (
     !validOps.includes(operation) ||
@@ -210,8 +253,124 @@ export async function runContainerOperation(args, request) {
     !/^[0-9a-f]{40}$/.test(revision ?? "")
   ) {
     throw new Error(
-      "Expected status|retry|publish|dispatch|wait|verify-native <component|target> <version> <full-release-sha> [workflow-ref]",
+      "Expected status|retry|publish|dispatch|wait|verify-native|publish-github|wait-github <component|target> <version> <full-release-sha> [workflow-ref]",
     );
+  }
+
+  if (operation === "publish-github") {
+    const nativePackages = githubNativePackagesForTarget(scope);
+    const notes =
+      extraNotes.trim() ||
+      `Myoxus ${version} self-hosting release (OCI containers, AI agent plugins${nativePackages === "none" ? "" : ", native Linux server packages"}).`;
+    const existingRuns = await listWorkflowRuns(request, {
+      workflowId: GITHUB_RELEASE_WORKFLOW,
+      ref,
+    });
+    const reusable = existingRuns.find(
+      (run) =>
+        matchesGithubReleaseRun(run, { version, nativePackages }) &&
+        active.has(String(run.status).toLowerCase()),
+    );
+    if (reusable) {
+      console.log(
+        `Reusing active ${GITHUB_RELEASE_WORKFLOW} run ${reusable.id} for v${version} [native_packages=${nativePackages}] — ${reusable.html_url}`,
+      );
+      return reusable;
+    }
+    const dispatchedAt = Date.now() - 5_000;
+    const result = await request(
+      `${repository}/actions/workflows/${GITHUB_RELEASE_WORKFLOW}/dispatches?return_run_info=true`,
+      {
+        ref,
+        inputs: {
+          mode: "release",
+          version,
+          notes,
+          native_packages: nativePackages,
+        },
+      },
+    );
+    let run = result?.id ? result : (result?.workflow_run ?? null);
+    for (let attempt = 0; !run?.id && attempt < 15; attempt += 1) {
+      const runs = await listWorkflowRuns(request, {
+        workflowId: GITHUB_RELEASE_WORKFLOW,
+        ref,
+      });
+      run = runs.find((candidate) =>
+        matchesGithubReleaseRun(candidate, {
+          version,
+          nativePackages,
+          notBefore: dispatchedAt,
+        }),
+      );
+      if (!run?.id) await delay(2_000);
+    }
+    if (!run?.id) {
+      throw new Error(
+        `Dispatched ${GITHUB_RELEASE_WORKFLOW} for v${version} [native_packages=${nativePackages}], but Forgejo returned no run ID.`,
+      );
+    }
+    console.log(
+      `Dispatched ${GITHUB_RELEASE_WORKFLOW} run ${run.id} for v${version} [native_packages=${nativePackages}] (no build; copies accepted bytes to GitHub & GHCR) — ${run.html_url ?? `${origin}/myoxus/myoxus/actions/runs/${run.id}`}`,
+    );
+    return run;
+  }
+
+  if (operation === "wait-github") {
+    const nativePackages = githubNativePackagesForTarget(scope);
+    const pollSeconds = Number(process.env.MYOXUS_RELEASE_POLL_SECONDS ?? "15");
+    const timeoutSeconds = Number(
+      process.env.MYOXUS_RELEASE_TIMEOUT_SECONDS ?? "3600",
+    );
+    const deadline = Date.now() + timeoutSeconds * 1000;
+    const runs = await listWorkflowRuns(request, {
+      workflowId: GITHUB_RELEASE_WORKFLOW,
+      ref,
+    });
+    const run = runs.find((candidate) =>
+      matchesGithubReleaseRun(candidate, { version, nativePackages }),
+    );
+    if (!run) {
+      throw new Error(
+        `No matching ${GITHUB_RELEASE_WORKFLOW} run for v${version} [native_packages=${nativePackages}].`,
+      );
+    }
+    const seenStates = new Map();
+    while (true) {
+      const current = await request(`${repository}/actions/runs/${run.id}`);
+      const jobs = await fetchRunJobs(request, run.id);
+      for (const job of jobs) {
+        const previous = seenStates.get(job.name);
+        if (previous !== job.status) {
+          seenStates.set(job.name, job.status);
+          console.log(
+            `  [run ${run.id}] ${job.name}: ${previous ? `${previous} -> ` : ""}${job.status}`,
+          );
+        }
+      }
+      const status = String(current.status ?? "").toLowerCase();
+      if (status === "success") {
+        console.log(
+          `GitHub Release & GHCR publication run ${run.id} succeeded for v${version} — ${current.html_url}`,
+        );
+        return current;
+      }
+      if (failed.has(status)) {
+        const failedJobs = jobs
+          .filter((job) => failed.has(job.status))
+          .map((job) => `${job.name} (job ${job.id})`)
+          .join(", ");
+        throw new Error(
+          `GitHub Release & GHCR publication run ${run.id} ended in '${status}'${failedJobs ? `: ${failedJobs}` : ""} — ${current.html_url}. Retry without rebuilding: build/scripts/release/release.sh publish-github ${version}`,
+        );
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Timed out waiting for ${GITHUB_RELEASE_WORKFLOW} run ${run.id} after ${timeoutSeconds}s — ${current.html_url}`,
+        );
+      }
+      await delay(pollSeconds * 1000);
+    }
   }
 
   if (operation === "publish") {
@@ -588,7 +747,17 @@ export async function runContainerOperation(args, request) {
     if (nativeRecovery) {
       await showRun(request, `native-recovery ${version}`, nativeRecovery);
     }
-    if (!run && !recovery && !nativeRecovery) {
+    const githubReleaseRuns = await listWorkflowRuns(request, {
+      workflowId: GITHUB_RELEASE_WORKFLOW,
+      ref,
+    });
+    const githubRelease = githubReleaseRuns.find((value) =>
+      matchesGithubReleaseRun(value, { version }),
+    );
+    if (githubRelease) {
+      await showRun(request, `github-release ${version}`, githubRelease);
+    }
+    if (!run && !recovery && !nativeRecovery && !githubRelease) {
       throw new Error(
         `No matching release or recovery run for ${tag} at ${revision}.`,
       );
