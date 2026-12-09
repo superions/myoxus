@@ -1,11 +1,14 @@
 /** Catalog metadata is read-only; document revisions are imported as files. */
 import { RevisionStateType } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import { Check, Copy } from "@myoxus/icons/react";
 import {
   Button,
   Card,
+  CopyButton,
   Drawer,
   Group,
+  IconButton,
   MediaPreviewFrame,
   MediaPreviewImage,
   MonoText,
@@ -252,10 +255,31 @@ export function TemplateDetailDrawer({
         )}
 
         <SettingsDefinitionList>
-          <ReadOnlyField
+          <SettingsDefinitionItem
+            mono
             label={i18n.t("admin.templates.catalog.col.slug")}
-            value={entry.slug}
-          />
+          >
+            {entry.slug}
+            <CopyButton value={entry.slug} timeout={2000}>
+              {({ copied, copy }) => (
+                <IconButton
+                  data-testid="template-copy-slug"
+                  tooltip={
+                    copied
+                      ? i18n.t("admin.actions.copied")
+                      : i18n.t("admin.actions.copy")
+                  }
+                  onClick={copy}
+                >
+                  {copied ? (
+                    <Check aria-hidden="true" />
+                  ) : (
+                    <Copy aria-hidden="true" />
+                  )}
+                </IconButton>
+              )}
+            </CopyButton>
+          </SettingsDefinitionItem>
           <ReadOnlyField
             label={i18n.t("admin.templates.catalog.col.title")}
             value={displayTitle}

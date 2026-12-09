@@ -18,8 +18,10 @@ import {
   Badge,
   Button,
   FormSelect,
-  IconButton,
+  Group,
   Input,
+  MetricStack,
+  Pill,
   SettingsListItemMeta,
   SettingsSectionHeading,
   SettingsStatusText,
@@ -184,7 +186,7 @@ export function AuditLogPage() {
     toLocal,
   ]);
 
-  const { data } = useQuery(
+  const { data, isLoading } = useQuery(
     {
       query: adminAuditLogQuery,
       variables: { filter, limit: PAGE_SIZE, offset },
@@ -194,6 +196,128 @@ export function AuditLogPage() {
 
   const entries: AdminAuditLogEntryType[] = data?.admin?.adminAuditLog ?? [];
   const totalCount: number = data?.admin?.adminAuditLogCount ?? 0;
+  const hasLoadedAuditData = !isLoading && data !== undefined;
+  const rangeStart = entries.length === 0 || totalCount === 0 ? 0 : offset + 1;
+  const rangeEnd =
+    entries.length === 0 ? 0 : Math.min(offset + entries.length, totalCount);
+  const activeFilterCount = Object.keys(filter).length;
+  const hasAnyFilterInput = Boolean(
+    category ||
+    actorUserId ||
+    targetType ||
+    targetId ||
+    targetUnitId ||
+    eventKeyPrefix.trim() ||
+    fromLocal.trim() ||
+    toLocal.trim(),
+  );
+  const intFormatter = useMemo(
+    () => new Intl.NumberFormat(i18n.language),
+    [i18n.language],
+  );
+
+  const activeFilterPills: Array<{
+    id: string;
+    label: string;
+    onRemove: () => void;
+  }> = [];
+  if (category) {
+    activeFilterPills.push({
+      id: "category",
+      label: `${i18n.t("admin.audit-log.filter.category.label")}: ${i18n.t(
+        `admin.audit-log.category.${category}` as never,
+      )}`,
+      onRemove: () => {
+        setCategory("");
+        updatePresetParam("category", null);
+        setOffset(0);
+      },
+    });
+  }
+  if (actorUserId) {
+    activeFilterPills.push({
+      id: "actor",
+      label: `${i18n.t("admin.audit-log.filter.actor.label")}: ${actorUserId}`,
+      onRemove: () => {
+        setActorUserId("");
+        updatePresetParam("actor_user_id", null);
+        setFilterResetKey((key) => key + 1);
+        setOffset(0);
+      },
+    });
+  }
+  if (targetType) {
+    activeFilterPills.push({
+      id: "target-type",
+      label: `${i18n.t("admin.audit-log.filter.targetType.label")}: ${i18n.t(
+        `admin.audit-log.filter.targetType.${targetType}` as never,
+      )}`,
+      onRemove: () => {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete("target_type");
+        nextParams.delete("target_id");
+        nextParams.delete("target_unit_id");
+        setTargetType("");
+        setTargetId("");
+        setTargetUnitId("");
+        setSearchParams(nextParams, { replace: true });
+        setOffset(0);
+      },
+    });
+  }
+  if (targetId) {
+    activeFilterPills.push({
+      id: "target-id",
+      label: `${i18n.t("admin.audit-log.filter.target.label")}: ${targetId}`,
+      onRemove: () => {
+        setTargetId("");
+        updatePresetParam("target_id", null);
+        setOffset(0);
+      },
+    });
+  }
+  if (targetUnitId) {
+    activeFilterPills.push({
+      id: "target-unit-id",
+      label: `${i18n.t("admin.audit-log.filter.targetUnit.preset")}: ${targetUnitId}`,
+      onRemove: () => {
+        setTargetUnitId("");
+        updatePresetParam("target_unit_id", null);
+        setOffset(0);
+      },
+    });
+  }
+  if (eventKeyPrefix.trim()) {
+    activeFilterPills.push({
+      id: "event-key",
+      label: `${i18n.t("admin.audit-log.filter.eventKey.label")}: ${eventKeyPrefix.trim()}`,
+      onRemove: () => {
+        setEventKeyPrefix("");
+        updatePresetParam("event_key_prefix", null);
+        setOffset(0);
+      },
+    });
+  }
+  if (fromLocal.trim()) {
+    activeFilterPills.push({
+      id: "from",
+      label: `${i18n.t("admin.audit-log.filter.from.label")}: ${fromLocal.trim()}`,
+      onRemove: () => {
+        setFromLocal("");
+        setOffset(0);
+      },
+    });
+  }
+  if (toLocal.trim()) {
+    activeFilterPills.push({
+      id: "to",
+      label: `${i18n.t("admin.audit-log.filter.to.label")}: ${toLocal.trim()}`,
+      onRemove: () => {
+        setToLocal("");
+        setOffset(0);
+      },
+    });
+  }
 
   function updatePresetParam(key: string, value: string | null) {
     const next = new URLSearchParams(searchParams);
@@ -234,6 +358,40 @@ export function AuditLogPage() {
     <AdminPageFrame
       title={i18n.t("admin.audit-log.title")}
       routeAnchor="admin-route-audit-log"
+      actions={
+        <MetricStack
+          data-testid="audit-log-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.audit-log.summary.events"),
+              value: hasLoadedAuditData ? (
+                <Badge tone="neutral">{intFormatter.format(totalCount)}</Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.audit-log.summary.showing"),
+              value: hasLoadedAuditData
+                ? `${intFormatter.format(rangeStart)}–${intFormatter.format(rangeEnd)}`
+                : "—",
+            },
+            {
+              label: i18n.t("admin.audit-log.filter.active"),
+              value:
+                activeFilterCount > 0 ? (
+                  <Badge tone="info">
+                    {intFormatter.format(activeFilterCount)}
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral">
+                    {i18n.t("admin.common.all-items")}
+                  </Badge>
+                ),
+            },
+          ]}
+        />
+      }
     >
       <AdminPageScroll>
         <Stack>
@@ -415,15 +573,35 @@ export function AuditLogPage() {
               >
                 {i18n.t("admin.audit-log.filter.preset.last30d")}
               </Button>
-              <IconButton
+              <Button
                 type="button"
-                variant="ghost"
-                tooltip={i18n.t("admin.audit-log.filter.reset")}
+                variant="plain"
+                prefix={<RotateCcw aria-hidden="true" />}
+                disabled={!hasAnyFilterInput}
                 onClick={resetFilters}
               >
-                <RotateCcw aria-hidden="true" />
-              </IconButton>
+                {i18n.t("admin.audit-log.filter.reset")}
+              </Button>
             </SettingsToolbar>
+            {activeFilterPills.length > 0 ? (
+              <Group data-testid="audit-active-filter-pills" wrap="wrap">
+                {activeFilterPills.map((pill) => (
+                  <Pill
+                    key={pill.id}
+                    withRemoveButton
+                    onRemove={pill.onRemove}
+                    data-testid={`audit-filter-pill-${pill.id}`}
+                    removeButtonProps={{
+                      "aria-label": i18n.t("admin.filter.remove-label", {
+                        label: pill.label,
+                      }),
+                    }}
+                  >
+                    {pill.label}
+                  </Pill>
+                ))}
+              </Group>
+            ) : null}
           </Stack>
 
           <AuditPaginatedTable

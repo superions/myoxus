@@ -309,7 +309,7 @@ pub(super) fn raw_tool_definitions() -> Value {
             "cursor":       { "type": "string", "description": "Opaque nextCursor returned by a previous structured page." },
             "block_id": { "type": "string", "minLength": 1, "description": "Native content block and descendants; mutually exclusive with heading_block_id and outline. Structured only." },
             "heading_block_id": { "type": "string", "minLength": 1, "description": "Section from this heading through the next heading of equal or higher level. Structured only." },
-            "outline": { "const": true, "description": "Headings only, in document order. Structured only." },
+            "outline": { "type": "boolean", "const": true, "description": "Headings only, in document order. Structured only." },
             "neighbor_context": { "type": "integer", "minimum": 0, "maximum": 10, "description": "Optional preceding/following content blocks for block or section selections." },
             "limit":        { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
           },

@@ -9,7 +9,14 @@
  * Settings tab uses the same useAppConfig + config form field pattern as Git Sync.
  */
 import { useI18n } from "@myoxus/i18n";
-import { Stack, Tabs, TabsContent } from "@myoxus/ui-facade";
+import {
+  Badge,
+  MetricStack,
+  Stack,
+  StatusDot,
+  Tabs,
+  TabsContent,
+} from "@myoxus/ui-facade";
 import { useCallback } from "react";
 
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
@@ -20,6 +27,7 @@ import type { AdminConfigSchemaSnapshot } from "../settings/use-admin-config-con
 import { useAppConfig } from "../settings/use-app-config";
 import { ArchiveTab } from "./archive-tab";
 import { AssignmentsTab } from "./assignments-tab";
+import { templateProvisioningModeLabel } from "./badges";
 import { CatalogTab } from "./catalog-tab";
 import { DefaultPoliciesTab } from "./default-policies-tab";
 import { ImportTab } from "./import-tab";
@@ -87,8 +95,29 @@ export function TemplatesPage() {
     isGroupSaving,
     getGroupVersion,
     fieldErrorsByPath = {},
+    isLoading,
+    schemaError,
+    valuesError,
   } = useAppConfig();
   const revalidateServerConfig = useRevalidateServerConfig();
+
+  const hasLoadedSummary =
+    !isLoading &&
+    !schemaError &&
+    !valuesError &&
+    Object.keys(appConfig ?? {}).length > 0;
+  const registryCfg = appConfig.template_registry as
+    Record<string, unknown> | undefined;
+  const registryEnabled =
+    typeof registryCfg?.enabled === "boolean" ? registryCfg.enabled : null;
+  const reconcileModeRaw =
+    typeof registryCfg?.reconcile_default_mode === "string"
+      ? registryCfg.reconcile_default_mode
+      : null;
+  const driftScanEnabled =
+    typeof registryCfg?.drift_scan_enabled === "boolean"
+      ? registryCfg.drift_scan_enabled
+      : null;
 
   const handleSaveGroup = useCallback(
     async (module: string) => {
@@ -115,6 +144,54 @@ export function TemplatesPage() {
     <AdminPageFrame
       title={i18n.t("admin.templates.title")}
       routeAnchor="admin-route-templates"
+      actions={
+        <MetricStack
+          data-testid="templates-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.templates.summary.registry"),
+              value:
+                hasLoadedSummary && registryEnabled !== null ? (
+                  <Badge tone={registryEnabled ? "success" : "neutral"}>
+                    {i18n.t(
+                      registryEnabled
+                        ? "admin.common.active"
+                        : "admin.common.disabled",
+                    )}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+            },
+            {
+              label: i18n.t("admin.templates.badge.reconcile"),
+              value:
+                hasLoadedSummary && reconcileModeRaw ? (
+                  <Badge tone="neutral">
+                    {templateProvisioningModeLabel(i18n, reconcileModeRaw)}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+            },
+            {
+              label: i18n.t("admin.templates.summary.drift-scan"),
+              value:
+                hasLoadedSummary && driftScanEnabled !== null ? (
+                  <Badge tone={driftScanEnabled ? "success" : "neutral"}>
+                    {i18n.t(
+                      driftScanEnabled
+                        ? "admin.common.active"
+                        : "admin.common.disabled",
+                    )}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+            },
+          ]}
+        />
+      }
     >
       <Tabs
         value={activeTab}
@@ -123,11 +200,17 @@ export function TemplatesPage() {
         variant="default"
       >
         <AdminSubnav
-          items={TAB_IDS.map((value) => ({
-            value,
-            label: i18n.t(TAB_LABEL_KEYS[value] as never),
-            testId: `templates-tab-${value}`,
-          }))}
+          items={TAB_IDS.map((value) => {
+            const tabDirty =
+              value === "settings" &&
+              (isGroupDirty("templates") || isGroupDirty("template_registry"));
+            return {
+              value,
+              label: i18n.t(TAB_LABEL_KEYS[value] as never),
+              testId: `templates-tab-${value}`,
+              badge: tabDirty ? <StatusDot tone="warning" /> : undefined,
+            };
+          })}
         />
         <AdminPageScroll>
           <Stack>

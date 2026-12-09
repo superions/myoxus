@@ -14,6 +14,7 @@ import { useI18n } from "@myoxus/i18n";
 import { ROUTES } from "@myoxus/routes";
 import { AreaChart, type AreaChartProps } from "@myoxus/ui-facade/charts";
 import {
+  Box,
   Button,
   DashboardChartAxis,
   DashboardChartFrame,
@@ -21,11 +22,13 @@ import {
   DashboardSignalLabels,
   DashboardSkeletonCard,
   DashboardSkeletonHero,
-  FormSelect,
   Group,
   InlineLink,
+  MetricCard,
   MetricValue,
+  MyoxusSegmentedControl,
   NavigationLink,
+  RingProgress,
   SimpleGrid,
   SettingsEmptyState,
   SettingsHeadingGroup,
@@ -447,8 +450,10 @@ function DashboardPageSkeleton() {
 
 function TopSharedLinksSection({
   sharedLinkWindowDays,
+  onWindowDaysChange,
 }: {
   sharedLinkWindowDays: number;
+  onWindowDaysChange: (days: number) => void;
 }) {
   const variables = useMemo(
     () => ({ input: { sharedLinkWindowDays, timezone: "UTC" } }),
@@ -533,10 +538,26 @@ function TopSharedLinksSection({
             })}
           </SettingsSectionDescription>
         </SettingsHeadingGroup>
-        <DashboardStatusDot
-          tone="warning"
-          label={i18n.t("admin.dashboard.cluster.product")}
-        />
+        <Group align="center" wrap="wrap">
+          <MyoxusSegmentedControl
+            layout="inline"
+            testId="shared-link-window"
+            aria-label={i18n.t("admin.dashboard.shared-link-window")}
+            value={String(sharedLinkWindowDays)}
+            onChange={(next) => onWindowDaysChange(Number(next))}
+            data={SHARED_DAY_OPTIONS.map((option) => ({
+              value: String(option),
+              label: i18n.t("admin.dashboard.window-days-short", {
+                count: option,
+              }),
+              testId: `shared-link-window-${option}`,
+            }))}
+          />
+          <DashboardStatusDot
+            tone="warning"
+            label={i18n.t("admin.dashboard.cluster.product")}
+          />
+        </Group>
       </Group>
       {failed || incomplete || isValidating ? (
         <SettingsNotice
@@ -913,6 +934,21 @@ function DashboardOverview({
     dashboard.runtime.requestLatencyMaxMs,
   );
   const dbPoolMax = Math.max(1, dashboard.dbPool?.max ?? 0);
+  const dbPoolActivePercent = dashboard.dbPool
+    ? Math.min(100, Math.round((dashboard.dbPool.active / dbPoolMax) * 100))
+    : 0;
+  const dbPoolIdlePercent = dashboard.dbPool
+    ? Math.min(
+        100 - dbPoolActivePercent,
+        Math.round((dashboard.dbPool.idle / dbPoolMax) * 100),
+      )
+    : 0;
+  const dbPoolActiveColor =
+    capacityTone === "error"
+      ? "myoxusError"
+      : capacityTone === "warning"
+        ? "myoxusWarning"
+        : "myoxusSuccess";
 
   const clusters: {
     title: string;
@@ -956,7 +992,7 @@ function DashboardOverview({
     {
       title: i18n.t("admin.dashboard.cluster.pipeline"),
       description: i18n.t("admin.dashboard.cluster.pipeline-description"),
-      to: ROUTES.admin.queue,
+      to: `${ROUTES.admin.performance}?tab=queues`,
       items: [
         {
           label: i18n.t("admin.dashboard.metric.queue-backlog"),
@@ -1157,7 +1193,7 @@ function DashboardOverview({
     {
       title: i18n.t("admin.dashboard.cluster.telemetry"),
       description: i18n.t("admin.dashboard.cluster.telemetry-description"),
-      to: `${ROUTES.admin.system}?tab=telemetry`,
+      to: `${ROUTES.admin.system}?tab=observability`,
       items: [
         {
           label: i18n.t("admin.dashboard.metric.telemetry-accepted"),
@@ -1226,101 +1262,65 @@ function DashboardOverview({
           <OperationalReadinessNotice />
           {dataNotice}
 
-          <SimpleGrid cols={{ base: 1, lg: 4 }}>
+          <SimpleGrid
+            cols={{ base: 1, lg: 4 }}
+            data-testid="dashboard-hero-kpis"
+          >
             {[
               {
+                id: "uptime",
                 label: i18n.t("admin.dashboard.metric.uptime"),
                 value: formatDuration(dashboard.runtime.processUptimeSeconds),
+                hint: i18n.t("admin.dashboard.metric.uptime-hint"),
                 tone: runtimeTone,
               },
               {
+                id: "error-rate",
                 label: i18n.t("admin.dashboard.metric.error-rate"),
                 value: formatters.percent.format(
                   dashboard.runtime.requestErrorRate,
                 ),
+                hint: `${formatMetricNumber(formatters, dashboard.runtime.requestsErrorTotal)} / ${formatMetricNumber(formatters, dashboard.runtime.requestsTotal)}`,
                 tone: runtimeTone,
               },
               {
+                id: "queue-backlog",
                 label: i18n.t("admin.dashboard.metric.queue-backlog"),
                 value: formatMetricNumber(
                   formatters,
                   dashboard.queueSummary.pendingReadyTotal,
                 ),
+                hint: i18n.t("admin.dashboard.metric.queue-backlog-hint", {
+                  count: dashboard.queueSummary.queues.length,
+                }),
                 tone: backlogTone,
               },
               {
+                id: "queue-failed",
                 label: i18n.t("admin.dashboard.metric.queue-failed"),
                 value: formatMetricNumber(
                   formatters,
                   dashboard.queueSummary.failedTotal,
                 ),
+                hint: i18n.t("admin.dashboard.metric.queue-failed-hint"),
                 tone: failedJobsTone,
               },
             ].map((metric) => (
-              <Stack key={metric.label}>
-                <SettingsStatusText>{metric.label}</SettingsStatusText>
-                <Group>
-                  <MetricValue>{metric.value}</MetricValue>
+              <MetricCard
+                key={metric.id}
+                data-testid={`dashboard-hero-kpi-${metric.id}`}
+                label={metric.label}
+                value={metric.value}
+                hint={metric.hint}
+                status={
                   <DashboardStatusDot
                     tone={metric.tone}
                     label={i18n.t(DASHBOARD_STATUS_LABEL_KEYS[metric.tone])}
                   />
-                </Group>
-              </Stack>
+                }
+              />
             ))}
           </SimpleGrid>
-
-          <Stack component="section">
-            <SettingsHeadingGroup>
-              <SettingsSectionHeading>
-                {i18n.t("admin.dashboard.window-controls")}
-              </SettingsSectionHeading>
-              <SettingsSectionDescription>
-                {i18n.t("admin.dashboard.window-controls-description")}
-              </SettingsSectionDescription>
-            </SettingsHeadingGroup>
-            <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              <FormSelect
-                id="storage-history-window"
-                label={i18n.t("admin.dashboard.storage-history")}
-                value={String(storageHistoryDays)}
-                allowDeselect={false}
-                onChange={(next) => {
-                  if (next !== null) setStorageHistoryDays(Number(next));
-                }}
-                data={STORAGE_DAY_OPTIONS.map((option) => ({
-                  value: String(option),
-                  label: `${option} ${i18n.t("admin.dashboard.days")}`,
-                }))}
-              />
-              <FormSelect
-                id="sync-history-window"
-                label={i18n.t("admin.dashboard.sync-history")}
-                value={String(syncHistoryHours)}
-                allowDeselect={false}
-                onChange={(next) => {
-                  if (next !== null) setSyncHistoryHours(Number(next));
-                }}
-                data={SYNC_HOUR_OPTIONS.map((option) => ({
-                  value: String(option),
-                  label: `${option} ${i18n.t("admin.dashboard.hours")}`,
-                }))}
-              />
-              <FormSelect
-                id="shared-link-window"
-                label={i18n.t("admin.dashboard.shared-link-window")}
-                value={String(sharedLinkWindowDays)}
-                allowDeselect={false}
-                onChange={(next) => {
-                  if (next !== null) setSharedLinkWindowDays(Number(next));
-                }}
-                data={SHARED_DAY_OPTIONS.map((option) => ({
-                  value: String(option),
-                  label: `${option} ${i18n.t("admin.dashboard.days")}`,
-                }))}
-              />
-            </SimpleGrid>
-          </Stack>
 
           <SimpleGrid cols={{ base: 1, lg: 2 }}>
             <Stack component="section">
@@ -1338,6 +1338,22 @@ function DashboardOverview({
                 <MetricValue>
                   {formatMetricNumber(formatters, dashboard.syncActiveUsers)}
                 </MetricValue>
+              </Group>
+              <Group justify="flex-end" wrap="wrap">
+                <MyoxusSegmentedControl
+                  layout="inline"
+                  testId="sync-history-window"
+                  aria-label={i18n.t("admin.dashboard.sync-history")}
+                  value={String(syncHistoryHours)}
+                  onChange={(next) => setSyncHistoryHours(Number(next))}
+                  data={SYNC_HOUR_OPTIONS.map((option) => ({
+                    value: String(option),
+                    label: i18n.t("admin.dashboard.window-hours-short", {
+                      count: option,
+                    }),
+                    testId: `sync-history-window-${option}`,
+                  }))}
+                />
               </Group>
               <TrendChart
                 ariaLabel={i18n.t("admin.dashboard.sync-active-users-trend")}
@@ -1361,6 +1377,22 @@ function DashboardOverview({
                   </SettingsSectionDescription>
                 </SettingsHeadingGroup>
                 <MetricValue>{formatBytes(totalStorageBytes)}</MetricValue>
+              </Group>
+              <Group justify="flex-end" wrap="wrap">
+                <MyoxusSegmentedControl
+                  layout="inline"
+                  testId="storage-history-window"
+                  aria-label={i18n.t("admin.dashboard.storage-history")}
+                  value={String(storageHistoryDays)}
+                  onChange={(next) => setStorageHistoryDays(Number(next))}
+                  data={STORAGE_DAY_OPTIONS.map((option) => ({
+                    value: String(option),
+                    label: i18n.t("admin.dashboard.window-days-short", {
+                      count: option,
+                    }),
+                    testId: `storage-history-window-${option}`,
+                  }))}
+                />
               </Group>
               <TrendChart
                 ariaLabel={i18n.t("admin.dashboard.storage-trend")}
@@ -1448,41 +1480,66 @@ function DashboardOverview({
                 </MetricValue>
               </Group>
               {dashboard.dbPool ? (
-                <SignalBarChart
-                  ariaLabel={i18n.t("admin.dashboard.metric.db-pool")}
-                  items={[
-                    {
-                      label: i18n.t("admin.dashboard.metric.db-active"),
-                      value: dashboard.dbPool.active,
-                      max: dbPoolMax,
-                      tone: capacityTone,
-                      valueLabel: formatMetricNumber(
-                        formatters,
-                        dashboard.dbPool?.active,
-                      ),
-                    },
-                    {
-                      label: i18n.t("admin.dashboard.metric.db-idle"),
-                      value: dashboard.dbPool.idle,
-                      max: dbPoolMax,
-                      tone: "info",
-                      valueLabel: formatMetricNumber(
-                        formatters,
-                        dashboard.dbPool?.idle,
-                      ),
-                    },
-                    {
-                      label: i18n.t("admin.dashboard.metric.db-max"),
-                      value: dashboard.dbPool.max,
-                      max: dbPoolMax,
-                      tone: "neutral",
-                      valueLabel: formatMetricNumber(
-                        formatters,
-                        dashboard.dbPool?.max,
-                      ),
-                    },
-                  ]}
-                />
+                <Group align="center" wrap="nowrap">
+                  <RingProgress
+                    size={96}
+                    thickness={10}
+                    roundCaps
+                    data-testid="db-pool-ring"
+                    sections={[
+                      {
+                        value: dbPoolActivePercent,
+                        color: dbPoolActiveColor,
+                      },
+                      {
+                        value: dbPoolIdlePercent,
+                        color: "myoxusInfo",
+                      },
+                    ]}
+                    label={
+                      <Text ta="center" data-testid="db-pool-ring-label">
+                        {formatters.percent.format(dbPoolRatio)}
+                      </Text>
+                    }
+                  />
+                  <Box flex={1} miw={0}>
+                    <SignalBarChart
+                      ariaLabel={i18n.t("admin.dashboard.metric.db-pool")}
+                      items={[
+                        {
+                          label: i18n.t("admin.dashboard.metric.db-active"),
+                          value: dashboard.dbPool.active,
+                          max: dbPoolMax,
+                          tone: capacityTone,
+                          valueLabel: formatMetricNumber(
+                            formatters,
+                            dashboard.dbPool?.active,
+                          ),
+                        },
+                        {
+                          label: i18n.t("admin.dashboard.metric.db-idle"),
+                          value: dashboard.dbPool.idle,
+                          max: dbPoolMax,
+                          tone: "info",
+                          valueLabel: formatMetricNumber(
+                            formatters,
+                            dashboard.dbPool?.idle,
+                          ),
+                        },
+                        {
+                          label: i18n.t("admin.dashboard.metric.db-max"),
+                          value: dashboard.dbPool.max,
+                          max: dbPoolMax,
+                          tone: "neutral",
+                          valueLabel: formatMetricNumber(
+                            formatters,
+                            dashboard.dbPool?.max,
+                          ),
+                        },
+                      ]}
+                    />
+                  </Box>
+                </Group>
               ) : (
                 <SettingsEmptyState title={i18n.t("admin.dashboard.no-data")} />
               )}
@@ -1547,6 +1604,7 @@ function DashboardOverview({
             <Suspense fallback={<DashboardSkeletonCard />}>
               <TopSharedLinksSection
                 sharedLinkWindowDays={sharedLinkWindowDays}
+                onWindowDaysChange={setSharedLinkWindowDays}
               />
             </Suspense>
           ) : null}

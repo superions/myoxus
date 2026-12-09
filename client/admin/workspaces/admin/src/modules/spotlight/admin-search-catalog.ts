@@ -4,21 +4,19 @@
 import { ROUTES } from "@myoxus/routes";
 
 export const ADMIN_SEARCH_SECTION_IDS = [
-  "overview",
   "governance",
   "content",
+  "integrations",
   "operations",
-  "appearance",
 ] as const;
 
 export type AdminSearchSectionId = (typeof ADMIN_SEARCH_SECTION_IDS)[number];
 
 export const ADMIN_SEARCH_SECTION_LABEL_KEYS = {
-  overview: "admin.nav.group.overview",
   governance: "admin.nav.group.governance",
   content: "admin.nav.group.content",
+  integrations: "admin.nav.group.integrations",
   operations: "admin.nav.group.operations",
-  appearance: "admin.nav.group.appearance",
 } as const satisfies Record<AdminSearchSectionId, string>;
 
 export type AdminSearchIconId =
@@ -32,15 +30,15 @@ export type AdminSearchIconId =
   | "templates"
   | "documents"
   | "pdf-export"
-  | "queue"
   | "git-sync"
   | "performance"
   | "ai"
-  | "design"
-  | "typography";
+  | "design";
 
 export interface AdminSearchTabDef {
   readonly id: string;
+  readonly subtab?: string;
+  readonly targetTab?: string;
   readonly labelKey: string;
   readonly keywordsKey?: string;
 }
@@ -56,22 +54,22 @@ export interface AdminSearchRouteDef {
 }
 
 /**
- * Authoritative client-side catalog of all 16 Admin sidebar routes and their
- * verified URL-synced `?tab=...` destinations, grouped by the 5 sidebar
+ * Authoritative client-side catalog of all 14 Admin sidebar routes and their
+ * verified URL-synced `?tab=...` destinations, grouped by the 4 sidebar
  * sections. Reuses existing `admin.nav.*` and page tab i18n keys.
  */
 export const ADMIN_SEARCH_ROUTES: readonly AdminSearchRouteDef[] = [
   // Overview
   {
     id: "dashboard",
-    section: "overview",
+    section: "governance",
     to: ROUTES.admin.dashboard,
     icon: "dashboard",
     labelKey: "admin.nav.dashboard",
   },
   {
     id: "system",
-    section: "overview",
+    section: "operations",
     to: ROUTES.admin.system,
     icon: "system",
     labelKey: "admin.nav.system",
@@ -83,12 +81,18 @@ export const ADMIN_SEARCH_ROUTES: readonly AdminSearchRouteDef[] = [
         keywordsKey: "admin.spotlight.keywords.system-mail",
       },
       {
+        id: "observability",
+        labelKey: "admin.system.tab.observability",
+      },
+      {
         id: "telemetry",
+        targetTab: "observability",
         labelKey: "admin.system.tab.telemetry",
         keywordsKey: "admin.spotlight.keywords.system-telemetry",
       },
       {
         id: "metrics",
+        targetTab: "observability",
         labelKey: "admin.system.tab.metrics",
         keywordsKey: "admin.spotlight.keywords.system-metrics",
       },
@@ -168,7 +172,7 @@ export const ADMIN_SEARCH_ROUTES: readonly AdminSearchRouteDef[] = [
   },
   {
     id: "storage",
-    section: "content",
+    section: "operations",
     to: ROUTES.admin.storage,
     icon: "storage",
     labelKey: "admin.nav.storage",
@@ -255,19 +259,8 @@ export const ADMIN_SEARCH_ROUTES: readonly AdminSearchRouteDef[] = [
 
   // Operations
   {
-    id: "queue",
-    section: "operations",
-    to: ROUTES.admin.queue,
-    icon: "queue",
-    labelKey: "admin.nav.queue",
-    tabs: [
-      { id: "queues", labelKey: "admin.queue.tab.queues" },
-      { id: "settings", labelKey: "admin.queue.tab.settings" },
-    ],
-  },
-  {
     id: "git-sync",
-    section: "operations",
+    section: "integrations",
     to: ROUTES.admin.gitSync,
     icon: "git-sync",
     labelKey: "admin.nav.git-sync",
@@ -291,20 +284,35 @@ export const ADMIN_SEARCH_ROUTES: readonly AdminSearchRouteDef[] = [
     labelKey: "admin.nav.performance",
     tabs: [
       { id: "overview", labelKey: "admin.performance.tab.overview" },
+      { id: "queues", labelKey: "admin.queue.tab.queues" },
+      {
+        id: "queue-settings",
+        targetTab: "queues",
+        subtab: "settings",
+        labelKey: "admin.queue.tab.settings",
+      },
       { id: "server-tuning", labelKey: "admin.performance.tab.server-tuning" },
-      { id: "websockets", labelKey: "admin.performance.tab.websockets" },
+      {
+        id: "websockets",
+        targetTab: "sync-pipeline",
+        labelKey: "admin.performance.tab.websockets",
+      },
       { id: "sync-pipeline", labelKey: "admin.performance.tab.sync-pipeline" },
+      {
+        id: "previews",
+        targetTab: "sync-pipeline",
+        labelKey: "admin.performance.tab.previews",
+      },
       {
         id: "limits",
         labelKey: "admin.performance.tab.limits",
         keywordsKey: "admin.spotlight.keywords.performance-limits",
       },
-      { id: "previews", labelKey: "admin.performance.tab.previews" },
     ],
   },
   {
     id: "ai",
-    section: "operations",
+    section: "integrations",
     to: ROUTES.admin.ai,
     icon: "ai",
     labelKey: "admin.nav.ai",
@@ -331,30 +339,51 @@ export const ADMIN_SEARCH_ROUTES: readonly AdminSearchRouteDef[] = [
   // Appearance
   {
     id: "design",
-    section: "appearance",
+    section: "content",
     to: ROUTES.admin.design,
     icon: "design",
     labelKey: "admin.nav.design",
     tabs: [
       { id: "overview", labelKey: "admin.design.tab.overview" },
       { id: "colors", labelKey: "admin.design.tab.colors" },
+      { id: "typography", labelKey: "admin.typography.title" },
+      {
+        id: "typography",
+        subtab: "hierarchy",
+        labelKey: "admin.typography.tab.hierarchy",
+      },
+      {
+        id: "typography",
+        subtab: "body",
+        labelKey: "admin.typography.tab.body",
+      },
+      {
+        id: "typography",
+        subtab: "inline",
+        labelKey: "admin.typography.tab.inline",
+      },
+      {
+        id: "typography",
+        subtab: "styles",
+        labelKey: "admin.typography.tab.styles",
+      },
+      {
+        id: "typography",
+        subtab: "presets",
+        labelKey: "admin.typography.tab.presets",
+      },
+      { id: "fonts", labelKey: "admin.design.tab.fonts" },
+      {
+        id: "fonts",
+        subtab: "font-library",
+        labelKey: "admin.typography.tab.font-library",
+      },
+      {
+        id: "fonts",
+        subtab: "editor-fonts",
+        labelKey: "admin.typography.tab.editor-fonts",
+      },
       { id: "branding", labelKey: "admin.design.tab.branding" },
-    ],
-  },
-  {
-    id: "typography",
-    section: "appearance",
-    to: ROUTES.admin.typography,
-    icon: "typography",
-    labelKey: "admin.nav.typography",
-    tabs: [
-      { id: "font-library", labelKey: "admin.typography.tab.font-library" },
-      { id: "editor-fonts", labelKey: "admin.typography.tab.editor-fonts" },
-      { id: "hierarchy", labelKey: "admin.typography.tab.hierarchy" },
-      { id: "body", labelKey: "admin.typography.tab.body" },
-      { id: "inline", labelKey: "admin.typography.tab.inline" },
-      { id: "styles", labelKey: "admin.typography.tab.styles" },
-      { id: "presets", labelKey: "admin.typography.tab.presets" },
     ],
   },
 ] as const;
@@ -420,15 +449,29 @@ export function buildAdminSearchGroups(
       const tabKeywords = tab.keywordsKey
         ? splitKeywords(translate(tab.keywordsKey))
         : [];
+      const entryId = tab.subtab
+        ? `${route.id}:${tab.id}:${tab.subtab}`
+        : `${route.id}:${tab.id}`;
+      const queryTab = tab.targetTab ?? tab.id;
+      const targetUrl = tab.subtab
+        ? `${route.to}?tab=${queryTab}&subtab=${tab.subtab}`
+        : `${route.to}?tab=${queryTab}`;
       bucket.push({
-        id: `${route.id}:${tab.id}`,
+        id: entryId,
         section: route.section,
         group: groupLabel,
         label: tabLabel,
         description: `${routeLabel} · ${tabLabel}`,
-        to: `${route.to}?tab=${tab.id}`,
+        to: targetUrl,
         icon: route.icon,
-        keywords: [groupLabel, routeLabel, route.id, tab.id, ...tabKeywords],
+        keywords: [
+          groupLabel,
+          routeLabel,
+          route.id,
+          tab.id,
+          ...(tab.subtab ? [tab.subtab] : []),
+          ...tabKeywords,
+        ],
       });
     }
   }

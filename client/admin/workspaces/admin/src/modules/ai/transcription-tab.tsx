@@ -61,8 +61,10 @@ const LIMIT_FIELDS = [
 
 export function TranscriptionTab({
   config,
+  onDirtyChange,
 }: {
   config: ReturnType<typeof useAppConfig>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const i18n = useI18n();
   const { hasFieldError, onFieldErrorChange } = useFieldErrors();
@@ -78,6 +80,14 @@ export function TranscriptionTab({
   const saving = config.isGroupSaving("transcription");
   const dirty =
     config.isGroupDirty("transcription") || secretChanged || removeSecret;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
   const [statusReady, setStatusReady] = useState(false);
   const [statusError, setStatusError] = useState<unknown>();
   const [statusRefresh, setStatusRefresh] = useState(0);

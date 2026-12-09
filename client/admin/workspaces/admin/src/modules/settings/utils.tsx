@@ -70,3 +70,19 @@ export const isEqual = (a: any, b: any): boolean => {
     (k) => Object.prototype.hasOwnProperty.call(b, k) && isEqual(a[k], b[k]),
   );
 };
+
+/**
+ * Scope dirty detection to a specific subset of field keys inside a shared
+ * server config module (e.g. `storage`, `git_sync`, `cache`, `redis`,
+ * `websocket`). Falls back to `fallbackDirty` when isolated test harnesses do
+ * not supply an `updates` map.
+ */
+export function isFieldSetDirty(
+  updates: Record<string, unknown> | undefined,
+  module: string,
+  fieldKeys: readonly string[],
+  fallbackDirty: boolean,
+): boolean {
+  if (!updates) return fallbackDirty;
+  return fieldKeys.some((fieldKey) => `${module}.${fieldKey}` in updates);
+}

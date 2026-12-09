@@ -2,9 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** @vitest-environment happy-dom */
 
-import { ContextEmbedStatus } from "@myoxus/graphql";
+import { UserFriendlyError } from "@myoxus/error";
+import {
+  ContextEmbedStatus,
+  type ContextWorkspaceEmbeddingStatus,
+} from "@myoxus/graphql";
 import { type I18nInstance, SUPPORTED_LANGUAGES } from "@myoxus/i18n";
+import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { signal } from "@preact/signals-core";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { EdgelessFrameManagerIdentifier } from "@virgultum/editor/blocks/frame";
 import type { EditorHost } from "@virgultum/editor/std";
 import { TextSelection } from "@virgultum/editor/std";
@@ -12,6 +18,7 @@ import { GfxControllerIdentifier } from "@virgultum/editor/std/gfx";
 import { isValidElement } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { ConversationComposer } from "../conversation/composer";
 import { ConversationSessionStore } from "../conversation/conversation-store";
 import type { DocDisplayConfig } from "../conversation/types";
 import { CopilotTool } from "../tool/copilot-tool";
@@ -640,6 +647,225 @@ describe("FIX-B6 AI parity contracts", () => {
     expect(receivedFirst).toEqual(["Follow up on answer"]);
     expect(receivedSecond).toEqual([]);
     expect(AIProvider.slots.requestOpenWithChat.value).toBeNull();
+  });
+
+  test("ConversationComposer renders text selection as one compact expandable chip without duplicating input or attaching whole doc, and separates search/tool notices", async () => {
+    const origFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    if (!document.fonts) {
+      Object.defineProperty(document, "fonts", {
+        configurable: true,
+        value: {
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          ready: Promise.resolve(),
+        },
+      });
+    }
+    const modelsSignal = signal([
+      {
+        id: "model-tools",
+        name: "model-tools",
+        isDefault: true,
+        reasoningAvailable: false,
+        supportsVision: true,
+        supportsTools: true,
+      },
+    ]);
+    const modelIdSignal = signal<string | undefined>("model-tools");
+    const statusSignal = signal<"loading" | "ready" | "empty" | "error">(
+      "ready",
+    );
+    const toolsConfigSignal = signal({
+      searchWorkspace: true,
+      readingDocs: true,
+    });
+    const aiModelService = {
+      models: modelsSignal,
+      modelId: modelIdSignal,
+      effectiveModelId: "model-tools",
+      status: statusSignal,
+      reload: vi.fn().mockResolvedValue(undefined),
+      setModel: vi.fn(),
+    } as never;
+    const aiToolsConfigService = {
+      config: toolsConfigSignal,
+      setConfig: vi.fn(),
+    } as never;
+    const docDisplayConfig = {
+      ...makeStubDocDisplayConfig(),
+      getTitle: (id: string) =>
+        id === "doc-7" ? "7. Fehlerbehebung" : `Doc ${id}`,
+    };
+    const searchMenuConfig = {
+      getDocMenuGroup: () => ({ name: "Docs", items: [] }),
+      getTagMenuGroup: () => ({ name: "Tags", items: [] }),
+      getCollectionMenuGroup: () => ({ name: "Collections", items: [] }),
+    } as never;
+    const reasoningConfig = {
+      enabled: signal(false),
+      setEnabled: vi.fn(),
+    };
+
+    const store = new ConversationSessionStore({
+      workspaceId: "ws-1",
+      docId: "doc-7",
+      docDisplayConfig,
+      aiToolsConfigService,
+      aiModelService,
+    });
+    disposers.push(() => {
+      store.dispose();
+      cleanup();
+      if (origFonts) Object.defineProperty(document, "fonts", origFonts);
+      else delete (document as { fonts?: unknown }).fonts;
+    });
+
+    // Start with default candidate chip, then apply text selection (as "Ask AI" does).
+    store.applySession(null);
+    store.setSelectionContext(
+      "INFO: Lösung und Doku KI-Generiert.",
+      "INFO: Lösung und Doku KI-Generiert.",
+      "doc-7",
+    );
+
+    render(
+      <MyoxusUIProvider>
+        <ConversationComposer
+          store={store}
+          docDisplayConfig={docDisplayConfig}
+          searchMenuConfig={searchMenuConfig}
+          reasoningConfig={reasoningConfig}
+          aiToolsConfigService={aiToolsConfigService}
+          aiModelService={aiModelService}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    // 1. Exactly one compact selection chip, no blockquote, no duplicated input text, no whole-doc chip.
+    const selectionChip = screen.getByTestId("chat-selection-chip");
+    expect(selectionChip.textContent).toMatch(
+      /7\. Fehlerbehebung|com\.myoxus\.ai\.chat-panel\.text-selection-from/,
+    );
+    expect(screen.queryAllByTestId("chat-panel-chip")).toHaveLength(0);
+    expect(screen.queryByTestId("chat-selection-quote")).toBeNull();
+    expect(
+      (screen.getByTestId("chat-panel-input") as HTMLTextAreaElement).value,
+    ).toBe("");
+
+    // Clicking label expands preview with full selected text.
+    const previewTrigger = selectionChip.querySelector(
+      '[data-myoxus-ui-role="removable-badge-label"]',
+    ) as HTMLElement;
+    fireEvent.click(previewTrigger);
+    expect(
+      (await screen.findByTestId("chat-selection-preview")).textContent,
+    ).toContain("INFO: Lösung und Doku KI-Generiert.");
+
+    // Repeated selection replaces instead of duplicating.
+    store.setSelectionContext("Second selection", "Second selection", "doc-7");
+    expect(screen.getAllByTestId("chat-selection-chip")).toHaveLength(1);
+
+    // Removing the chip clears all selection state completely.
+    const removeBtn = selectionChip.querySelector(
+      '[data-myoxus-ui-role="removable-badge-remove"]',
+    ) as HTMLElement;
+    fireEvent.click(removeBtn);
+    await vi.waitFor(() => {
+      expect(store.quote$.value).toBe("");
+      expect(store.markdown$.value).toBe("");
+      expect(store.selectionSourceDocId$.value).toBeUndefined();
+      expect(screen.queryByTestId("chat-selection-chip")).toBeNull();
+    });
+
+    // 2. Unconfigured embeddings + active native FTS + tool-capable model -> NO outage banner!
+    AIProvider.provide("context", {
+      pollEmbeddingStatus: async (
+        _ws: string,
+        onPoll: (status: ContextWorkspaceEmbeddingStatus) => void,
+      ) => {
+        onPoll({
+          total: 246,
+          embedded: 0,
+          available: false,
+          status: ContextEmbedStatus.failed,
+          error: "EMBEDDING_UNCONFIGURED",
+          nativeSearchAvailable: true,
+        });
+      },
+    } as never);
+    store.startEmbeddingMonitor();
+    await vi.waitFor(() => {
+      expect(store.semanticSearchState$.value).toBe("unconfigured");
+      expect(store.nativeSearchAvailable$.value).toBe(true);
+    });
+    expect(
+      screen.queryByTestId("chat-workspace-search-unavailable"),
+    ).toBeNull();
+    expect(screen.queryByTestId("chat-model-tools-disabled")).toBeNull();
+    expect(
+      screen.queryByTestId("chat-workspace-search-permission-denied"),
+    ).toBeNull();
+
+    // 3. Model with supportsTools=false -> shows dedicated model-tools-disabled notice, not search outage.
+    modelsSignal.value = [
+      {
+        id: "model-tools",
+        name: "model-tools",
+        isDefault: true,
+        reasoningAvailable: false,
+        supportsVision: true,
+        supportsTools: false,
+      },
+    ];
+    await vi.waitFor(() => {
+      expect(
+        screen.getByTestId("chat-model-tools-disabled").getAttribute("role"),
+      ).toBe("status");
+      expect(
+        screen.queryByTestId("chat-workspace-search-unavailable"),
+      ).toBeNull();
+    });
+
+    // 4. Both native FTS and embeddings unavailable with tool-capable model -> truthful search-unavailable notice.
+    modelsSignal.value = [
+      {
+        id: "model-tools",
+        name: "model-tools",
+        isDefault: true,
+        reasoningAvailable: false,
+        supportsVision: true,
+        supportsTools: true,
+      },
+    ];
+    store.nativeSearchAvailable$.value = false;
+    await vi.waitFor(() => {
+      expect(
+        screen
+          .getByTestId("chat-workspace-search-unavailable")
+          .getAttribute("role"),
+      ).toBe("status");
+    });
+
+    // 5. Real 403 FORBIDDEN -> permission-denied notice.
+    AIProvider.provide("context", {
+      pollEmbeddingStatus: async () => {
+        throw new UserFriendlyError({
+          status: 403,
+          code: "FORBIDDEN",
+          type: "FORBIDDEN",
+          name: "ACTION_FORBIDDEN",
+          message: "Forbidden",
+        });
+      },
+    } as never);
+    store.startEmbeddingMonitor();
+    await vi.waitFor(() => {
+      expect(
+        screen
+          .getByTestId("chat-workspace-search-permission-denied")
+          .getAttribute("role"),
+      ).toBe("status");
+    });
   });
 
   test("buildActionGroupsForScope localizes all groups, actions, tones and languages in German", async () => {

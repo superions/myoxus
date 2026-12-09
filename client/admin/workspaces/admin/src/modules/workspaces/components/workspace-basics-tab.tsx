@@ -10,10 +10,15 @@
  */
 import type { FeatureType } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import { Check, Copy } from "@myoxus/icons/react";
 import {
   Button,
+  CopyButton,
   Divider,
+  Group,
+  IconButton,
   Input,
+  MyoxusText,
   SettingsControlList,
   SettingsDefinitionItem,
   SettingsDefinitionList,
@@ -81,6 +86,42 @@ export function WorkspaceBasicsTab({
         />
         <SimpleGrid cols={2}>
           <SettingsDefinitionList>
+            <SettingsDefinitionItem
+              mono
+              label={i18n.t("admin.workspaces.columns.id")}
+            >
+              <Group align="center" wrap="nowrap" flex={1} miw={0}>
+                <MyoxusText
+                  component="span"
+                  typographySlot="monospace"
+                  truncate="end"
+                  flex={1}
+                  miw={0}
+                  title={workspace.id}
+                >
+                  {workspace.id}
+                </MyoxusText>
+                <CopyButton value={workspace.id} timeout={2000}>
+                  {({ copied, copy }) => (
+                    <IconButton
+                      data-testid="workspace-copy-id"
+                      tooltip={
+                        copied
+                          ? i18n.t("admin.actions.copied")
+                          : i18n.t("admin.actions.copy")
+                      }
+                      onClick={copy}
+                    >
+                      {copied ? (
+                        <Check aria-hidden="true" />
+                      ) : (
+                        <Copy aria-hidden="true" />
+                      )}
+                    </IconButton>
+                  )}
+                </CopyButton>
+              </Group>
+            </SettingsDefinitionItem>
             <SettingsDefinitionItem
               label={i18n.t("admin.workspaces.columns.owner")}
             >

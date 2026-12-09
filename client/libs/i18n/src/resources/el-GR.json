@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "Οι απαιτήσεις ισχύος κωδικού πρόσβασης κατά τον ορισμό νέου κωδικού πρόσβασης.",
   "admin.config.auth.rejectPlusAliases.desc": "Απόρριψη διευθύνσεων ηλεκτρονικού ταχυδρομείου που περιέχουν ψευδώνυμα \"+\" (π.χ. user+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Επικυρώστε τους τομείς email μέσω DNS (εγγραφές MX, SPF, DMARC) πριν επιτρέψετε την εγγραφή.",
-  "admin.config.auth.requireEmailVerification.desc": "Απαιτήστε από τους χρήστες να επαληθεύσουν τη διεύθυνση ηλεκτρονικού ταχυδρομείου τους πριν από την πρόσβαση στο σύστημα (δεν έχει ακόμη εφαρμοστεί).",
   "admin.config.auth.session.ttl.desc": "Χρόνος λήξης έγκρισης εφαρμογής σε δευτερόλεπτα.",
   "admin.config.auth.session.ttr.desc": "Χρόνος έγκρισης της εφαρμογής για ανανέωση σε δευτερόλεπτα.",
   "admin.config.branding.accentPrimary.desc": "Κύριο χρώμα έμφασης για την επωνυμία χρόνου εκτέλεσης (hex, π.χ. #1E96EB).",

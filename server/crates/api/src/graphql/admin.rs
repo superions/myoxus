@@ -2118,6 +2118,26 @@ impl AdminRoot {
     Ok(test_oidc_provider_config(provider_config, sample_claims, state.config.additional_ca.as_ref()).await)
   }
 
+  /// Probe chat, tool-calling, and vision capabilities of one Copilot provider/model.
+  #[graphql(name = "testCopilotProvider")]
+  async fn test_copilot_provider(
+    &self,
+    ctx: &Context<'_>,
+    input: AdminCopilotProviderTestInput,
+  ) -> Result<AdminCopilotProviderTestResult> {
+    let state = ctx
+      .data::<Arc<crate::state::ApiState>>()
+      .map_err(|_| "ApiState missing")?;
+    let snapshot = crate::graphql::ensure_admin_snapshot_fn(ctx, state).await?;
+    tracing::info!(
+      admin_user_id = %snapshot.user.id,
+      provider_id = %input.provider_id,
+      model = %input.model,
+      "admin copilot provider capability test requested"
+    );
+    test_copilot_provider_capabilities(state, input).await
+  }
+
   // ── Logging mutations ─────────────────────────────────────────────────────
 
   /// Update log module level (replaces flat-root `updateLogModuleLevel`).

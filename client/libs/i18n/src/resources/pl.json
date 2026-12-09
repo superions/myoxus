@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "Wymagania dotyczące siły hasła przy ustawianiu nowego hasła.",
   "admin.config.auth.rejectPlusAliases.desc": "Odrzucaj adresy e-mail zawierające aliasy „+” (np. użytkownik+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Zweryfikuj domeny e-mail za pomocą DNS (rekordy MX, SPF, DMARC) przed zezwoleniem na rejestrację.",
-  "admin.config.auth.requireEmailVerification.desc": "Wymagaj od użytkowników weryfikacji adresu e-mail przed uzyskaniem dostępu do systemu (jeszcze nie wdrożone).",
   "admin.config.auth.session.ttl.desc": "Czas wygaśnięcia autoryzacji aplikacji w sekundach.",
   "admin.config.auth.session.ttr.desc": "Czas autoryzacji aplikacji do odświeżenia w sekundach.",
   "admin.config.branding.accentPrimary.desc": "Podstawowy kolor akcentujący dla marki w czasie wykonywania (szesnastkowo, np. #1E96EB).",

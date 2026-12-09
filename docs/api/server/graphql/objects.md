@@ -158,6 +158,26 @@ Live filesystem projection, distinct from the immutable trust loaded at startup.
 | `fieldErrors`<br>\[[AdminConfigFieldErrorType](./objects.md#adminconfigfielderrortype)!\]! |  |
 | `writeback`<br>`String` | Optional runtime-overlay publication outcome. \`failed\` accompanies a successful DB commit and must be rendered as a recovery warning. |
 
+## AdminCopilotCapabilityCheck
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `latencyMs`<br>`Int` |  |
+| `message`<br>`String` |  |
+| `supported`<br>`Boolean`! |  |
+
+## AdminCopilotProviderTestResult
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `chat`<br>[AdminCopilotCapabilityCheck](./objects.md#admincopilotcapabilitycheck)! |  |
+| `model`<br>`String`! |  |
+| `providerId`<br>`String`! |  |
+| `tools`<br>[AdminCopilotCapabilityCheck](./objects.md#admincopilotcapabilitycheck)! |  |
+| `vision`<br>[AdminCopilotCapabilityCheck](./objects.md#admincopilotcapabilitycheck)! |  |
+
 ## AdminDashboardCacheMetricType
 
 <!-- prettier-ignore -->
@@ -718,6 +738,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `templateDefaultPolicies`<br>\[[TemplateDefaultPolicyType](./objects.md#templatedefaultpolicytype)!\]! |  |
 | `templateJobs`<br>\[[TemplateJobType](./objects.md#templatejobtype)!\]! | `skip`: `Int`! = 0<br>`take`: `Int`! = 40<br><br>List template jobs (replaces \`templateRegistry { templateJobs(...) }\`). |
 | `templateRevisions`<br>\[[TemplateRevisionType](./objects.md#templaterevisiontype)!\]! | `skip`: `Int`! = 0<br>`take`: `Int`! = 20<br>`templateId`: `ID`!<br><br>List revisions for a template (replaces \`templateRegistry { templateRevisions(...) }\`). |
+| `testCopilotProvider`<br>[AdminCopilotProviderTestResult](./objects.md#admincopilotprovidertestresult)! | `input`: [AdminCopilotProviderTestInput](./inputs.md#admincopilotprovidertestinput)!<br><br>Probe chat, tool-calling, and vision capabilities of one Copilot provider/model. |
 | `testOidcProvider`<br>[AdminOidcProviderTestResult](./objects.md#adminoidcprovidertestresult)! | `config`: [JSON](./scalars.md#json)!<br>`sampleClaims`: [JSON](./scalars.md#json)<br><br>Test a generic OIDC provider config without returning secrets or raw claims. |
 | `themeCatalog`<br>[ThemeCatalogType](./objects.md#themecatalogtype)! | Server-owned theme/font/branding catalog. Admin-only. |
 | `transcriptionStatus`<br>[AdminTranscriptionStatusType](./objects.md#admintranscriptionstatustype)! |  |
@@ -1914,6 +1935,7 @@ Current authorized links are distinct from retained reserved identities. Readbac
 | `available`<br>`Boolean`! |  |
 | `embedded`<br>`Int`! |  |
 | `error`<br>`String` |  |
+| `nativeSearchAvailable`<br>`Boolean`! | Whether native full-text workspace search (\`search\_docs\`) is available on this server. |
 | `status`<br>[ContextEmbedStatus](./enums.md#contextembedstatus)! |  |
 | `total`<br>`Int`! |  |
 
@@ -2162,6 +2184,7 @@ A single Copilot AI model descriptor.
 | `id`<br>`String`! | Model identifier string (e.g. \`"gpt-4o"\`). |
 | `name`<br>`String`! | Human-readable model name. |
 | `reasoningAvailable`<br>`Boolean`! | An enabled configured provider can honor both explicit reasoning states. |
+| `supportsTools`<br>`Boolean`! | At least one enabled configured provider supports native tool calls. |
 | `supportsVision`<br>`Boolean`! | At least one enabled configured provider preserves actual image input. |
 
 ## CopilotModelsType

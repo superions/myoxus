@@ -75,12 +75,13 @@ async fn inv_rag_01_context_injected_when_embeddings_exist() {
             assert_eq!(reference["title"], "Journal 6 November");
             assert_eq!(reference["documentType"], "decision_record");
             assert_eq!(reference["journalDate"], "2026-11-06");
+            assert_eq!(reference["contentStatus"], "not_loaded_use_read_doc");
             assert!(reference["externalId"].as_str().unwrap().starts_with("journal-reference-"),
               "read_doc needs the canonical external ID, not the internal UUID");
             assert_eq!(context["documents"], json!([]), "opening a document must not select its body");
             assert!(!request.to_string().contains("the observatory is called Copper Finch."));
             assert!(request["tools"].as_array().unwrap().iter().any(|tool| tool["function"]["name"] == "read_doc"));
-            let args = json!({"workspace_id": reference["workspaceId"], "external_id": reference["externalId"], "limit": 2});
+            let args = json!({"workspace_id": reference["workspaceId"], "external_id": reference["externalId"], "limit": "2", "outline": "false"});
             format!("data: {}\n\ndata: [DONE]\n\n", json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"read-current-document","type":"function","function":{"name":"read_doc","arguments":args.to_string()}}]},"finish_reason":"tool_calls"}]}))
           } else {
             "data: {\"choices\":[{\"delta\":{\"content\":\"context checked\"}}]}\n\ndata: [DONE]\n\n".to_owned()
@@ -604,4 +605,132 @@ async fn inv_rag_03_ignored_docs_shape() {
     .await
     .ok();
   helpers::cleanup_users(&pool, &[user_id]).await;
+}
+
+#[tokio::test]
+async fn inv_rag_04_admin_copilot_capability_test_and_model_tool_flag() {
+  use axum::{Json, Router, routing::post};
+
+  let provider = Router::new().route(
+    "/v1/chat/completions",
+    post(|Json(request): Json<serde_json::Value>| async move {
+      let messages = request["messages"].as_array().cloned().unwrap_or_default();
+      let has_image = messages.iter().any(|m| {
+        m["content"]
+          .as_array()
+          .is_some_and(|parts| parts.iter().any(|p| p["type"] == "image_url"))
+      });
+      if has_image {
+        return (
+          axum::http::StatusCode::BAD_REQUEST,
+          Json(json!({"error": {"message": "vision unsupported"}})),
+        );
+      }
+      if request
+        .get("tools")
+        .and_then(|t| t.as_array())
+        .is_some_and(|t| !t.is_empty())
+      {
+        return (
+          axum::http::StatusCode::OK,
+          Json(json!({
+            "id": "chatcmpl-tools",
+            "model": request["model"],
+            "choices": [{
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                  "id": "call-ping",
+                  "type": "function",
+                  "function": {"name": "ping", "arguments": "{\"echo\":\"ok\"}"}
+                }]
+              },
+              "finish_reason": "tool_calls"
+            }]
+          })),
+        );
+      }
+      (
+        axum::http::StatusCode::OK,
+        Json(json!({
+          "id": "chatcmpl-chat",
+          "model": request["model"],
+          "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "OK"},
+            "finish_reason": "stop"
+          }]
+        })),
+      )
+    }),
+  );
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+  let server = tokio::spawn(async move {
+    axum::serve(listener, provider).await.unwrap();
+  });
+
+  let (app, pool, _, _) = helpers::setup_app_with_config_override_and_state(|config| {
+    config.copilot.enabled = true;
+    config.copilot.default_provider = "probe".into();
+    config.copilot.fallback_providers.clear();
+    config.copilot.providers.clear();
+    config.copilot.providers.insert(
+      "probe".into(),
+      serde_json::from_value(json!({
+        "enabled": true,
+        "kind": "custom",
+        "endpoint": endpoint,
+        "models": ["tools-model", "plain-model"],
+        "model_options": {
+          "tools-model": { "supports_tools": true, "supports_vision": false }
+        }
+      }))
+      .unwrap(),
+    );
+  })
+  .await;
+  let (admin_id, admin_session) = helpers::seed_admin_db(&pool).await;
+
+  let models = helpers::gql(
+    &app,
+    admin_session,
+    json!({
+      "query": "query { currentUser { copilot { models(promptName: \"chat\") { optionalModels { id supportsTools supportsVision } } } } }"
+    }),
+  )
+  .await;
+  assert!(models.get("errors").is_none(), "{models}");
+  let list = models["data"]["currentUser"]["copilot"]["models"]["optionalModels"]
+    .as_array()
+    .unwrap();
+  assert_eq!(
+    list[0],
+    json!({"id":"tools-model","supportsTools":true,"supportsVision":false})
+  );
+  assert_eq!(
+    list[1],
+    json!({"id":"plain-model","supportsTools":false,"supportsVision":false})
+  );
+
+  let probed = helpers::gql(
+    &app,
+    admin_session,
+    json!({
+      "query": "mutation($i: AdminCopilotProviderTestInput!) { admin { testCopilotProvider(input: $i) { providerId model chat { supported } tools { supported } vision { supported message } } } }",
+      "variables": { "i": { "providerId": "probe", "model": "tools-model", "endpoint": endpoint } }
+    }),
+  )
+  .await;
+  assert!(probed.get("errors").is_none(), "{probed}");
+  let res = &probed["data"]["admin"]["testCopilotProvider"];
+  assert_eq!(res["chat"]["supported"], true);
+  assert_eq!(res["tools"]["supported"], true);
+  assert_eq!(res["vision"]["supported"], false);
+  assert_eq!(res["vision"]["message"], "Rejected by provider (HTTP 400)");
+
+  server.abort();
+  helpers::cleanup_users(&pool, &[admin_id]).await;
 }

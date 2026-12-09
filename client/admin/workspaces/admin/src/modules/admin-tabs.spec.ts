@@ -60,4 +60,33 @@ describe("useUrlSyncedAdminTab", () => {
     });
     expect(result.current[0]).toBe("overview");
   });
+
+  test("supports custom paramName and clears dependent query params on top-level change", () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/adminfrontend/design?tab=typography&subtab=body",
+    );
+    const top = renderHook(() =>
+      useUrlSyncedAdminTab(
+        ["overview", "colors", "typography", "fonts", "branding"] as const,
+        "overview",
+        { clearParams: ["subtab"] },
+      ),
+    );
+    const sub = renderHook(() =>
+      useUrlSyncedAdminTab(
+        ["hierarchy", "body", "inline"] as const,
+        "hierarchy",
+        {
+          paramName: "subtab",
+        },
+      ),
+    );
+    expect(top.result.current[0]).toBe("typography");
+    expect(sub.result.current[0]).toBe("body");
+
+    act(() => top.result.current[1]("colors"));
+    expect(window.location.search).toBe("?tab=colors");
+  });
 });

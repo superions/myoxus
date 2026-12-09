@@ -239,6 +239,41 @@ async function documentContentColumnMetrics(page: Page) {
   });
 }
 
+async function routeFooterAndSidecardMetrics(page: Page) {
+  return page.evaluate(() => {
+    const rectFor = (selector: string) => {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (!element) {
+        return null;
+      }
+      const rect = element.getBoundingClientRect();
+      return {
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+
+    return {
+      viewportHeight: window.innerHeight,
+      viewportWidth: window.innerWidth,
+      horizontalOverflow:
+        document.documentElement.scrollWidth - window.innerWidth,
+      root: rectFor('[data-myoxus-ui-role="workbench-route-root"]'),
+      surface: rectFor('[data-myoxus-ui-role="workbench-route-surface"]'),
+      footer: rectFor('[data-testid="workbench-view-footer"]'),
+      statusBar: rectFor('[data-testid="document-status-bar"]'),
+      rail: rectFor('[data-myoxus-ui-role="workbench-context-panel-rail"]'),
+      sidecardShellCount: document.querySelectorAll(
+        '[data-myoxus-ui-role="workbench-context-panel-shell"]',
+      ).length,
+    };
+  });
+}
+
 async function scrollableCandidates(page: Page) {
   return page.evaluate(() =>
     Array.from(
@@ -373,10 +408,71 @@ test.describe("Web main chrome regressions", () => {
         )}`,
       ).toBe(true);
 
+      // Ensure the desktop context panel (sidecards) is open before checking
+      // that tall/sticky sidecards stop cleanly above the fixed route footer.
+      const contextToggle = page.getByTestId("context-panel-toggle");
+      await expect(contextToggle).toBeVisible({ timeout: 10_000 });
+      if ((await contextToggle.getAttribute("aria-expanded")) !== "true") {
+        await contextToggle.click();
+      }
+      await expect(
+        page.locator('[data-myoxus-ui-role="workbench-context-panel-rail"]'),
+      ).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId("workbench-view-footer")).toBeVisible({
+        timeout: 10_000,
+      });
+
+      const withSidecardsOpen = await routeFooterAndSidecardMetrics(page);
+      expect(
+        withSidecardsOpen.footer,
+        `Expected fixed route footer with sidecards open: ${JSON.stringify(
+          withSidecardsOpen,
+        )}`,
+      ).not.toBeNull();
+      expect(
+        withSidecardsOpen.rail,
+        `Expected sidecard rail with sidecards open: ${JSON.stringify(
+          withSidecardsOpen,
+        )}`,
+      ).not.toBeNull();
+      expect(
+        withSidecardsOpen.root,
+        `Expected workbench route root: ${JSON.stringify(withSidecardsOpen)}`,
+      ).not.toBeNull();
+      expect(
+        withSidecardsOpen.surface,
+        `Expected workbench route surface: ${JSON.stringify(withSidecardsOpen)}`,
+      ).not.toBeNull();
+      expect(withSidecardsOpen.footer!.height).toBeGreaterThanOrEqual(24);
+      expect(withSidecardsOpen.footer!.bottom).toBeLessThanOrEqual(
+        withSidecardsOpen.viewportHeight + 1,
+      );
+      expect(
+        Math.abs(
+          withSidecardsOpen.footer!.width - withSidecardsOpen.root!.width,
+        ),
+      ).toBeLessThanOrEqual(2);
+      expect(withSidecardsOpen.surface!.bottom).toBeLessThanOrEqual(
+        withSidecardsOpen.footer!.top + 1,
+      );
+      expect(withSidecardsOpen.rail!.bottom).toBeLessThanOrEqual(
+        withSidecardsOpen.footer!.top + 1,
+      );
+      expect(withSidecardsOpen.horizontalOverflow).toBeLessThanOrEqual(1);
+      await testInfo.attach("long-document-sidecard-open", {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+
       const beforeScrollTop = Math.max(
         ...before.map((candidate) => candidate.scrollTop),
       );
       const wheelDeltaY = beforeScrollTop > 200 ? -900 : 900;
+      await page.mouse.move(
+        withSidecardsOpen.surface!.left +
+          withSidecardsOpen.surface!.width * 0.25,
+        withSidecardsOpen.surface!.top + withSidecardsOpen.surface!.height / 2,
+      );
       await page.mouse.wheel(0, wheelDeltaY);
       await page.waitForTimeout(400);
       const after = await scrollableCandidates(page);
@@ -389,7 +485,50 @@ test.describe("Web main chrome regressions", () => {
           before,
         )}, after=${JSON.stringify(after)}`,
       ).not.toBe(beforeScrollTop);
+      const afterScrollMetrics = await routeFooterAndSidecardMetrics(page);
+      expect(
+        Math.abs(
+          afterScrollMetrics.footer!.top - withSidecardsOpen.footer!.top,
+        ),
+      ).toBeLessThanOrEqual(1);
+      expect(afterScrollMetrics.rail!.top).toBeGreaterThanOrEqual(
+        afterScrollMetrics.surface!.top - 1,
+      );
+      expect(afterScrollMetrics.rail!.top).toBeLessThanOrEqual(
+        afterScrollMetrics.surface!.top + 2,
+      );
+      expect(afterScrollMetrics.rail!.bottom).toBeLessThanOrEqual(
+        afterScrollMetrics.footer!.top + 1,
+      );
       await testInfo.attach("long-document-after-wheel", {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+
+      // Hiding sidecards must leave the route footer visible and unmoved.
+      await contextToggle.click();
+      await expect(
+        page.locator('[data-myoxus-ui-role="workbench-context-panel-shell"]'),
+      ).toHaveCount(0, { timeout: 10_000 });
+      const withSidecardsClosed = await routeFooterAndSidecardMetrics(page);
+      expect(withSidecardsClosed.sidecardShellCount).toBe(0);
+      expect(withSidecardsClosed.footer).not.toBeNull();
+      expect(
+        Math.abs(
+          withSidecardsClosed.footer!.top - withSidecardsOpen.footer!.top,
+        ),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(
+          withSidecardsClosed.footer!.bottom - withSidecardsOpen.footer!.bottom,
+        ),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(
+          withSidecardsClosed.footer!.width - withSidecardsOpen.root!.width,
+        ),
+      ).toBeLessThanOrEqual(2);
+      await testInfo.attach("long-document-sidecard-closed", {
         body: await page.screenshot(),
         contentType: "image/png",
       });

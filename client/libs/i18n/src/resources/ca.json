@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "Els requisits de seguretat de la contrasenya quan s'estableix una nova contrasenya.",
   "admin.config.auth.rejectPlusAliases.desc": "Rebutja les adreces de correu electrònic que continguin àlies \"+\" (p. ex., usuari+etiqueta@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Valideu els dominis de correu electrònic mitjançant DNS (enregistraments MX, SPF, DMARC) abans de permetre el registre.",
-  "admin.config.auth.requireEmailVerification.desc": "Exigir als usuaris que verifiquen la seva adreça de correu electrònic abans d'accedir al sistema (encara no implementat).",
   "admin.config.auth.session.ttl.desc": "Temps de caducitat de l'autenticació de l'aplicació en segons.",
   "admin.config.auth.session.ttr.desc": "Temps d'autenticació de l'aplicació per actualitzar-se en segons.",
   "admin.config.branding.accentPrimary.desc": "Color d'accent principal per a la marca en temps d'execució (hexadecimal, p. ex. #1E96EB).",

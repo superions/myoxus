@@ -388,6 +388,17 @@ declare global {
     type AIActionTextResponse<T extends AITextActionOptions> =
       T["stream"] extends true ? TextStream : Promise<string>;
 
+    type SemanticSearchState =
+      "unknown" | "available" | "unconfigured" | "processing" | "unavailable";
+
+    type RetrievalStatusDetail = {
+      available: boolean;
+      nativeSearchAvailable?: boolean;
+      semanticAvailable?: boolean;
+      semanticState?: SemanticSearchState;
+      toolsSupported?: boolean;
+    };
+
     type ChatOptions = AITextActionOptions & {
       sessionId?: string;
       isRootSession?: boolean;
@@ -395,6 +406,7 @@ declare global {
       toolsConfig?: AIToolsConfig;
       modelId?: string;
       onRetrievalStatus?: (available: boolean) => void;
+      onRetrievalDetail?: (detail: RetrievalStatusDetail) => void;
       contexts?: {
         docs?: AIDocContextOption[];
         files?: AIFileContextOption[];

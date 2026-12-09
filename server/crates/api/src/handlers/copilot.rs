@@ -501,6 +501,32 @@ pub(crate) async fn copilot_chat_sse_handler(
     ));
   }
 
+  let workflow_prompt = WorkflowPromptKind::resolve(&endpoint, &session.metadata);
+  let tool_byte_limit = state.config.mcp.document_export_max_bytes;
+  let user_locale = state
+    .auth()
+    .get_user_preferences(user_id)
+    .await
+    .ok()
+    .and_then(|prefs| prefs.values.locale)
+    .unwrap_or_else(|| state.config.i18n.default_locale.clone());
+  let tool_executor = CopilotChatTools {
+    read_tools: native_tools
+      .zip(session.workspace_id)
+      .map(|(axum::Extension(tools), workspace)| myoxus_mcp::copilot::CopilotReadTools::new(tools, user_id, workspace)),
+    file_tools: session
+      .workspace_id
+      .map(|_| (std::sync::Arc::new(state.clone()), user_id, user_locale)),
+  };
+  let provider_supports_tools = state.llm_provider_registry().supports_tools(&default_provider, &model);
+  let tools = resolve_copilot_request_tools(workflow_prompt, provider_supports_tools, || {
+    tool_executor.definitions(retrieval.search_workspace)
+  });
+  let prompt_capabilities = myoxus_application::copilot::context_prompt::CopilotPromptCapabilities {
+    read_doc_available: tools.iter().any(|tool| tool.name == "read_doc"),
+    search_docs_available: tools.iter().any(|tool| tool.name == "search_docs"),
+  };
+
   let (selected_prompt, image_content) = if preparation_timeout_ms == 0 {
     (None, std::collections::HashMap::new())
   } else {
@@ -519,6 +545,7 @@ pub(crate) async fn copilot_chat_sse_handler(
             copilot: &copilot,
             permissions: &state.permission_service(),
             session: &session,
+            capabilities: prompt_capabilities,
           },
           &explicit_docs,
           state.config.mcp.document_export_max_bytes,
@@ -602,18 +629,29 @@ pub(crate) async fn copilot_chat_sse_handler(
 
   // ── P101-RAG-01: Retrieve relevant document chunks for workspace context ──
   // The independent embedding transport/index may be unavailable without
-  // blocking text or explicit context. Expose that outcome as metadata, not a
-  // successful empty search or text injected into the model's final answer.
-  let mut retrieval_available = None;
+  // blocking text, explicit context, or native full-text search tools.
+  // Expose semantic, native FTS, and tool capabilities separately as metadata.
+  let mut emit_retrieval_status = false;
+  let mut semantic_state: &'static str = if state.copilot_embedding_provider().is_ok() {
+    "unavailable"
+  } else {
+    "unconfigured"
+  };
+  let mut semantic_available = false;
   let rag_context_block: Option<String> = 'rag: {
     if retrieval.search_workspace == Some(false) {
       break 'rag None;
     }
-    retrieval_available = Some(false);
+    emit_retrieval_status = true;
     let Some(workspace_id) = session.workspace_id else {
       debug!(%session_id, "RAG skipped: session has no workspace context");
       break 'rag None;
     };
+    if state.copilot_embedding_provider().is_err() {
+      semantic_state = "unconfigured";
+      debug!(%session_id, "RAG skipped: embedding provider unconfigured");
+      break 'rag None;
+    }
     let Some(embedding_repo) = state.copilot_embedding_repo() else {
       debug!(%session_id, "RAG skipped: no embedding repo available");
       break 'rag None;
@@ -627,6 +665,10 @@ pub(crate) async fn copilot_chat_sse_handler(
       .await
     {
       Ok(index) if index.embedded > 0 => {}
+      Ok(index) if index.processing => {
+        semantic_state = "processing";
+        break 'rag None;
+      }
       _ => break 'rag None,
     }
     // Extract the last user message text as the query.
@@ -670,7 +712,8 @@ pub(crate) async fn copilot_chat_sse_handler(
       .await;
     match search_result {
       Ok(matches) if !matches.is_empty() => {
-        retrieval_available = Some(true);
+        semantic_available = true;
+        semantic_state = "available";
         let ignored = match copilot.get_workspace_state(workspace_id).await {
           Ok(state) => state.map(|state| state.ignored_doc_ids).unwrap_or_default(),
           Err(_) => {
@@ -726,7 +769,8 @@ pub(crate) async fn copilot_chat_sse_handler(
         Some(block)
       }
       Ok(_) => {
-        retrieval_available = Some(true);
+        semantic_available = true;
+        semantic_state = "available";
         debug!(%session_id, %workspace_id, "RAG: no matching chunks found");
         None
       }
@@ -739,7 +783,6 @@ pub(crate) async fn copilot_chat_sse_handler(
 
   // ── Build LlmRequest ──────────────────────────────────────────────────
 
-  let workflow_prompt = WorkflowPromptKind::resolve(&endpoint, &session.metadata);
   let llm_messages = myoxus_application::copilot::context_prompt::assemble_chat_messages(
     &messages,
     session.workspace_id,
@@ -747,29 +790,18 @@ pub(crate) async fn copilot_chat_sse_handler(
     rag_context_block.as_deref(),
     image_content,
     workflow_prompt,
+    prompt_capabilities,
   );
-
-  let tool_byte_limit = state.config.mcp.document_export_max_bytes;
-  let user_locale = state
-    .auth()
-    .get_user_preferences(user_id)
-    .await
-    .ok()
-    .and_then(|prefs| prefs.values.locale)
-    .unwrap_or_else(|| state.config.i18n.default_locale.clone());
-  let tool_executor = CopilotChatTools {
-    read_tools: native_tools
-      .zip(session.workspace_id)
-      .map(|(axum::Extension(tools), workspace)| myoxus_mcp::copilot::CopilotReadTools::new(tools, user_id, workspace)),
-    file_tools: session
-      .workspace_id
-      .map(|_| (std::sync::Arc::new(state.clone()), user_id, user_locale)),
-  };
-  let tools = resolve_copilot_request_tools(
-    workflow_prompt,
-    state.llm_provider_registry().supports_tools(&default_provider, &model),
-    || tool_executor.definitions(retrieval.search_workspace),
-  );
+  let retrieval_status_payload = emit_retrieval_status.then(|| {
+    let native_search_available = prompt_capabilities.search_docs_available;
+    json!({
+      "available": native_search_available || semantic_available,
+      "nativeSearchAvailable": native_search_available,
+      "semanticAvailable": semantic_available,
+      "semanticState": semantic_state,
+      "toolsSupported": provider_supports_tools,
+    })
+  });
   let mut llm_request = LlmRequest {
     reasoning: params.reasoning.map(Into::into),
     model: model.clone(),
@@ -810,8 +842,8 @@ pub(crate) async fn copilot_chat_sse_handler(
     // Flush headers/body before provider prefill. KeepAlive can now run while
     // opening the upstream stream; dropping this body cancels that wait too.
     yield Ok::<_, std::convert::Infallible>(SseEvent::default().comment("connected"));
-    if let Some(available) = retrieval_available {
-      yield Ok(SseEvent::default().event("retrieval-status").data(json!({"available":available}).to_string()));
+    if let Some(status_payload) = retrieval_status_payload {
+      yield Ok(SseEvent::default().event("retrieval-status").data(status_payload.to_string()));
     }
     // One absolute deadline covers prefill, all model rounds and all tool reads.
     let deadline = generation_started + std::time::Duration::from_millis(request_timeout_ms);

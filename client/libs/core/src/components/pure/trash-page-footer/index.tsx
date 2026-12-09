@@ -5,8 +5,7 @@ import { ArchiveRestoreIcon, DeleteIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
 import {
   ConfirmModal,
-  DialogFooter,
-  DialogFooterActions,
+  Group,
   IconButton,
   MyoxusText,
   notify,
@@ -45,16 +44,34 @@ export const TrashPageFooter = () => {
   }, []);
 
   return (
-    <DialogFooter data-myoxus-ui-role="trash-page-footer">
+    <Group
+      align="center"
+      data-myoxus-ui-role="trash-page-footer"
+      gap="md"
+      justify="space-between"
+      miw={0}
+      py="2xs"
+      w="100%"
+      wrap="nowrap"
+    >
       <MyoxusText
         data-myoxus-ui-role="trash-page-footer-hint"
+        flex="1 1 auto"
+        miw={0}
         tone="secondary"
         truncate
         typographySlot="card-title"
       >
         {hintText}
       </MyoxusText>
-      <DialogFooterActions data-myoxus-ui-role="trash-page-footer-actions">
+      <Group
+        align="center"
+        data-myoxus-ui-role="trash-page-footer-actions"
+        flex="0 0 auto"
+        gap="sm"
+        justify="flex-end"
+        wrap="nowrap"
+      >
         <IconButton
           tooltip={t["com.myoxus.trashOperation.restoreIt"]()}
           data-testid="page-restore-button"
@@ -68,7 +85,7 @@ export const TrashPageFooter = () => {
           onClick={onDelete}
           icon={<DeleteIcon />}
         />
-      </DialogFooterActions>
+      </Group>
       <ConfirmModal
         title={t["com.myoxus.trashOperation.delete.title"]()}
         cancelText={t["com.myoxus.confirmModal.button.cancel"]()}
@@ -81,6 +98,6 @@ export const TrashPageFooter = () => {
         onConfirm={onConfirmDelete}
         onOpenChange={setOpen}
       />
-    </DialogFooter>
+    </Group>
   );
 };

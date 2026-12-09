@@ -22,6 +22,7 @@ import {
   DialogFooterActions,
   Divider,
   FormSelect,
+  MetricStack,
   Modal,
   MyoxusSegmentedControl,
   NavigationLink,
@@ -276,24 +277,65 @@ export function WorkspacePage() {
     setPagination,
   ]);
 
+  const activeFilterCount =
+    (keyword.trim() ? 1 : 0) +
+    (typeFilter !== "all" ? 1 : 0) +
+    (gitSyncFilter !== "all" ? 1 : 0) +
+    featureFilters.length +
+    Object.values(flagFilters).filter((v) => v !== undefined).length;
+  const intFormatter = useMemo(
+    () => new Intl.NumberFormat(i18n.language),
+    [i18n.language],
+  );
+
   return (
     <AdminPageFrame
       title={i18n.t("admin.workspaces.title")}
       routeAnchor="admin-route-workspaces"
       testId="workspaces-page-shell"
       actions={
-        <Button
-          type="button"
-          variant="primary"
-          prefix={<Plus aria-hidden />}
-          onClick={() => setCreateOpen(true)}
-          disabled={creating || detailDirty}
-          data-testid="workspace-create-button"
-        >
-          {creating
-            ? i18n.t("admin.workspaces.create.creating")
-            : i18n.t("admin.workspaces.create.button")}
-        </Button>
+        <>
+          <MetricStack
+            data-testid="workspaces-status-summary"
+            rows={[
+              {
+                label: i18n.t("admin.workspaces.title"),
+                value: loading ? (
+                  "—"
+                ) : (
+                  <Badge tone="neutral">
+                    {intFormatter.format(workspacesCount)}
+                  </Badge>
+                ),
+              },
+              {
+                label: i18n.t("admin.audit-log.filter.active"),
+                value:
+                  activeFilterCount > 0 ? (
+                    <Badge tone="info">
+                      {intFormatter.format(activeFilterCount)}
+                    </Badge>
+                  ) : (
+                    <Badge tone="neutral">
+                      {i18n.t("admin.common.all-items")}
+                    </Badge>
+                  ),
+              },
+            ]}
+          />
+          <Button
+            type="button"
+            variant="primary"
+            prefix={<Plus aria-hidden />}
+            onClick={() => setCreateOpen(true)}
+            disabled={creating || detailDirty}
+            data-testid="workspace-create-button"
+          >
+            {creating
+              ? i18n.t("admin.workspaces.create.creating")
+              : i18n.t("admin.workspaces.create.button")}
+          </Button>
+        </>
       }
     >
       <AdminPageScroll>

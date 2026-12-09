@@ -32,8 +32,8 @@ function createTranslator(locale: keyof typeof LOCALES) {
 }
 
 describe("admin-search-catalog", () => {
-  test("indexes all 16 routes and verified tabs with unique IDs, /adminfrontend/ paths, and valid sidebar groups", () => {
-    expect(ADMIN_SEARCH_ROUTES).toHaveLength(16);
+  test("indexes all 14 routes and verified tabs with unique IDs, /adminfrontend/ paths, and valid sidebar groups", () => {
+    expect(ADMIN_SEARCH_ROUTES).toHaveLength(14);
 
     const groups = buildAdminSearchGroups(createTranslator("en"));
     expect(groups.map((group) => group.section)).toEqual([
@@ -60,7 +60,7 @@ describe("admin-search-catalog", () => {
   test("resolves every referenced catalog key across EN, DE, FR, and ES", () => {
     for (const locale of ["en", "de", "fr", "es"] as const) {
       const groups = buildAdminSearchGroups(createTranslator(locale));
-      expect(groups).toHaveLength(5);
+      expect(groups).toHaveLength(4);
       expect(groups.flatMap((group) => group.entries).length).toBeGreaterThan(
         70,
       );
@@ -90,9 +90,19 @@ describe("admin-search-catalog", () => {
       "/adminfrontend/storage?tab=orphaned",
     );
     expect(matchTo("Retention")).toContain(
-      "/adminfrontend/system?tab=telemetry",
+      "/adminfrontend/system?tab=observability",
     );
     expect(matchTo("Audit")).toContain("/adminfrontend/audit-log");
+    expect(matchTo("Typography")).toContain(
+      "/adminfrontend/design?tab=typography",
+    );
+    expect(matchTo("Fonts")).toContain("/adminfrontend/design?tab=fonts");
+    expect(matchTo("Queues")).toContain(
+      "/adminfrontend/performance?tab=queues",
+    );
+    expect(matchTo("WebSockets")).toContain(
+      "/adminfrontend/performance?tab=sync-pipeline",
+    );
 
     const deGroups = buildAdminSearchGroups(createTranslator("de"));
     expect(matchTo("Prüfprotokoll", deGroups)).toContain(

@@ -87,8 +87,8 @@ vi.mock("./modules/dashboard", () => ({
 vi.mock("./modules/workspaces", () => ({
   default: () => <div>workspaces-page</div>,
 }));
-vi.mock("./modules/queue", () => ({
-  default: () => <div>queue-page</div>,
+vi.mock("./modules/performance", () => ({
+  default: () => <div>performance-page</div>,
 }));
 vi.mock("./modules/ai", () => ({
   default: () => <div>ai-page</div>,
@@ -242,19 +242,26 @@ describe("App legacy admin routes", () => {
     expect(window.location.search).toBe("?tab=orphaned");
   });
 
-  test("renders queue page when queue dashboard capability is unavailable", async () => {
+  test("renders performance queues tab when queue dashboard capability is unavailable", async () => {
     useServerConfigMock.mockReturnValue({
       initialized: true,
     });
-    window.history.replaceState({}, "", "/adminfrontend/queue");
+    window.history.replaceState(
+      {},
+      "",
+      "/adminfrontend/performance?tab=queues",
+    );
 
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText("queue-page").textContent).toBe("queue-page");
+      expect(screen.getByText("performance-page").textContent).toBe(
+        "performance-page",
+      );
     });
 
-    expect(window.location.pathname).toBe("/adminfrontend/queue");
+    expect(window.location.pathname).toBe("/adminfrontend/performance");
+    expect(window.location.search).toBe("?tab=queues");
   });
 
   test("renders templates page for templates route", async () => {

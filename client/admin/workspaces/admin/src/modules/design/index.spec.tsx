@@ -77,6 +77,21 @@ vi.mock("../admin-shell", () => ({
   ),
 }));
 
+vi.mock("../typography/scoped-typography-editor", () => ({
+  TYPOGRAPHY_TAB_IDS: ["hierarchy", "body", "inline", "styles", "presets"],
+  ScopedTypographyEditor: ({ activeTab }: { activeTab?: string }) => (
+    <div data-testid="scoped-typography-editor" data-subtab={activeTab ?? ""} />
+  ),
+}));
+
+vi.mock("../typography/font-library-tab", () => ({
+  FontLibraryTab: () => <div data-testid="font-library-tab" />,
+}));
+
+vi.mock("../typography/editor-fonts-tab", () => ({
+  EditorFontsTab: () => <div data-testid="editor-fonts-tab" />,
+}));
+
 vi.mock("./tabs/branding-tab", () => ({
   BrandingTab: ({
     branding,
@@ -345,5 +360,25 @@ describe("DesignPage", () => {
         title: "mutation failed",
       });
     });
+  });
+
+  test("exposes 5 Appearance tabs and syncs typography/fonts subtabs cleanly", () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/adminfrontend/design?tab=typography&subtab=styles",
+    );
+    renderWithFacade(<DesignPage />);
+    expect(screen.getByTestId("design-tab-overview")).toBeTruthy();
+    expect(screen.getByTestId("design-tab-colors")).toBeTruthy();
+    expect(screen.getByTestId("design-tab-typography")).toBeTruthy();
+    expect(screen.getByTestId("design-tab-fonts")).toBeTruthy();
+    expect(screen.getByTestId("design-tab-branding")).toBeTruthy();
+    expect(
+      screen
+        .getByTestId("scoped-typography-editor")
+        .getAttribute("data-subtab"),
+    ).toBe("styles");
+    window.history.replaceState({}, "", "/adminfrontend/design");
   });
 });

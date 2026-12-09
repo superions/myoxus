@@ -13,6 +13,7 @@ import {
   IconButton,
   WorkbenchContextPanelToggleButton,
   WorkbenchRouteEdgeActionSlot,
+  WorkbenchRouteFooter,
   WorkbenchRouteHeader,
   WorkbenchRouteHeaderSlot,
   WorkbenchRouteRoot,
@@ -28,7 +29,12 @@ import { WorkbenchService } from "../services/workbench";
 import { WorkbenchContextPanel } from "./context-panel/workbench-context-panel";
 import { useIsActiveView } from "./use-is-active-view";
 import { useViewPosition } from "./use-view-position";
-import { ViewBodyTarget, ViewHeaderTarget } from "./view-islands";
+import {
+  useHasViewFooter,
+  ViewBodyTarget,
+  ViewFooterTarget,
+  ViewHeaderTarget,
+} from "./view-islands";
 import { WorkbenchSurfaceScrollProvider } from "./workbench-surface-scroll";
 
 export interface Props {
@@ -140,6 +146,7 @@ export const RouteContainer = () => {
       toolLayout.visibleToolIds.includes(surface.id),
     );
   const contextVisible = contextAvailable && Boolean(contextPanelOpen);
+  const hasFooter = useHasViewFooter(view.id);
 
   return (
     <WorkbenchSurfaceScrollProvider viewportRef={surfaceScrollViewportRef}>
@@ -221,6 +228,22 @@ export const RouteContainer = () => {
             w="100%"
           />
         </WorkbenchRouteSurface>
+        {hasFooter ? (
+          <WorkbenchRouteFooter
+            splitView={showPaneClose}
+            data-testid="workbench-view-footer"
+          >
+            <Box
+              component={ViewFooterTarget}
+              viewId={view.id}
+              data-myoxus-ui-role="workbench-view-footer-target"
+              display="flex"
+              flex="1 1 auto"
+              miw={0}
+              w="100%"
+            />
+          </WorkbenchRouteFooter>
+        ) : null}
       </WorkbenchRouteRoot>
     </WorkbenchSurfaceScrollProvider>
   );

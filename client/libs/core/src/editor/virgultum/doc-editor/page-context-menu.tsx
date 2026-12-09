@@ -688,7 +688,7 @@ export function PageContextMenu({
               host: null,
               docId: page.id,
               mode: "page",
-              autoSelect: true,
+              autoSelect: !aiContextText,
               ...(aiContextText
                 ? {
                     context: { quote: aiContextText, markdown: aiContextText },

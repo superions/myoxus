@@ -997,4 +997,56 @@ describe("SecurityPage", () => {
     expect(loadingSummary.textContent).not.toContain("admin.common.disabled");
     expect(loadingSummary.textContent).toContain("—");
   });
+
+  test("groups Auth fields into 3 task sections and renders CAPTCHA health above its 2 sections", () => {
+    renderWithFacade(<SecurityPage />);
+    expect(
+      screen.getByTestId("security-section-auth-registration"),
+    ).toBeTruthy();
+    expect(
+      screen.getByTestId("security-section-auth-email-verification"),
+    ).toBeTruthy();
+    expect(
+      screen.getByTestId("security-section-auth-password-policy"),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("security-tab-trigger-captcha"));
+    const captchaTab = screen.getByTestId("security-tab-captcha");
+    const challengeSection = screen.getByTestId(
+      "security-section-captcha-challenge",
+    );
+    const rateLimitsSection = screen.getByTestId(
+      "security-section-captcha-rate-limits",
+    );
+    expect(challengeSection).toBeTruthy();
+    expect(rateLimitsSection).toBeTruthy();
+    const healthBtn = within(captchaTab).getByText(
+      "admin.security.captcha.test-title",
+    );
+    expect(
+      healthBtn.compareDocumentPosition(challengeSection) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("renders explicit labels alongside descriptions for Auth boolean switches", () => {
+    renderWithFacade(<SecurityPage />);
+
+    const allowSignupField = screen.getByTestId(
+      "config-field-auth/allow_signup",
+    );
+    expect(allowSignupField.textContent).toContain(
+      "admin.security.auth.allow-signup.label",
+    );
+    expect(allowSignupField.textContent).toContain(
+      "admin.config.auth.allowSignup.desc",
+    );
+
+    const verifyField = screen.getByTestId(
+      "config-field-auth/require_email_verification",
+    );
+    expect(verifyField.textContent).toContain(
+      "admin.security.auth.require-email-verification.label",
+    );
+  });
 });

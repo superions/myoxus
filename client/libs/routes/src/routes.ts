@@ -16,8 +16,6 @@ export const ROUTES = {
     security: "/adminfrontend/security",
     workspaces: "/adminfrontend/workspaces",
     design: "/adminfrontend/design",
-    typography: "/adminfrontend/typography",
-    queue: "/adminfrontend/queue",
     gitSync: "/adminfrontend/git-sync",
     templates: "/adminfrontend/templates",
     documents: "/adminfrontend/documents",
@@ -50,8 +48,6 @@ export const RELATIVE_ROUTES = {
     security: "security",
     workspaces: "workspaces",
     design: "design",
-    typography: "typography",
-    queue: "queue",
     gitSync: "git-sync",
     templates: "templates",
     documents: "documents",
@@ -82,8 +78,6 @@ admin.dashboard = () => "/adminfrontend/dashboard";
 admin.security = () => "/adminfrontend/security";
 admin.workspaces = () => "/adminfrontend/workspaces";
 admin.design = () => "/adminfrontend/design";
-admin.typography = () => "/adminfrontend/typography";
-admin.queue = () => "/adminfrontend/queue";
 admin.gitSync = () => "/adminfrontend/git-sync";
 admin.templates = () => "/adminfrontend/templates";
 admin.documents = () => "/adminfrontend/documents";

@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useI18n } from "@myoxus/i18n";
-import { ArrowUpBigIcon, CloseIcon, StopIcon } from "@myoxus/icons/react";
+import { ArrowUpBigIcon, StopIcon } from "@myoxus/icons/react";
 import {
   Alert,
-  Blockquote,
   getHotkeyHandler,
   Group,
   IconButton,
-  MyoxusText,
   Stack,
   Textarea,
 } from "@myoxus/ui-facade";
@@ -19,14 +17,20 @@ import type {
 } from "react";
 import { useMemo } from "react";
 
+export interface ChatInputNotice {
+  testId: string;
+  message: string;
+  color?: "myoxusWarning" | "myoxusError" | "myoxusInfo";
+}
+
 export interface ChatInputViewProps {
   value: string;
-  quote?: string;
   images: ReactNode;
   context: ReactNode;
   preferences: ReactNode;
   generating: boolean;
-  retrievalUnavailable?: boolean;
+  /** Structured status notice (permission denied, model tools disabled, or full search outage). */
+  searchNotice?: ChatInputNotice | null;
   imageInputUnsupported?: boolean;
   sendDisabled: boolean;
   onInput: (value: string) => void;
@@ -38,12 +42,12 @@ export interface ChatInputViewProps {
   ) => void;
   onStop: () => void;
   onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
-  onRemoveQuote: () => void;
 }
 
 /** Pure controlled React composer view backed by `@myoxus/ui-facade`. */
 export function ChatInputView(props: ChatInputViewProps) {
   const t = useI18n();
+  const { onSend } = props;
   const handleKeyDown = useMemo(
     () =>
       getHotkeyHandler([
@@ -51,28 +55,26 @@ export function ChatInputView(props: ChatInputViewProps) {
           "Enter",
           (event) => {
             if (event.isComposing || event.keyCode === 229) return;
-            props.onSend(event);
+            onSend(event);
           },
           { preventDefault: false },
         ],
       ]),
-    [props.onSend],
+    [onSend],
   );
   const actionLabel = props.generating
     ? t["com.myoxus.ai.chat-panel.stop"]()
     : t["com.myoxus.ai.chat-panel.send"]();
-  const retrievalMessage =
-    t["com.myoxus.ai.chat-panel.workspace-search-unavailable"]();
   return (
     <Stack gap="xs" data-myoxus-ui-role="chat-composer-input">
       {props.images}
-      {props.retrievalUnavailable ? (
+      {props.searchNotice ? (
         <Alert
-          color="myoxusWarning"
+          color={props.searchNotice.color ?? "myoxusWarning"}
           role="status"
-          data-testid="chat-workspace-search-unavailable"
+          data-testid={props.searchNotice.testId}
         >
-          {retrievalMessage}
+          {props.searchNotice.message}
         </Alert>
       ) : null}
       {props.imageInputUnsupported ? (
@@ -83,23 +85,6 @@ export function ChatInputView(props: ChatInputViewProps) {
         >
           {t["com.myoxus.ai.chat-panel.image-model-unsupported"]()}
         </Alert>
-      ) : null}
-      {props.quote ? (
-        <Blockquote data-testid="chat-selection-quote">
-          <Group wrap="nowrap" justify="space-between">
-            <MyoxusText>
-              {props.quote.split("\n").slice(0, 2).join("\n")}
-            </MyoxusText>
-            <IconButton
-              size="small"
-              aria-label={t["Delete"]()}
-              tooltip={t["Delete"]()}
-              onClick={props.onRemoveQuote}
-            >
-              <CloseIcon />
-            </IconButton>
-          </Group>
-        </Blockquote>
       ) : null}
       <Textarea
         variant="unstyled"

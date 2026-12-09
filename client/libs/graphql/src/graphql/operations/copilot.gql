@@ -115,6 +115,7 @@ query getWorkspaceEmbeddingStatus($workspaceId: String!) {
     available
     status
     error
+    nativeSearchAvailable
   }
 }
 
@@ -235,6 +236,7 @@ query getPromptModels($promptName: String!) {
           name
           reasoningAvailable
           supportsVision
+          supportsTools
         }
         proModels {
           id

@@ -308,11 +308,8 @@ mod tests {
     assert!(fallback_html.contains("class=\"mx-oauth-brand-mascot\""));
     assert!(fallback_html.contains("class=\"mx-oauth-brand-wordmark\""));
 
-    let custom_html = render_mcp_oauth_page(
-      renderer,
-      &base_context(Some("/style/logo.png?v=0123456789abcdef")),
-    )
-    .unwrap();
+    let custom_html =
+      render_mcp_oauth_page(renderer, &base_context(Some("/style/logo.png?v=0123456789abcdef"))).unwrap();
     assert!(custom_html.contains(
       "class=\"mx-oauth-brand-logo\" src=\"/style/logo.png?v=0123456789abcdef\" alt=\"Myoxus\" data-brand-logo"
     ));

@@ -2,14 +2,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** @vitest-environment happy-dom */
 
+import { Framework, FrameworkRoot } from "@myoxus/infra";
 import {
+  DocumentStatusBarSurface,
   WorkbenchContextPanelSurface,
+  WorkbenchRouteFooter,
+  WorkbenchRouteHeader,
+  WorkbenchRouteRoot,
   WorkbenchRouteSurface,
 } from "@myoxus/ui-facade";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+
+import { ViewService } from "../../services/view";
+import {
+  useHasViewFooter,
+  ViewFooter,
+  ViewFooterTarget,
+  ViewIslandRegistryProvider,
+} from "../view-islands";
 
 const originalMatchMedia = window.matchMedia;
 
@@ -160,5 +173,109 @@ describe("Workbench surface scroll and context contract", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Context trigger" }),
     );
+  });
+
+  test("keeps ViewFooter outside WorkbenchRouteSurface across context-panel toggles and unmounts cleanly", () => {
+    setCompactViewport(false);
+    const framework = new Framework();
+    framework.service(
+      ViewService,
+      () =>
+        ({
+          view: { id: "view-footer-test" },
+        }) as unknown as ViewService,
+    );
+    const provider = framework.provider();
+
+    function RouteFooterHarness() {
+      const [contextVisible, setContextVisible] = useState(true);
+      const [showFooter, setShowFooter] = useState(true);
+      const hasFooter = useHasViewFooter("view-footer-test");
+
+      return (
+        <WorkbenchRouteRoot data-testid="route-root">
+          <WorkbenchRouteHeader data-testid="route-header">
+            <button
+              type="button"
+              onClick={() => setContextVisible((prev) => !prev)}
+            >
+              Toggle context
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFooter((prev) => !prev)}
+            >
+              Toggle footer
+            </button>
+          </WorkbenchRouteHeader>
+          {showFooter ? (
+            <ViewFooter>
+              <DocumentStatusBarSurface data-testid="status-bar-surface">
+                <span>859 words</span>
+              </DocumentStatusBarSurface>
+            </ViewFooter>
+          ) : null}
+          <WorkbenchRouteSurface
+            data-testid="route-surface"
+            context={
+              <WorkbenchContextPanelSurface
+                closeButtonLabel="Close"
+                drawerTitle="Context tools"
+                opened={contextVisible}
+                onOpenChange={setContextVisible}
+              >
+                <span>Sidecard content</span>
+              </WorkbenchContextPanelSurface>
+            }
+            contextVisible={contextVisible}
+          >
+            <main>Document body</main>
+          </WorkbenchRouteSurface>
+          {hasFooter ? (
+            <WorkbenchRouteFooter data-testid="route-footer">
+              <ViewFooterTarget viewId="view-footer-test" />
+            </WorkbenchRouteFooter>
+          ) : null}
+        </WorkbenchRouteRoot>
+      );
+    }
+
+    render(
+      <FrameworkRoot framework={provider}>
+        <MyoxusUIProvider>
+          <ViewIslandRegistryProvider>
+            <RouteFooterHarness />
+          </ViewIslandRegistryProvider>
+        </MyoxusUIProvider>
+      </FrameworkRoot>,
+    );
+
+    const surface = screen.getByTestId("route-surface");
+    const footer = screen.getByTestId("route-footer");
+    const statusBar = screen.getByTestId("status-bar-surface");
+
+    expect(footer.tagName).toBe("FOOTER");
+    expect(footer.contains(statusBar)).toBe(true);
+    expect(surface.contains(footer)).toBe(false);
+    expect(surface.contains(statusBar)).toBe(false);
+    expect(statusBar.getAttribute("style") ?? "").not.toContain(
+      "position: sticky",
+    );
+    expect(screen.getByText("859 words")).not.toBeNull();
+
+    // Closing the context panel must not unmount, move, or re-parent the footer.
+    fireEvent.click(screen.getByRole("button", { name: "Toggle context" }));
+    expect(screen.getByTestId("route-footer")).toBe(footer);
+    expect(screen.getByText("859 words")).not.toBeNull();
+    expect(
+      document.querySelector(
+        '[data-myoxus-ui-role="workbench-context-panel-shell"]',
+      ),
+    ).toBeNull();
+
+    // Unmounting ViewFooter removes WorkbenchRouteFooter completely (0px chrome).
+    fireEvent.click(screen.getByRole("button", { name: "Toggle footer" }));
+    expect(screen.queryByTestId("route-footer")).toBeNull();
+    expect(document.querySelector("footer")).toBeNull();
   });
 });

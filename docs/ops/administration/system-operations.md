@@ -29,7 +29,7 @@ stable runtime contract across Web, Admin, and Server.
 | System, Mail, Metrics, Telemetry, Logging | System                         | Config registry + runtime endpoints            |
 | Blob storage, orphans, technical quotas   | Storage                        | Server config + database limits                |
 | AI, Copilot, providers                    | AI                             | `copilot.*`, `indexer.*`, provider credentials |
-| Design and branding                       | Design and Typography          | Branding/theme config + runtime CSS endpoints  |
+| Design, typography and branding           | Design                         | Branding/theme/font catalog + runtime CSS      |
 | PDF export                                | PDF Export/Templates           | Template registry, ICC assets, PDF config      |
 | Font library                              | Design                         | Global theme/font catalog                      |
 | Git, Calendar, MCP                        | Integration pages and runbooks | Integration tables + worker queues             |

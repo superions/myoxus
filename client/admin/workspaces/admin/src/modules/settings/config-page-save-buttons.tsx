@@ -1,11 +1,12 @@
 /**
  * Reusable Save/Cancel button block for config pages.
  *
- * Extracted from the repeated Save/Cancel pattern in system/index.tsx,
- * ai/index.tsx, performance/index.tsx, and queue/index.tsx.
+ * Uses `SettingsStickyActionBar` so clean forms stay quiet and dirty forms
+ * elevate into a flow-local sticky Mantine `Paper` bar inside the page scroll
+ * viewport without portal or z-index collisions.
  */
 import { useI18n } from "@myoxus/i18n";
-import { Button, SettingsToolbar } from "@myoxus/ui-facade";
+import { Button, SettingsStickyActionBar, StatusDot } from "@myoxus/ui-facade";
 import type { JSX } from "react";
 
 export type ConfigPageSaveButtonsProps = {
@@ -14,6 +15,9 @@ export type ConfigPageSaveButtonsProps = {
   saving: boolean;
   hasSavedOverride?: boolean;
   restoring?: boolean;
+  /** Pin as an elevated sticky bar while dirty (defaults to true). */
+  sticky?: boolean;
+  "aria-label"?: string;
   onSave: () => void | Promise<void>;
   onReset: () => void;
   onRestoreBaseline?: () => void | Promise<void>;
@@ -25,6 +29,8 @@ export function ConfigPageSaveButtons({
   saving,
   hasSavedOverride = false,
   restoring = false,
+  sticky = true,
+  "aria-label": ariaLabel,
   onSave,
   onReset,
   onRestoreBaseline,
@@ -32,7 +38,20 @@ export function ConfigPageSaveButtons({
   const i18n = useI18n();
 
   return (
-    <SettingsToolbar fullSpan data-myoxus-ui-role="config-page-save-actions">
+    <SettingsStickyActionBar
+      fullSpan
+      elevated={sticky && dirty}
+      aria-label={ariaLabel}
+      data-myoxus-ui-role="config-page-save-actions"
+      status={
+        dirty ? (
+          <StatusDot
+            tone="warning"
+            label={i18n.t("admin.state.unsaved-changes")}
+          />
+        ) : undefined
+      }
+    >
       {hasSavedOverride && onRestoreBaseline ? (
         <Button
           type="button"
@@ -63,6 +82,6 @@ export function ConfigPageSaveButtons({
       >
         {saving ? i18n.t("admin.common.loading") : i18n.t("admin.common.save")}
       </Button>
-    </SettingsToolbar>
+    </SettingsStickyActionBar>
   );
 }

@@ -77,8 +77,24 @@ vi.mock("../../theme/font-addons-api", () => ({
   }),
 }));
 
-import { TypographyPage } from "../index";
+import { useUrlSyncedAdminTab } from "../../admin-tabs";
 import { ScopedTypographyEditor } from "../scoped-typography-editor";
+
+function TypographyPage() {
+  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(
+    ["hierarchy", "body", "inline", "styles", "presets"] as const,
+    "hierarchy",
+    { paramName: "subtab" },
+  );
+  return (
+    <ScopedTypographyEditor
+      workspaceId={null}
+      layout="page"
+      activeTab={activeTab}
+      onActiveTabChange={setActiveTab}
+    />
+  );
+}
 
 function renderWithFacade(ui: ReactElement) {
   return render(<MyoxusUIProvider>{ui}</MyoxusUIProvider>);
@@ -192,7 +208,11 @@ const THEME: ThemeDefinition = {
 };
 
 beforeEach(() => {
-  window.history.pushState({}, "", "/adminfrontend/typography?tab=hierarchy");
+  window.history.pushState(
+    {},
+    "",
+    "/adminfrontend/design?tab=typography&subtab=hierarchy",
+  );
   useThemeCatalogQueryMock.mockReturnValue({
     themes: [THEME],
     fontFamilies: FONT_FAMILIES,
@@ -210,7 +230,11 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  window.history.pushState({}, "", "/adminfrontend/typography?tab=hierarchy");
+  window.history.pushState(
+    {},
+    "",
+    "/adminfrontend/design?tab=typography&subtab=hierarchy",
+  );
   useThemeCatalogQueryMock.mockReset();
   useEffectiveThemeProfileQueryMock.mockReset();
   setTypographyStylesMock.mockReset();
@@ -232,7 +256,11 @@ describe("HierarchyTab via TypographyPage", () => {
   };
 
   test("renders body typography previews as long copy instead of hierarchy pangrams", () => {
-    window.history.pushState({}, "", "/adminfrontend/typography?tab=body");
+    window.history.pushState(
+      {},
+      "",
+      "/adminfrontend/design?tab=typography&subtab=body",
+    );
     renderWithFacade(<TypographyPage />);
 
     const pangram = en["admin.typography.preview.pangram"]!;
@@ -379,7 +407,11 @@ describe("HierarchyTab via TypographyPage", () => {
       themeMode: "system",
       theme: THEME,
     });
-    window.history.pushState({}, "", "/adminfrontend/typography?tab=styles");
+    window.history.pushState(
+      {},
+      "",
+      "/adminfrontend/design?tab=typography&subtab=styles",
+    );
     renderWithFacade(<TypographyPage />);
 
     expect(screen.getByTestId("typography-style-editor-pdf.body")).toBeTruthy();
@@ -420,7 +452,11 @@ describe("HierarchyTab via TypographyPage", () => {
       themeMode: "system",
       theme: THEME,
     });
-    window.history.pushState({}, "", "/adminfrontend/typography?tab=hierarchy");
+    window.history.pushState(
+      {},
+      "",
+      "/adminfrontend/design?tab=typography&subtab=hierarchy",
+    );
     renderWithFacade(<TypographyPage />);
 
     fireEvent.input(screen.getByTestId("hierarchy-h1-size"), {
@@ -450,7 +486,11 @@ describe("HierarchyTab via TypographyPage", () => {
   });
 
   test("filters large generic style-key sets without dropping server rows", () => {
-    window.history.pushState({}, "", "/adminfrontend/typography?tab=styles");
+    window.history.pushState(
+      {},
+      "",
+      "/adminfrontend/design?tab=typography&subtab=styles",
+    );
     renderWithFacade(<TypographyPage />);
 
     expect(
@@ -475,7 +515,11 @@ describe("HierarchyTab via TypographyPage", () => {
       themeMode: "system",
       theme: THEME,
     });
-    window.history.pushState({}, "", "/adminfrontend/typography?tab=styles");
+    window.history.pushState(
+      {},
+      "",
+      "/adminfrontend/design?tab=typography&subtab=styles",
+    );
     renderWithFacade(<TypographyPage />);
 
     await openStyleEditor("pdf.body");
@@ -596,7 +640,11 @@ describe("HierarchyTab via TypographyPage", () => {
   });
 
   test("keeps filtered generic drafts, failed writes and validation visible until explicit discard", async () => {
-    window.history.pushState({}, "", "/adminfrontend/typography?tab=styles");
+    window.history.pushState(
+      {},
+      "",
+      "/adminfrontend/design?tab=typography&subtab=styles",
+    );
     setTypographyStylesMock.mockRejectedValue(
       new Error("QA rejected scoped styles"),
     );
@@ -649,5 +697,90 @@ describe("HierarchyTab via TypographyPage", () => {
       (screen.getByTestId("typography-save") as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(setTypographyStylesMock).not.toHaveBeenCalled();
+  });
+
+  test("renders side-by-side H1-H5 live preview with Light/Dark theme colors in page layout and stays stacked in embedded layout", () => {
+    window.history.pushState(
+      {},
+      "",
+      "/adminfrontend/design?tab=typography&subtab=hierarchy",
+    );
+    useEffectiveThemeProfileQueryMock.mockReturnValue({
+      profile: {
+        theme: {
+          ...THEME,
+          colors: {
+            light: {
+              paper: "#faf7f2",
+              "paper-deep": "#f0e7dc",
+              "background-code-block": "#e8dfd4",
+              ink: "#1f2330",
+              "ink-soft": "#4a5061",
+              "ink-mute": "#7a8090",
+              rule: "#d9d0c5",
+              "accent-primary": "#7d2841",
+              "link-default": "#7d2841",
+              "accent-secondary": "#35695a",
+              "status-success-paper": "#e7f5ee",
+              "status-success-deep": "#1d6a46",
+              "status-pending-paper": "#fff5d6",
+              "status-pending-deep": "#9a6200",
+              "status-error-paper": "#ffe2e2",
+              "status-error-deep": "#a32020",
+              "status-preset-paper": "#ece8ff",
+              "status-preset-deep": "#5145a8",
+              "status-info-paper": "#e3f1ff",
+              "status-info-deep": "#1d5f9f",
+            },
+            dark: {
+              paper: "#111827",
+              "paper-deep": "#1f2937",
+              "background-code-block": "#1f2937",
+              ink: "#f8fafc",
+              "ink-soft": "#cbd5e1",
+              "ink-mute": "#94a3b8",
+              rule: "#334155",
+              "accent-primary": "#f59e0b",
+              "link-default": "#f59e0b",
+              "accent-secondary": "#10b981",
+              "status-success-paper": "#064e3b",
+              "status-success-deep": "#6ee7b7",
+              "status-pending-paper": "#78350f",
+              "status-pending-deep": "#fcd34d",
+              "status-error-paper": "#7f1d1d",
+              "status-error-deep": "#fca5a5",
+              "status-preset-paper": "#312e81",
+              "status-preset-deep": "#c4b5fd",
+              "status-info-paper": "#1e3a8a",
+              "status-info-deep": "#93c5fd",
+            },
+          },
+        },
+      },
+    });
+    const { unmount } = renderWithFacade(<TypographyPage />);
+    expect(screen.getByTestId("typography-editor-main")).toBeTruthy();
+    const previewCol = screen.getByTestId("typography-preview-column");
+    const previewPane = within(previewCol).getByTestId(
+      "typography-preview-pane",
+    );
+    expect(within(previewPane).getByRole("heading", { level: 1 })).toBeTruthy();
+    expect(within(previewPane).getByRole("heading", { level: 2 })).toBeTruthy();
+    expect(within(previewPane).getByRole("heading", { level: 3 })).toBeTruthy();
+    expect(within(previewPane).getByRole("heading", { level: 4 })).toBeTruthy();
+    expect(within(previewPane).getByRole("heading", { level: 5 })).toBeTruthy();
+    expect(previewPane.style.getPropertyValue("--authoring-color-paper")).toBe(
+      "#faf7f2",
+    );
+    fireEvent.click(screen.getByTestId("typography-preview-mode-dark"));
+    expect(previewPane.getAttribute("data-mantine-color-scheme")).toBe("dark");
+    expect(previewPane.style.getPropertyValue("--authoring-color-paper")).toBe(
+      "#111827",
+    );
+    unmount();
+
+    renderWithFacade(<ScopedTypographyEditor layout="embedded" />);
+    expect(screen.queryByTestId("typography-preview-column")).toBeNull();
+    expect(screen.getByTestId("typography-preview-pane")).toBeTruthy();
   });
 });

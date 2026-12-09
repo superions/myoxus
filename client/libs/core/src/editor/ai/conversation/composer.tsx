@@ -42,9 +42,13 @@ import {
   ChatChipsView,
   ChatChipView,
   ChatImagePreviewView,
+  SelectionContextChip,
 } from "../components/ai-chat-chips/view";
 import { ChatPreferenceMenu } from "../components/ai-chat-input/preference-menu";
-import { ChatInputView } from "../components/ai-chat-input/view";
+import {
+  type ChatInputNotice,
+  ChatInputView,
+} from "../components/ai-chat-input/view";
 import type { ConversationSessionStore } from "./conversation-store";
 import {
   type AIReasoningConfig,
@@ -115,8 +119,13 @@ export function ConversationComposer({
   const chips = useSignalValue(store.chips$);
   const images = useSignalValue(store.images$);
   const quote = useSignalValue(store.quote$);
+  const selectionSourceDocId = useSignalValue(store.selectionSourceDocId$);
   const pendingDraft = useSignalValue(store.pendingDraft$);
   const retrievalAvailable = useSignalValue(store.retrievalAvailable$);
+  const nativeSearchAvailable = useSignalValue(store.nativeSearchAvailable$);
+  const semanticSearchState = useSignalValue(store.semanticSearchState$);
+  const searchPermissionDenied = useSignalValue(store.searchPermissionDenied$);
+  const streamToolsSupported = useSignalValue(store.streamToolsSupported$);
   const reasoningEnabled = useSignalValue(reasoningConfig.enabled) ?? false;
   const models = useSignalValue(aiModelService.models);
   const selectedModelId = useSignalValue(aiModelService.modelId);
@@ -244,6 +253,68 @@ export function ConversationComposer({
   );
   const imageInputUnsupported =
     images.length > 0 && activeModel?.supportsVision === false;
+  const modelToolsSupported =
+    modelStatus === "ready" && activeModel
+      ? activeModel.supportsTools
+      : streamToolsSupported;
+
+  const hasTextSelection = Boolean(quote.trim());
+  const selectionSourceTitle = useMemo(() => {
+    const sourceId = selectionSourceDocId ?? store.docId;
+    if (!sourceId) return undefined;
+    const resolved = docDisplayConfig.getTitle(sourceId).trim();
+    return resolved || undefined;
+  }, [docDisplayConfig, selectionSourceDocId, store.docId]);
+  const selectionChipLabel = selectionSourceTitle
+    ? t["com.myoxus.ai.chat-panel.text-selection-from"]({
+        title: selectionSourceTitle,
+      })
+    : t["com.myoxus.ai.chat-panel.text-selection"]();
+
+  const searchNotice: ChatInputNotice | null = useMemo(() => {
+    if (searchPermissionDenied) {
+      return {
+        testId: "chat-workspace-search-permission-denied",
+        message:
+          t["com.myoxus.ai.chat-panel.workspace-search-permission-denied"](),
+        color: "myoxusError",
+      };
+    }
+    if (toolsConfig.searchWorkspace === false) return null;
+    if (modelToolsSupported === false) {
+      return {
+        testId: "chat-model-tools-disabled",
+        message: t["com.myoxus.ai.chat-panel.model-tools-disabled"](),
+        color: "myoxusInfo",
+      };
+    }
+    // Native full-text search (search_docs) works without embeddings; never show
+    // a blanket workspace-search outage warning merely because embeddings are unconfigured.
+    const bothSearchPathsUnavailable =
+      (nativeSearchAvailable === false &&
+        semanticSearchState !== "available" &&
+        semanticSearchState !== "unknown") ||
+      (nativeSearchAvailable === null &&
+        !retrievalAvailable &&
+        semanticSearchState !== "unconfigured" &&
+        semanticSearchState !== "processing");
+    if (bothSearchPathsUnavailable) {
+      return {
+        testId: "chat-workspace-search-unavailable",
+        message: t["com.myoxus.ai.chat-panel.workspace-search-unavailable"](),
+        color: "myoxusWarning",
+      };
+    }
+    return null;
+  }, [
+    modelToolsSupported,
+    nativeSearchAvailable,
+    retrievalAvailable,
+    searchPermissionDenied,
+    semanticSearchState,
+    t,
+    toolsConfig.searchWorkspace,
+  ]);
 
   const isContextProcessing = chips.some((c) => c.state === "processing");
   const generating = status === "loading" || status === "transmitting";
@@ -393,10 +464,12 @@ export function ConversationComposer({
     [candidateDocs],
   );
 
-  const allChips = useMemo(
-    () => [...chips, ...candidateChips],
-    [candidateChips, chips],
-  );
+  const allChips = useMemo(() => {
+    const base = hasTextSelection
+      ? chips.filter((chip) => chip.state !== "candidate")
+      : chips;
+    return hasTextSelection ? base : [...base, ...candidateChips];
+  }, [candidateChips, chips, hasTextSelection]);
   const visibleChips = chipsExpanded
     ? allChips
     : allChips.slice(0, COLLAPSED_CHIP_LIMIT);
@@ -481,6 +554,16 @@ export function ConversationComposer({
         />
       );
     }
+    if (chip.combinedElementsMarkdown?.trim()) {
+      return (
+        <SelectionContextChip
+          key={key}
+          label={t["com.myoxus.ai.chat-panel.selected-content"]()}
+          preview={chip.combinedElementsMarkdown}
+          onRemove={() => void actOnChip(() => store.removeChip(chip), true)}
+        />
+      );
+    }
     return (
       <ChatChipView
         key={key}
@@ -524,12 +607,12 @@ export function ConversationComposer({
         onReject={handleRejectFiles}
       >
         <Stack gap="xs" data-myoxus-ui-role="conversation-composer">
-          {allChips.length > 0 ? (
+          {allChips.length > 0 || hasTextSelection ? (
             <ChatChipsView
               hiddenCount={hiddenCount}
               onExpand={() => setChipsExpanded(true)}
               renderCandidates={
-                moreCandidateDocs.length > 0
+                !hasTextSelection && moreCandidateDocs.length > 0
                   ? (controller) => (
                       <ContextSuggestions
                         docs={moreCandidateDocs}
@@ -541,12 +624,21 @@ export function ConversationComposer({
                   : undefined
               }
             >
+              {hasTextSelection ? (
+                <SelectionContextChip
+                  label={selectionChipLabel}
+                  preview={quote}
+                  sourceTitle={selectionSourceTitle}
+                  onRemove={() =>
+                    void actOnChip(() => store.clearSelectionContext(), true)
+                  }
+                />
+              ) : null}
               {visibleChips.map(renderChip)}
             </ChatChipsView>
           ) : null}
           <ChatInputView
             value={form.values.prompt}
-            quote={quote || undefined}
             images={
               imagePreviews.length > 0 ? (
                 <ChatImagePreviewView
@@ -578,6 +670,9 @@ export function ConversationComposer({
                 searchWorkspace={Boolean(
                   toolsConfig.searchWorkspace && toolsConfig.readingDocs,
                 )}
+                nativeSearchAvailable={nativeSearchAvailable}
+                semanticSearchState={semanticSearchState}
+                toolsSupported={modelToolsSupported}
                 disabled={disabled || generating}
                 onModelChange={(id) => aiModelService.setModel(id)}
                 onReasoningChange={(en) => reasoningConfig.setEnabled(en)}
@@ -590,16 +685,13 @@ export function ConversationComposer({
               />
             }
             generating={generating}
-            retrievalUnavailable={
-              !retrievalAvailable && toolsConfig.searchWorkspace !== false
-            }
+            searchNotice={searchNotice}
             imageInputUnsupported={imageInputUnsupported}
             sendDisabled={sendDisabled}
             onInput={handleInput}
             onSend={handleSend}
             onStop={() => store.stopStream()}
             onPaste={handlePaste}
-            onRemoveQuote={() => store.setSelectionContext("", "")}
           />
         </Stack>
       </Dropzone>

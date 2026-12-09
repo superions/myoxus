@@ -11,6 +11,8 @@ vi.mock("@myoxus/i18n", () => ({
   useI18n: () => ({
     t: (key: string) =>
       ({
+        "admin.actions.copy": "Copy",
+        "admin.actions.copied": "Copied",
         "admin.common.close": "Close",
         "admin.audit-log.detail.title": "Entry details",
         "admin.audit-log.detail.copy": "Copy JSON",
@@ -86,5 +88,13 @@ describe("AuditDetailDrawer", () => {
     expect(navigator.clipboard.writeText).not.toHaveBeenCalledWith(
       expect.stringContaining("raw-token"),
     );
+
+    fireEvent.click(screen.getByTestId("audit-copy-event-key"));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+      "organization.unit.upsert",
+    );
+
+    fireEvent.click(screen.getByTestId("audit-copy-target-id"));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("ou-1");
   });
 });

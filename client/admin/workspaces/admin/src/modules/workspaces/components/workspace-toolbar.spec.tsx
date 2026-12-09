@@ -90,4 +90,33 @@ describe("workspace inventory toolbar", () => {
     expect(input.onGitSyncFilterChange).toHaveBeenCalledWith("all");
     expect(input.onSortChange).not.toHaveBeenCalled();
   });
+
+  test("renders removable active filter pills and removes individual filters on click", () => {
+    const input = {
+      ...props(),
+      typeFilter: "shared" as const,
+      gitSyncFilter: "failed" as const,
+      flags: { public: true },
+    };
+    render(
+      <MyoxusUIProvider>
+        <WorkspaceToolbar {...input} />
+      </MyoxusUIProvider>,
+    );
+
+    const pills = screen.getByTestId("workspace-active-filter-pills");
+    expect(pills).toBeTruthy();
+
+    const gitSyncRemove = screen
+      .getByTestId("workspace-filter-pill-git-sync-failed")
+      .querySelector("button") as HTMLButtonElement;
+    fireEvent.click(gitSyncRemove);
+    expect(input.onGitSyncFilterChange).toHaveBeenCalledWith("all");
+
+    const flagRemove = screen
+      .getByTestId("workspace-filter-pill-flag-public")
+      .querySelector("button") as HTMLButtonElement;
+    fireEvent.click(flagRemove);
+    expect(input.onFlagsChange).toHaveBeenCalledWith({});
+  });
 });

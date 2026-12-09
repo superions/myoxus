@@ -17,6 +17,7 @@ import {
   Badge,
   Button,
   Group,
+  MetricStack,
   SettingsEmptyState,
   SettingsNotice,
   SettingsSkeleton,
@@ -26,6 +27,7 @@ import {
   SettingsSectionDescription,
   SimpleGrid,
   Stack,
+  StatusDot,
   Table,
   TableBody,
   TableCell,
@@ -52,7 +54,11 @@ import {
 import { ConfigPageSaveButtons } from "../settings/config-page-save-buttons";
 import { buildSchemaFieldMap } from "../settings/schema-utils";
 import { type AdminConfigSchemaSnapshot } from "../settings/use-admin-config-contract";
-import { useAppConfig } from "../settings/use-app-config";
+import {
+  type AppConfigUpdates,
+  useAppConfig,
+} from "../settings/use-app-config";
+import { isFieldSetDirty } from "../settings/utils";
 import { OrphanedWorkspacesContent } from "./orphaned-workspaces";
 
 // ---------------------------------------------------------------------------
@@ -70,6 +76,7 @@ type ConfigTabProps = {
   isGroupSaving: (module: string) => boolean;
   getGroupVersion: (module: string) => number;
   fieldErrorsByPath: Record<string, { message: string }>;
+  updates?: AppConfigUpdates;
 };
 
 // ---------------------------------------------------------------------------
@@ -132,11 +139,18 @@ const PROVIDER_FIELDS: ProviderFieldDef[] = [
   },
 ];
 
+const PROVIDER_FIELD_KEYS = PROVIDER_FIELDS.map((field) => field.key);
+
 function ProvidersTab(props: ConfigTabProps) {
   const i18n = useI18n();
   const module = "storage";
   const fieldErrorsByPath = props.fieldErrorsByPath ?? {};
-  const dirty = props.isGroupDirty(module);
+  const dirty = isFieldSetDirty(
+    props.updates,
+    module,
+    PROVIDER_FIELD_KEYS,
+    props.isGroupDirty(module),
+  );
   const saving = props.isGroupSaving(module);
   const sourceConfig =
     props.patchedAppConfig[module] ?? props.appConfig[module];
@@ -244,11 +258,18 @@ const PATHS_FIELDS: Array<{
   },
 ];
 
+const PATHS_FIELD_KEYS = PATHS_FIELDS.map((field) => field.key);
+
 function PathsTab(props: ConfigTabProps) {
   const i18n = useI18n();
   const module = "storage";
   const fieldErrorsByPath = props.fieldErrorsByPath ?? {};
-  const dirty = props.isGroupDirty(module);
+  const dirty = isFieldSetDirty(
+    props.updates,
+    module,
+    PATHS_FIELD_KEYS,
+    props.isGroupDirty(module),
+  );
   const saving = props.isGroupSaving(module);
   const sourceConfig =
     props.patchedAppConfig[module] ?? props.appConfig[module];
@@ -306,6 +327,7 @@ function PathsTab(props: ConfigTabProps) {
         </SimpleGrid>
 
         <ConfigPageSaveButtons
+          sticky={false}
           dirty={dirty}
           hasFieldError={hasErrors}
           saving={saving}
@@ -332,7 +354,12 @@ const LIMITS_FIELDS: string[] = [
 function LimitsTab(props: ConfigTabProps) {
   const i18n = useI18n();
   const module = "storage";
-  const dirty = props.isGroupDirty(module);
+  const dirty = isFieldSetDirty(
+    props.updates,
+    module,
+    LIMITS_FIELDS,
+    props.isGroupDirty(module),
+  );
   const saving = props.isGroupSaving(module);
   const sourceConfig =
     props.patchedAppConfig[module] ?? props.appConfig[module];
@@ -562,6 +589,10 @@ export function StoragePage() {
     isGroupSaving,
     getGroupVersion,
     fieldErrorsByPath = {},
+    updates,
+    isLoading,
+    schemaError,
+    valuesError,
   } = useAppConfig();
   const revalidateServerConfig = useRevalidateServerConfig();
 
@@ -584,12 +615,91 @@ export function StoragePage() {
     isGroupSaving,
     getGroupVersion,
     fieldErrorsByPath,
+    updates,
   };
+  const workspaceStorageDirty = isFieldSetDirty(
+    updates,
+    "storage",
+    [...PATHS_FIELD_KEYS, ...LIMITS_FIELDS],
+    isGroupDirty("storage"),
+  );
+  const blobStorageDirty = isFieldSetDirty(
+    updates,
+    "storage",
+    PROVIDER_FIELD_KEYS,
+    isGroupDirty("storage"),
+  );
+
+  const hasLoadedSummary =
+    !isLoading &&
+    !schemaError &&
+    !valuesError &&
+    Object.keys(appConfig ?? {}).length > 0;
+  const storageCfg = appConfig.storage as Record<string, unknown> | undefined;
+  const backendRaw =
+    typeof storageCfg?.backend === "string" &&
+    storageCfg.backend.trim().length > 0
+      ? storageCfg.backend.trim().toUpperCase()
+      : null;
+  const minFreeSpaceMb =
+    typeof storageCfg?.min_free_space_mb === "number" &&
+    Number.isFinite(storageCfg.min_free_space_mb)
+      ? storageCfg.min_free_space_mb
+      : null;
+  const defaultQuotaMb =
+    typeof storageCfg?.default_workspace_quota_mb === "number" &&
+    Number.isFinite(storageCfg.default_workspace_quota_mb)
+      ? storageCfg.default_workspace_quota_mb
+      : null;
+  const formatMb = (value: number) =>
+    `${new Intl.NumberFormat(i18n.language).format(value)} MB`;
 
   return (
     <AdminPageFrame
       title={i18n.t("admin.storage.title")}
       routeAnchor="admin-route-storage"
+      actions={
+        <MetricStack
+          data-testid="storage-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.storage.tab.blob-storage"),
+              value:
+                hasLoadedSummary && backendRaw ? (
+                  <Badge tone="info">{backendRaw}</Badge>
+                ) : (
+                  "—"
+                ),
+            },
+            {
+              label: i18n.t("admin.storage.dir.free-space"),
+              value:
+                hasLoadedSummary && minFreeSpaceMb !== null ? (
+                  <Badge tone="neutral">
+                    {minFreeSpaceMb > 0
+                      ? formatMb(minFreeSpaceMb)
+                      : i18n.t("admin.common.disabled")}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+            },
+            {
+              label: i18n.t("admin.storage.tab.limits"),
+              value:
+                hasLoadedSummary && defaultQuotaMb !== null ? (
+                  <Badge tone="neutral">
+                    {defaultQuotaMb > 0
+                      ? formatMb(defaultQuotaMb)
+                      : i18n.t("admin.common.disabled")}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+            },
+          ]}
+        />
+      }
     >
       <Tabs
         value={activeTab}
@@ -603,11 +713,17 @@ export function StoragePage() {
               value: "workspace-storage",
               label: i18n.t("admin.storage.tab.workspace-storage"),
               testId: "storage-tab-workspace-storage",
+              badge: workspaceStorageDirty ? (
+                <StatusDot tone="warning" />
+              ) : undefined,
             },
             {
               value: "blob-storage",
               label: i18n.t("admin.storage.tab.blob-storage"),
               testId: "storage-tab-blob-storage",
+              badge: blobStorageDirty ? (
+                <StatusDot tone="warning" />
+              ) : undefined,
             },
             {
               value: "orphaned",

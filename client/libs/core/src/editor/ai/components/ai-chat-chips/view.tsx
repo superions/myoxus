@@ -4,6 +4,7 @@ import {
   CloseIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  QuoteIcon,
   WarningIcon,
   RefreshCwIcon,
 } from "@myoxus/icons/react";
@@ -14,11 +15,16 @@ import {
   IconButton,
   Image,
   MyoxusLoader,
+  MyoxusText,
+  Popover,
+  PopoverContent,
+  PopoverTarget,
   RemovableBadge,
   Scrollable,
+  Stack,
   Tooltip,
 } from "@myoxus/ui-facade";
-import { isValidElement, type ReactNode } from "react";
+import { isValidElement, type ReactNode, useState } from "react";
 
 import { ContextPicker } from "./context-picker";
 import type { ChipState } from "../../conversation/types";
@@ -107,6 +113,69 @@ export function ChatChipView({
     </Group>
   ) : (
     badge
+  );
+}
+
+export function SelectionContextChip({
+  label,
+  preview,
+  sourceTitle,
+  onRemove,
+}: {
+  label: string;
+  preview: string;
+  sourceTitle?: string;
+  onRemove: () => void;
+}) {
+  const t = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      position="top-start"
+      contentMeasure="compact"
+      fitViewport
+      closeOnEscape
+      closeOnClickOutside
+    >
+      <PopoverTarget>
+        <RemovableBadge
+          data-testid="chat-selection-chip"
+          data-state="finished"
+          tone="neutral"
+          prefix={<QuoteIcon />}
+          removeLabel={t["com.myoxus.common.remove-item"]({ item: label })}
+          activateLabel={t["com.myoxus.ai.chat-panel.text-selection-preview"]()}
+          expanded={open}
+          onActivate={() => setOpen((value) => !value)}
+          onRemove={() => {
+            setOpen(false);
+            onRemove();
+          }}
+        >
+          <span data-testid="chat-panel-chip-title">{label}</span>
+        </RemovableBadge>
+      </PopoverTarget>
+      <PopoverContent
+        role="dialog"
+        aria-label={t["com.myoxus.ai.chat-panel.text-selection-preview"]()}
+        data-testid="chat-selection-preview"
+      >
+        <Stack gap="xs">
+          {sourceTitle ? (
+            <MyoxusText typographySlot="caption" tone="secondary">
+              {sourceTitle}
+            </MyoxusText>
+          ) : null}
+          <Scrollable.Root>
+            <Scrollable.Viewport autosize maxHeight="popover">
+              <MyoxusText>{preview}</MyoxusText>
+            </Scrollable.Viewport>
+          </Scrollable.Root>
+        </Stack>
+      </PopoverContent>
+    </Popover>
   );
 }
 

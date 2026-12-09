@@ -12,14 +12,12 @@ import {
   DocsIcon,
   ExportToPdfIcon,
   GitBranchIcon,
-  ListChecksIcon,
   OrganizationIcon,
   PaletteIcon,
   ScrollTextIcon,
   SearchIcon,
   ServerCogIcon,
   ShieldCheckIcon,
-  TypeIcon,
 } from "@myoxus/icons/react";
 import {
   createSpotlight,
@@ -73,8 +71,6 @@ function renderAdminSearchIcon(icon: AdminSearchIconId): ReactNode {
       return <DocsIcon aria-hidden="true" />;
     case "pdf-export":
       return <ExportToPdfIcon aria-hidden="true" />;
-    case "queue":
-      return <ListChecksIcon aria-hidden="true" />;
     case "git-sync":
       return <GitBranchIcon aria-hidden="true" />;
     case "performance":
@@ -83,8 +79,6 @@ function renderAdminSearchIcon(icon: AdminSearchIconId): ReactNode {
       return <AiIcon aria-hidden="true" />;
     case "design":
       return <PaletteIcon aria-hidden="true" />;
-    case "typography":
-      return <TypeIcon aria-hidden="true" />;
   }
 }
 

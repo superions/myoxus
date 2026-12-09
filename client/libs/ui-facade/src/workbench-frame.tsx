@@ -6,6 +6,7 @@ import {
   Divider,
   Grid,
   Group,
+  Paper,
   ScrollArea,
   Stack,
 } from "@mantine/core";
@@ -164,6 +165,7 @@ export function WorkbenchRouteHeader({
         component="header"
         data-myoxus-ui-role={uiRole}
         data-split-view={splitView ? "true" : undefined}
+        flex="0 0 auto"
         pb="sm"
         w="100%"
       >
@@ -244,6 +246,42 @@ export function WorkbenchRouteHeaderSlot({
   );
 }
 
+/**
+ * Fixed bottom chrome slot on `WorkbenchRouteRoot`, symmetric with
+ * `WorkbenchRouteHeader`. Keeps route footers outside the scrolling surface so
+ * `100cqh` context rails and sidecards always stop above the footer.
+ */
+export function WorkbenchRouteFooter({
+  children,
+  splitView = false,
+  "data-myoxus-ui-role": uiRole = "workbench-route-footer",
+  ...props
+}: WorkbenchRouteChromeProps & { splitView?: boolean }) {
+  return (
+    <Paper
+      {...props}
+      component="footer"
+      data-myoxus-ui-role={uiRole}
+      data-split-view={splitView ? "true" : undefined}
+      flex="0 0 auto"
+      miw={0}
+      radius={0}
+      w="100%"
+    >
+      <Divider data-myoxus-ui-role={`${uiRole}:divider`} />
+      <Box
+        data-myoxus-ui-role={`${uiRole}:content`}
+        miw={0}
+        px={splitView ? "sm" : "lg"}
+        py="2xs"
+        w="100%"
+      >
+        {children}
+      </Box>
+    </Paper>
+  );
+}
+
 export type WorkbenchRouteSurfaceProps = PropsWithChildren<
   Omit<ComponentProps<typeof ScrollArea>, "children" | "viewportRef"> & {
     context?: ReactNode;
@@ -276,8 +314,7 @@ export const WorkbenchRouteSurface = forwardRef<
       {...props}
       data-context-visible={contextVisible ? "true" : "false"}
       data-myoxus-ui-role="workbench-route-surface"
-      flex="1 1 auto"
-      h="100%"
+      flex="1 1 0"
       mih={0}
       miw={0}
       scrollbars="y"
@@ -311,7 +348,9 @@ export const WorkbenchRouteSurface = forwardRef<
       w="100%"
     >
       <Grid
-        align="flex-start"
+        // Stretch sibling columns to the scrolling document height so the
+        // sticky desktop context rail stays pinned through long documents.
+        align="stretch"
         columns={12}
         data-myoxus-ui-role="workbench-route-surface-grid"
         display="flex"

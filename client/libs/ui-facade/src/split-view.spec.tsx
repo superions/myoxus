@@ -21,6 +21,7 @@ import {
   WorkbenchHeaderContextPath,
   WorkbenchHeaderFrame,
   WorkbenchRouteEdgeActionSlot,
+  WorkbenchRouteFooter,
   WorkbenchRouteHeader,
   WorkbenchRouteHeaderSlot,
 } from "./index";
@@ -149,10 +150,24 @@ describe("split-view facade primitives", () => {
             <span>Close</span>
           </WorkbenchRouteEdgeActionSlot>
         </WorkbenchRouteHeader>
+        <WorkbenchRouteFooter data-testid="route-footer" splitView>
+          <span>Status</span>
+        </WorkbenchRouteFooter>
       </MyoxusUIProvider>,
     );
 
     expect(screen.getByTestId("route-header").dataset.splitView).toBe("true");
+    expect(screen.getByTestId("route-footer").dataset.splitView).toBe("true");
+    expect(screen.getByTestId("route-footer").dataset.myoxusUiRole).toBe(
+      "workbench-route-footer",
+    );
+    expect(
+      screen
+        .getByTestId("route-footer")
+        .querySelector(
+          '[data-myoxus-ui-role="workbench-route-footer:divider"]',
+        ),
+    ).not.toBeNull();
     const frameGrid = screen
       .getByTestId("header-frame")
       .querySelector('[data-myoxus-ui-role="workbench-header-frame:grid"]');

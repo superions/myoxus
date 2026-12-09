@@ -418,9 +418,17 @@ export function ConfigBooleanField({
 }) {
   const { i18n, copy, mergedError, isYamlOnly, resolvedDisabled } =
     useConfigFieldChrome(props);
+  const usesImmediateSave = Boolean(immediateApply && onSave);
+  const [optimisticChecked, setOptimisticChecked] = useState<boolean>(
+    Boolean(props.defaultValue),
+  );
   const immediateSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+
+  useEffect(() => {
+    setOptimisticChecked(Boolean(props.defaultValue));
+  }, [props.defaultValue]);
 
   useEffect(() => {
     return () => {
@@ -431,16 +439,22 @@ export function ConfigBooleanField({
   }, []);
 
   const handleChange = (checked: boolean) => {
-    props.onChange(props.field, checked);
-    if (!immediateApply || !onSave) return;
-    if (immediateSaveTimerRef.current) {
-      clearTimeout(immediateSaveTimerRef.current);
+    if (usesImmediateSave && onSave) {
+      // Keep immediate_apply toggles out of useAppConfig().updates so the
+      // sticky save bar and tab dirty indicators never flash during debounce.
+      setOptimisticChecked(checked);
+      if (immediateSaveTimerRef.current) {
+        clearTimeout(immediateSaveTimerRef.current);
+      }
+      immediateSaveTimerRef.current = setTimeout(() => {
+        onSave(props.field, checked).catch((err) => {
+          console.error("Failed to save config:", err);
+          setOptimisticChecked(Boolean(props.defaultValue));
+        });
+      }, 300);
+      return;
     }
-    immediateSaveTimerRef.current = setTimeout(() => {
-      onSave(props.field, checked).catch((err) => {
-        console.error("Failed to save config:", err);
-      });
-    }, 300);
+    props.onChange(props.field, checked);
   };
 
   return (
@@ -458,7 +472,9 @@ export function ConfigBooleanField({
           </>
         }
         description={copy.description}
-        checked={Boolean(props.defaultValue)}
+        checked={
+          usesImmediateSave ? optimisticChecked : Boolean(props.defaultValue)
+        }
         disabled={resolvedDisabled}
         separated
         aria-label={copy.title}

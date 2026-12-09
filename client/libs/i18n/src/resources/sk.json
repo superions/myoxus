@@ -359,7 +359,6 @@
   "admin.config.auth.passwordRequirements.desc": "Požiadavky na silu hesla pri nastavení nového hesla.",
   "admin.config.auth.rejectPlusAliases.desc": "Odmietať e-mailové adresy obsahujúce aliasy „+\" (napr. user+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Overiť e-mailové domény cez DNS (záznamy MX, SPF, DMARC) pred povolením registrácie.",
-  "admin.config.auth.requireEmailVerification.desc": "Vyžadovať od používateľov overenie e-mailovej adresy pred prístupom do systému (zatiaľ neimplementované).",
   "admin.config.auth.session.ttl.desc": "Čas vypršania autentifikácie aplikácie v sekundách.",
   "admin.config.auth.session.ttr.desc": "Čas obnovenia autentifikácie aplikácie v sekundách.",
   "admin.config.branding.accentPrimary.desc": "Primárna akcentová farba pre runtime branding (hex, napr. #1E96EB).",

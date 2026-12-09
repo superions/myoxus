@@ -36,11 +36,11 @@ The active appearance model is:
 3. Choose the display mode: light, dark, or system.
 4. Adjust colors in the Colors tab if the preset needs tenant-specific changes.
 5. Configure logo, product mark, and the favicon pack in the Branding tab.
-6. Open `/adminfrontend/typography` to inspect editor/PDF font roles and asset
-   coverage in its Editor-Fonts tab. Font Library and uploaded font add-ons live there,
-   not on the Design or PDF-Export pages.
-7. Open `/adminfrontend/typography` to adjust typography styles. The page saves
-   typed `typography_styles` patches through `admin.setTypographyStyles`.
+6. Open `/adminfrontend/design?tab=fonts` to inspect the Font Library, upload
+   TTF/OTF font add-ons, and check editor/PDF font role coverage in Editor Fonts.
+7. Open `/adminfrontend/design?tab=typography` to adjust typography styles beside
+   the live H1–H5 preview. The tab saves typed `typography_styles` patches through
+   `admin.setTypographyStyles`.
 8. Refresh Admin and Web clients to verify the server-emitted runtime CSS.
 
 Typography uses `admin.themeCatalog.fontFamilies` for font selectors and

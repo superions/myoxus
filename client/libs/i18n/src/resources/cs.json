@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "Požadavky na sílu hesla při nastavení nového hesla.",
   "admin.config.auth.rejectPlusAliases.desc": "Odmítněte e-mailové adresy obsahující aliasy „+“ (např. uživatel+značka@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Před povolením registrace ověřte e-mailové domény prostřednictvím DNS (záznamy MX, SPF, DMARC).",
-  "admin.config.auth.requireEmailVerification.desc": "Vyžadovat, aby uživatelé ověřili svou e-mailovou adresu před přístupem do systému (zatím není implementováno).",
   "admin.config.auth.session.ttl.desc": "Čas vypršení platnosti ověření aplikace v sekundách.",
   "admin.config.auth.session.ttr.desc": "Čas ověření aplikace pro obnovení v sekundách.",
   "admin.config.branding.accentPrimary.desc": "Primární barva zvýraznění pro branding za běhu (hexadecimálně, např. #1E96EB).",

@@ -6,14 +6,10 @@
  */
 import { useI18n } from "@myoxus/i18n";
 import {
-  Button,
   MetricStack,
   SettingsDetailHeader,
   SettingsFieldGroup,
-  SettingsStatusText,
-  SettingsToolbar,
   Stack,
-  StatusDot,
 } from "@myoxus/ui-facade";
 import { useCallback, useState } from "react";
 
@@ -24,6 +20,7 @@ import {
   ConfigSelectField,
   ConfigTextField,
 } from "../settings/config-form-fields";
+import { ConfigPageSaveButtons } from "../settings/config-page-save-buttons";
 import { buildSchemaFieldMap } from "../settings/schema-utils";
 import type { TemplateSettingsTabProps } from "./index";
 
@@ -151,43 +148,18 @@ export function SettingsTab({
             restartRequired={Boolean(rootSchema?.restart_required)}
           />
         </SettingsFieldGroup>
-        <SettingsToolbar justify="space-between">
-          <SettingsStatusText tone={rootHasErrors ? "error" : "muted"}>
-            <StatusDot
-              tone={rootHasErrors ? "error" : rootDirty ? "warning" : "success"}
-            />
-            {rootHasErrors
-              ? i18n.t("admin.state.error")
-              : rootDirty
-                ? i18n.t("admin.state.unsaved-changes")
-                : i18n.t("admin.state.saved")}
-          </SettingsStatusText>
-          <SettingsToolbar>
-            {rootDirty ? (
-              <Button
-                type="button"
-                variant="plain"
-                onClick={() => onResetGroup(rootModule)}
-                disabled={rootSaving}
-              >
-                {i18n.t("admin.common.cancel")}
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              onClick={() => {
-                onSaveGroup(rootModule).catch((err) => {
-                  console.error(err);
-                });
-              }}
-              disabled={!rootDirty || rootSaving || rootHasErrors}
-            >
-              {rootSaving
-                ? i18n.t("admin.common.saving")
-                : i18n.t("admin.common.save")}
-            </Button>
-          </SettingsToolbar>
-        </SettingsToolbar>
+        <ConfigPageSaveButtons
+          sticky={false}
+          dirty={rootDirty}
+          hasFieldError={rootHasErrors}
+          saving={rootSaving}
+          onReset={() => onResetGroup(rootModule)}
+          onSave={() => {
+            onSaveGroup(rootModule).catch((err) => {
+              console.error(err);
+            });
+          }}
+        />
       </Stack>
       <Stack key={`${module}-${version}`}>
         <SettingsFieldGroup>
@@ -240,43 +212,17 @@ export function SettingsTab({
           })}
         </SettingsFieldGroup>
 
-        <SettingsToolbar justify="space-between">
-          <SettingsStatusText tone={hasErrors ? "error" : "muted"}>
-            <StatusDot
-              tone={hasErrors ? "error" : dirty ? "warning" : "success"}
-            />
-            {hasErrors
-              ? i18n.t("admin.state.error")
-              : dirty
-                ? i18n.t("admin.state.unsaved-changes")
-                : i18n.t("admin.state.saved")}
-          </SettingsStatusText>
-          <SettingsToolbar>
-            {dirty ? (
-              <Button
-                type="button"
-                variant="plain"
-                onClick={() => onResetGroup(module)}
-                disabled={saving}
-              >
-                {i18n.t("admin.common.cancel")}
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              onClick={() => {
-                onSaveGroup(module).catch((err) => {
-                  console.error(err);
-                });
-              }}
-              disabled={!dirty || saving || hasErrors}
-            >
-              {saving
-                ? i18n.t("admin.common.saving")
-                : i18n.t("admin.common.save")}
-            </Button>
-          </SettingsToolbar>
-        </SettingsToolbar>
+        <ConfigPageSaveButtons
+          dirty={dirty}
+          hasFieldError={hasErrors}
+          saving={saving}
+          onReset={() => onResetGroup(module)}
+          onSave={() => {
+            onSaveGroup(module).catch((err) => {
+              console.error(err);
+            });
+          }}
+        />
       </Stack>
     </Stack>
   );

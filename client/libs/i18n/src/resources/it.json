@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "I requisiti di robustezza della password quando si imposta una nuova password.",
   "admin.config.auth.rejectPlusAliases.desc": "Rifiuta gli indirizzi email contenenti alias \"+\" (ad esempio utente+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Convalida i domini e-mail tramite DNS (record MX, SPF, DMARC) prima di consentire la registrazione.",
-  "admin.config.auth.requireEmailVerification.desc": "Richiedere agli utenti di verificare il proprio indirizzo email prima di accedere al sistema (non ancora implementato).",
   "admin.config.auth.session.ttl.desc": "Scadenza dell'autenticazione dell'applicazione in secondi.",
   "admin.config.auth.session.ttr.desc": "Tempo di autenticazione dell'applicazione per l'aggiornamento in secondi.",
   "admin.config.branding.accentPrimary.desc": "Colore principale per il branding di runtime (esadecimale, ad esempio #1E96EB).",

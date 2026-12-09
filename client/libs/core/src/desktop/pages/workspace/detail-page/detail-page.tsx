@@ -23,6 +23,7 @@ import {
   useIsActiveView,
   useWorkbenchSurfaceScrollViewport,
   ViewBody,
+  ViewFooter,
   ViewHeader,
   WorkbenchToolLayoutBinding,
 } from "@myoxus/core/modules/workbench";
@@ -294,12 +295,17 @@ function DocumentEditorView() {
               </DetailPageEditorViewport>
             </DetailPageEditorFrame>
           </MyoxusErrorBoundary>
-          {mode === "page" && !isInTrash ? (
-            <DocumentStatusBar permissionReadonly={Boolean(readonly)} />
-          ) : null}
-          {isInTrash ? <TrashPageFooter /> : null}
         </DetailPageMainFrame>
       </ViewBody>
+      {isInTrash || mode === "page" ? (
+        <ViewFooter>
+          {isInTrash ? (
+            <TrashPageFooter />
+          ) : (
+            <DocumentStatusBar permissionReadonly={Boolean(readonly)} />
+          )}
+        </ViewFooter>
+      ) : null}
 
       <DocumentActivePeopleTool
         key={doc.id}

@@ -12,8 +12,9 @@ import type { AdminAuditLogEntryType } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { Check, Copy } from "@myoxus/icons/react";
 import {
-  IconButton,
+  CopyButton,
   Drawer,
+  IconButton,
   SettingsDefinitionItem,
   SettingsDefinitionList,
   SettingsListItemMeta,
@@ -22,7 +23,6 @@ import {
   Stack,
   Textarea,
 } from "@myoxus/ui-facade";
-import { useState } from "react";
 
 import { formatAdminDateTime } from "../../../utils/locale-format";
 import { auditActorLabel, eventLabel } from "../audit-labels";
@@ -35,7 +35,6 @@ interface AuditDetailDrawerProps {
 
 export function AuditDetailDrawer({ entry, onClose }: AuditDetailDrawerProps) {
   const i18n = useI18n();
-  const [copied, setCopied] = useState(false);
 
   const publicEnvelope = entry
     ? {
@@ -51,14 +50,6 @@ export function AuditDetailDrawer({ entry, onClose }: AuditDetailDrawerProps) {
       }
     : null;
   const json = publicEnvelope ? JSON.stringify(publicEnvelope, null, 2) : "";
-
-  function handleCopy() {
-    if (!navigator.clipboard) return;
-    void navigator.clipboard.writeText(json).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  }
 
   return (
     <Drawer
@@ -81,28 +72,52 @@ export function AuditDetailDrawer({ entry, onClose }: AuditDetailDrawerProps) {
                   {eventLabel(entry.eventKey, i18n.t)}
                 </SettingsSectionHeading>
               </Stack>
-              <IconButton
-                tooltip={
-                  copied
-                    ? i18n.t("admin.audit-log.detail.copied")
-                    : i18n.t("admin.audit-log.detail.copy")
-                }
-                onClick={handleCopy}
-              >
-                {copied ? (
-                  <Check aria-hidden="true" />
-                ) : (
-                  <Copy aria-hidden="true" />
+              <CopyButton value={json} timeout={2000}>
+                {({ copied, copy }) => (
+                  <IconButton
+                    tooltip={
+                      copied
+                        ? i18n.t("admin.audit-log.detail.copied")
+                        : i18n.t("admin.audit-log.detail.copy")
+                    }
+                    onClick={copy}
+                  >
+                    {copied ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Copy aria-hidden="true" />
+                    )}
+                  </IconButton>
                 )}
-              </IconButton>
+              </CopyButton>
             </SettingsToolbar>
 
             <Stack>
               <SettingsDefinitionList>
                 <SettingsDefinitionItem
+                  mono
                   label={i18n.t("admin.audit-log.detail.event-key")}
                 >
                   {entry.eventKey}
+                  <CopyButton value={entry.eventKey} timeout={2000}>
+                    {({ copied, copy }) => (
+                      <IconButton
+                        data-testid="audit-copy-event-key"
+                        tooltip={
+                          copied
+                            ? i18n.t("admin.actions.copied")
+                            : i18n.t("admin.actions.copy")
+                        }
+                        onClick={copy}
+                      >
+                        {copied ? (
+                          <Check aria-hidden="true" />
+                        ) : (
+                          <Copy aria-hidden="true" />
+                        )}
+                      </IconButton>
+                    )}
+                  </CopyButton>
                 </SettingsDefinitionItem>
                 <SettingsDefinitionItem
                   label={i18n.t("admin.audit-log.detail.created-at")}
@@ -118,6 +133,27 @@ export function AuditDetailDrawer({ entry, onClose }: AuditDetailDrawerProps) {
                   label={i18n.t("admin.audit-log.detail.target")}
                 >
                   {entry.target?.label ?? entry.target?.id ?? "-"}
+                  {entry.target?.id ? (
+                    <CopyButton value={entry.target.id} timeout={2000}>
+                      {({ copied, copy }) => (
+                        <IconButton
+                          data-testid="audit-copy-target-id"
+                          tooltip={
+                            copied
+                              ? i18n.t("admin.actions.copied")
+                              : i18n.t("admin.actions.copy")
+                          }
+                          onClick={copy}
+                        >
+                          {copied ? (
+                            <Check aria-hidden="true" />
+                          ) : (
+                            <Copy aria-hidden="true" />
+                          )}
+                        </IconButton>
+                      )}
+                    </CopyButton>
+                  ) : null}
                 </SettingsDefinitionItem>
               </SettingsDefinitionList>
 

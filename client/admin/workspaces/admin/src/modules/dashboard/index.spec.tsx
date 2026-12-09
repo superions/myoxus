@@ -225,7 +225,7 @@ describe("DashboardPage", () => {
       "/adminfrontend/security?tab=captcha",
     );
     expect(linkFor("Metrics & Telemetry")).toBe(
-      "/adminfrontend/system?tab=telemetry",
+      "/adminfrontend/system?tab=observability",
     );
   });
 
@@ -283,5 +283,42 @@ describe("DashboardPage", () => {
       { label: "2/14/2026", primary: 0, x: 0 },
       { label: "2/15/2026", secondary: 1024, x: 1 },
     ]);
+  });
+
+  test("renders hero KPIs as MetricCards, DB pool RingProgress, and updates query variables via inline window controls", () => {
+    renderDashboard();
+
+    const heroStrip = screen.getByTestId("dashboard-hero-kpis");
+    expect(
+      heroStrip.querySelectorAll('[data-myoxus-ui-role="metric-card"]'),
+    ).toHaveLength(4);
+    expect(screen.getByTestId("db-pool-ring")).toBeTruthy();
+    expect(screen.getByTestId("db-pool-ring-label").textContent).toBe("20%");
+
+    fireEvent.click(screen.getByTestId("sync-history-window-6"));
+    fireEvent.click(screen.getByTestId("storage-history-window-90"));
+
+    const latestCall = useQueryMock.mock.calls.at(-1)?.[0];
+    expect(latestCall?.variables?.input).toMatchObject({
+      syncHistoryHours: 6,
+      storageHistoryDays: 90,
+    });
+  });
+
+  test("omits DB pool RingProgress when dbPool data is absent", () => {
+    useQueryMock.mockReturnValue({
+      data: {
+        admin: {
+          adminDashboard: {
+            ...dashboardData.admin.adminDashboard,
+            dbPool: null,
+          },
+        },
+      },
+      isValidating: false,
+    });
+    renderDashboard();
+
+    expect(screen.queryByTestId("db-pool-ring")).toBeNull();
   });
 });

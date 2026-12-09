@@ -18,6 +18,7 @@ import {
   Group,
   ActionIcon,
   Text,
+  UnstyledButton,
 } from "@mantine/core";
 import { CloseIcon } from "@myoxus/icons/react";
 
@@ -310,33 +311,47 @@ export function BadgeListItem({
   );
 }
 
-export function RemovableBadge({
-  children,
-  tone = "neutral",
-  tagColorRole,
-  prefix,
-  selected = false,
-  style,
-  removeLabel,
-  onRemove,
-  "data-testid": dataTestId,
-  ...dataAttributes
-}: RoleBoxProps & {
-  tone?: BadgeTone;
-  tagColorRole?: TagColorRole;
-  prefix?: ReactNode;
-  selected?: boolean;
-  style?: CSSProperties;
-  removeLabel?: string;
-  onRemove?: () => void;
-  "data-testid"?: string;
-}) {
+export const RemovableBadge = forwardRef<
+  HTMLDivElement,
+  RoleBoxProps & {
+    tone?: BadgeTone;
+    tagColorRole?: TagColorRole;
+    prefix?: ReactNode;
+    selected?: boolean;
+    style?: CSSProperties;
+    removeLabel?: string;
+    onRemove?: () => void;
+    /** Optional interactive trigger for the label slot (e.g. expandable preview). */
+    onActivate?: () => void;
+    activateLabel?: string;
+    expanded?: boolean;
+    "data-testid"?: string;
+  }
+>(function RemovableBadge(
+  {
+    children,
+    tone = "neutral",
+    tagColorRole,
+    prefix,
+    selected = false,
+    style,
+    removeLabel,
+    onRemove,
+    onActivate,
+    activateLabel,
+    expanded,
+    "data-testid": dataTestId,
+    ...dataAttributes
+  },
+  ref,
+) {
   // Removable chips appear in several admin/web forms. The visual badge and
   // close affordance live together here so routes do not hand-build tiny button
   // geometry or icon sizing.
   return (
     <Badge
       {...dataAttributes}
+      ref={ref}
       tone={tone}
       tagColorRole={tagColorRole}
       truncate
@@ -368,18 +383,39 @@ export function RemovableBadge({
             {prefix}
           </Box>
         ) : null}
-        <Box
-          component="span"
-          style={{
-            minWidth: 0,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-          data-myoxus-ui-role="removable-badge-label"
-        >
-          {children}
-        </Box>
+        {onActivate ? (
+          <UnstyledButton
+            type="button"
+            aria-label={activateLabel}
+            aria-expanded={expanded}
+            onClick={onActivate}
+            style={{
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              font: "inherit",
+              color: "inherit",
+              lineHeight: "inherit",
+            }}
+            data-myoxus-ui-role="removable-badge-label"
+          >
+            {children}
+          </UnstyledButton>
+        ) : (
+          <Box
+            component="span"
+            style={{
+              minWidth: 0,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+            data-myoxus-ui-role="removable-badge-label"
+          >
+            {children}
+          </Box>
+        )}
         {onRemove ? (
           <ActionIcon
             type="button"
@@ -405,7 +441,7 @@ export function RemovableBadge({
       </Box>
     </Badge>
   );
-}
+});
 
 export function StatusDot({
   tone = "neutral",

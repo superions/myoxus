@@ -55,8 +55,23 @@ vi.mock("@myoxus/admin/use-query", () => ({
     mutate: vi.fn().mockResolvedValue(undefined),
   }),
 }));
+const mockTestCopilotProvider = vi.fn().mockResolvedValue({
+  admin: {
+    testCopilotProvider: {
+      providerId: "openai",
+      model: "gpt.v1/model",
+      chat: { supported: true, latencyMs: 120, message: null },
+      tools: { supported: true, latencyMs: 185, message: null },
+      vision: {
+        supported: false,
+        latencyMs: 95,
+        message: "Rejected by provider (HTTP 400)",
+      },
+    },
+  },
+});
 vi.mock("@myoxus/admin/use-mutation", () => ({
-  useMutation: () => ({ trigger: vi.fn() }),
+  useMutation: () => ({ trigger: mockTestCopilotProvider }),
 }));
 
 // Mock useAppConfig to avoid GraphQL calls
@@ -713,5 +728,90 @@ describe("AiPage — P100-H-03", () => {
     const loadingSummary = screen.getByTestId("ai-status-summary");
     expect(loadingSummary.textContent).not.toContain("Disabled");
     expect(loadingSummary.textContent).toContain("—");
+  });
+
+  test("toggles per-model supports_tools while preserving other options, runs capability test, and shows pending restart + search overview", async () => {
+    testFieldStates = {
+      "copilot.providers": {
+        editable: true,
+        databaseWritable: true,
+        requiresRestart: true,
+        runtimeEffectiveState: "PENDING_RESTART",
+        sensitive: true,
+      },
+    };
+    mockTestCopilotProvider.mockClear();
+    renderWithFacade(<AiPage />);
+
+    // Pending restart banner & runtime badge
+    expect(
+      screen.getByTestId("copilot-pending-restart-notice").textContent,
+    ).toContain("API restart");
+    expect(
+      screen.getByTestId("copilot-runtime-state-badge").textContent,
+    ).toContain("Pending restart");
+    expect(
+      screen.getByTestId("provider-restart-badge-openai").textContent,
+    ).toContain("Pending restart");
+
+    // Search & access overview separates native FTS, optional semantic search, and permissions
+    const overview = screen.getByTestId("copilot-search-overview");
+    expect(overview.textContent).toContain("Native full-text search");
+    expect(overview.textContent).toContain("Semantic search (Embeddings)");
+    expect(overview.textContent).toContain(
+      "optional; native full-text search remains available",
+    );
+    expect(overview.textContent).toContain(
+      "tool support never grants extra document access",
+    );
+
+    // Open OpenAI provider card and toggle supports_tools
+    const card = screen.getByTestId("provider-card-openai");
+    fireEvent.click(card.querySelector("button[aria-expanded]")!);
+    const toolsSwitch = await screen.findByRole("switch", {
+      name: "Tool calls supported: gpt.v1/model",
+    });
+    const visionSwitch = screen.getByRole("switch", {
+      name: "Image input supported: gpt.v1/model",
+    });
+    fireEvent.click(visionSwitch);
+    fireEvent.click(toolsSwitch);
+    expect(mockUpdate).toHaveBeenLastCalledWith(
+      "copilot/providers",
+      expect.objectContaining({
+        openai: expect.objectContaining({
+          model_options: {
+            "gpt.v1/model": {
+              supports_vision: true,
+              supports_tools: true,
+            },
+          },
+        }),
+      }),
+    );
+
+    // Trigger capability test and verify separate Chat / Tool calls / Image input results
+    const testBtn = screen.getByTestId("test-model-openai-gpt.v1/model");
+    fireEvent.click(testBtn);
+    await waitFor(() =>
+      expect(mockTestCopilotProvider).toHaveBeenCalledWith({
+        input: expect.objectContaining({
+          providerId: "openai",
+          model: "gpt.v1/model",
+          endpoint: "https://api.openai.com/v1",
+        }),
+      }),
+    );
+    const resultBlock = await screen.findByTestId(
+      "test-result-openai-gpt.v1/model",
+    );
+    expect(resultBlock.textContent).toContain("Chat response");
+    expect(resultBlock.textContent).toContain("Tool calls");
+    expect(resultBlock.textContent).toContain("Image input");
+    expect(resultBlock.textContent).toContain("Supported");
+    expect(resultBlock.textContent).toContain("Not supported");
+    expect(resultBlock.textContent).toContain(
+      "Rejected by provider (HTTP 400)",
+    );
   });
 });

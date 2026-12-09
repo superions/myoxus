@@ -58,13 +58,11 @@ export function shellRouteModules(): string[] {
   );
 }
 
-export function usesSharedScroll(source: string, moduleName: string): boolean {
-  if (/<AdminPageScroll\b/.test(source)) return true;
-  // Typography embeds the shared page layout in a reusable editor surface.
-  return (
-    moduleName === "typography" &&
-    /<ScopedTypographyEditor\b[\s\S]*?layout="page"/.test(source)
-  );
+export function usesSharedScroll(
+  source: string,
+  _moduleName?: string,
+): boolean {
+  return /<AdminPageScroll\b/.test(source);
 }
 
 export function productSourceFiles(): string[] {

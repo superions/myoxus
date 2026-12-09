@@ -88,6 +88,37 @@ pub struct AdminOidcProviderTestResult {
   pub warnings: Vec<String>,
 }
 
+#[derive(InputObject, Clone, Debug)]
+pub struct AdminCopilotProviderTestInput {
+  #[graphql(name = "providerId")]
+  pub provider_id: String,
+  pub model: String,
+  pub kind: Option<String>,
+  pub endpoint: Option<String>,
+  #[graphql(name = "apiKey")]
+  pub api_key: Option<String>,
+  #[graphql(name = "timeoutMs")]
+  pub timeout_ms: Option<i64>,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct AdminCopilotCapabilityCheck {
+  pub supported: bool,
+  #[graphql(name = "latencyMs")]
+  pub latency_ms: Option<i64>,
+  pub message: Option<String>,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct AdminCopilotProviderTestResult {
+  #[graphql(name = "providerId")]
+  pub provider_id: String,
+  pub model: String,
+  pub chat: AdminCopilotCapabilityCheck,
+  pub tools: AdminCopilotCapabilityCheck,
+  pub vision: AdminCopilotCapabilityCheck,
+}
+
 #[derive(SimpleObject, Clone, Debug)]
 pub struct AdminMetricsFlushResultType {
   pub buffered: i64,

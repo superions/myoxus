@@ -13,6 +13,9 @@
  *     <ViewBody>
  *       ...
  *     </ViewBody>
+ *     <ViewFooter>
+ *       ...
+ *     </ViewFooter>
  *     <ViewContextSurface surfaceId="my-surface" icon={<MyIcon />}>
  *       ...
  *     </ViewContextSurface>
@@ -85,6 +88,9 @@ const ViewIsland = ({
 
     return () => {
       setter((prev) => {
+        if (prev[id] !== island) {
+          return prev;
+        }
         const next = { ...prev };
         delete next[id];
         return next;
@@ -168,6 +174,32 @@ export const ViewHeaderTarget = forwardRef(function ViewHeaderTarget(
 ) {
   return <ViewIslandTarget id={`${viewId}:header`} {...otherProps} ref={ref} />;
 });
+
+/**
+ * Mount only when the active route has visible footer content; unmounting
+ * removes `WorkbenchRouteFooter` completely so footer-less routes keep 0px
+ * chrome at the bottom edge.
+ */
+export const ViewFooter = ({ children }: React.PropsWithChildren) => {
+  const view = useService(ViewService).view;
+
+  return <ViewIsland id={`${view.id}:footer`}>{children}</ViewIsland>;
+};
+
+export const ViewFooterTarget = forwardRef(function ViewFooterTarget(
+  {
+    viewId,
+    ...otherProps
+  }: React.HTMLProps<HTMLDivElement> & { viewId: string },
+  ref: React.ForwardedRef<HTMLDivElement>,
+) {
+  return <ViewIslandTarget id={`${viewId}:footer`} {...otherProps} ref={ref} />;
+});
+
+export const useHasViewFooter = (viewId: string): boolean => {
+  const registry = useContext(ViewIslandRegistryContext);
+  return Boolean(registry[`${viewId}:footer`]);
+};
 
 export const ViewContextSurface = ({
   children,

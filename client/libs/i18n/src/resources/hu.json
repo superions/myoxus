@@ -359,7 +359,6 @@
   "admin.config.auth.passwordRequirements.desc": "A jelszó erősségére vonatkozó követelmények új jelszó beállításakor.",
   "admin.config.auth.rejectPlusAliases.desc": "Elutasítja a „+\" aliasokat tartalmazó e-mail-címeket (pl. user+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "E-mail-domainek ellenőrzése DNS-en keresztül (MX-, SPF-, DMARC-rekordok) a regisztráció engedélyezése előtt.",
-  "admin.config.auth.requireEmailVerification.desc": "Felhasználóktól megköveteli az e-mail-cím megerősítését a rendszerhez való hozzáférés előtt (még nincs implementálva).",
   "admin.config.auth.session.ttl.desc": "Az alkalmazás hitelesítésének lejárati ideje másodpercben.",
   "admin.config.auth.session.ttr.desc": "Az alkalmazás hitelesítésének frissítési ideje másodpercben.",
   "admin.config.branding.accentPrimary.desc": "Elsődleges kiemelő szín a runtime brandinghez (hex, pl. #1E96EB).",

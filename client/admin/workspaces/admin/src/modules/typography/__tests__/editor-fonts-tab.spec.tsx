@@ -200,4 +200,21 @@ describe("EditorFontsTab", () => {
       screen.getByTestId("editor-fonts-role-symbol").textContent,
     ).toContain(en["admin.typography.editor-fonts.asset.incomplete"]!);
   });
+
+  test("renders each preview title once without duplicating it inside the preview box", () => {
+    renderWithProvider(
+      <EditorFontsTab theme={THEME} fontFamilies={FONT_FAMILIES} />,
+    );
+
+    expect(
+      screen.getAllByText(
+        en["admin.typography.editor-fonts.document-preview"]!,
+      ),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByText(en["admin.typography.editor-fonts.code-preview"]!),
+    ).toHaveLength(1);
+    expect(screen.getByTestId("editor-fonts-heading-preview")).toBeTruthy();
+    expect(screen.getByTestId("editor-fonts-code-preview")).toBeTruthy();
+  });
 });

@@ -15,6 +15,7 @@ import {
   AuthoringTypographyPreview,
   AuthoringTypographyQuote,
   AuthoringTypographyText,
+  Box,
   Group,
   NumberInput,
   ResponsiveGrid,
@@ -130,15 +131,19 @@ export function BodyTab({
 
   return (
     <Stack component="section">
-      <SettingsHeadingGroup>
-        <SettingsSectionHeading level={headingLevel}>
-          {i18n.t("admin.typography.tab.body")}
-        </SettingsSectionHeading>
-        <SettingsSectionDescription>
-          {i18n.t("admin.typography.body.description")}
-        </SettingsSectionDescription>
-      </SettingsHeadingGroup>
-      {actions ? <Group justify="flex-end">{actions}</Group> : null}
+      <Group justify="space-between" align="flex-start" wrap="nowrap">
+        <Box flex={1} miw={0}>
+          <SettingsHeadingGroup>
+            <SettingsSectionHeading level={headingLevel}>
+              {i18n.t("admin.typography.tab.body")}
+            </SettingsSectionHeading>
+            <SettingsSectionDescription>
+              {i18n.t("admin.typography.body.description")}
+            </SettingsSectionDescription>
+          </SettingsHeadingGroup>
+        </Box>
+        {actions}
+      </Group>
       <Accordion variant="contained" multiple defaultValue={["body"]}>
         {(["body", "bodySmall"] as const).map((key) => {
           const token = tokens[key];

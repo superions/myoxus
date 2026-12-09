@@ -21,6 +21,8 @@ import {
 import { useI18n } from "@myoxus/i18n";
 import {
   Briefcase,
+  Check,
+  Copy,
   ExternalLink,
   RefreshCw,
   RotateCcw,
@@ -35,6 +37,7 @@ import {
   Badge,
   Box,
   Button,
+  CopyButton,
   ErrorMessage,
   FormSelect,
   Group,
@@ -845,13 +848,36 @@ export function UnitDetail({
               labelFor={`${fieldId}-slug`}
               label={i18n.t("admin.organization.unit-detail.field.slug")}
             >
-              <Input
-                id={`${fieldId}-slug`}
-                data-testid="unit-detail-slug-input"
-                value={unit.slug}
-                readOnly
-                mono
-              />
+              <Group wrap="nowrap">
+                <Box flex={1} miw={0}>
+                  <Input
+                    id={`${fieldId}-slug`}
+                    data-testid="unit-detail-slug-input"
+                    value={unit.slug}
+                    readOnly
+                    mono
+                  />
+                </Box>
+                <CopyButton value={unit.slug} timeout={2000}>
+                  {({ copied, copy }) => (
+                    <IconButton
+                      data-testid="unit-detail-copy-slug"
+                      tooltip={
+                        copied
+                          ? i18n.t("admin.actions.copied")
+                          : i18n.t("admin.actions.copy")
+                      }
+                      onClick={copy}
+                    >
+                      {copied ? (
+                        <Check aria-hidden="true" />
+                      ) : (
+                        <Copy aria-hidden="true" />
+                      )}
+                    </IconButton>
+                  )}
+                </CopyButton>
+              </Group>
             </SettingsField>
 
             <Stack>

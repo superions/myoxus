@@ -156,11 +156,13 @@ describe("PageContextMenu", () => {
     expect(AIProvider.slots.requestOpenWithChat.value).toMatchObject({
       docId: store.id,
       mode: "page",
+      autoSelect: false,
       context: {
         quote: "Wichtiger Projektkontext",
         markdown: "Wichtiger Projektkontext",
       },
     });
+    expect(AIProvider.slots.requestOpenWithChat.value?.input).toBeUndefined();
   });
 
   test("restricts readonly mode to Copy and Select all and hides AI when disabled", async () => {

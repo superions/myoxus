@@ -50,6 +50,7 @@ import {
   SettingsSectionHeading,
   SettingsSectionDescription,
   Stack,
+  StatusDot,
   Table,
   TableScrollContainer,
   TableBody,
@@ -129,6 +130,7 @@ type ConfigFieldDef = {
   key: string;
   sub?: string;
   type?: ConfigControlType;
+  label?: string;
   desc?: string;
   suffix?: string;
   options?: string[];
@@ -136,11 +138,19 @@ type ConfigFieldDef = {
   max?: number;
 };
 
+type ConfigSectionDef = {
+  id: string;
+  titleKey: string;
+  fields: ConfigFieldDef[];
+};
+
 type ConfigTabProps = {
   module: "auth" | "cors" | "captcha";
   titleKey: string;
   descriptionKey: string;
   fields: ConfigFieldDef[];
+  sections?: readonly ConfigSectionDef[];
+  headerExtra?: ReactNode;
   appConfig: AppConfig;
   patchedAppConfig: AppConfig;
   schema: unknown;
@@ -184,6 +194,7 @@ function SecurityConfigField({
     <AdminConfigFieldDispatcher
       field={uiPath}
       type={type}
+      label={field.label}
       desc={field.desc ?? descriptor?.desc ?? ""}
       defaultValue={getByPath(sourceConfig, valuePath)}
       onChange={update}
@@ -201,10 +212,26 @@ function SecurityConfigField({
 }
 
 const AUTH_FIELDS: ConfigFieldDef[] = [
-  { key: "allow_signup", type: "Boolean" },
-  { key: "allow_signup_for_oauth", type: "Boolean" },
-  { key: "require_email_domain_verification", type: "Boolean" },
-  { key: "require_email_verification", type: "Boolean" },
+  {
+    key: "allow_signup",
+    type: "Boolean",
+    label: "admin.security.auth.allow-signup.label",
+  },
+  {
+    key: "allow_signup_for_oauth",
+    type: "Boolean",
+    label: "admin.security.auth.allow-signup-for-oauth.label",
+  },
+  {
+    key: "require_email_domain_verification",
+    type: "Boolean",
+    label: "admin.security.auth.require-email-domain-verification.label",
+  },
+  {
+    key: "require_email_verification",
+    type: "Boolean",
+    label: "admin.security.auth.require-email-verification.label",
+  },
   {
     key: "password_requirements",
     sub: "min",
@@ -217,7 +244,11 @@ const AUTH_FIELDS: ConfigFieldDef[] = [
     type: "Number",
     desc: "admin.security.auth.password-max.desc",
   },
-  { key: "reject_plus_aliases", type: "Boolean" },
+  {
+    key: "reject_plus_aliases",
+    type: "Boolean",
+    label: "admin.security.auth.reject-plus-aliases.label",
+  },
   { key: "allowed_email_domains", type: "Array" },
   {
     key: "dns_timeout_seconds",
@@ -292,6 +323,66 @@ const CAPTCHA_FIELDS: ConfigFieldDef[] = [
   },
 ];
 
+const AUTH_SECTIONS: readonly ConfigSectionDef[] = [
+  {
+    id: "auth-registration",
+    titleKey: "admin.security.auth.section.registration",
+    fields: AUTH_FIELDS.filter((f) =>
+      [
+        "allow_signup",
+        "allow_signup_for_oauth",
+        "allowed_email_domains",
+      ].includes(f.key),
+    ),
+  },
+  {
+    id: "auth-email-verification",
+    titleKey: "admin.security.auth.section.email-verification",
+    fields: AUTH_FIELDS.filter((f) =>
+      [
+        "require_email_verification",
+        "require_email_domain_verification",
+        "reject_plus_aliases",
+        "dns_timeout_seconds",
+      ].includes(f.key),
+    ),
+  },
+  {
+    id: "auth-password-policy",
+    titleKey: "admin.security.auth.section.password-policy",
+    fields: AUTH_FIELDS.filter((f) =>
+      ["password_requirements", "password_reset_ttl_seconds"].includes(f.key),
+    ),
+  },
+];
+
+const CAPTCHA_SECTIONS: readonly ConfigSectionDef[] = [
+  {
+    id: "captcha-challenge",
+    titleKey: "admin.security.captcha.section.challenge",
+    fields: CAPTCHA_FIELDS.filter((f) =>
+      [
+        "enabled",
+        "algorithm",
+        "hmac_key",
+        "challenge_expires_seconds",
+        "max_number",
+      ].includes(f.key),
+    ),
+  },
+  {
+    id: "captcha-rate-limits",
+    titleKey: "admin.security.captcha.section.rate-limits",
+    fields: CAPTCHA_FIELDS.filter((f) =>
+      [
+        "rate_limit_per_ip_per_min",
+        "rate_limit_per_account_per_hour",
+        "honeypot_field_name",
+      ].includes(f.key),
+    ),
+  },
+];
+
 function fieldUiPath(module: string, field: ConfigFieldDef) {
   return field.sub
     ? `${module}/${field.key}/${field.sub}`
@@ -307,6 +398,8 @@ const ConfigTab = memo(function ConfigTab({
   titleKey,
   descriptionKey,
   fields,
+  sections,
+  headerExtra,
   appConfig,
   patchedAppConfig,
   schema,
@@ -343,27 +436,61 @@ const ConfigTab = memo(function ConfigTab({
         </SettingsSectionDescription>
       </SettingsHeadingGroup>
       <Stack key={`${module}-${version}`}>
+        {headerExtra}
         {showYamlBanner ? <YamlOnlyBanner /> : null}
-        <SimpleGrid cols={2}>
-          {fields.map((field) => {
-            const schemaKey = field.sub ? field.key : fieldValuePath(field);
-            const schemaField = schemaFieldMap[schemaKey];
-            const uiPath = fieldUiPath(module, field);
-            return (
-              <SecurityConfigField
-                key={uiPath}
-                module={module}
-                field={field}
-                sourceConfig={sourceConfig}
-                schemaField={schemaField}
-                showYamlBanner={showYamlBanner}
-                error={fieldErrorsByPath[uiPath]?.message}
-                onErrorChange={onFieldErrorChange}
-                update={update}
-              />
-            );
-          })}
-        </SimpleGrid>
+        {sections ? (
+          sections.map((section) => (
+            <SettingsSection
+              key={section.id}
+              title={i18n.t(section.titleKey as never)}
+              data-testid={`security-section-${section.id}`}
+            >
+              <SimpleGrid cols={2}>
+                {section.fields.map((field) => {
+                  const schemaKey = field.sub
+                    ? field.key
+                    : fieldValuePath(field);
+                  const schemaField = schemaFieldMap[schemaKey];
+                  const uiPath = fieldUiPath(module, field);
+                  return (
+                    <SecurityConfigField
+                      key={uiPath}
+                      module={module}
+                      field={field}
+                      sourceConfig={sourceConfig}
+                      schemaField={schemaField}
+                      showYamlBanner={showYamlBanner}
+                      error={fieldErrorsByPath[uiPath]?.message}
+                      onErrorChange={onFieldErrorChange}
+                      update={update}
+                    />
+                  );
+                })}
+              </SimpleGrid>
+            </SettingsSection>
+          ))
+        ) : (
+          <SimpleGrid cols={2}>
+            {fields.map((field) => {
+              const schemaKey = field.sub ? field.key : fieldValuePath(field);
+              const schemaField = schemaFieldMap[schemaKey];
+              const uiPath = fieldUiPath(module, field);
+              return (
+                <SecurityConfigField
+                  key={uiPath}
+                  module={module}
+                  field={field}
+                  sourceConfig={sourceConfig}
+                  schemaField={schemaField}
+                  showYamlBanner={showYamlBanner}
+                  error={fieldErrorsByPath[uiPath]?.message}
+                  onErrorChange={onFieldErrorChange}
+                  update={update}
+                />
+              );
+            })}
+          </SimpleGrid>
+        )}
         {extra}
         <ConfigPageSaveButtons
           dirty={dirty}
@@ -2150,6 +2277,9 @@ export function SecurityPage() {
               value: "auth",
               label: i18n.t("admin.security.tab.auth"),
               testId: "security-tab-trigger-auth",
+              badge: isGroupDirty("auth") ? (
+                <StatusDot tone="warning" />
+              ) : undefined,
             },
             {
               value: "oauth",
@@ -2160,11 +2290,17 @@ export function SecurityPage() {
               value: "cors",
               label: i18n.t("admin.security.tab.cors"),
               testId: "security-tab-trigger-cors",
+              badge: isGroupDirty("cors") ? (
+                <StatusDot tone="warning" />
+              ) : undefined,
             },
             {
               value: "captcha",
               label: i18n.t("admin.security.tab.captcha"),
               testId: "security-tab-trigger-captcha",
+              badge: isGroupDirty("captcha") ? (
+                <StatusDot tone="warning" />
+              ) : undefined,
             },
           ]}
         />
@@ -2178,6 +2314,7 @@ export function SecurityPage() {
                 titleKey="admin.security.auth.title"
                 descriptionKey="admin.security.auth.description"
                 fields={AUTH_FIELDS}
+                sections={AUTH_SECTIONS}
                 {...configProps}
               />
               <GlobalTlsTrust />
@@ -2200,8 +2337,9 @@ export function SecurityPage() {
                 titleKey="admin.security.captcha.title"
                 descriptionKey="admin.security.captcha.description"
                 fields={CAPTCHA_FIELDS}
+                sections={CAPTCHA_SECTIONS}
+                headerExtra={<CaptchaHealthPanel />}
                 {...configProps}
-                extra={<CaptchaHealthPanel />}
               />
             </TabsContent>
           </Stack>

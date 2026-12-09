@@ -225,6 +225,9 @@ describe("DocumentStatusBar", () => {
       </MyoxusUIProvider>,
     );
 
+    expect(
+      rendered.getByTestId("document-status-bar").getAttribute("style") ?? "",
+    ).not.toContain("position: sticky");
     expect(rendered.getByTestId("document-status-words").textContent).toContain(
       '"count":"5"',
     );

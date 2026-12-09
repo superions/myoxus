@@ -24,6 +24,8 @@ import {
 import { SizeUnitInput } from "../../components/shared/size-unit-input";
 import { ConfigTextField } from "../settings/config-form-fields";
 import { ConfigPageSaveButtons } from "../settings/config-page-save-buttons";
+import { isFieldSetDirty } from "../settings/utils";
+import { STORAGE_FIELD_KEYS } from "./field-keys";
 import type { GitSyncTabProps } from "./index";
 
 // ---------------------------------------------------------------------------
@@ -77,10 +79,16 @@ export function StorageTab({
   getGroupVersion,
   fieldErrorsByPath,
   configFieldStates = {},
+  updates,
 }: GitSyncTabProps) {
   const i18n = useI18n();
   const module = "git_sync";
-  const dirty = isGroupDirty(module);
+  const dirty = isFieldSetDirty(
+    updates,
+    module,
+    STORAGE_FIELD_KEYS,
+    isGroupDirty(module),
+  );
   const saving = isGroupSaving(module);
   const sourceConfig = patchedAppConfig[module] ?? appConfig[module];
   const version = getGroupVersion(module);

@@ -16,8 +16,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 669 |
-| [Input objects](./inputs.md) | 329 |
+| [Objects](./objects.md) | 671 |
+| [Input objects](./inputs.md) | 330 |
 | [Enums](./enums.md) | 210 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
@@ -47,6 +47,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [AdminConfigSnapshotType](./objects.md#adminconfigsnapshottype) | Objects |
 | [AdminConfigUpdateResultType](./objects.md#adminconfigupdateresulttype) | Objects |
 | [AdminConfigValueType](./enums.md#adminconfigvaluetype) | Enums |
+| [AdminCopilotCapabilityCheck](./objects.md#admincopilotcapabilitycheck) | Objects |
+| [AdminCopilotProviderTestInput](./inputs.md#admincopilotprovidertestinput) | Input objects |
+| [AdminCopilotProviderTestResult](./objects.md#admincopilotprovidertestresult) | Objects |
 | [AdminDashboardCacheMetricType](./objects.md#admindashboardcachemetrictype) | Objects |
 | [AdminDashboardCaptchaType](./objects.md#admindashboardcaptchatype) | Objects |
 | [AdminDashboardDbPoolType](./objects.md#admindashboarddbpooltype) | Objects |

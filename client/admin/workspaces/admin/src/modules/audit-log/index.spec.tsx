@@ -336,26 +336,59 @@ describe("AuditLogPage", () => {
     expect((screen.getByLabelText("Actor") as HTMLInputElement).value).toBe("");
   });
 
-  test("inv_audit_ui_prev_disabled_on_first_page — Previous disabled at offset=0", () => {
+  test("inv_audit_ui_prev_disabled_on_first_page — Previous disabled at offset=0 on multi-page list", () => {
     useQueryMock.mockReturnValue({
-      data: { admin: { adminAuditLog: mockEntries, adminAuditLogCount: 3 } },
+      data: { admin: { adminAuditLog: mockEntries, adminAuditLogCount: 75 } },
     });
     renderAuditLogPage();
     const prevBtn = screen.getByRole("button", {
       name: "Previous",
     }) as HTMLButtonElement;
     expect(prevBtn.disabled).toBe(true);
+
+    const nextBtn = screen.getByRole("button", {
+      name: "Next",
+    }) as HTMLButtonElement;
+    expect(nextBtn.disabled).toBe(false);
+    fireEvent.click(nextBtn);
+    const lastCall = useQueryMock.mock.calls.at(-1);
+    expect(lastCall?.[0].variables.offset).toBe(50);
   });
 
-  test("inv_audit_ui_next_disabled_below_page_size — Next disabled when < 50 results", () => {
+  test("inv_audit_ui_next_disabled_below_page_size — single-page list shows summary without redundant paging controls", () => {
     useQueryMock.mockReturnValue({
       data: { admin: { adminAuditLog: mockEntries, adminAuditLogCount: 3 } },
     });
     renderAuditLogPage();
-    const nextBtn = screen.getByRole("button", {
-      name: "Next",
+    expect(screen.getByText("1-3 / 3")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+  });
+
+  test("active filter pills cascade targetType removal and keep Reset enabled for raw drafts", () => {
+    useQueryMock.mockReturnValue({
+      data: { admin: { adminAuditLog: mockEntries, adminAuditLogCount: 3 } },
+    });
+    renderAuditLogPage(
+      "/adminfrontend/audit-log?target_type=organization_unit&target_unit_id=ou-1",
+    );
+
+    expect(screen.getByTestId("audit-active-filter-pills")).toBeTruthy();
+    const targetTypeRemove = screen
+      .getByTestId("audit-filter-pill-target-type")
+      .querySelector("button") as HTMLButtonElement;
+    fireEvent.click(targetTypeRemove);
+
+    expect(screen.queryByTestId("audit-filter-pill-target-unit-id")).toBeNull();
+    const resetBtn = screen.getByRole("button", {
+      name: "Reset",
     }) as HTMLButtonElement;
-    expect(nextBtn.disabled).toBe(true);
+    expect(resetBtn.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Event key"), {
+      target: { value: "a" },
+    });
+    expect(resetBtn.disabled).toBe(false);
   });
 
   test("inv_audit_ui_row_click_opens_detail_drawer — clicking a row opens the detail drawer", () => {

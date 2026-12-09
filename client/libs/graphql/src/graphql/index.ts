@@ -777,6 +777,16 @@ export const adminSetOrganizationUnitStatusMutation: GraphQLQuery<
 ${_f_AdminOrganizationUnitFragment}`,
 };
 
+export const adminTestCopilotProviderMutation: GraphQLQuery<
+  Ops.AdminTestCopilotProviderMutation,
+  Ops.AdminTestCopilotProviderMutationVariables
+> = {
+  id: "adminTestCopilotProviderMutation",
+  op: "adminTestCopilotProvider",
+  kind: "mutation",
+  query: `mutation adminTestCopilotProvider($input: AdminCopilotProviderTestInput!) { admin { testCopilotProvider(input: $input) { providerId model chat { supported latencyMs message } tools { supported latencyMs message } vision { supported latencyMs message } } } }`,
+};
+
 export const adminTestOidcProviderMutation: GraphQLQuery<
   Ops.AdminTestOidcProviderMutation,
   Ops.AdminTestOidcProviderMutationVariables
@@ -5249,7 +5259,7 @@ export const getWorkspaceEmbeddingStatusQuery: GraphQLQuery<
   id: "getWorkspaceEmbeddingStatusQuery",
   op: "getWorkspaceEmbeddingStatus",
   kind: "query",
-  query: `query getWorkspaceEmbeddingStatus($workspaceId: String!) { queryWorkspaceEmbeddingStatus(workspaceId: $workspaceId) { total embedded available status error } }`,
+  query: `query getWorkspaceEmbeddingStatus($workspaceId: String!) { queryWorkspaceEmbeddingStatus(workspaceId: $workspaceId) { total embedded available status error nativeSearchAvailable } }`,
 };
 
 export const getCopilotHistoryIdsQuery: GraphQLQuery<
@@ -5322,7 +5332,7 @@ export const getPromptModelsQuery: GraphQLQuery<
   id: "getPromptModelsQuery",
   op: "getPromptModels",
   kind: "query",
-  query: `query getPromptModels($promptName: String!) { currentUser { copilot { models(promptName: $promptName) { defaultModel optionalModels { id name reasoningAvailable supportsVision } proModels { id name } } } } }`,
+  query: `query getPromptModels($promptName: String!) { currentUser { copilot { models(promptName: $promptName) { defaultModel optionalModels { id name reasoningAvailable supportsVision supportsTools } proModels { id name } } } } }`,
 };
 
 export const createCopilotSessionWithHistoryMutation: GraphQLQuery<

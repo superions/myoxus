@@ -13,6 +13,7 @@ import {
   AccordionPanel,
   AuthoringTypographyPreview,
   AuthoringTypographyText,
+  Box,
   Group,
   NumberInput,
   ResponsiveGrid,
@@ -72,15 +73,19 @@ export function HierarchyTab({
 
   return (
     <Stack component="section">
-      <SettingsHeadingGroup>
-        <SettingsSectionHeading level={headingLevel}>
-          {i18n.t("admin.typography.tab.hierarchy")}
-        </SettingsSectionHeading>
-        <SettingsSectionDescription>
-          {i18n.t("admin.typography.hierarchy.description")}
-        </SettingsSectionDescription>
-      </SettingsHeadingGroup>
-      {actions ? <Group justify="flex-end">{actions}</Group> : null}
+      <Group justify="space-between" align="flex-start" wrap="nowrap">
+        <Box flex={1} miw={0}>
+          <SettingsHeadingGroup>
+            <SettingsSectionHeading level={headingLevel}>
+              {i18n.t("admin.typography.tab.hierarchy")}
+            </SettingsSectionHeading>
+            <SettingsSectionDescription>
+              {i18n.t("admin.typography.hierarchy.description")}
+            </SettingsSectionDescription>
+          </SettingsHeadingGroup>
+        </Box>
+        {actions}
+      </Group>
       <Accordion variant="contained" multiple defaultValue={["h1"]}>
         {HIERARCHY_TOKEN_KEYS.map((key) => {
           const token = tokens[key];

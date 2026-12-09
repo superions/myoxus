@@ -89,9 +89,14 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
     if (!store) return;
     const applyCtx = (
       ctx?: { quote?: string; markdown?: string; images?: File[] } | null,
+      sourceDocId?: string,
     ) => {
-      if (ctx?.quote || ctx?.markdown) {
-        store.setSelectionContext(ctx.quote ?? "", ctx.markdown);
+      if (ctx?.quote?.trim() || ctx?.markdown?.trim()) {
+        store.setSelectionContext(
+          ctx.quote ?? ctx.markdown ?? "",
+          ctx.markdown ?? ctx.quote,
+          sourceDocId ?? store.docId,
+        );
       }
       if (ctx?.images?.length) store.addImages(ctx.images);
     };
@@ -106,13 +111,17 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
       if (!req || !matchesDoc(req)) return;
       // Consume immediately so navigating to another doc never replays stale open requests.
       AIProvider.slots.requestOpenWithChat.next(null);
-      applyCtx(req.context);
-      if (req.autoSelect && store.docId) {
+      const targetDocId = req.docId ?? req.host?.store?.id ?? store.docId;
+      const hasSelection = Boolean(
+        req.context?.quote?.trim() || req.context?.markdown?.trim(),
+      );
+      applyCtx(req.context, targetDocId);
+      if (req.autoSelect && !hasSelection && store.docId) {
         void store.addChip({ docId: store.docId, state: "processing" });
       }
       if (req.input) {
         if (req.fromAnswer) {
-          store.setSelectionContext(req.input, req.input);
+          store.setSelectionContext(req.input, req.input, targetDocId);
         } else {
           store.setPendingDraft(req.input);
         }
@@ -122,7 +131,7 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
       if (!req || !matchesDoc(req)) return;
       // Consume immediately so remounts/navigation never re-send old prompts.
       AIProvider.slots.requestSendWithChat.next(null);
-      applyCtx(req.context);
+      applyCtx(req.context, req.docId ?? req.host?.store?.id);
       void store.sendPrompt(req.input);
     });
     return () => {

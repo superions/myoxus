@@ -186,6 +186,29 @@ enum AdminConfigValueType {
   String
 }
 
+type AdminCopilotCapabilityCheck {
+  latencyMs: Int
+  message: String
+  supported: Boolean!
+}
+
+input AdminCopilotProviderTestInput {
+  apiKey: String
+  endpoint: String
+  kind: String
+  model: String!
+  providerId: String!
+  timeoutMs: Int
+}
+
+type AdminCopilotProviderTestResult {
+  chat: AdminCopilotCapabilityCheck!
+  model: String!
+  providerId: String!
+  tools: AdminCopilotCapabilityCheck!
+  vision: AdminCopilotCapabilityCheck!
+}
+
 type AdminDashboardCacheMetricType {
   entryCount: Int!
   hitRate: Float!
@@ -1281,6 +1304,12 @@ type AdminRoot {
     take: Int! = 20
     templateId: ID!
   ): [TemplateRevisionType!]!
+  """
+  Probe chat, tool-calling, and vision capabilities of one Copilot provider/model.
+  """
+  testCopilotProvider(
+    input: AdminCopilotProviderTestInput!
+  ): AdminCopilotProviderTestResult!
   """
   Test a generic OIDC provider config without returning secrets or raw claims.
   """
@@ -4737,6 +4766,10 @@ type ContextWorkspaceEmbeddingStatus {
   available: Boolean!
   embedded: Int!
   error: String
+  """
+  Whether native full-text workspace search (`search_docs`) is available on this server.
+  """
+  nativeSearchAvailable: Boolean!
   status: ContextEmbedStatus!
   total: Int!
 }
@@ -4985,6 +5018,10 @@ type CopilotModelType {
   An enabled configured provider can honor both explicit reasoning states.
   """
   reasoningAvailable: Boolean!
+  """
+  At least one enabled configured provider supports native tool calls.
+  """
+  supportsTools: Boolean!
   """
   At least one enabled configured provider preserves actual image input.
   """

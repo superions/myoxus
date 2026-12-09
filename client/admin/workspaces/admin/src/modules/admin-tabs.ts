@@ -8,16 +8,27 @@ import { useCallback, useEffect, useState } from "react";
  */
 export const ADMIN_TAB_SYNC_EVENT = "myoxus:admin-tab-sync";
 
+export interface UseUrlSyncedAdminTabOptions {
+  /** Query parameter name synced with the tab value (default: `"tab"`). */
+  paramName?: string;
+  /** Additional query parameters cleared whenever this tab changes. */
+  clearParams?: readonly string[];
+}
+
 /**
- * Syncs validated top-level tabs with bookmarks, browser history, and
- * programmatic router navigation, preserving unrelated query parameters and
- * anchors. Intentionally avoids React Router hooks so standalone page tests
- * without a router remain compatible. Re-selecting a tab adds no history.
+ * Syncs validated tabs with bookmarks, browser history, and programmatic
+ * router navigation, preserving unrelated query parameters and anchors.
+ * Intentionally avoids React Router hooks so standalone page tests without a
+ * router remain compatible. Re-selecting a tab adds no history.
  */
 export function useUrlSyncedAdminTab<T extends string>(
   tabIds: readonly T[],
   fallback: T,
+  options?: UseUrlSyncedAdminTabOptions,
 ): [T, (next: string) => void] {
+  const paramName = options?.paramName ?? "tab";
+  const clearParamsKey = options?.clearParams?.join("\0") ?? "";
+
   const resolve = useCallback(
     (candidate: string | null | undefined): T => {
       if (candidate && tabIds.includes(candidate as T)) {
@@ -30,14 +41,14 @@ export function useUrlSyncedAdminTab<T extends string>(
 
   const [activeTab, setActiveTab] = useState<T>(() => {
     if (typeof window === "undefined") return fallback;
-    return resolve(new URLSearchParams(window.location.search).get("tab"));
+    return resolve(new URLSearchParams(window.location.search).get(paramName));
   });
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const syncFromUrl = () =>
       setActiveTab(
-        resolve(new URLSearchParams(window.location.search).get("tab")),
+        resolve(new URLSearchParams(window.location.search).get(paramName)),
       );
     // A retained panel can reactivate after history changed while it was hidden.
     syncFromUrl();
@@ -47,7 +58,7 @@ export function useUrlSyncedAdminTab<T extends string>(
       window.removeEventListener("popstate", syncFromUrl);
       window.removeEventListener(ADMIN_TAB_SYNC_EVENT, syncFromUrl);
     };
-  }, [resolve]);
+  }, [paramName, resolve]);
 
   const setSyncedTab = useCallback(
     (next: string) => {
@@ -56,9 +67,14 @@ export function useUrlSyncedAdminTab<T extends string>(
       if (typeof window === "undefined") return;
       const url = new URL(window.location.href);
       if (resolved === fallback) {
-        url.searchParams.delete("tab");
+        url.searchParams.delete(paramName);
       } else {
-        url.searchParams.set("tab", resolved);
+        url.searchParams.set(paramName, resolved);
+      }
+      if (clearParamsKey) {
+        for (const param of clearParamsKey.split("\0")) {
+          if (param) url.searchParams.delete(param);
+        }
       }
       if (url.href !== window.location.href) {
         window.history.pushState(
@@ -68,7 +84,7 @@ export function useUrlSyncedAdminTab<T extends string>(
         );
       }
     },
-    [fallback, resolve],
+    [clearParamsKey, fallback, paramName, resolve],
   );
 
   return [activeTab, setSyncedTab];

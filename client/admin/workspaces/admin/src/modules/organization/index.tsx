@@ -6,11 +6,19 @@
  * shell / Facade so organization routes do not maintain a parallel UI system.
  */
 import { useI18n } from "@myoxus/i18n";
-import { Stack, Tabs, TabsContent } from "@myoxus/ui-facade";
+import {
+  Badge,
+  MetricStack,
+  MonoText,
+  Stack,
+  Tabs,
+  TabsContent,
+} from "@myoxus/ui-facade";
 import { useCallback, useState } from "react";
 
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
+import { useOrganizationQuery } from "./api";
 import { ImportExportTab } from "./import-export-tab";
 import { MembersTab } from "./members-tab";
 import { OrganigramTab } from "./organigram-tab";
@@ -64,10 +72,42 @@ export function OrganizationPage({
     [setActiveTab],
   );
 
+  const {
+    organization,
+    isLoading: orgLoading,
+    error: orgError,
+  } = useOrganizationQuery();
+  const hasLoadedOrg = !orgLoading && !orgError && Boolean(organization);
+
   return (
     <AdminPageFrame
       title={i18n.t("admin.organization.title")}
       routeAnchor="admin-route-organization"
+      actions={
+        <MetricStack
+          data-testid="organization-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.organization.title"),
+              value:
+                hasLoadedOrg && organization?.name ? (
+                  <Badge tone="neutral">{organization.name}</Badge>
+                ) : (
+                  "—"
+                ),
+            },
+            {
+              label: i18n.t("admin.organization.overview.slug-label"),
+              value:
+                hasLoadedOrg && organization?.slug ? (
+                  <MonoText>{organization.slug}</MonoText>
+                ) : (
+                  "—"
+                ),
+            },
+          ]}
+        />
+      }
     >
       <Tabs
         value={activeTab}

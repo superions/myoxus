@@ -14,6 +14,7 @@ import {
   Divider as MantineDivider,
   Flex as MantineFlex,
   Group,
+  Paper as MantinePaper,
   Stack,
   Text,
   UnstyledButton as MantineUnstyledButton,
@@ -493,5 +494,90 @@ export function SettingsToolbar({
     >
       {children}
     </Group>
+  );
+}
+
+const STICKY_ACTION_BAR_STYLE: CSSProperties = {
+  position: "sticky",
+  bottom: "var(--mantine-spacing-sm)",
+  zIndex: 10,
+  background: cssVar("backgroundPrimaryColor"),
+  borderColor: cssVar("borderColor"),
+  boxShadow: "var(--mantine-shadow-sm)",
+};
+
+const STICKY_ACTION_BAR_FULL_SPAN_STYLE: CSSProperties = {
+  ...STICKY_ACTION_BAR_STYLE,
+  gridColumn: "1 / -1",
+};
+
+export type SettingsStickyActionBarProps = PropsWithChildren<{
+  /** Elevate into a flow-local sticky Mantine Paper bar only when unsaved edits exist. */
+  elevated?: boolean;
+  /** Optional status slot rendered on the leading side when elevated. */
+  status?: ReactNode;
+  fullSpan?: boolean;
+  "aria-label"?: string;
+  "data-myoxus-ui-role"?: string;
+  "data-testid"?: string;
+}>;
+
+/**
+ * Flow-local sticky save/action bar for scrollable settings forms.
+ *
+ * Keeps clean forms visually quiet as a flat `SettingsToolbar` and elevates
+ * into a sticky Mantine `Paper` surface inside `PageScrollViewport` only while
+ * dirty. Using flow-local `position: sticky` instead of a global `Affix`
+ * portal prevents stacked bars on `forceMount` hidden tabs and avoids portal
+ * z-index collisions with Drawers, Modals, and Spotlight.
+ */
+export function SettingsStickyActionBar({
+  children,
+  elevated = false,
+  status,
+  fullSpan = false,
+  "aria-label": ariaLabel,
+  "data-myoxus-ui-role": uiRole = "settings-sticky-action-bar",
+  "data-testid": dataTestId,
+}: SettingsStickyActionBarProps) {
+  if (!elevated) {
+    return (
+      <SettingsToolbar
+        fullSpan={fullSpan}
+        aria-label={ariaLabel}
+        data-myoxus-ui-role={uiRole}
+        data-elevated="false"
+        data-testid={dataTestId}
+      >
+        {children}
+      </SettingsToolbar>
+    );
+  }
+
+  return (
+    <MantinePaper
+      withBorder
+      p="sm"
+      style={
+        fullSpan ? STICKY_ACTION_BAR_FULL_SPAN_STYLE : STICKY_ACTION_BAR_STYLE
+      }
+      aria-label={ariaLabel}
+      data-myoxus-ui-role={uiRole}
+      data-elevated="true"
+      data-testid={dataTestId}
+    >
+      <Group justify="space-between" align="center" wrap="wrap">
+        {status ? (
+          <Group align="center" wrap="nowrap">
+            {status}
+          </Group>
+        ) : (
+          <Box />
+        )}
+        <Group justify="flex-end" align="center" wrap="wrap">
+          {children}
+        </Group>
+      </Group>
+    </MantinePaper>
   );
 }

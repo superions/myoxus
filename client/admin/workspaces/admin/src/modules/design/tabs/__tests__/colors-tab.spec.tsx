@@ -208,4 +208,32 @@ describe("ColorsTab", () => {
     ).toBeTruthy();
     expect(apiMocks.setColorSchemaValues).not.toHaveBeenCalled();
   });
+
+  test("updates live accent-secondary and status token swatches in preview", () => {
+    renderWithFacade(<ColorsTab theme={THEME} />);
+
+    fireEvent.change(
+      screen.getByTestId("colors-tab-input-light-accent-secondary"),
+      { target: { value: "#11aa77" } },
+    );
+    fireEvent.change(
+      screen.getByTestId("colors-tab-input-light-status-success-paper"),
+      { target: { value: "#def7e5" } },
+    );
+    fireEvent.change(
+      screen.getByTestId("colors-tab-input-light-status-success-deep"),
+      { target: { value: "#0b5d2a" } },
+    );
+
+    expect(
+      screen.getByTestId("colors-tab-preview-swatch-accent-secondary").style
+        .backgroundColor,
+    ).toBeTruthy();
+    const statusSwatch = screen.getByTestId(
+      "colors-tab-preview-swatch-status-success",
+    );
+    expect(statusSwatch.textContent).toBe("Aa");
+    expect(statusSwatch.style.backgroundColor).toBeTruthy();
+    expect(statusSwatch.style.color).toBeTruthy();
+  });
 });

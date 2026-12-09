@@ -23,9 +23,12 @@ import {
   AccordionControl,
   AccordionItem,
   AccordionPanel,
+  Badge,
   Button,
+  MetricStack,
   notify,
   SettingsHeadingGroup,
+  SettingsSection,
   SettingsSectionHeading,
   SettingsSectionDescription,
   SettingsToolbar,
@@ -33,6 +36,7 @@ import {
   Stack,
   StatCell,
   StatGrid,
+  StatusDot,
   Tabs,
   TabsContent,
 } from "@myoxus/ui-facade";
@@ -585,14 +589,12 @@ const SECTIONS: SystemSection[] = [
         ],
       },
     ],
+    renderContent: () => <TelemetryLiveStats />,
     renderExtras: ({ patchedAppConfig, update }) => (
-      <>
-        <TelemetryCategoriesGrid
-          patchedAppConfig={patchedAppConfig}
-          update={update}
-        />
-        <TelemetryLiveStats />
-      </>
+      <TelemetryCategoriesGrid
+        patchedAppConfig={patchedAppConfig}
+        update={update}
+      />
     ),
   },
   {
@@ -653,14 +655,12 @@ const SECTIONS: SystemSection[] = [
         ],
       },
     ],
+    renderContent: () => <MetricsLiveStats />,
     renderExtras: ({ patchedAppConfig, update }) => (
-      <>
-        <MetricsCategoriesGrid
-          patchedAppConfig={patchedAppConfig}
-          update={update}
-        />
-        <MetricsLiveStats />
-      </>
+      <MetricsCategoriesGrid
+        patchedAppConfig={patchedAppConfig}
+        update={update}
+      />
     ),
   },
   {
@@ -754,7 +754,22 @@ const SECTIONS: SystemSection[] = [
   },
 ];
 
-const SYSTEM_TAB_IDS = SECTIONS.map((section) => section.id);
+const TELEMETRY_SECTION = SECTIONS.find((s) => s.id === "telemetry")!;
+const METRICS_SECTION = SECTIONS.find((s) => s.id === "metrics")!;
+
+const SYSTEM_TABS = [
+  { id: "overview", section: SECTIONS.find((s) => s.id === "overview")! },
+  { id: "mail", section: SECTIONS.find((s) => s.id === "mail")! },
+  { id: "observability", section: null },
+  {
+    id: "localization",
+    section: SECTIONS.find((s) => s.id === "localization")!,
+  },
+  { id: "frontend", section: SECTIONS.find((s) => s.id === "frontend")! },
+  { id: "logging", section: SECTIONS.find((s) => s.id === "logging")! },
+] as const;
+
+const SYSTEM_TAB_IDS = SYSTEM_TABS.map((tab) => tab.id);
 
 // ---------------------------------------------------------------------------
 // Page component
@@ -780,6 +795,9 @@ export function SystemPage() {
     isGroupSaving,
     getGroupVersion,
     fieldErrorsByPath = {},
+    isLoading,
+    schemaError,
+    valuesError,
   } = useAppConfig();
 
   const { hasFieldError, onFieldErrorChange } = useFieldErrors();
@@ -952,10 +970,72 @@ export function SystemPage() {
     );
   }
 
+  const hasLoadedSummary =
+    !isLoading &&
+    !schemaError &&
+    !valuesError &&
+    Object.keys(appConfig ?? {}).length > 0;
+  const serverCfg = appConfig.server as Record<string, unknown> | undefined;
+  const mailCfg = appConfig.mail as Record<string, unknown> | undefined;
+  const loggingCfg = appConfig.logging as Record<string, unknown> | undefined;
+  const deploymentRaw =
+    (typeof serverCfg?.deployment_type === "string"
+      ? serverCfg.deployment_type
+      : undefined) ?? serverInfo?.deploymentType;
+  const smtpConfigured =
+    typeof mailCfg?.smtp_host === "string" &&
+    mailCfg.smtp_host.trim().length > 0;
+  const logLevelRaw = (() => {
+    if (typeof loggingCfg?.level !== "string") return null;
+    const firstToken = loggingCfg.level.split(",")[0]?.trim() ?? "";
+    const levelToken = firstToken.includes("=")
+      ? (firstToken.split("=").pop()?.trim() ?? "")
+      : firstToken;
+    return levelToken.length > 0 ? levelToken.toUpperCase() : null;
+  })();
+
   return (
     <AdminPageFrame
       title={i18n.t("admin.system.title")}
       routeAnchor="admin-route-system"
+      actions={
+        <MetricStack
+          data-testid="system-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.system.overview.deployment"),
+              value: deploymentRaw ? (
+                <Badge tone="neutral">{deploymentRaw}</Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.system.tab.mail"),
+              value: hasLoadedSummary ? (
+                <Badge tone={smtpConfigured ? "success" : "neutral"}>
+                  {i18n.t(
+                    smtpConfigured
+                      ? "admin.security.oauth.configured"
+                      : "admin.security.oauth.not-configured",
+                  )}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.logging.title"),
+              value:
+                hasLoadedSummary && logLevelRaw ? (
+                  <Badge tone="info">{logLevelRaw}</Badge>
+                ) : (
+                  "—"
+                ),
+            },
+          ]}
+        />
+      }
     >
       <PageConfigErrorBoundary>
         <Tabs
@@ -965,28 +1045,49 @@ export function SystemPage() {
           variant="default"
         >
           <AdminSubnav
-            items={SECTIONS.map((section) => ({
-              value: section.id,
-              label: i18n.t(`admin.system.tab.${section.id}`),
-              testId: `system-tab-${section.id}`,
-            }))}
+            items={SYSTEM_TABS.map((tab) => {
+              const tabSections =
+                tab.id === "observability"
+                  ? [TELEMETRY_SECTION, METRICS_SECTION]
+                  : tab.section
+                    ? [tab.section]
+                    : [];
+              const tabDirty = tabSections.some((section) =>
+                section.modules.some((m) => isGroupDirty(m.module)),
+              );
+              return {
+                value: tab.id,
+                label: i18n.t(`admin.system.tab.${tab.id}` as never),
+                testId: `system-tab-${tab.id}`,
+                badge: tabDirty ? <StatusDot tone="warning" /> : undefined,
+              };
+            })}
           />
 
           <AdminPageScroll>
             <Stack>
-              {SECTIONS.map((section) => {
-                return (
-                  <TabsContent
-                    key={section.id}
-                    value={section.id}
-                    data-testid={`panel-${section.id}`}
-                    forceMount
-                    layout="stack"
-                  >
-                    {renderSection(section)}
-                  </TabsContent>
-                );
-              })}
+              {SYSTEM_TABS.map((tab) => (
+                <TabsContent
+                  key={tab.id}
+                  value={tab.id}
+                  data-testid={`panel-${tab.id}`}
+                  forceMount
+                  layout="stack"
+                >
+                  {tab.id === "observability" ? (
+                    <Stack>
+                      <SettingsSection>
+                        {renderSection(TELEMETRY_SECTION)}
+                      </SettingsSection>
+                      <SettingsSection>
+                        {renderSection(METRICS_SECTION)}
+                      </SettingsSection>
+                    </Stack>
+                  ) : (
+                    renderSection(tab.section)
+                  )}
+                </TabsContent>
+              ))}
             </Stack>
           </AdminPageScroll>
         </Tabs>

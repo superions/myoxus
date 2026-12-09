@@ -26,7 +26,9 @@ import {
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
+  Badge,
   Button,
+  MetricStack,
   notify,
   SettingsListItemMeta,
   SettingsStatusText,
@@ -35,6 +37,7 @@ import {
   SettingsHeadingGroup,
   SettingsSectionHeading,
   Stack,
+  StatusDot,
   Table,
   TableBody,
   TableCell,
@@ -54,7 +57,8 @@ import { useMutation } from "../../use-mutation";
 import { useQuery } from "../../use-query";
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
-import { useRevalidateServerConfig } from "../common";
+import { useAdminCapabilities, useRevalidateServerConfig } from "../common";
+import { QueueWorkbench } from "../queue";
 import { ALL_CONFIG_DESCRIPTORS } from "../settings/config";
 import { AdminConfigFieldDispatcher } from "../settings/config-field-dispatcher";
 import {
@@ -68,6 +72,7 @@ import {
 } from "../settings/schema-utils";
 import type { AdminConfigFieldState } from "../settings/use-admin-config-contract";
 import { useAppConfig } from "../settings/use-app-config";
+import { isFieldSetDirty } from "../settings/utils";
 import { useFieldErrors } from "../settings/use-field-errors";
 import { getByPath } from "../settings/utils";
 
@@ -167,12 +172,7 @@ function PerformanceConfigField({
 }
 
 type PerformanceTabId =
-  | "overview"
-  | "server-tuning"
-  | "websockets"
-  | "sync-pipeline"
-  | "limits"
-  | "previews";
+  "overview" | "queues" | "server-tuning" | "sync-pipeline" | "limits";
 
 type PerformanceTab = {
   id: PerformanceTabId;
@@ -696,6 +696,11 @@ const PERFORMANCE_TABS: PerformanceTab[] = [
     renderContent: () => <CacheTuningStatusSection />,
   },
   {
+    id: "queues",
+    titleKey: "admin.queue.tab.queues",
+    explainerKey: "admin.queue.description",
+  },
+  {
     id: "server-tuning",
     titleKey: "admin.performance.tab.server-tuning",
     explainerKey: "admin.performance.server-tuning.desc",
@@ -706,24 +711,18 @@ const PERFORMANCE_TABS: PerformanceTab[] = [
     ],
   },
   {
-    id: "websockets",
-    titleKey: "admin.performance.tab.websockets",
-    explainerKey: "admin.performance.websockets.desc",
-    sections: [
-      SERVER_WEBSOCKET_SECTION,
-      WS_TRANSPORT_SECTION,
-      WEBSOCKET_CACHE_AUTOTUNING_SECTION,
-    ],
-  },
-  {
     id: "sync-pipeline",
     titleKey: "admin.performance.tab.sync-pipeline",
     explainerKey: "admin.performance.sync-pipeline.desc",
     sections: [
+      SERVER_WEBSOCKET_SECTION,
+      WS_TRANSPORT_SECTION,
+      WEBSOCKET_CACHE_AUTOTUNING_SECTION,
       DOC_SECTION,
       DOC_SERVICE_SECTION,
       DOC_CACHE_SECTION,
       DOC_CACHE_AUTOTUNING_SECTION,
+      PREVIEW_SECTION,
     ],
     renderContent: () => <DocCacheFlushSection />,
   },
@@ -737,12 +736,6 @@ const PERFORMANCE_TABS: PerformanceTab[] = [
       DOCUMENT_GRAPH_LIMITS_SECTION,
       DATABASE_LIMITS_SECTION,
     ],
-  },
-  {
-    id: "previews",
-    titleKey: "admin.performance.tab.previews",
-    explainerKey: "admin.performance.preview.desc",
-    sections: [PREVIEW_SECTION],
   },
 ];
 
@@ -1054,7 +1047,14 @@ export function PerformancePage() {
   const [activeTab, setActiveTab] = useUrlSyncedAdminTab(
     PERFORMANCE_TAB_IDS,
     "overview",
+    { clearParams: ["subtab"] },
   );
+  const { hasQueueDashboard } = useAdminCapabilities();
+  const {
+    data: cacheStatusData,
+    isLoading: cacheStatusLoading,
+    error: cacheStatusError,
+  } = useQuery({ query: adminCacheTuningStatusQuery });
   const {
     appConfig,
     patchedAppConfig,
@@ -1068,6 +1068,7 @@ export function PerformancePage() {
     isGroupSaving,
     getGroupVersion,
     fieldErrorsByPath = {},
+    updates,
     configFieldStates = {},
   } = useAppConfig();
   const revalidateServerConfig = useRevalidateServerConfig();
@@ -1124,12 +1125,22 @@ export function PerformancePage() {
       });
   }, [triggerCleanup, i18n]);
 
+  const isSectionDirty = (section: PerfSection) =>
+    section.modules.some(({ module, fields }) =>
+      isFieldSetDirty(
+        updates,
+        module,
+        fields.map((field: FieldDef) => field.key),
+        isGroupDirty(module),
+      ),
+    );
+
   // Shared section renderer used in both tabs.
   const renderSection = (section: PerfSection) => {
     const moduleKeys = [
       ...new Set(section.modules.map((m: { module: string }) => m.module)),
     ];
-    const dirty = moduleKeys.some((m) => isGroupDirty(m));
+    const dirty = isSectionDirty(section);
     const saving = moduleKeys.some((m) => isGroupSaving(m));
     const hasErrors = hasFieldError(moduleKeys);
     const versionKey = moduleKeys
@@ -1316,10 +1327,59 @@ export function PerformancePage() {
     </Stack>
   );
 
+  const cacheEntries = cacheStatusData?.admin?.adminCacheTuningStatus;
+  const cacheSummaryValue =
+    cacheStatusLoading || cacheStatusError || !Array.isArray(cacheEntries) ? (
+      "—"
+    ) : (
+      <Badge tone={cacheEntries.length > 0 ? "success" : "neutral"}>
+        {new Intl.NumberFormat(i18n.language).format(cacheEntries.length)}
+      </Badge>
+    );
+  const pendingRestartCount = Object.values(configFieldStates ?? {}).filter(
+    (state) => state?.runtimeEffectiveState === "PENDING_RESTART",
+  ).length;
+
   return (
     <AdminPageFrame
       title={i18n.t("admin.performance.title")}
       routeAnchor="admin-route-performance"
+      actions={
+        <MetricStack
+          data-testid="performance-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.performance.cache"),
+              value: cacheSummaryValue,
+            },
+            {
+              label: i18n.t("admin.queue.tab.queues"),
+              value: (
+                <Badge tone={hasQueueDashboard ? "success" : "neutral"}>
+                  {i18n.t(
+                    hasQueueDashboard
+                      ? "admin.common.active"
+                      : "admin.common.disabled",
+                  )}
+                </Badge>
+              ),
+            },
+            {
+              label: i18n.t("admin.performance.tab.server-tuning"),
+              value:
+                pendingRestartCount > 0 ? (
+                  <Badge tone="warning">
+                    {new Intl.NumberFormat(i18n.language).format(
+                      pendingRestartCount,
+                    )}
+                  </Badge>
+                ) : (
+                  <Badge tone="success">{i18n.t("admin.common.active")}</Badge>
+                ),
+            },
+          ]}
+        />
+      }
     >
       <PageConfigErrorBoundary>
         <Tabs
@@ -1329,11 +1389,17 @@ export function PerformancePage() {
           variant="default"
         >
           <AdminSubnav
-            items={PERFORMANCE_TABS.map((tab) => ({
-              value: tab.id,
-              label: i18n.t(tab.titleKey),
-              testId: `performance-tab-${tab.id}`,
-            }))}
+            items={PERFORMANCE_TABS.map((tab) => {
+              const tabDirty = Boolean(
+                tab.sections?.some((section) => isSectionDirty(section)),
+              );
+              return {
+                value: tab.id,
+                label: i18n.t(tab.titleKey),
+                testId: `performance-tab-${tab.id}`,
+                badge: tabDirty ? <StatusDot tone="warning" /> : undefined,
+              };
+            })}
           />
 
           <AdminPageScroll>
@@ -1344,13 +1410,21 @@ export function PerformancePage() {
                   value={tab.id}
                   data-testid={`tab-content-${tab.id}`}
                   layout="stack"
-                  forceMount
+                  forceMount={tab.id !== "queues"}
                 >
-                  {tab.renderContent?.()}
-                  {tab.sections?.map((section) => renderSection(section))}
-                  {tab.id === "sync-pipeline"
-                    ? renderMaintenanceSection()
-                    : null}
+                  {tab.id === "queues" ? (
+                    activeTab === "queues" ? (
+                      <QueueWorkbench />
+                    ) : null
+                  ) : (
+                    <>
+                      {tab.renderContent?.()}
+                      {tab.sections?.map((section) => renderSection(section))}
+                      {tab.id === "sync-pipeline"
+                        ? renderMaintenanceSection()
+                        : null}
+                    </>
+                  )}
                 </TabsContent>
               ))}
 

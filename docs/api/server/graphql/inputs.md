@@ -50,6 +50,18 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `updatedAfter` | [DateTime](./scalars.md#datetime) |  |  |
 | `workspaceId` | `String` |  |  |
 
+## AdminCopilotProviderTestInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `apiKey` | `String` |  |  |
+| `endpoint` | `String` |  |  |
+| `kind` | `String` |  |  |
+| `model` | `String`! |  |  |
+| `providerId` | `String`! |  |  |
+| `timeoutMs` | `Int` |  |  |
+
 ## AdminDashboardInput
 
 <!-- prettier-ignore -->

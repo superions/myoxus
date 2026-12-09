@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "Kraven på lösenordsstyrka när ett nytt lösenord ställs in.",
   "admin.config.auth.rejectPlusAliases.desc": "Avvisa e-postadresser som innehåller \"+\"-alias (t.ex. user+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Validera e-postdomäner via DNS (MX, SPF, DMARC-poster) innan du tillåter registrering.",
-  "admin.config.auth.requireEmailVerification.desc": "Kräv att användare verifierar sin e-postadress innan de kommer åt systemet (ej implementerat ännu).",
   "admin.config.auth.session.ttl.desc": "Utgångstid för appauktorisation i sekunder.",
   "admin.config.auth.session.ttr.desc": "Applikationsautentiseringstid för uppdatering i sekunder.",
   "admin.config.branding.accentPrimary.desc": "Primär accentfärg för runtime branding (hex, t.ex. #1E96EB).",

@@ -18,6 +18,7 @@ use crate::request_id::REQUEST_ID_HEADER;
 use crate::state::ApiState;
 
 use super::types::{
+  AdminCopilotCapabilityCheck, AdminCopilotProviderTestInput, AdminCopilotProviderTestResult,
   AdminDocumentVersioningDefaultsType, AdminDocumentVersioningWorkspaceSettingsType, AdminOidcProviderTestResult,
   ServerDirectory,
 };
@@ -130,6 +131,312 @@ pub(super) async fn collect_directory_info(name: &str, path: impl AsRef<std::pat
     free_bytes: usage.free_bytes as i64,
     capacity_bytes: usage.capacity_bytes as i64,
   }
+}
+
+// Minimal valid 1x1 white PNG for bounded vision capability probes.
+const PROBE_PNG_1X1: &[u8] = &[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+  0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49,
+  0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB0,
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+fn sanitize_copilot_probe_error(error: &myoxus_application::copilot::provider::LlmProviderError) -> String {
+  use myoxus_application::copilot::provider::LlmProviderError;
+  match error {
+    LlmProviderError::Timeout(_) => "Request timed out".to_string(),
+    LlmProviderError::RateLimited(_) => "Rate limited by provider".to_string(),
+    LlmProviderError::InvalidRequest(msg) => {
+      if msg.contains("404") {
+        "Model or endpoint not found (HTTP 404)".to_string()
+      } else if msg.contains("400") {
+        "Rejected by provider (HTTP 400)".to_string()
+      } else {
+        "Rejected by provider".to_string()
+      }
+    }
+    LlmProviderError::Unavailable(msg) => {
+      if msg.contains("401") {
+        "Authentication failed (HTTP 401)".to_string()
+      } else if msg.contains("connection failed") {
+        "Could not connect to endpoint".to_string()
+      } else {
+        "Provider unavailable".to_string()
+      }
+    }
+    LlmProviderError::Upstream(_) => "Upstream provider error".to_string(),
+    LlmProviderError::ContextLimit => "Context limit exceeded".to_string(),
+    LlmProviderError::OutputTruncated => "Provider output was truncated".to_string(),
+  }
+}
+
+pub(super) async fn test_copilot_provider_capabilities(
+  state: &ApiState,
+  input: AdminCopilotProviderTestInput,
+) -> Result<AdminCopilotProviderTestResult> {
+  use myoxus_application::copilot::provider::{
+    LlmContent, LlmContentPart, LlmMessage, LlmProvider, LlmRequest, LlmRole, LlmToolDefinition,
+  };
+  use myoxus_contracts::copilot::{CopilotModelOptions, CopilotModelOptionsMap};
+
+  let provider_id = input.provider_id.trim().to_string();
+  let model = input.model.trim().to_string();
+  if provider_id.is_empty() || model.is_empty() {
+    return Err(async_graphql::Error::new("providerId and model are required"));
+  }
+
+  let saved_config = crate::graphql::admin_config::load_admin_config_json(state).await.ok();
+  let saved_provider = saved_config
+    .as_ref()
+    .and_then(|cfg| cfg.get("copilot"))
+    .and_then(|copilot| copilot.get("providers"))
+    .and_then(|providers| providers.get(&provider_id));
+
+  let endpoint = input
+    .endpoint
+    .as_deref()
+    .map(str::trim)
+    .filter(|value| !value.is_empty())
+    .map(ToOwned::to_owned)
+    .or_else(|| {
+      saved_provider
+        .and_then(|p| p.get("endpoint"))
+        .and_then(JsonValue::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+    })
+    .or_else(|| {
+      state
+        .config
+        .copilot
+        .providers
+        .get(&provider_id)
+        .and_then(|p| p.endpoint.clone())
+    })
+    .unwrap_or_default();
+
+  let parsed_endpoint = reqwest::Url::parse(&endpoint)
+    .ok()
+    .filter(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some());
+  let Some(_) = parsed_endpoint else {
+    let invalid = AdminCopilotCapabilityCheck {
+      supported: false,
+      latency_ms: None,
+      message: Some("Valid http(s) endpoint URL is required".to_string()),
+    };
+    return Ok(AdminCopilotProviderTestResult {
+      provider_id,
+      model,
+      chat: invalid.clone(),
+      tools: invalid.clone(),
+      vision: invalid,
+    });
+  };
+
+  let raw_api_key = match input.api_key.as_deref().map(str::trim) {
+    Some(value) if !value.is_empty() && value != myoxus_contracts::effective_config::MASKED_CONFIG_VALUE => {
+      Some(value.to_string())
+    }
+    _ => saved_provider
+      .and_then(|p| p.get("api_key"))
+      .and_then(JsonValue::as_str)
+      .map(str::trim)
+      .filter(|value| !value.is_empty())
+      .map(ToOwned::to_owned)
+      .or_else(|| {
+        state
+          .config
+          .copilot
+          .providers
+          .get(&provider_id)
+          .and_then(|p| p.api_key.clone())
+      }),
+  };
+  let resolved_api_key = raw_api_key
+    .map(|key| {
+      if let Some(var) = key.strip_prefix("env:") {
+        std::env::var(var).unwrap_or_default()
+      } else {
+        key
+      }
+    })
+    .unwrap_or_default();
+
+  let timeout_ms = input
+    .timeout_ms
+    .and_then(|value| u64::try_from(value).ok())
+    .or_else(|| {
+      saved_provider
+        .and_then(|p| p.get("timeout_ms"))
+        .and_then(JsonValue::as_u64)
+    })
+    .unwrap_or(15_000)
+    .clamp(1_000, 15_000);
+
+  let mut probe_options = CopilotModelOptionsMap::new();
+  probe_options.insert(
+    model.clone(),
+    CopilotModelOptions {
+      reasoning_control: None,
+      supports_vision: true,
+      supports_tools: true,
+    },
+  );
+  let provider = myoxus_infrastructure::copilot::openai_provider::OpenAiProvider::new(
+    format!("admin-probe-{provider_id}"),
+    resolved_api_key,
+    endpoint,
+    model.clone(),
+    vec![model.clone()],
+    probe_options,
+    std::time::Duration::from_millis(timeout_ms),
+    state.config.additional_ca.as_ref(),
+  )
+  .map_err(|error| async_graphql::Error::new(format!("failed to initialize test client: {error}")))?;
+
+  let chat_start = std::time::Instant::now();
+  let chat_req = LlmRequest {
+    model: model.clone(),
+    messages: vec![LlmMessage {
+      role: LlmRole::User,
+      content: "Reply with OK.".into(),
+      name: None,
+      tool_call_id: None,
+      tool_calls: Vec::new(),
+      reasoning: None,
+    }],
+    temperature: Some(0.0),
+    max_tokens: Some(16),
+    tools: Vec::new(),
+    reasoning: None,
+    metadata: serde_json::json!({}),
+  };
+  let chat = match provider.complete(&chat_req).await {
+    Ok(response) => {
+      let has_output = !response.output_text.trim().is_empty()
+        || response
+          .reasoning
+          .as_deref()
+          .is_some_and(|text| !text.trim().is_empty());
+      AdminCopilotCapabilityCheck {
+        supported: has_output,
+        latency_ms: Some(chat_start.elapsed().as_millis() as i64),
+        message: (!has_output).then(|| "Empty response from model".to_string()),
+      }
+    }
+    Err(error) => AdminCopilotCapabilityCheck {
+      supported: false,
+      latency_ms: Some(chat_start.elapsed().as_millis() as i64),
+      message: Some(sanitize_copilot_probe_error(&error)),
+    },
+  };
+
+  if !chat.supported {
+    let skipped = AdminCopilotCapabilityCheck {
+      supported: false,
+      latency_ms: None,
+      message: Some("Skipped because basic chat check failed".to_string()),
+    };
+    return Ok(AdminCopilotProviderTestResult {
+      provider_id,
+      model,
+      chat,
+      tools: skipped.clone(),
+      vision: skipped,
+    });
+  }
+
+  let tools_start = std::time::Instant::now();
+  let tools_req = LlmRequest {
+    model: model.clone(),
+    messages: vec![LlmMessage {
+      role: LlmRole::User,
+      content: "Call the ping tool with echo=\"ok\".".into(),
+      name: None,
+      tool_call_id: None,
+      tool_calls: Vec::new(),
+      reasoning: None,
+    }],
+    temperature: Some(0.0),
+    max_tokens: Some(64),
+    tools: vec![LlmToolDefinition {
+      name: "ping".to_string(),
+      description: Some("Diagnostic connectivity probe tool.".to_string()),
+      input_schema: serde_json::json!({
+        "type": "object",
+        "required": ["echo"],
+        "properties": {
+          "echo": { "type": "string" }
+        }
+      }),
+    }],
+    reasoning: None,
+    metadata: serde_json::json!({}),
+  };
+  let tools = match provider.complete(&tools_req).await {
+    Ok(response) if !response.tool_calls.is_empty() => AdminCopilotCapabilityCheck {
+      supported: true,
+      latency_ms: Some(tools_start.elapsed().as_millis() as i64),
+      message: None,
+    },
+    Ok(_) => AdminCopilotCapabilityCheck {
+      supported: false,
+      latency_ms: Some(tools_start.elapsed().as_millis() as i64),
+      message: Some("Endpoint accepted tools, but the model did not emit a tool call".to_string()),
+    },
+    Err(error) => AdminCopilotCapabilityCheck {
+      supported: false,
+      latency_ms: Some(tools_start.elapsed().as_millis() as i64),
+      message: Some(sanitize_copilot_probe_error(&error)),
+    },
+  };
+
+  let vision_start = std::time::Instant::now();
+  let vision_req = LlmRequest {
+    model: model.clone(),
+    messages: vec![LlmMessage {
+      role: LlmRole::User,
+      content: LlmContent::Parts(vec![
+        LlmContentPart::Text {
+          text: "Reply with OK if you can inspect this image.".to_string(),
+        },
+        LlmContentPart::Image {
+          mime_type: "image/png".to_string(),
+          bytes: PROBE_PNG_1X1.to_vec(),
+        },
+      ]),
+      name: None,
+      tool_call_id: None,
+      tool_calls: Vec::new(),
+      reasoning: None,
+    }],
+    temperature: Some(0.0),
+    max_tokens: Some(16),
+    tools: Vec::new(),
+    reasoning: None,
+    metadata: serde_json::json!({}),
+  };
+  let vision = match provider.complete(&vision_req).await {
+    Ok(_) => AdminCopilotCapabilityCheck {
+      supported: true,
+      latency_ms: Some(vision_start.elapsed().as_millis() as i64),
+      message: None,
+    },
+    Err(error) => AdminCopilotCapabilityCheck {
+      supported: false,
+      latency_ms: Some(vision_start.elapsed().as_millis() as i64),
+      message: Some(sanitize_copilot_probe_error(&error)),
+    },
+  };
+
+  Ok(AdminCopilotProviderTestResult {
+    provider_id,
+    model,
+    chat,
+    tools,
+    vision,
+  })
 }
 
 pub(super) async fn test_oidc_provider_config(

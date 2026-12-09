@@ -669,24 +669,22 @@ directly; doing so bypasses the command's domain and audit checks.
 
 The admin frontend covers the following operator configuration areas:
 
-| Module       | Path                          | Purpose                                                           |
-| ------------ | ----------------------------- | ----------------------------------------------------------------- |
-| Dashboard    | `/adminfrontend/dashboard`    | System overview, health, and key metrics                          |
-| System       | `/adminfrontend/system`       | Server, mail, localization, frontends, metrics, telemetry, logs   |
-| Security     | `/adminfrontend/security`     | Auth, OAuth/OIDC, CORS and CAPTCHA                                |
-| Organization | `/adminfrontend/organization` | Members, organization units, managers, policies                   |
-| Audit Log    | `/adminfrontend/audit-log`    | Admin and system audit trail                                      |
-| Workspaces   | `/adminfrontend/workspaces`   | List, inspect, and manage all workspaces                          |
-| Storage      | `/adminfrontend/storage`      | Workspace storage, blob storage, orphaned workspaces              |
-| Templates    | `/adminfrontend/templates`    | Template bundle management                                        |
-| Documents    | `/adminfrontend/documents`    | Document operations and diagnostics                               |
-| PDF Export   | `/adminfrontend/pdf-export`   | PDF templates, ICC profiles, render jobs and export settings      |
-| Queue        | `/adminfrontend/queue`        | Worker queue monitoring                                           |
-| Git Sync     | `/adminfrontend/git-sync`     | Git sync profile management and conflict diagnostics              |
-| Performance  | `/adminfrontend/performance`  | Server tuning, WebSockets, sync pipeline and limits               |
-| AI / Copilot | `/adminfrontend/ai`           | LLM provider setup, embedding pipeline, indexer control           |
-| Design       | `/adminfrontend/design`       | Runtime colors, theme presets and branding assets                 |
-| Typography   | `/adminfrontend/typography`   | Font library, editor fonts, runtime typography tokens and presets |
+| Module       | Path                          | Purpose                                                         |
+| ------------ | ----------------------------- | --------------------------------------------------------------- |
+| Dashboard    | `/adminfrontend/dashboard`    | System overview, health, and key metrics                        |
+| System       | `/adminfrontend/system`       | Server, mail, localization, frontends, metrics, telemetry, logs |
+| Security     | `/adminfrontend/security`     | Auth, OAuth/OIDC, CORS and CAPTCHA                              |
+| Organization | `/adminfrontend/organization` | Members, organization units, managers, policies                 |
+| Audit Log    | `/adminfrontend/audit-log`    | Admin and system audit trail                                    |
+| Workspaces   | `/adminfrontend/workspaces`   | List, inspect, and manage all workspaces                        |
+| Storage      | `/adminfrontend/storage`      | Workspace storage, blob storage, orphaned workspaces            |
+| Templates    | `/adminfrontend/templates`    | Template bundle management                                      |
+| Documents    | `/adminfrontend/documents`    | Document operations and diagnostics                             |
+| PDF Export   | `/adminfrontend/pdf-export`   | PDF templates, ICC profiles, render jobs and export settings    |
+| Git Sync     | `/adminfrontend/git-sync`     | Git sync profile management and conflict diagnostics            |
+| Performance  | `/adminfrontend/performance`  | Server tuning, WebSockets, sync pipeline and limits             |
+| AI / Copilot | `/adminfrontend/ai`           | LLM provider setup, embedding pipeline, indexer control         |
+| Design       | `/adminfrontend/design`       | Runtime colors, theme presets and branding assets               |
 
 ### Upgrading the Admin frontend
 

@@ -1851,6 +1851,8 @@ pub struct CopilotModelType {
   pub reasoning_available: bool,
   /// At least one enabled configured provider preserves actual image input.
   pub supports_vision: bool,
+  /// At least one enabled configured provider supports native tool calls.
+  pub supports_tools: bool,
 }
 
 /// Available Copilot models for a workspace.

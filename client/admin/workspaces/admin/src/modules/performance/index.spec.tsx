@@ -18,7 +18,13 @@ const useQueryMock = vi.fn();
 vi.mock("../settings/use-app-config", () => ({
   useAppConfig: () => useAppConfigMock(),
 }));
-vi.mock("../common", () => ({ useRevalidateServerConfig: () => vi.fn() }));
+vi.mock("../common", () => ({
+  useRevalidateServerConfig: () => vi.fn(),
+  useAdminCapabilities: () => ({ hasQueueDashboard: true }),
+}));
+vi.mock("../queue", () => ({
+  QueueWorkbench: () => <div data-testid="mock-queue-workbench" />,
+}));
 
 import enJson from "../../../../../../libs/i18n/src/resources/en.json";
 
@@ -356,7 +362,7 @@ describe("PerformancePage", () => {
     );
     renderPage();
 
-    fireEvent.click(screen.getByTestId("performance-tab-websockets"));
+    fireEvent.click(screen.getByTestId("performance-tab-sync-pipeline"));
 
     for (const key of [
       "eio_ping_interval_seconds",
@@ -474,7 +480,7 @@ describe("PerformancePage", () => {
     window.history.replaceState(
       null,
       "",
-      "/adminfrontend/performance?tab=previews",
+      "/adminfrontend/performance?tab=sync-pipeline",
     );
     const previewRestartFields = new Set([
       "max_active_global_renders",
@@ -497,7 +503,7 @@ describe("PerformancePage", () => {
 
     renderPage();
 
-    expect(screen.getByTestId("tab-content-previews")).toBeTruthy();
+    expect(screen.getByTestId("tab-content-sync-pipeline")).toBeTruthy();
     expect(Object.keys(config.preview)).toHaveLength(30);
     for (const fieldName of Object.keys(config.preview)) {
       const field = screen.getByTestId(`field-preview/${fieldName}`);
@@ -513,7 +519,7 @@ describe("PerformancePage", () => {
     window.history.replaceState(
       null,
       "",
-      "/adminfrontend/performance?tab=previews",
+      "/adminfrontend/performance?tab=sync-pipeline",
     );
     const removeOverrides = vi.fn().mockResolvedValue(undefined);
     useAppConfigMock.mockReturnValue(
@@ -536,5 +542,13 @@ describe("PerformancePage", () => {
     await waitFor(() =>
       expect(removeOverrides).toHaveBeenCalledWith(["preview/max_text_chars"]),
     );
+  });
+
+  test("mounts QueueWorkbench lazily only on queues tab and renders status summary header", () => {
+    renderPage();
+    expect(screen.getByTestId("performance-status-summary")).toBeTruthy();
+    expect(screen.queryByTestId("mock-queue-workbench")).toBeNull();
+    fireEvent.click(screen.getByTestId("performance-tab-queues"));
+    expect(screen.getByTestId("mock-queue-workbench")).toBeTruthy();
   });
 });

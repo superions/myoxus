@@ -24,8 +24,11 @@ import {
   Group,
   Input,
   PasswordInput,
+  SettingsDefinitionItem,
+  SettingsDefinitionList,
   SettingsField,
   SettingsNotice,
+  SettingsStatusText,
   SettingsSwitchRow,
   Stack,
 } from "@myoxus/ui-facade";
@@ -52,6 +55,20 @@ type ModelOptions = Record<
 >;
 const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
 
+export type CopilotCapabilityCheck = {
+  supported: boolean;
+  latencyMs?: number | null;
+  message?: string | null;
+};
+
+export type CopilotModelTestResult = {
+  providerId: string;
+  model: string;
+  chat: CopilotCapabilityCheck;
+  tools: CopilotCapabilityCheck;
+  vision: CopilotCapabilityCheck;
+};
+
 export type CopilotProviderCardProps = {
   providerId: string;
   providerName: string;
@@ -62,6 +79,15 @@ export type CopilotProviderCardProps = {
   patchedAppConfig: AppConfig;
   onUpdate: (field: string, value: any) => void;
   onRemove?: () => void;
+  onTestModel?: (input: {
+    providerId: string;
+    model: string;
+    kind: ProviderKind;
+    endpoint: string;
+    apiKey: string;
+    timeoutMs: number;
+  }) => Promise<CopilotModelTestResult>;
+  pendingRestart?: boolean;
   versionKey: number;
   disabled?: boolean;
   error?: string;
@@ -115,6 +141,8 @@ export function CopilotProviderCard({
   patchedAppConfig,
   onUpdate,
   onRemove,
+  onTestModel,
+  pendingRestart = false,
   versionKey,
   disabled = false,
   error,
@@ -124,6 +152,13 @@ export function CopilotProviderCard({
   const [expanded, setExpanded] = useState(false);
   const [kindChangeWarning, setKindChangeWarning] =
     useState<ProviderKind | null>(null);
+  const [testingModel, setTestingModel] = useState<string | null>(null);
+  const [modelTestResults, setModelTestResults] = useState<
+    Record<string, CopilotModelTestResult>
+  >({});
+  const [modelTestErrors, setModelTestErrors] = useState<
+    Record<string, string>
+  >({});
 
   // Field paths within the copilot module
   const enabledPath = `${module}/providers/${providerId}.enabled`;
@@ -169,16 +204,28 @@ export function CopilotProviderCard({
       [providerId]: { ...providers[providerId], ...patch },
     });
   };
+  const updateModelOption = (
+    model: string,
+    patch: Partial<ModelOptions[string]>,
+  ) => {
+    const next = { ...modelOptions };
+    const entry = { ...next[model], ...patch };
+    if (
+      entry.reasoning_control ||
+      entry.supports_vision ||
+      entry.supports_tools
+    ) {
+      next[model] = entry;
+    } else {
+      delete next[model];
+    }
+    updateProvider({ model_options: next });
+  };
   const updateReasoningControl = (
     model: string,
     control?: ReasoningControl,
   ) => {
-    const next = { ...modelOptions };
-    const entry = { ...next[model], reasoning_control: control };
-    if (control || entry.supports_vision || entry.supports_tools)
-      next[model] = entry;
-    else delete next[model];
-    updateProvider({ model_options: next });
+    updateModelOption(model, { reasoning_control: control });
   };
   const timeoutMs = (getProviderField(
     patchedAppConfig,
@@ -216,6 +263,8 @@ export function CopilotProviderCard({
   }
   useEffect(() => {
     setKindChangeWarning(null);
+    setModelTestResults({});
+    setModelTestErrors({});
   }, [versionKey]);
   useEffect(() => {
     onErrorChange?.(timeoutMsPath, timeoutError);
@@ -271,6 +320,58 @@ export function CopilotProviderCard({
 
   const dismissKindWarning = () => setKindChangeWarning(null);
 
+  const handleTestModel = async (model: string) => {
+    if (!onTestModel || testingModel) return;
+    setTestingModel(model);
+    setModelTestErrors((prev) => {
+      const next = { ...prev };
+      delete next[model];
+      return next;
+    });
+    try {
+      const result = await onTestModel({
+        providerId,
+        model,
+        kind: localKind,
+        endpoint: localEndpoint,
+        apiKey: localApiKey,
+        timeoutMs: typeof localTimeoutMs === "number" ? localTimeoutMs : 15000,
+      });
+      setModelTestResults((prev) => ({ ...prev, [model]: result }));
+    } catch (err) {
+      setModelTestErrors((prev) => ({
+        ...prev,
+        [model]: err instanceof Error ? err.message : String(err),
+      }));
+    } finally {
+      setTestingModel(null);
+    }
+  };
+
+  const renderCapabilityValue = (check: CopilotCapabilityCheck) => {
+    const latency =
+      typeof check.latencyMs === "number"
+        ? ` (${new Intl.NumberFormat(i18n.language).format(check.latencyMs)} ms)`
+        : "";
+    return (
+      <Stack gap="2xs">
+        <Group gap="xs">
+          <Badge tone={check.supported ? "success" : "error"}>
+            {i18n.t(
+              check.supported
+                ? "admin.ai.provider.capability.supported"
+                : "admin.ai.provider.capability.unsupported",
+            )}
+            {latency}
+          </Badge>
+        </Group>
+        {check.message ? (
+          <SettingsStatusText>{check.message}</SettingsStatusText>
+        ) : null}
+      </Stack>
+    );
+  };
+
   const kindLabel = (target: ProviderKind) => i18n.t(KIND_LABEL_KEY[target]);
   const kindLongLabel = (target: ProviderKind) =>
     i18n.t(KIND_LONG_LABEL_KEY[target]);
@@ -295,6 +396,14 @@ export function CopilotProviderCard({
               >
                 {kindLabel(localKind)}
               </Badge>
+              {pendingRestart ? (
+                <Badge
+                  tone="warning"
+                  data-testid={`provider-restart-badge-${providerId}`}
+                >
+                  {i18n.t("admin.ai.runtime.pending-restart")}
+                </Badge>
+              ) : null}
               <Badge
                 tone={localEnabled ? "success" : "neutral"}
                 data-testid={`provider-badge-${providerId}`}
@@ -440,26 +549,32 @@ export function CopilotProviderCard({
 
             {localModels.map((model) => {
               const control = modelOptions[model]?.reasoning_control;
+              const testResult = modelTestResults[model];
+              const testError = modelTestErrors[model];
               return (
                 <Stack key={model} data-reasoning-model={model}>
+                  <SettingsSwitchRow
+                    label={i18n.t("admin.ai.provider.supports-tools", {
+                      model,
+                    })}
+                    description={i18n.t(
+                      "admin.ai.provider.supports-tools-hint",
+                    )}
+                    checked={modelOptions[model]?.supports_tools === true}
+                    disabled={disabled || !localEnabled}
+                    onChange={(supports_tools) =>
+                      updateModelOption(model, { supports_tools })
+                    }
+                  />
                   <SettingsSwitchRow
                     label={i18n.t("admin.ai.provider.supports-vision", {
                       model,
                     })}
                     checked={modelOptions[model]?.supports_vision === true}
                     disabled={disabled || !localEnabled}
-                    onChange={(supports_vision) => {
-                      const next = { ...modelOptions };
-                      const entry = { ...next[model], supports_vision };
-                      if (
-                        supports_vision ||
-                        entry.reasoning_control ||
-                        entry.supports_tools
-                      )
-                        next[model] = entry;
-                      else delete next[model];
-                      updateProvider({ model_options: next });
-                    }}
+                    onChange={(supports_vision) =>
+                      updateModelOption(model, { supports_vision })
+                    }
                   />
                   <SettingsField
                     label={i18n.t("admin.ai.provider.reasoning-control", {
@@ -541,6 +656,56 @@ export function CopilotProviderCard({
                         />
                       </SettingsField>
                     </>
+                  ) : null}
+                  {onTestModel ? (
+                    <Stack gap="xs">
+                      <Group justify="flex-start">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={
+                            disabled ||
+                            !localEnabled ||
+                            !localEndpoint.trim() ||
+                            testingModel !== null
+                          }
+                          data-testid={`test-model-${providerId}-${model}`}
+                          onClick={() => void handleTestModel(model)}
+                        >
+                          {testingModel === model
+                            ? i18n.t("admin.ai.provider.testing-capabilities")
+                            : i18n.t("admin.ai.provider.test-capabilities")}
+                        </Button>
+                      </Group>
+                      {testError ? (
+                        <SettingsNotice tone="error">
+                          {testError}
+                        </SettingsNotice>
+                      ) : null}
+                      {testResult ? (
+                        <SettingsDefinitionList
+                          data-testid={`test-result-${providerId}-${model}`}
+                        >
+                          <SettingsDefinitionItem
+                            label={i18n.t("admin.ai.provider.capability.chat")}
+                          >
+                            {renderCapabilityValue(testResult.chat)}
+                          </SettingsDefinitionItem>
+                          <SettingsDefinitionItem
+                            label={i18n.t("admin.ai.provider.capability.tools")}
+                          >
+                            {renderCapabilityValue(testResult.tools)}
+                          </SettingsDefinitionItem>
+                          <SettingsDefinitionItem
+                            label={i18n.t(
+                              "admin.ai.provider.capability.vision",
+                            )}
+                          >
+                            {renderCapabilityValue(testResult.vision)}
+                          </SettingsDefinitionItem>
+                        </SettingsDefinitionList>
+                      ) : null}
+                    </Stack>
                   ) : null}
                 </Stack>
               );

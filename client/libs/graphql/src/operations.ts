@@ -1071,6 +1071,34 @@ export interface AdminSetOrganizationUnitStatusMutation {
   admin: { setOrganizationUnitStatus: AdminOrganizationUnitFragmentFragment };
 }
 
+export type AdminTestCopilotProviderMutationVariables = Exact<{
+  input: Types.AdminCopilotProviderTestInput;
+}>;
+
+export interface AdminTestCopilotProviderMutation {
+  admin: {
+    testCopilotProvider: {
+      providerId: string;
+      model: string;
+      chat: {
+        supported: boolean;
+        latencyMs: number | null;
+        message: string | null;
+      };
+      tools: {
+        supported: boolean;
+        latencyMs: number | null;
+        message: string | null;
+      };
+      vision: {
+        supported: boolean;
+        latencyMs: number | null;
+        message: string | null;
+      };
+    };
+  };
+}
+
 export type AdminTestOidcProviderMutationVariables = Exact<{
   config: any;
   sampleClaims?: any;
@@ -8913,6 +8941,7 @@ export interface GetWorkspaceEmbeddingStatusQuery {
     available: boolean;
     status: Types.ContextEmbedStatus;
     error: string | null;
+    nativeSearchAvailable: boolean;
   };
 }
 
@@ -9056,6 +9085,7 @@ export interface GetPromptModelsQuery {
           name: string;
           reasoningAvailable: boolean;
           supportsVision: boolean;
+          supportsTools: boolean;
         }>;
         proModels: Array<{ id: string; name: string }>;
       };

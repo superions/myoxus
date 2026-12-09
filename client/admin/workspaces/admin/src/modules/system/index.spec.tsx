@@ -52,7 +52,7 @@ const appConfig = vi.hoisted(() => ({
 }));
 vi.mock("../settings/use-app-config", () => ({
   useAppConfig: () => ({
-    appConfig: {},
+    appConfig: appConfig.patched,
     patchedAppConfig: appConfig.patched,
     schema: null,
     update: appConfig.update,
@@ -179,5 +179,28 @@ describe("SystemPage", () => {
       ["mail/fallback_smtp.username", null],
       ["mail/fallback_smtp.password", null],
     ]);
+  });
+
+  test("consolidates Telemetry and Metrics into Observability with live stats and renders status summary header", () => {
+    appConfig.patched = {
+      server: { deployment_type: "standalone" },
+      mail: { smtp_host: "smtp.example.invalid" },
+      logging: { level: "info,sqlx::query=warn,hyper=warn,tower_http=warn" },
+    };
+    renderPage();
+
+    expect(screen.getByTestId("system-tab-observability")).toBeTruthy();
+    expect(screen.queryByTestId("system-tab-telemetry")).toBeNull();
+    expect(screen.queryByTestId("system-tab-metrics")).toBeNull();
+
+    const obsPanel = screen.getByTestId("panel-observability");
+    expect(within(obsPanel).getByTestId("telemetry-live-stats")).toBeTruthy();
+    expect(within(obsPanel).getByTestId("metrics-live-stats")).toBeTruthy();
+
+    const summary = screen.getByTestId("system-status-summary");
+    expect(summary.textContent).toContain("standalone");
+    expect(summary.textContent).toContain("Configured");
+    expect(summary.textContent).toContain("INFO");
+    expect(summary.textContent).not.toContain("SQLX");
   });
 });

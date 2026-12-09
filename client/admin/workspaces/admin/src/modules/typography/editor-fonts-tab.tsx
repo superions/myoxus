@@ -179,9 +179,6 @@ export function EditorFontsTab({ theme, fontFamilies }: EditorFontsTabProps) {
           data-admin-visual-role="authoring-preview"
         >
           <AuthoringTypographyPreview style={documentPreviewStyle}>
-            <SettingsListItemMeta>
-              {i18n.t("admin.typography.editor-fonts.document-preview")}
-            </SettingsListItemMeta>
             <AuthoringTypographyHeading
               data-testid="editor-fonts-heading-preview"
               level={3}
@@ -200,9 +197,6 @@ export function EditorFontsTab({ theme, fontFamilies }: EditorFontsTabProps) {
           data-admin-visual-role="authoring-preview"
         >
           <AuthoringTypographyPreview style={codePreviewStyle}>
-            <SettingsListItemMeta>
-              {i18n.t("admin.typography.editor-fonts.code-preview")}
-            </SettingsListItemMeta>
             <AuthoringTypographyCode
               data-testid="editor-fonts-code-preview"
               variant="block"

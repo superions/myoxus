@@ -11,7 +11,7 @@ import {
 import { Scrollable } from "./scrollable";
 import { joinClassName } from "./helpers/class-name";
 import { type RoleBoxProps } from "./helpers/ui-role";
-import { Box, Divider, Paper, Stack } from "@mantine/core";
+import { Box, Stack } from "@mantine/core";
 import { type InlineEditProps, InlineEdit } from "./inline-edit";
 import { Badge } from "./badge";
 import { cssVar } from "@myoxus/theme";
@@ -98,8 +98,8 @@ export function DetailPageEditorFrame({
 }
 
 /**
- * Sticky bottom status bar surface pinned to the bottom edge of the document
- * pane on both short and long scrolling documents.
+ * Content wrapper for the document status bar hosted inside
+ * `WorkbenchRouteFooter` (which owns the fixed bottom chrome and top divider).
  */
 export function DocumentStatusBarSurface({
   children,
@@ -107,21 +107,15 @@ export function DocumentStatusBarSurface({
   ...props
 }: RoleBoxProps) {
   return (
-    <Paper
+    <Box
       {...props}
-      component="footer"
-      bottom={0}
       className={className}
       data-myoxus-ui-role="document-status-bar"
-      pos="sticky"
-      px="md"
-      pb="2xs"
-      radius={0}
+      miw={0}
       w="100%"
     >
-      <Divider mb="2xs" />
       {children}
-    </Paper>
+    </Box>
   );
 }
 

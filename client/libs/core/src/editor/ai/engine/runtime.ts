@@ -635,6 +635,7 @@ export function setupAIProvider(
       endpoint: StreamEndpoint.StreamObject,
       onMessageCreated: opts.onMessageCreated,
       onRetrievalStatus: opts.onRetrievalStatus,
+      onRetrievalDetail: opts.onRetrievalDetail,
     }),
   );
 

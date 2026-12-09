@@ -11,6 +11,7 @@ import {
   SettingsPanelTitle,
   SettingsSection,
   SettingsSidebarTitle,
+  SettingsStickyActionBar,
 } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
@@ -89,5 +90,43 @@ describe("SettingsSection", () => {
     expect(screen.getByText("Destructive actions").style.color).toContain(
       "--mantine-color-myoxus-text-danger-text",
     );
+  });
+
+  test("SettingsStickyActionBar stays flat when clean and elevates into a sticky Paper surface when dirty", () => {
+    const { rerender } = render(
+      <MyoxusUIProvider>
+        <SettingsStickyActionBar
+          elevated={false}
+          status={<span>Unsaved changes</span>}
+          data-testid="sticky-save-bar"
+        >
+          <button type="button">Save</button>
+        </SettingsStickyActionBar>
+      </MyoxusUIProvider>,
+    );
+
+    const flatBar = screen.getByTestId("sticky-save-bar");
+    expect(flatBar.dataset.elevated).toBe("false");
+    expect(flatBar.className).not.toContain("mantine-Paper-root");
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+
+    rerender(
+      <MyoxusUIProvider>
+        <SettingsStickyActionBar
+          elevated
+          fullSpan
+          status={<span>Unsaved changes</span>}
+          data-testid="sticky-save-bar"
+        >
+          <button type="button">Save</button>
+        </SettingsStickyActionBar>
+      </MyoxusUIProvider>,
+    );
+
+    const elevatedBar = screen.getByTestId("sticky-save-bar");
+    expect(elevatedBar.dataset.elevated).toBe("true");
+    expect(elevatedBar.className).toContain("mantine-Paper-root");
+    expect(elevatedBar.style.position).toBe("sticky");
+    expect(screen.getByText("Unsaved changes")).not.toBeNull();
   });
 });

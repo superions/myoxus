@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "Требования к надежности пароля при установке нового пароля.",
   "admin.config.auth.rejectPlusAliases.desc": "Отклонять адреса электронной почты, содержащие псевдонимы «+» (например, user+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Прежде чем разрешить регистрацию, проверьте домены электронной почты через DNS (записи MX, SPF, DMARC).",
-  "admin.config.auth.requireEmailVerification.desc": "Требовать от пользователей подтверждения своего адреса электронной почты перед доступом к системе (пока не реализовано).",
   "admin.config.auth.session.ttl.desc": "Срок действия аутентификации приложения в секундах.",
   "admin.config.auth.session.ttr.desc": "Время аутентификации приложения для обновления в секундах.",
   "admin.config.branding.accentPrimary.desc": "Основной цвет акцента для брендинга во время выполнения (шестнадцатеричный, например #1E96EB).",

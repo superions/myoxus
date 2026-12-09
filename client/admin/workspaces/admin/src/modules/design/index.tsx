@@ -2,15 +2,23 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
 /**
- * Design page for the server-owned global theme model.
+ * Unified Design & Appearance page for the server-owned global theme model.
  *
- * Theme selection and color previews are read from AdminRoot's typed
- * Theme/Profile API. App/server brand assets are read through the separate
- * Brand Identity projection so theme selection never carries logos or PDF
- * defaults.
+ * Consolidates Themes (overview gallery), Colors, Typography, Fonts (library +
+ * editor font role coverage), and App/Server Branding into one 5-tab surface.
+ * Theme selection, colors, and typography read from AdminRoot's typed
+ * Theme/Profile API; app/server brand assets remain isolated on the Brand
+ * Identity projection.
  */
 import { useI18n } from "@myoxus/i18n";
-import { MetricStack, notify, Tabs, TabsContent } from "@myoxus/ui-facade";
+import {
+  MetricStack,
+  MyoxusSegmentedControl,
+  notify,
+  Stack,
+  Tabs,
+  TabsContent,
+} from "@myoxus/ui-facade";
 import { useCallback } from "react";
 
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
@@ -25,21 +33,49 @@ import {
   useThemeCatalogQuery,
 } from "../theme/theme-api";
 import { isThemeMode, type ThemeMode } from "../theme/theme-contract";
+import { EditorFontsTab } from "../typography/editor-fonts-tab";
+import { FontLibraryTab } from "../typography/font-library-tab";
+import {
+  ScopedTypographyEditor,
+  TYPOGRAPHY_TAB_IDS,
+} from "../typography/scoped-typography-editor";
 import { BrandingTab } from "./tabs/branding-tab";
 import { ColorsTab } from "./tabs/colors-tab";
 import { ThemeGallery } from "./theme-gallery";
 
 const TABS = [
-  { value: "overview", key: "overview" },
-  { value: "colors", key: "colors" },
-  { value: "branding", key: "branding" },
+  { value: "overview", labelKey: "admin.design.tab.overview" },
+  { value: "colors", labelKey: "admin.design.tab.colors" },
+  { value: "typography", labelKey: "admin.typography.title" },
+  { value: "fonts", labelKey: "admin.design.tab.fonts" },
+  { value: "branding", labelKey: "admin.design.tab.branding" },
 ] as const;
 const TAB_IDS = TABS.map((tab) => tab.value);
 
+const FONT_SUBTABS = [
+  { value: "font-library", labelKey: "admin.typography.tab.font-library" },
+  { value: "editor-fonts", labelKey: "admin.typography.tab.editor-fonts" },
+] as const;
+const FONT_SUBTAB_IDS = FONT_SUBTABS.map((tab) => tab.value);
+
+const CLEAR_SUBTAB = ["subtab"] as const;
+
 export function DesignPage() {
   const i18n = useI18n();
-  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(TAB_IDS, "overview");
-  const { themes, catalog } = useThemeCatalogQuery();
+  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(TAB_IDS, "overview", {
+    clearParams: CLEAR_SUBTAB,
+  });
+  const [typographySubtab, setTypographySubtab] = useUrlSyncedAdminTab(
+    TYPOGRAPHY_TAB_IDS,
+    "hierarchy",
+    { paramName: "subtab" },
+  );
+  const [fontsSubtab, setFontsSubtab] = useUrlSyncedAdminTab(
+    FONT_SUBTAB_IDS,
+    "font-library",
+    { paramName: "subtab" },
+  );
+  const { themes, fontFamilies } = useThemeCatalogQuery();
   const { profile } = useEffectiveThemeProfileQuery(null);
   const { branding } = useAppServerBrandingQuery();
   const { identity } = useOrganizationIdentityQuery();
@@ -103,8 +139,8 @@ export function DesignPage() {
               value: activeTheme?.name ?? "-",
             },
             {
-              label: i18n.t("admin.design.hero.catalog"),
-              value: catalog?.catalogHash?.slice(0, 8) ?? "-",
+              label: i18n.t("admin.design.tab.fonts"),
+              value: String(fontFamilies.length),
             },
           ]}
         />
@@ -117,10 +153,10 @@ export function DesignPage() {
         variant="default"
       >
         <AdminSubnav
-          items={TABS.map(({ value, key }) => ({
+          items={TABS.map(({ value, labelKey }) => ({
             value,
-            label: i18n.t(`admin.design.tab.${key}` as never),
-            testId: `design-tab-${key}`,
+            label: i18n.t(labelKey as never),
+            testId: `design-tab-${value}`,
           }))}
         />
 
@@ -138,6 +174,39 @@ export function DesignPage() {
 
           <TabsContent value="colors" forceMount>
             <ColorsTab theme={activeTheme} />
+          </TabsContent>
+
+          <TabsContent value="typography" data-testid="design-typography-tab">
+            <ScopedTypographyEditor
+              workspaceId={null}
+              layout="page"
+              activeTab={typographySubtab}
+              onActiveTabChange={setTypographySubtab}
+            />
+          </TabsContent>
+
+          <TabsContent value="fonts" data-testid="design-fonts-tab">
+            <Stack>
+              <MyoxusSegmentedControl
+                aria-label={i18n.t("admin.design.tab.fonts")}
+                testId="design-fonts-subnav"
+                value={fontsSubtab}
+                onChange={setFontsSubtab}
+                data={FONT_SUBTABS.map(({ value, labelKey }) => ({
+                  value,
+                  label: i18n.t(labelKey as never),
+                  testId: `typography-tab-${value}`,
+                }))}
+              />
+              {fontsSubtab === "font-library" ? (
+                <FontLibraryTab fontFamilies={fontFamilies} />
+              ) : (
+                <EditorFontsTab
+                  theme={activeTheme}
+                  fontFamilies={fontFamilies}
+                />
+              )}
+            </Stack>
           </TabsContent>
 
           <TabsContent value="branding" forceMount>

@@ -19,6 +19,8 @@
  * writes one complete, typed provider map rather than partial child rows.
  * --------------------------------------------------------------------------
  */
+import { useMutation } from "@myoxus/admin/use-mutation";
+import { adminTestCopilotProviderMutation } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { PlusIcon } from "@myoxus/icons/react";
 import {
@@ -681,6 +683,7 @@ function CopilotStorageSection({
 export function AiPage() {
   const i18n = useI18n();
   const [activeTab, setActiveTab] = useUrlSyncedAdminTab(AI_TAB_IDS, "copilot");
+  const [transcriptionLocalDirty, setTranscriptionLocalDirty] = useState(false);
   const config = useAppConfig();
   const {
     appConfig,
@@ -700,6 +703,20 @@ export function AiPage() {
     valuesError,
   } = config;
 
+  const { trigger: testCopilotProvider } = useMutation({
+    mutation: adminTestCopilotProviderMutation,
+  });
+  const handleTestCopilotModel = async (input: {
+    providerId: string;
+    model: string;
+    kind: "openai" | "local" | "custom";
+    endpoint: string;
+    apiKey: string;
+    timeoutMs: number;
+  }) => {
+    const response = await testCopilotProvider({ input });
+    return response.admin.testCopilotProvider;
+  };
   const { fieldErrors, hasFieldError, onFieldErrorChange } = useFieldErrors();
   const [routingExpanded, setRoutingExpanded] = useState<
     string | string[] | null
@@ -847,6 +864,31 @@ export function AiPage() {
     getByPath(effectiveSummaryConfig.indexer, "enabled"),
   );
   const mcpEnabled = Boolean(getByPath(effectiveSummaryConfig.mcp, "enabled"));
+  const copilotPendingRestart = Object.entries(configFieldStates ?? {}).some(
+    ([path, fieldState]) =>
+      path.startsWith("copilot.") &&
+      fieldState.runtimeEffectiveState === "PENDING_RESTART",
+  );
+  const providersPendingRestart =
+    configFieldStates?.["copilot.providers"]?.runtimeEffectiveState ===
+    "PENDING_RESTART";
+  const anyActiveModelSupportsTools = activeProviderIds.some((id) => {
+    const cfg = allProviders[id];
+    const providerModels = Array.isArray(cfg?.models)
+      ? (cfg.models as string[])
+      : [];
+    const options = (cfg?.model_options ?? {}) as Record<
+      string,
+      { supports_tools?: boolean }
+    >;
+    return providerModels.some(
+      (model) => options[model]?.supports_tools === true,
+    );
+  });
+  const embeddingConfigured = Boolean(
+    String(getByPath(copilotCfg, "embedding.endpoint") ?? "").trim() &&
+    String(getByPath(copilotCfg, "embedding.model") ?? "").trim(),
+  );
 
   const copilotSummaryValue = !hasLoadedAiSummary ? (
     "—"
@@ -933,17 +975,110 @@ export function AiPage() {
           variant="default"
         >
           <AdminSubnav
-            items={AI_TAB_IDS.map((value) => ({
-              value,
-              label: i18n.t(AI_TAB_LABEL_KEYS[value]),
-              testId: `ai-tab-${value}`,
-            }))}
+            items={AI_TAB_IDS.map((value) => {
+              const tabDirty =
+                value === "copilot"
+                  ? copilotDirty
+                  : value === "transcription"
+                    ? isGroupDirty("transcription") || transcriptionLocalDirty
+                    : value === "indexer"
+                      ? ["indexer", "embeddings"].some((m) => isGroupDirty(m))
+                      : isGroupDirty("mcp");
+              return {
+                value,
+                label: i18n.t(AI_TAB_LABEL_KEYS[value]),
+                testId: `ai-tab-${value}`,
+                badge: tabDirty ? <StatusDot tone="warning" /> : undefined,
+              };
+            })}
           />
           <AdminPageScroll>
             <Stack>
               <TabsContent value="copilot" layout="stack">
                 <FormFieldset variant="unstyled" disabled={copilotSaving}>
                   <Stack>
+                    {copilotPendingRestart ? (
+                      <SettingsNotice
+                        tone="warning"
+                        data-testid="copilot-pending-restart-notice"
+                        title={i18n.t("admin.ai.runtime.pending-restart-title")}
+                      >
+                        {i18n.t("admin.ai.runtime.pending-restart-description")}
+                      </SettingsNotice>
+                    ) : null}
+                    <Stack
+                      component="section"
+                      data-testid="copilot-search-overview"
+                    >
+                      <SettingsHeadingGroup>
+                        <SettingsSectionHeading level={3}>
+                          {i18n.t("admin.ai.search-overview.title")}
+                        </SettingsSectionHeading>
+                      </SettingsHeadingGroup>
+                      <SettingsDefinitionList>
+                        <SettingsDefinitionItem
+                          label={i18n.t(
+                            "admin.ai.search-overview.runtime-state",
+                          )}
+                        >
+                          <Badge
+                            tone={copilotPendingRestart ? "warning" : "success"}
+                            data-testid="copilot-runtime-state-badge"
+                          >
+                            {i18n.t(
+                              copilotPendingRestart
+                                ? "admin.ai.runtime.pending-restart"
+                                : "admin.ai.runtime.effective",
+                            )}
+                          </Badge>
+                        </SettingsDefinitionItem>
+                        <SettingsDefinitionItem
+                          label={i18n.t(
+                            "admin.ai.search-overview.native-search",
+                          )}
+                        >
+                          {!indexerEnabled ? (
+                            <Badge tone="neutral">
+                              {i18n.t("admin.common.disabled")}
+                            </Badge>
+                          ) : anyActiveModelSupportsTools ? (
+                            <Badge tone="success">
+                              {i18n.t("admin.common.active")}
+                            </Badge>
+                          ) : (
+                            <Badge tone="warning">
+                              {i18n.t(
+                                "admin.ai.search-overview.native-search-needs-tools",
+                              )}
+                            </Badge>
+                          )}
+                        </SettingsDefinitionItem>
+                        <SettingsDefinitionItem
+                          label={i18n.t(
+                            "admin.ai.search-overview.semantic-search",
+                          )}
+                        >
+                          <Badge
+                            tone={embeddingConfigured ? "success" : "neutral"}
+                          >
+                            {i18n.t(
+                              embeddingConfigured
+                                ? "admin.ai.provider.configured"
+                                : "admin.ai.search-overview.semantic-optional",
+                            )}
+                          </Badge>
+                        </SettingsDefinitionItem>
+                        <SettingsDefinitionItem
+                          label={i18n.t("admin.ai.search-overview.permissions")}
+                        >
+                          <SettingsStatusText>
+                            {i18n.t(
+                              "admin.ai.search-overview.permissions-description",
+                            )}
+                          </SettingsStatusText>
+                        </SettingsDefinitionItem>
+                      </SettingsDefinitionList>
+                    </Stack>
                     <Stack key={copilotVersionKey} component="section">
                       <SettingsHeadingGroup>
                         <SettingsSectionHeading level={3}>
@@ -1094,6 +1229,8 @@ export function AiPage() {
                             module="copilot"
                             patchedAppConfig={patchedAppConfig}
                             onUpdate={update}
+                            onTestModel={handleTestCopilotModel}
+                            pendingRestart={providersPendingRestart}
                             disabled={copilotSaving || providersReadOnly}
                             error={errorForProvider(provider.id)}
                             onErrorChange={onFieldErrorChange}
@@ -1124,6 +1261,8 @@ export function AiPage() {
                             module="copilot"
                             patchedAppConfig={patchedAppConfig}
                             onUpdate={update}
+                            onTestModel={handleTestCopilotModel}
+                            pendingRestart={providersPendingRestart}
                             disabled={copilotSaving || providersReadOnly}
                             error={errorForProvider(provider.id)}
                             onErrorChange={onFieldErrorChange}
@@ -1174,6 +1313,8 @@ export function AiPage() {
                               patchedAppConfig={patchedAppConfig}
                               onUpdate={update}
                               onRemove={() => handleRemoveCustomProvider(id)}
+                              onTestModel={handleTestCopilotModel}
+                              pendingRestart={providersPendingRestart}
                               disabled={copilotSaving || providersReadOnly}
                               error={errorForProvider(id)}
                               onErrorChange={onFieldErrorChange}
@@ -1282,33 +1423,24 @@ export function AiPage() {
                         {fieldErrorsByPath["config/candidate"].message}
                       </SettingsNotice>
                     ) : null}
-                    <Group
-                      justify="flex-end"
+                    <ConfigPageSaveButtons
                       aria-label={i18n.t("admin.ai.copilot")}
-                    >
-                      {copilotDirty ? (
-                        <Badge tone="warning">
-                          {i18n.t("admin.state.unsaved-changes")}
-                        </Badge>
-                      ) : null}
-                      <ConfigPageSaveButtons
-                        dirty={copilotDirty}
-                        hasFieldError={copilotHasErrors}
-                        saving={copilotSaving}
-                        onReset={handleCopilotReset}
-                        onSave={() => {
-                          handleCopilotSave().catch((error) => {
-                            notify.error({
-                              title: i18n.t("admin.common.save-failed"),
-                              message:
-                                error instanceof Error
-                                  ? error.message
-                                  : String(error),
-                            });
+                      dirty={copilotDirty}
+                      hasFieldError={copilotHasErrors}
+                      saving={copilotSaving}
+                      onReset={handleCopilotReset}
+                      onSave={() => {
+                        handleCopilotSave().catch((error) => {
+                          notify.error({
+                            title: i18n.t("admin.common.save-failed"),
+                            message:
+                              error instanceof Error
+                                ? error.message
+                                : String(error),
                           });
-                        }}
-                      />
-                    </Group>
+                        });
+                      }}
+                    />
                   </Stack>
                 </FormFieldset>
               </TabsContent>
@@ -1317,6 +1449,7 @@ export function AiPage() {
                 <TranscriptionTab
                   key={`transcription-${getGroupVersion("transcription")}`}
                   config={config}
+                  onDirtyChange={setTranscriptionLocalDirty}
                 />
               </TabsContent>
 
@@ -1510,32 +1643,23 @@ export function AiPage() {
                               </AccordionItem>
                             </Accordion>
                           ) : null}
-                          <Group
-                            justify="flex-end"
+                          <ConfigPageSaveButtons
                             aria-label={i18n.t(
                               AI_TAB_LABEL_KEYS[section.module],
                             )}
-                          >
-                            {dirty ? (
-                              <Badge tone="warning">
-                                {i18n.t("admin.state.unsaved-changes")}
-                              </Badge>
-                            ) : null}
-                            <ConfigPageSaveButtons
-                              dirty={dirty}
-                              hasFieldError={hasErrors}
-                              saving={saving}
-                              onReset={handleReset}
-                              onSave={() => {
-                                handleSave().catch((err) => {
-                                  notify.error({
-                                    title: i18n.t("admin.common.save-failed"),
-                                    message: err?.message ?? String(err),
-                                  });
+                            dirty={dirty}
+                            hasFieldError={hasErrors}
+                            saving={saving}
+                            onReset={handleReset}
+                            onSave={() => {
+                              handleSave().catch((err) => {
+                                notify.error({
+                                  title: i18n.t("admin.common.save-failed"),
+                                  message: err?.message ?? String(err),
                                 });
-                              }}
-                            />
-                          </Group>
+                              });
+                            }}
+                          />
                         </Stack>
                       </Stack>
                     </FormFieldset>

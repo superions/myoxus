@@ -333,6 +333,8 @@ export interface MyoxusI18nFunctions {
   ["admin.actions.clear"](): string;
   /** Close */
   ["admin.actions.close"](): string;
+  /** Copied */
+  ["admin.actions.copied"](): string;
   /** Copy */
   ["admin.actions.copy"](): string;
   /** Create */
@@ -441,6 +443,16 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.provider.add-custom"](): string;
   /** sk-... or env:OPENAI_API_KEY */
   ["admin.ai.provider.api-key-placeholder"](): string;
+  /** Chat response */
+  ["admin.ai.provider.capability.chat"](): string;
+  /** Supported */
+  ["admin.ai.provider.capability.supported"](): string;
+  /** Tool calls */
+  ["admin.ai.provider.capability.tools"](): string;
+  /** Not supported */
+  ["admin.ai.provider.capability.unsupported"](): string;
+  /** Image input */
+  ["admin.ai.provider.capability.vision"](): string;
   /** Configured */
   ["admin.ai.provider.configured"](): string;
   /** Dedicated model for workspace search; this does not change the chat model. Save and restart the server to apply changes. Rebuild source embeddings after changing the model, dimensions or task encoding. Without an endpoint, text chat and selected context still work. */
@@ -523,12 +535,44 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.provider.reasoning-on"](): string;
   /** Remove */
   ["admin.ai.provider.remove"](): string;
+  /** Tool calls supported: {{model}} */
+  ["admin.ai.provider.supports-tools"](options: { readonly ["model"]: string; }): string;
+  /** Enables automatic reading of open documents and native workspace full-text search. User permissions and document ACLs are always enforced. */
+  ["admin.ai.provider.supports-tools-hint"](): string;
   /** Image input supported: {{model}} */
   ["admin.ai.provider.supports-vision"](options: { readonly ["model"]: string; }): string;
+  /** Test capabilities */
+  ["admin.ai.provider.test-capabilities"](): string;
+  /** Testing capabilities… */
+  ["admin.ai.provider.testing-capabilities"](): string;
   /** For local models, consider higher values (60000–120000 ms). */
   ["admin.ai.provider.timeout-hint-local"](): string;
   /** 30000 */
   ["admin.ai.provider.timeout-placeholder"](): string;
+  /** Effective in runtime */
+  ["admin.ai.runtime.effective"](): string;
+  /** Pending restart */
+  ["admin.ai.runtime.pending-restart"](): string;
+  /** Copilot provider and model changes are saved, but the running API still uses the previous configuration until restarted. */
+  ["admin.ai.runtime.pending-restart-description"](): string;
+  /** Saved changes require an API restart */
+  ["admin.ai.runtime.pending-restart-title"](): string;
+  /** Native full-text search */
+  ["admin.ai.search-overview.native-search"](): string;
+  /** Indexer active, but no active model has tool calls enabled */
+  ["admin.ai.search-overview.native-search-needs-tools"](): string;
+  /** Permissions */
+  ["admin.ai.search-overview.permissions"](): string;
+  /** Enforced per user session; tool support never grants extra document access. */
+  ["admin.ai.search-overview.permissions-description"](): string;
+  /** Runtime status */
+  ["admin.ai.search-overview.runtime-state"](): string;
+  /** Not configured (optional; native full-text search remains available) */
+  ["admin.ai.search-overview.semantic-optional"](): string;
+  /** Semantic search (Embeddings) */
+  ["admin.ai.search-overview.semantic-search"](): string;
+  /** Search & access overview */
+  ["admin.ai.search-overview.title"](): string;
   /** Use env: prefix to load from environment variable (e.g. env:UNSPLASH_ACCESS_KEY) */
   ["admin.ai.secret-field.env-hint"](): string;
   /** API key or env:MY_KEY */
@@ -877,6 +921,10 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.next"](): string;
   /** Previous */
   ["admin.audit-log.previous"](): string;
+  /** Events */
+  ["admin.audit-log.summary.events"](): string;
+  /** Showing */
+  ["admin.audit-log.summary.showing"](): string;
   /** System */
   ["admin.audit-log.systemChange"](): string;
   /** Audit Log */
@@ -933,6 +981,8 @@ export interface MyoxusI18nFunctions {
   ["admin.common.actions"](): string;
   /** Active */
   ["admin.common.active"](): string;
+  /** All */
+  ["admin.common.all-items"](): string;
   /** bytes */
   ["admin.common.bytes"](): string;
   /** Cancel */
@@ -1049,7 +1099,7 @@ export interface MyoxusI18nFunctions {
   ["admin.config.auth.rejectPlusAliases.desc"](): string;
   /** Validate email domains via DNS (MX, SPF, DMARC records) before allowing signup. */
   ["admin.config.auth.requireEmailDomainVerification.desc"](): string;
-  /** Require users to verify their email address before accessing the system (not yet implemented). */
+  /** Require users to verify their email address before accessing the system. */
   ["admin.config.auth.requireEmailVerification.desc"](): string;
   /** Application auth expiration time in seconds. */
   ["admin.config.auth.session.ttl.desc"](): string;
@@ -2003,6 +2053,10 @@ export interface MyoxusI18nFunctions {
   ["admin.dashboard.window-controls"](): string;
   /** Tune dashboard windows. Data is sampled in UTC and refreshes automatically. */
   ["admin.dashboard.window-controls-description"](): string;
+  /** {{count}}d */
+  ["admin.dashboard.window-days-short"](options: { readonly ["count"]: string; }): string;
+  /** {{count}}h */
+  ["admin.dashboard.window-hours-short"](options: { readonly ["count"]: string; }): string;
   /** Workspace Storage */
   ["admin.dashboard.workspace-storage"](): string;
   /** Yes */
@@ -2353,6 +2407,8 @@ export interface MyoxusI18nFunctions {
   ["admin.design.tab.colors-placeholder.hint"](): string;
   /** Colors arrive in the next release */
   ["admin.design.tab.colors-placeholder.title"](): string;
+  /** Fonts */
+  ["admin.design.tab.fonts"](): string;
   /** Overview */
   ["admin.design.tab.overview"](): string;
   /** Theme Customization */
@@ -2909,6 +2965,8 @@ export interface MyoxusI18nFunctions {
   ["admin.error.reload"](): string;
   /** Retry */
   ["admin.error.retry"](): string;
+  /** Remove filter {{label}} */
+  ["admin.filter.remove-label"](options: { readonly ["label"]: string; }): string;
   /** Includes file tombstones */
   ["admin.git-sync.activity.bindings.includes-tombstones"](): string;
   /** {{docs}} document bindings · {{files}} file bindings */
@@ -3503,11 +3561,13 @@ export interface MyoxusI18nFunctions {
   ["admin.nav.git-sync"](): string;
   /** Appearance */
   ["admin.nav.group.appearance"](): string;
-  /** Content */
+  /** Content & Design */
   ["admin.nav.group.content"](): string;
-  /** Governance */
+  /** Overview & Governance */
   ["admin.nav.group.governance"](): string;
-  /** Operations */
+  /** Integrations */
+  ["admin.nav.group.integrations"](): string;
+  /** System & Operations */
   ["admin.nav.group.operations"](): string;
   /** Overview */
   ["admin.nav.group.overview"](): string;
@@ -3519,7 +3579,7 @@ export interface MyoxusI18nFunctions {
   ["admin.nav.organization"](): string;
   /** PDF Export */
   ["admin.nav.pdf-export"](): string;
-  /** Performance */
+  /** Runtime & Queues */
   ["admin.nav.performance"](): string;
   /** Queue */
   ["admin.nav.queue"](): string;
@@ -5415,7 +5475,7 @@ export interface MyoxusI18nFunctions {
   ["admin.performance.tab.websockets"](): string;
   /** Rate Limiting */
   ["admin.performance.throttle"](): string;
-  /** Performance & Tuning */
+  /** Runtime & Queues */
   ["admin.performance.title"](): string;
   /** WebSocket */
   ["admin.performance.websocket"](): string;
@@ -5615,6 +5675,10 @@ export interface MyoxusI18nFunctions {
   ["admin.queue.unavailable-description"](): string;
   /** Queue dashboard unavailable */
   ["admin.queue.unavailable-title"](): string;
+  /** Allow OAuth sign-up */
+  ["admin.security.auth.allow-signup-for-oauth.label"](): string;
+  /** Allow sign-up */
+  ["admin.security.auth.allow-signup.label"](): string;
   /** Configure local sign-up, e-mail verification and password policy. These are the same server-side auth settings used by the public sign-in flow. */
   ["admin.security.auth.description"](): string;
   /** Timeout in seconds for DNS-based email domain verification lookups */
@@ -5623,10 +5687,26 @@ export interface MyoxusI18nFunctions {
   ["admin.security.auth.password-max.desc"](): string;
   /** Minimum password length */
   ["admin.security.auth.password-min.desc"](): string;
+  /** Reject plus aliases */
+  ["admin.security.auth.reject-plus-aliases.label"](): string;
+  /** Verify e-mail domains via DNS */
+  ["admin.security.auth.require-email-domain-verification.label"](): string;
+  /** Require e-mail verification */
+  ["admin.security.auth.require-email-verification.label"](): string;
+  /** Email Verification & Aliases */
+  ["admin.security.auth.section.email-verification"](): string;
+  /** Password Policy & Recovery */
+  ["admin.security.auth.section.password-policy"](): string;
+  /** Registration & Access */
+  ["admin.security.auth.section.registration"](): string;
   /** Authentication rules */
   ["admin.security.auth.title"](): string;
   /** Tune ALTCHA proof-of-work challenges, rate limits and honeypot naming for sensitive authentication endpoints. */
   ["admin.security.captcha.description"](): string;
+  /** Activation & Challenge */
+  ["admin.security.captcha.section.challenge"](): string;
+  /** Abuse Protection & Rate Limits */
+  ["admin.security.captcha.section.rate-limits"](): string;
   /** Checking */
   ["admin.security.captcha.status.checking"](): string;
   /** Disabled */
@@ -6379,6 +6459,8 @@ export interface MyoxusI18nFunctions {
   ["admin.system.tab.mail"](): string;
   /** Metrics */
   ["admin.system.tab.metrics"](): string;
+  /** Observability */
+  ["admin.system.tab.observability"](): string;
   /** Overview */
   ["admin.system.tab.overview"](): string;
   /** Telemetry */
@@ -7049,6 +7131,10 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.source.builtin"](): string;
   /** Bundle */
   ["admin.templates.source.bundle"](): string;
+  /** Drift scan */
+  ["admin.templates.summary.drift-scan"](): string;
+  /** Registry */
+  ["admin.templates.summary.registry"](): string;
   /** Archive */
   ["admin.templates.tab.archive"](): string;
   /** Assignments */
@@ -7755,6 +7841,8 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.columns.git-sync"](): string;
   /** Active */
   ["admin.workspaces.columns.git-sync-active"](): string;
+  /** ID */
+  ["admin.workspaces.columns.id"](): string;
   /** Members */
   ["admin.workspaces.columns.members"](): string;
   /** members */
@@ -8459,6 +8547,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.login-required"](): string;
   /** AI model */
   ["com.myoxus.ai.chat-panel.model"](): string;
+  /** Tool calls are disabled for this model. Automatic document reading and native workspace search are unavailable; attach documents or text selections as context. */
+  ["com.myoxus.ai.chat-panel.model-tools-disabled"](): string;
   /** New chat */
   ["com.myoxus.ai.chat-panel.new-chat"](): string;
   /** Note created */
@@ -8491,6 +8581,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.save-as-doc"](): string;
   /** Go to the latest message */
   ["com.myoxus.ai.chat-panel.scroll-latest"](): string;
+  /** Native full-text search is active. */
+  ["com.myoxus.ai.chat-panel.search-status-native-active"](): string;
+  /** Semantic search index is building. */
+  ["com.myoxus.ai.chat-panel.search-status-semantic-processing"](): string;
+  /** Semantic search is currently unavailable. */
+  ["com.myoxus.ai.chat-panel.search-status-semantic-unavailable"](): string;
+  /** Semantic search (embeddings) is not configured. */
+  ["com.myoxus.ai.chat-panel.search-status-semantic-unconfigured"](): string;
   /** Search all workspace documents */
   ["com.myoxus.ai.chat-panel.search-workspace"](): string;
   /** Selected content */
@@ -8519,6 +8617,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.switch-message"](): string;
   /** Switch pinned chat? */
   ["com.myoxus.ai.chat-panel.switch-title"](): string;
+  /** Text selection */
+  ["com.myoxus.ai.chat-panel.text-selection"](): string;
+  /** Text selection · {{title}} */
+  ["com.myoxus.ai.chat-panel.text-selection-from"](options: { readonly ["title"]: string; }): string;
+  /** Preview selected text */
+  ["com.myoxus.ai.chat-panel.text-selection-preview"](): string;
   /** Thinking… */
   ["com.myoxus.ai.chat-panel.thinking"](): string;
   /** Myoxus AI */
@@ -8533,6 +8637,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.welcome"](): string;
   /** With your documents */
   ["com.myoxus.ai.chat-panel.with-docs"](): string;
+  /** You do not have permission to search this workspace with AI. */
+  ["com.myoxus.ai.chat-panel.workspace-search-permission-denied"](): string;
   /** Workspace search is unavailable. You can still chat and use selected context. */
   ["com.myoxus.ai.chat-panel.workspace-search-unavailable"](): string;
   /** No slides could be generated from this response. Please try again. */
@@ -16411,8 +16517,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.toolbar.flip-direction"](): string;
   /** Font */
   ["com.myoxus.editor.toolbar.font"](): string;
+  /** Default font */
+  ["com.myoxus.editor.toolbar.font-default"](): string;
   /** Font size */
   ["com.myoxus.editor.toolbar.font-size"](): string;
+  /** Default size */
+  ["com.myoxus.editor.toolbar.font-size-default"](): string;
   /** Font style */
   ["com.myoxus.editor.toolbar.font-style"](): string;
   /** Frame section */
@@ -16437,6 +16547,38 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.toolbar.large-vertical-style"](): string;
   /** Layout */
   ["com.myoxus.editor.toolbar.layout"](): string;
+  /** Bullets & numbering */
+  ["com.myoxus.editor.toolbar.list-style"](): string;
+  /** ▸ Arrow */
+  ["com.myoxus.editor.toolbar.list-style.arrow"](): string;
+  /** ✓ Checkmark */
+  ["com.myoxus.editor.toolbar.list-style.check"](): string;
+  /** ○ Hollow round */
+  ["com.myoxus.editor.toolbar.list-style.circle"](): string;
+  /** – Dash */
+  ["com.myoxus.editor.toolbar.list-style.dash"](): string;
+  /** 1. Numbers (1. 2. 3.) */
+  ["com.myoxus.editor.toolbar.list-style.decimal"](): string;
+  /** 1) Numbers (1) 2) 3)) */
+  ["com.myoxus.editor.toolbar.list-style.decimal-paren"](): string;
+  /** ❖ Diamond */
+  ["com.myoxus.editor.toolbar.list-style.diamond"](): string;
+  /** • Filled round */
+  ["com.myoxus.editor.toolbar.list-style.disc"](): string;
+  /** ▫ Hollow square */
+  ["com.myoxus.editor.toolbar.list-style.hollow-square"](): string;
+  /** a. Lowercase letters */
+  ["com.myoxus.editor.toolbar.list-style.lower-alpha"](): string;
+  /** i. Lowercase roman */
+  ["com.myoxus.editor.toolbar.list-style.lower-roman"](): string;
+  /** No bullet or number */
+  ["com.myoxus.editor.toolbar.list-style.none"](): string;
+  /** ▪ Filled square */
+  ["com.myoxus.editor.toolbar.list-style.square"](): string;
+  /** A. Uppercase letters */
+  ["com.myoxus.editor.toolbar.list-style.upper-alpha"](): string;
+  /** I. Roman numerals */
+  ["com.myoxus.editor.toolbar.list-style.upper-roman"](): string;
   /** Lock */
   ["com.myoxus.editor.toolbar.lock"](): string;
   /** Mode */
@@ -23219,42 +23361,6 @@ export interface MyoxusI18nFunctions {
   ["updated at"](options: { readonly ["time"]: string; }): string;
   /** Please upgrade to the latest version of Chrome for the best experience. */
   ["upgradeBrowser"](): string;
-  /** Default font */
-  ["com.myoxus.editor.toolbar.font-default"](): string;
-  /** Default size */
-  ["com.myoxus.editor.toolbar.font-size-default"](): string;
-  /** Bullets & numbering */
-  ["com.myoxus.editor.toolbar.list-style"](): string;
-  /** No bullet or number */
-  ["com.myoxus.editor.toolbar.list-style.none"](): string;
-  /** • Filled round */
-  ["com.myoxus.editor.toolbar.list-style.disc"](): string;
-  /** ○ Hollow round */
-  ["com.myoxus.editor.toolbar.list-style.circle"](): string;
-  /** ▪ Filled square */
-  ["com.myoxus.editor.toolbar.list-style.square"](): string;
-  /** ▫ Hollow square */
-  ["com.myoxus.editor.toolbar.list-style.hollow-square"](): string;
-  /** ❖ Diamond */
-  ["com.myoxus.editor.toolbar.list-style.diamond"](): string;
-  /** ▸ Arrow */
-  ["com.myoxus.editor.toolbar.list-style.arrow"](): string;
-  /** ✓ Checkmark */
-  ["com.myoxus.editor.toolbar.list-style.check"](): string;
-  /** – Dash */
-  ["com.myoxus.editor.toolbar.list-style.dash"](): string;
-  /** 1. Numbers (1. 2. 3.) */
-  ["com.myoxus.editor.toolbar.list-style.decimal"](): string;
-  /** 1) Numbers (1) 2) 3)) */
-  ["com.myoxus.editor.toolbar.list-style.decimal-paren"](): string;
-  /** A. Uppercase letters */
-  ["com.myoxus.editor.toolbar.list-style.upper-alpha"](): string;
-  /** a. Lowercase letters */
-  ["com.myoxus.editor.toolbar.list-style.lower-alpha"](): string;
-  /** I. Roman numerals */
-  ["com.myoxus.editor.toolbar.list-style.upper-roman"](): string;
-  /** i. Lowercase roman */
-  ["com.myoxus.editor.toolbar.list-style.lower-roman"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {

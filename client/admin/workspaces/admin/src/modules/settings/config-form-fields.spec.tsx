@@ -19,6 +19,7 @@ vi.mock("@myoxus/i18n", () => ({
 
 import {
   ConfigArrayField,
+  ConfigBooleanField,
   ConfigNumberField,
   ConfigTextField,
 } from "./config-form-fields";
@@ -165,4 +166,38 @@ test("masked sensitive config is never rendered or resubmitted as the editable v
     "mailer/SMTP.password",
     " replacement secret ",
   );
+});
+
+test("immediateApply boolean toggles save directly via onSave without dirtying onChange", async () => {
+  vi.useFakeTimers();
+  try {
+    const onChange = vi.fn();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <MyoxusUIProvider>
+        <ConfigBooleanField
+          field="git_sync/enabled"
+          label="Enable Git Sync"
+          defaultValue={false}
+          immediateApply
+          onChange={onChange}
+          onSave={onSave}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const toggle = screen.getByRole("switch", {
+      name: "Enable Git Sync",
+    }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(onSave).toHaveBeenCalledWith("git_sync/enabled", true);
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

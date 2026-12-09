@@ -165,6 +165,37 @@ function decodeStreamErrorFrame(raw: unknown): Error {
   return new GeneralNetworkError("Invalid Copilot stream error response");
 }
 
+function parseRetrievalStatusPayload(
+  raw: string,
+): VirgultumPresets.RetrievalStatusDetail | null {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof parsed.available !== "boolean") return null;
+    const semanticState =
+      parsed.semanticState === "available" ||
+      parsed.semanticState === "unconfigured" ||
+      parsed.semanticState === "processing" ||
+      parsed.semanticState === "unavailable"
+        ? parsed.semanticState
+        : undefined;
+    return {
+      available: parsed.available,
+      ...(typeof parsed.nativeSearchAvailable === "boolean"
+        ? { nativeSearchAvailable: parsed.nativeSearchAvailable }
+        : {}),
+      ...(typeof parsed.semanticAvailable === "boolean"
+        ? { semanticAvailable: parsed.semanticAvailable }
+        : {}),
+      ...(semanticState ? { semanticState } : {}),
+      ...(typeof parsed.toolsSupported === "boolean"
+        ? { toolsSupported: parsed.toolsSupported }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Pull-based async iterable adapter over EventSource with deterministic timer
  * and listener cleanup on completion, abort, or timeout.
@@ -175,11 +206,15 @@ export function toTextStream(
     timeout?: number | null;
     signal?: AbortSignal;
     onRetrievalStatus?: (available: boolean) => void;
+    onRetrievalDetail?: (
+      detail: VirgultumPresets.RetrievalStatusDetail,
+    ) => void;
   },
 ): AsyncIterable<StreamFrame> {
   const timeoutMs = options?.timeout === undefined ? 60_000 : options.timeout;
   const signal = options?.signal;
   const onRetrieval = options?.onRetrievalStatus;
+  const onRetrievalDetail = options?.onRetrievalDetail;
 
   return {
     [Symbol.asyncIterator](): AsyncIterator<StreamFrame> {
@@ -233,16 +268,13 @@ export function toTextStream(
       };
 
       const onStatus = (e: Event) => {
-        if (closed || disposed || !onRetrieval) return;
+        if (closed || disposed || (!onRetrieval && !onRetrievalDetail)) return;
         const raw = (e as MessageEvent).data;
         if (typeof raw !== "string") return;
-        try {
-          const parsed = JSON.parse(raw) as { available?: unknown };
-          if (typeof parsed.available === "boolean")
-            onRetrieval(parsed.available);
-        } catch {
-          // Ignore malformed telemetry.
-        }
+        const detail = parseRetrievalStatusPayload(raw);
+        if (!detail) return;
+        onRetrieval?.(detail.available);
+        onRetrievalDetail?.(detail);
       };
 
       const onDone = () => {
@@ -334,6 +366,9 @@ export async function* streamFetchSse(
     timeout?: number | null;
     signal?: AbortSignal;
     onRetrievalStatus?: (available: boolean) => void;
+    onRetrievalDetail?: (
+      detail: VirgultumPresets.RetrievalStatusDetail,
+    ) => void;
   },
 ): AsyncGenerator<StreamFrame> {
   if (!response.ok) {
@@ -390,13 +425,10 @@ export async function* streamFetchSse(
     if (currentKind === "error")
       throw decodeStreamErrorFrame(payload || undefined);
     if (currentKind === "retrieval-status") {
-      try {
-        const parsed = JSON.parse(payload) as { available?: unknown };
-        if (typeof parsed.available === "boolean") {
-          options?.onRetrievalStatus?.(parsed.available);
-        }
-      } catch {
-        // Ignore malformed status event.
+      const detail = parseRetrievalStatusPayload(payload);
+      if (detail) {
+        options?.onRetrievalStatus?.(detail.available);
+        options?.onRetrievalDetail?.(detail);
       }
       return null;
     }
@@ -869,6 +901,7 @@ export interface TextGenerationOptions {
   endpoint?: StreamEndpoint | "stream";
   onMessageCreated?: (messageId: string) => void | Promise<void>;
   onRetrievalStatus?: (available: boolean) => void;
+  onRetrievalDetail?: (detail: VirgultumPresets.RetrievalStatusDetail) => void;
   promptName?: PromptKey;
 }
 
@@ -905,6 +938,7 @@ export function textToText(
     endpoint = "stream",
     onMessageCreated,
     onRetrievalStatus,
+    onRetrievalDetail,
   } = options;
 
   async function* runGenerator(): AsyncIterableIterator<string> {
@@ -962,6 +996,7 @@ export function textToText(
         timeout: effectiveTimeout,
         signal,
         onRetrievalStatus,
+        onRetrievalDetail,
       })) {
         yield frame.data;
       }
@@ -973,6 +1008,7 @@ export function textToText(
       timeout: effectiveTimeout,
       signal,
       onRetrievalStatus,
+      onRetrievalDetail,
     })) {
       yield frame.data;
     }

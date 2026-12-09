@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "Os requisitos de força da senha ao definir uma nova senha.",
   "admin.config.auth.rejectPlusAliases.desc": "Rejeite endereços de e-mail que contenham aliases '+' (por exemplo, usuário+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Valide domínios de e-mail via DNS (registros MX, SPF, DMARC) antes de permitir a inscrição.",
-  "admin.config.auth.requireEmailVerification.desc": "Exigir que os usuários verifiquem seus endereços de e-mail antes de acessar o sistema (ainda não implementado).",
   "admin.config.auth.session.ttl.desc": "Tempo de expiração da autenticação do aplicativo em segundos.",
   "admin.config.auth.session.ttr.desc": "Tempo de autenticação do aplicativo para atualização em segundos.",
   "admin.config.branding.accentPrimary.desc": "Cor de destaque primária para marca de tempo de execução (hexadecimal, por exemplo, #1E96EB).",

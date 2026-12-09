@@ -513,7 +513,6 @@
   "admin.config.auth.passwordRequirements.desc": "Kravene til passordstyrke når du angir nytt passord.",
   "admin.config.auth.rejectPlusAliases.desc": "Avvis e-postadresser som inneholder \"+\"-aliaser (f.eks. bruker+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Valider e-postdomener via DNS (MX, SPF, DMARC-poster) før du tillater registrering.",
-  "admin.config.auth.requireEmailVerification.desc": "Krev at brukere bekrefter e-postadressen sin før de får tilgang til systemet (ikke implementert ennå).",
   "admin.config.auth.session.ttl.desc": "Applikasjonsautentiseringstid i sekunder.",
   "admin.config.auth.session.ttr.desc": "Programautentiseringstid for oppdatering i sekunder.",
   "admin.config.branding.accentPrimary.desc": "Primær aksentfarge for runtime branding (hex, f.eks. #1E96EB).",

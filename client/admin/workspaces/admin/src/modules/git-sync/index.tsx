@@ -25,14 +25,22 @@ import { useRevalidateServerConfig } from "../common";
 import { type AppConfig } from "../settings/config";
 import type { AdminConfigSchemaSnapshot } from "../settings/use-admin-config-contract";
 import type { AdminConfigFieldState } from "../settings/use-admin-config-contract";
-import { useAppConfig } from "../settings/use-app-config";
-import { getByPath } from "../settings/utils";
+import {
+  type AppConfigUpdates,
+  useAppConfig,
+} from "../settings/use-app-config";
+import { getByPath, isFieldSetDirty } from "../settings/utils";
 import { ActivityTab } from "./activity-tab";
 import { createGitSyncDiagnosis, reportGitSyncDiagnosis } from "./diagnostics";
 import {
   GitSyncRecoveryNotice,
   GitSyncTabErrorBoundary,
 } from "./git-sync-recovery";
+import {
+  OPERATIONS_FIELD_KEYS,
+  POLICY_FIELD_KEYS,
+  STORAGE_FIELD_KEYS,
+} from "./field-keys";
 import { OperationsTab } from "./operations-tab";
 import { PolicyTab } from "./policy-tab";
 import { ProfilesTab } from "./profiles-tab";
@@ -52,12 +60,14 @@ export interface GitSyncTabProps {
   schema?: AdminConfigSchemaSnapshot | null;
   onUpdate: (path: string, value: any) => void;
   onSaveGroup: (module: string) => Promise<void>;
+  onSaveField?: (field: string, value: unknown) => Promise<void>;
   onResetGroup: (module: string) => void;
   isGroupDirty: (module: string) => boolean;
   isGroupSaving: (module: string) => boolean;
   getGroupVersion: (module: string) => number;
   fieldErrorsByPath: Record<string, { message: string }>;
   configFieldStates?: Record<string, AdminConfigFieldState>;
+  updates?: AppConfigUpdates;
 }
 
 // ---------------------------------------------------------------------------
@@ -87,6 +97,7 @@ export function GitSyncPage() {
     appConfig,
     update,
     saveGroup,
+    saveField,
     resetGroup,
     patchedAppConfig,
     schema,
@@ -94,6 +105,7 @@ export function GitSyncPage() {
     isGroupSaving,
     getGroupVersion,
     fieldErrorsByPath = {},
+    updates,
     normalizationIssues = [],
     configFieldStates = {},
     schemaError,
@@ -114,6 +126,14 @@ export function GitSyncPage() {
       await revalidateServerConfig();
     },
     [saveGroup, revalidateServerConfig],
+  );
+
+  const handleSaveField = useCallback(
+    async (field: string, value: unknown) => {
+      await saveField?.(field, value);
+      await revalidateServerConfig();
+    },
+    [saveField, revalidateServerConfig],
   );
   const gitSyncIssueDiagnoses = useMemo(
     () =>
@@ -170,6 +190,8 @@ export function GitSyncPage() {
       ),
     },
     configFieldStates,
+    onSaveField: handleSaveField,
+    updates,
   };
   const configQueryFailed = Boolean(schemaError || valuesError);
   const gitSyncIssue = actionableNormalizationIssues.find(
@@ -293,10 +315,36 @@ export function GitSyncPage() {
         variant="default"
       >
         <AdminSubnav
-          items={TAB_IDS.map((value) => ({
-            value,
-            label: i18n.t(TAB_LABEL_KEYS[value]),
-          }))}
+          items={TAB_IDS.map((value) => {
+            const tabDirty =
+              value === "policy"
+                ? isFieldSetDirty(
+                    updates,
+                    "git_sync",
+                    POLICY_FIELD_KEYS,
+                    isGroupDirty("git_sync"),
+                  )
+                : value === "operations"
+                  ? isFieldSetDirty(
+                      updates,
+                      "git_sync",
+                      OPERATIONS_FIELD_KEYS,
+                      isGroupDirty("git_sync"),
+                    )
+                  : value === "storage"
+                    ? isFieldSetDirty(
+                        updates,
+                        "git_sync",
+                        STORAGE_FIELD_KEYS,
+                        isGroupDirty("git_sync"),
+                      )
+                    : false;
+            return {
+              value,
+              label: i18n.t(TAB_LABEL_KEYS[value]),
+              badge: tabDirty ? <StatusDot tone="warning" /> : undefined,
+            };
+          })}
         />
         <AdminPageScroll>
           <Stack>

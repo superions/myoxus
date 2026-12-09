@@ -23,6 +23,9 @@ export interface ChatPreferenceMenuProps {
   reasoning: boolean;
   reasoningAvailable?: boolean;
   searchWorkspace: boolean;
+  nativeSearchAvailable?: boolean | null;
+  semanticSearchState?: VirgultumPresets.SemanticSearchState;
+  toolsSupported?: boolean | null;
   disabled: boolean;
   onModelChange: (id: string) => void;
   onReasoningChange: (enabled: boolean) => void;
@@ -120,6 +123,38 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
               props.onSearchChange(event.currentTarget.checked)
             }
           />
+          {props.searchWorkspace ? (
+            <Stack gap="2xs" data-testid="chat-search-capability-summary">
+              {props.toolsSupported === false ? (
+                <MyoxusText typographySlot="caption" tone="secondary">
+                  {t["com.myoxus.ai.chat-panel.model-tools-disabled"]()}
+                </MyoxusText>
+              ) : props.nativeSearchAvailable ? (
+                <MyoxusText typographySlot="caption" tone="secondary">
+                  {t["com.myoxus.ai.chat-panel.search-status-native-active"]()}
+                </MyoxusText>
+              ) : null}
+              {props.semanticSearchState === "unconfigured" ? (
+                <MyoxusText typographySlot="caption" tone="secondary">
+                  {t[
+                    "com.myoxus.ai.chat-panel.search-status-semantic-unconfigured"
+                  ]()}
+                </MyoxusText>
+              ) : props.semanticSearchState === "processing" ? (
+                <MyoxusText typographySlot="caption" tone="secondary">
+                  {t[
+                    "com.myoxus.ai.chat-panel.search-status-semantic-processing"
+                  ]()}
+                </MyoxusText>
+              ) : props.semanticSearchState === "unavailable" ? (
+                <MyoxusText typographySlot="caption" tone="secondary">
+                  {t[
+                    "com.myoxus.ai.chat-panel.search-status-semantic-unavailable"
+                  ]()}
+                </MyoxusText>
+              ) : null}
+            </Stack>
+          ) : null}
         </Stack>
       </PopoverContent>
     </Popover>

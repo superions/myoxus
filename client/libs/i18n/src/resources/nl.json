@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "De vereisten voor de wachtwoordsterkte bij het instellen van een nieuw wachtwoord.",
   "admin.config.auth.rejectPlusAliases.desc": "Weiger e-mailadressen die '+' aliassen bevatten (bijvoorbeeld gebruiker+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Valideer e-maildomeinen via DNS (MX, SPF, DMARC-records) voordat u zich kunt aanmelden.",
-  "admin.config.auth.requireEmailVerification.desc": "Vereisen dat gebruikers hun e-mailadres verifiëren voordat ze toegang krijgen tot het systeem (nog niet geïmplementeerd).",
   "admin.config.auth.session.ttl.desc": "Vervaltijd van applicatie-authenticatie in seconden.",
   "admin.config.auth.session.ttr.desc": "Verificatietijd van applicatie om te vernieuwen in seconden.",
   "admin.config.branding.accentPrimary.desc": "Primaire accentkleur voor runtime-branding (hex, bijvoorbeeld #1E96EB).",

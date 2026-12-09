@@ -385,11 +385,52 @@ describe("PolicyTab — MIME Policy fields (M1-D1)", () => {
     ).toBeTruthy();
   });
 
-  // P80-FE-04: no conflict warning when no overlap
+  test("wires immediate_apply enabled switch to onSaveField and scopes dirty bar to policy fields", () => {
+    const onSaveField = vi.fn().mockResolvedValue(undefined);
+    renderWithProvider(
+      <PolicyTab
+        {...makeProps({
+          onSaveField,
+          isGroupDirty: () => true,
+          updates: { "git_sync.repo_base_dir": { from: "/a", to: "/b" } },
+          schema: {
+            modules: [
+              {
+                module: "git_sync",
+                groups: [
+                  {
+                    fields: [
+                      {
+                        path: "git_sync.enabled",
+                        key: "enabled",
+                        valueType: "Boolean",
+                        immediate_apply: true,
+                        databaseWritable: true,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          } as never,
+        })}
+      />,
+    );
 
-  // P80-FE-04: suggestions dropdown appears on focus
+    const saveBar = document.querySelector(
+      '[data-myoxus-ui-role="config-page-save-actions"]',
+    );
+    expect(saveBar?.getAttribute("data-elevated")).toBe("false");
 
-  // ─── P100-H-02i (b): allowed_hosts renders as chip input, not textarea ───
+    const enabledCall = configFieldCalls.find(
+      (call) => call.field === "git_sync/enabled",
+    );
+    expect(enabledCall).toMatchObject({
+      type: "Boolean",
+      immediateApply: true,
+      onSave: onSaveField,
+    });
+  });
 });
 
 // P100-H-02c: allowed_hosts chip input

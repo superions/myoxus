@@ -13,6 +13,7 @@ import {
   AuthoringTypographyCode,
   AuthoringTypographyLink,
   AuthoringTypographyPreview,
+  Box,
   Group,
   NumberInput,
   ResponsiveGrid,
@@ -83,15 +84,19 @@ export function InlineTab({
 
   return (
     <Stack component="section">
-      <SettingsHeadingGroup>
-        <SettingsSectionHeading level={headingLevel}>
-          {i18n.t("admin.typography.tab.inline")}
-        </SettingsSectionHeading>
-        <SettingsSectionDescription>
-          {i18n.t("admin.typography.inline.description")}
-        </SettingsSectionDescription>
-      </SettingsHeadingGroup>
-      {actions ? <Group justify="flex-end">{actions}</Group> : null}
+      <Group justify="space-between" align="flex-start" wrap="nowrap">
+        <Box flex={1} miw={0}>
+          <SettingsHeadingGroup>
+            <SettingsSectionHeading level={headingLevel}>
+              {i18n.t("admin.typography.tab.inline")}
+            </SettingsSectionHeading>
+            <SettingsSectionDescription>
+              {i18n.t("admin.typography.inline.description")}
+            </SettingsSectionDescription>
+          </SettingsHeadingGroup>
+        </Box>
+        {actions}
+      </Group>
       <Accordion variant="contained" multiple defaultValue={["link"]}>
         <AccordionItem value="link" data-testid="inline-card-link">
           <AccordionControl>

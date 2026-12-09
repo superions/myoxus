@@ -1604,7 +1604,6 @@ path = [
   "admin/workspaces/admin/src/modules/typography/font-library-tab.tsx",
   "admin/workspaces/admin/src/modules/typography/font-weight-select.tsx",
   "admin/workspaces/admin/src/modules/typography/hierarchy-tab.tsx",
-  "admin/workspaces/admin/src/modules/typography/index.tsx",
   "admin/workspaces/admin/src/modules/typography/inline-tab.tsx",
   "admin/workspaces/admin/src/modules/typography/presets-tab.tsx",
   "admin/workspaces/admin/src/modules/typography/preview-pane.tsx",
@@ -5984,4 +5983,15 @@ SPDX-License-Identifier = "AGPL-3.0-or-later"
 X-Myoxus-Origin = "M0"
 path = [
   "libs/core/src/desktop/pages/workspace/detail-page/sidecards/find-replace/match-list.tsx",
+  "libs/graphql/src/graphql/admin/admin-test-copilot-provider.gql",
+]
+
+[[annotations]]
+SPDX-FileCopyrightText = "2026-present Daniel Scharf and Myoxus contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+X-Myoxus-Origin = "M0"
+path = [
+  "admin/workspaces/admin/src/modules/git-sync/field-keys.ts",
+  "admin/workspaces/admin/src/modules/organization/index.spec.tsx",
+  "admin/workspaces/admin/src/modules/templates/index.spec.tsx",
 ]

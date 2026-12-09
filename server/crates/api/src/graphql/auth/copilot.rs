@@ -63,6 +63,13 @@ impl CopilotType {
               .get(&model)
               .is_some_and(|options| options.supports_vision)
         }),
+        supports_tools: state.config.copilot.chat_providers().into_iter().any(|(_, provider)| {
+          provider.models.contains(&model)
+            && provider
+              .model_options
+              .get(&model)
+              .is_some_and(|options| options.supports_tools)
+        }),
         reasoning_available: state.config.copilot.chat_providers().into_iter().any(|(_, provider)| {
           provider.models.contains(&model)
             && provider

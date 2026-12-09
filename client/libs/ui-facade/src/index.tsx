@@ -50,6 +50,7 @@ export {
   type WorkbenchHeaderFrameProps,
   WorkbenchHeaderTitleCluster,
   WorkbenchRouteEdgeActionSlot,
+  WorkbenchRouteFooter,
   WorkbenchRouteHeader,
   WorkbenchRouteHeaderSlot,
   WorkbenchRouteRoot,

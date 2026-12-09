@@ -22,9 +22,7 @@
 import { adminAppServerBrandingQuery } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
-  Badge,
   FormFieldset,
-  Group,
   Input,
   MediaPreviewFrame,
   MediaPreviewImage,
@@ -232,25 +230,18 @@ function OrganizationIdentitySection({
             }
             rows={3}
           />
-          <Group justify="flex-end">
-            {dirty ? (
-              <Badge tone="warning">
-                {i18n.t("admin.state.unsaved-changes")}
-              </Badge>
-            ) : null}
-            <ConfigPageSaveButtons
-              dirty={dirty}
-              hasFieldError={false}
-              saving={busy}
-              onSave={handleSave}
-              onReset={() => {
-                setDraft(saved);
-                setSaveError(undefined);
-                // Cancel disappears on commit; restore focus after that removal.
-                queueMicrotask(() => identityInput.current?.focus());
-              }}
-            />
-          </Group>
+          <ConfigPageSaveButtons
+            dirty={dirty}
+            hasFieldError={false}
+            saving={busy}
+            onSave={handleSave}
+            onReset={() => {
+              setDraft(saved);
+              setSaveError(undefined);
+              // Cancel disappears on commit; restore focus after that removal.
+              queueMicrotask(() => identityInput.current?.focus());
+            }}
+          />
         </Stack>
       </FormFieldset>
     </Stack>

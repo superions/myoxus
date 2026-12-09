@@ -50,7 +50,14 @@ describe("Workbench Context Panel contract", () => {
     expect(host).not.toContain("activeContextSurface");
     expect(entity).toContain("export class ContextSurface");
     expect(routeContainer).toContain("<WorkbenchContextPanel");
+    expect(routeContainer).toContain("<WorkbenchRouteFooter");
+    expect(routeContainer).toContain("useHasViewFooter");
+    expect(routeContainer).toContain("ViewFooterTarget");
     expect(workbenchRoot).not.toContain("<WorkbenchContextPanel />");
+    const detailPage = read(
+      "client/libs/core/src/desktop/pages/workspace/detail-page/detail-page.tsx",
+    );
+    expect(detailPage).toContain("<ViewFooter>");
     expect(`${panel}\n${host}\n${entity}`).not.toMatch(
       /WorkbenchRightSidebar|SidebarTabDescriptor|ViewSidebarTab/,
     );

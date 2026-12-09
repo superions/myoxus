@@ -7,10 +7,8 @@
  */
 import { useI18n } from "@myoxus/i18n";
 import {
-  Pagination,
+  ListPaginationBar,
   SettingsEmptyState,
-  SettingsListItemMeta,
-  SettingsToolbar,
   Stack,
   Table,
   TableBody,
@@ -55,19 +53,6 @@ export function AuditPaginatedTable({
 
   return (
     <Stack component="section" data-testid={dataTestId}>
-      <SettingsToolbar justify="space-between">
-        <SettingsListItemMeta>
-          {rangeStart}-{rangeEnd} / {totalCount}
-        </SettingsListItemMeta>
-        <Pagination
-          totalCount={totalCount}
-          pageNum={pageNum}
-          countPerPage={pageSize}
-          previousLabel={i18n.t("admin.audit-log.previous")}
-          nextLabel={i18n.t("admin.audit-log.next")}
-          onPageChange={(skip) => onOffsetChange(skip)}
-        />
-      </SettingsToolbar>
       {entryCount === 0 ? (
         <SettingsEmptyState title={emptyTitle} />
       ) : (
@@ -84,6 +69,16 @@ export function AuditPaginatedTable({
           </Table>
         </TableScrollContainer>
       )}
+      <ListPaginationBar
+        mode="pages"
+        summary={`${rangeStart}-${rangeEnd} / ${totalCount}`}
+        totalCount={totalCount}
+        pageNum={pageNum}
+        countPerPage={pageSize}
+        previousLabel={i18n.t("admin.audit-log.previous")}
+        nextLabel={i18n.t("admin.audit-log.next")}
+        onPageChange={(skip) => onOffsetChange(skip)}
+      />
     </Stack>
   );
 }

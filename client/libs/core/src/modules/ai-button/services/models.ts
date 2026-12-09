@@ -14,6 +14,7 @@ export interface AIModel {
   isDefault: boolean;
   reasoningAvailable: boolean;
   supportsVision: boolean;
+  supportsTools: boolean;
 }
 
 export class AIModelService extends Service {
@@ -46,6 +47,14 @@ export class AIModelService extends Service {
       this.status.value === "ready" &&
       !!this.models.value.find((model) => model.id === this.effectiveModelId)
         ?.supportsVision
+    );
+  }
+
+  get supportsTools() {
+    return (
+      this.status.value === "ready" &&
+      !!this.models.value.find((model) => model.id === this.effectiveModelId)
+        ?.supportsTools
     );
   }
 
@@ -93,6 +102,7 @@ export class AIModelService extends Service {
         isDefault: model.id === models.defaultModel,
         reasoningAvailable: model.reasoningAvailable,
         supportsVision: model.supportsVision,
+        supportsTools: model.supportsTools,
       }));
       this.status.value = this.models.value.length ? "ready" : "empty";
       // Preserve a stale saved choice visibly; selecting another configured ID

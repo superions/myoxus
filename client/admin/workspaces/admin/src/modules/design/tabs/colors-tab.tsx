@@ -24,6 +24,8 @@ import {
   Badge,
   Button,
   ColorInput,
+  ColorSwatch,
+  Group,
   MyoxusSegmentedControl,
   ResponsiveGrid,
   SettingsHeadingGroup,
@@ -85,6 +87,18 @@ const SECTIONS: readonly TokenSection[] = [
     ],
   },
 ] as const;
+
+const STATUS_PREVIEW_PAIRS = [
+  { id: "success", paper: "status-success-paper", deep: "status-success-deep" },
+  { id: "pending", paper: "status-pending-paper", deep: "status-pending-deep" },
+  { id: "error", paper: "status-error-paper", deep: "status-error-deep" },
+  { id: "preset", paper: "status-preset-paper", deep: "status-preset-deep" },
+  { id: "info", paper: "status-info-paper", deep: "status-info-deep" },
+] as const satisfies readonly {
+  id: string;
+  paper: ColorTokenKey;
+  deep: ColorTokenKey;
+}[];
 
 const MODE_LABEL_KEYS = {
   light: "admin.design.mode.light",
@@ -360,6 +374,33 @@ export function ColorsTab({
         <AuthoringTypographyCode variant="block">
           {i18n.t("admin.typography.preview.body.code-block")}
         </AuthoringTypographyCode>
+        <Group data-testid="colors-tab-preview-swatches">
+          <ColorSwatch
+            color={activeColors["accent-primary"]}
+            outlineColor={activeColors.rule || undefined}
+            aria-label={i18n.t(TOKEN_LABEL_KEYS["accent-primary"])}
+            data-testid="colors-tab-preview-swatch-accent-primary"
+          />
+          <ColorSwatch
+            color={activeColors["accent-secondary"]}
+            outlineColor={activeColors.rule || undefined}
+            aria-label={i18n.t(TOKEN_LABEL_KEYS["accent-secondary"])}
+            data-testid="colors-tab-preview-swatch-accent-secondary"
+          />
+          {STATUS_PREVIEW_PAIRS.map((pair) => (
+            <ColorSwatch
+              key={pair.id}
+              color={activeColors[pair.paper]}
+              foregroundColor={activeColors[pair.deep]}
+              outlineColor={
+                activeColors[pair.deep] || activeColors.rule || undefined
+              }
+              previewText="Aa"
+              aria-label={i18n.t(TOKEN_LABEL_KEYS[pair.paper])}
+              data-testid={`colors-tab-preview-swatch-status-${pair.id}`}
+            />
+          ))}
+        </Group>
       </AuthoringColorPreviewSample>
     </AuthoringColorPreview>
   );

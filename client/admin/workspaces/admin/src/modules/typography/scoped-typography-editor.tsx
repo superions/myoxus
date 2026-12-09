@@ -16,14 +16,13 @@ import {
   LinkIcon,
   Settings2Icon,
   SparklesIcon,
-  TextTypeIcon,
-  TypeIcon,
 } from "@myoxus/icons/react";
 import {
   Button,
   ErrorMessage,
   Group,
   SettingsHeadingGroup,
+  SettingsMasterDetailLayout,
   SettingsNotice,
   SettingsSectionHeading,
   SettingsSectionDescription,
@@ -36,7 +35,6 @@ import {
 } from "@myoxus/ui-facade";
 import { useMemo, useRef, useState } from "react";
 
-import { AdminPageScroll, AdminSubnav } from "../admin-shell";
 import {
   useEffectiveThemeProfileQuery,
   useSetTypographyStylesMutation,
@@ -57,8 +55,6 @@ import {
   typographyTokensEqual,
 } from "./api";
 import { BodyTab } from "./body-tab";
-import { EditorFontsTab } from "./editor-fonts-tab";
-import { FontLibraryTab } from "./font-library-tab";
 import { HierarchyTab } from "./hierarchy-tab";
 import { InlineTab } from "./inline-tab";
 import { PresetsTab } from "./presets-tab";
@@ -73,13 +69,7 @@ const EDITING_TABS = [
   { value: "presets", icon: SparklesIcon, key: "presets" },
 ] as const;
 
-const GLOBAL_TABS = [
-  { value: "font-library", icon: TextTypeIcon, key: "font-library" },
-  { value: "editor-fonts", icon: TypeIcon, key: "editor-fonts" },
-  ...EDITING_TABS,
-] as const;
-
-export const TYPOGRAPHY_TAB_IDS = GLOBAL_TABS.map((tab) => tab.value);
+export const TYPOGRAPHY_TAB_IDS = EDITING_TABS.map((tab) => tab.value);
 export type TypographyTabId = (typeof TYPOGRAPHY_TAB_IDS)[number];
 
 const DRAFT_TOKEN_TAB_IDS = ["hierarchy", "body", "inline"] as const;
@@ -189,7 +179,7 @@ function ScopedTypographyEditorContent({
   const canEdit = Boolean(activeTheme) && fontFamilies.length > 0;
   const isEmbedded = layout === "embedded";
   const scopeWorkspaceId = workspaceId ?? null;
-  const activeTabs = isEmbedded ? EDITING_TABS : GLOBAL_TABS;
+  const activeTabs = EDITING_TABS;
   const activeTabIds = activeTabs.map((tab) => tab.value);
   const requestedTab = activeTab ?? localActiveTab;
   const currentTab = (activeTabIds as readonly string[]).includes(requestedTab)
@@ -304,12 +294,6 @@ function ScopedTypographyEditorContent({
     );
   };
 
-  const pageSubnavItems = activeTabs.map(({ value, key }) => ({
-    value,
-    label: i18n.t(`admin.typography.tab.${key}` as never),
-    testId: `typography-tab-${key}`,
-  }));
-
   const embeddedNav = (
     <TabsList>
       {activeTabs.map(({ value, icon: Icon, key }) => (
@@ -377,56 +361,105 @@ function ScopedTypographyEditorContent({
         </SettingsNotice>
       ) : null}
 
-      {!isEmbedded ? (
+      {!isEmbedded && showDraftChrome ? (
+        <SettingsMasterDetailLayout
+          detail={
+            <PreviewPane
+              tokens={effectiveTokens}
+              codeBlockStyle={codeBlockStyle}
+              theme={activeTheme}
+            />
+          }
+          detailOpen
+          detailPriority="main"
+          mainTestId="typography-editor-main"
+          detailTestId="typography-preview-column"
+        >
+          <Stack>
+            <TabsContent value="hierarchy">
+              <HierarchyTab
+                headingLevel={2}
+                tokens={effectiveTokens}
+                fontFamilies={fontFamilies}
+                readOnly={!canEdit || busy}
+                numberDrafts={numberDrafts}
+                onNumberChange={changeNumber}
+                onChange={handleHierarchyChange}
+                actions={currentTab === "hierarchy" ? draftActions : null}
+              />
+            </TabsContent>
+            <TabsContent value="body">
+              <BodyTab
+                headingLevel={2}
+                tokens={effectiveTokens}
+                codeBlockStyle={codeBlockStyle}
+                fontFamilies={fontFamilies}
+                readOnly={!canEdit || busy}
+                numberDrafts={numberDrafts}
+                onNumberChange={changeNumber}
+                onChangeBody={handleBodyChange}
+                onChangeBlockquote={handleBlockquoteChange}
+                actions={currentTab === "body" ? draftActions : null}
+              />
+            </TabsContent>
+            <TabsContent value="inline">
+              <InlineTab
+                headingLevel={2}
+                tokens={effectiveTokens}
+                fontFamilies={fontFamilies}
+                readOnly={!canEdit || busy}
+                numberDrafts={numberDrafts}
+                onNumberChange={changeNumber}
+                onChangeLink={handleLinkChange}
+                onChangeMono={handleMonoChange}
+                actions={currentTab === "inline" ? draftActions : null}
+              />
+            </TabsContent>
+          </Stack>
+        </SettingsMasterDetailLayout>
+      ) : (
         <>
-          <TabsContent value="font-library">
-            <FontLibraryTab fontFamilies={fontFamilies} />
+          <TabsContent value="hierarchy">
+            <HierarchyTab
+              headingLevel={isEmbedded ? 4 : 2}
+              tokens={effectiveTokens}
+              fontFamilies={fontFamilies}
+              readOnly={!canEdit || busy}
+              numberDrafts={numberDrafts}
+              onNumberChange={changeNumber}
+              onChange={handleHierarchyChange}
+              actions={currentTab === "hierarchy" ? draftActions : null}
+            />
           </TabsContent>
-          <TabsContent value="editor-fonts">
-            <EditorFontsTab theme={activeTheme} fontFamilies={fontFamilies} />
+          <TabsContent value="body">
+            <BodyTab
+              headingLevel={isEmbedded ? 4 : 2}
+              tokens={effectiveTokens}
+              codeBlockStyle={codeBlockStyle}
+              fontFamilies={fontFamilies}
+              readOnly={!canEdit || busy}
+              numberDrafts={numberDrafts}
+              onNumberChange={changeNumber}
+              onChangeBody={handleBodyChange}
+              onChangeBlockquote={handleBlockquoteChange}
+              actions={currentTab === "body" ? draftActions : null}
+            />
+          </TabsContent>
+          <TabsContent value="inline">
+            <InlineTab
+              headingLevel={isEmbedded ? 4 : 2}
+              tokens={effectiveTokens}
+              fontFamilies={fontFamilies}
+              readOnly={!canEdit || busy}
+              numberDrafts={numberDrafts}
+              onNumberChange={changeNumber}
+              onChangeLink={handleLinkChange}
+              onChangeMono={handleMonoChange}
+              actions={currentTab === "inline" ? draftActions : null}
+            />
           </TabsContent>
         </>
-      ) : null}
-
-      <TabsContent value="hierarchy">
-        <HierarchyTab
-          headingLevel={isEmbedded ? 4 : 2}
-          tokens={effectiveTokens}
-          fontFamilies={fontFamilies}
-          readOnly={!canEdit || busy}
-          numberDrafts={numberDrafts}
-          onNumberChange={changeNumber}
-          onChange={handleHierarchyChange}
-          actions={currentTab === "hierarchy" ? draftActions : null}
-        />
-      </TabsContent>
-      <TabsContent value="body">
-        <BodyTab
-          headingLevel={isEmbedded ? 4 : 2}
-          tokens={effectiveTokens}
-          codeBlockStyle={codeBlockStyle}
-          fontFamilies={fontFamilies}
-          readOnly={!canEdit || busy}
-          numberDrafts={numberDrafts}
-          onNumberChange={changeNumber}
-          onChangeBody={handleBodyChange}
-          onChangeBlockquote={handleBlockquoteChange}
-          actions={currentTab === "body" ? draftActions : null}
-        />
-      </TabsContent>
-      <TabsContent value="inline">
-        <InlineTab
-          headingLevel={isEmbedded ? 4 : 2}
-          tokens={effectiveTokens}
-          fontFamilies={fontFamilies}
-          readOnly={!canEdit || busy}
-          numberDrafts={numberDrafts}
-          onNumberChange={changeNumber}
-          onChangeLink={handleLinkChange}
-          onChangeMono={handleMonoChange}
-          actions={currentTab === "inline" ? draftActions : null}
-        />
-      </TabsContent>
+      )}
       <TabsContent value="styles">
         <StylesTab
           headingLevel={isEmbedded ? 4 : 2}
@@ -480,8 +513,12 @@ function ScopedTypographyEditorContent({
           headingLevel={isEmbedded ? 4 : 2}
         />
       </TabsContent>
-      {showDraftChrome ? (
-        <PreviewPane tokens={effectiveTokens} codeBlockStyle={codeBlockStyle} />
+      {isEmbedded && showDraftChrome ? (
+        <PreviewPane
+          tokens={effectiveTokens}
+          codeBlockStyle={codeBlockStyle}
+          theme={activeTheme}
+        />
       ) : null}
     </Stack>
   );
@@ -490,9 +527,8 @@ function ScopedTypographyEditorContent({
     <Tabs
       value={currentTab}
       onValueChange={setTab}
-      layout={isEmbedded ? "embedded" : "page"}
+      layout="embedded"
       data-testid={testId}
-      variant="default"
     >
       {isEmbedded ? (
         <Stack component="section">
@@ -508,10 +544,10 @@ function ScopedTypographyEditorContent({
           {editor}
         </Stack>
       ) : (
-        <>
-          <AdminSubnav items={pageSubnavItems} />
-          <AdminPageScroll>{editor}</AdminPageScroll>
-        </>
+        <Stack>
+          {embeddedNav}
+          {editor}
+        </Stack>
       )}
     </Tabs>
   );

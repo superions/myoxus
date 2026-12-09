@@ -359,7 +359,6 @@
   "admin.config.auth.passwordRequirements.desc": "Cerințele de securitate a parolei la definirea unei noi parole.",
   "admin.config.auth.rejectPlusAliases.desc": "Respinge adresele de e-mail care conțin alias-uri '+' (de ex. user+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Validează domeniile de e-mail prin DNS (înregistrări MX, SPF, DMARC) înainte de a permite înregistrarea.",
-  "admin.config.auth.requireEmailVerification.desc": "Cere utilizatorilor să își verifice adresa de e-mail înainte de a accesa sistemul (neimplementat încă).",
   "admin.config.auth.session.ttl.desc": "Timpul de expirare a autentificării aplicației, în secunde.",
   "admin.config.auth.session.ttr.desc": "Intervalul de reîmprospătare a autentificării aplicației, în secunde.",
   "admin.config.branding.accentPrimary.desc": "Culoarea de accent principală pentru branding-ul aplicației (hex, de ex. #1E96EB).",

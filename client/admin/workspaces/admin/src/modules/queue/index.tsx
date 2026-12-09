@@ -57,12 +57,13 @@ import {
   TableScrollContainer,
   Tabs,
   TabsContent,
+  TabsList,
+  TabsTrigger,
 } from "@myoxus/ui-facade";
 import { Sparkline } from "@myoxus/ui-facade/charts";
 import { useCallback, useEffect, useState } from "react";
 
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
-import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
 import { useAdminContext, useRevalidateServerConfig } from "../common";
 import { ALL_CONFIG_DESCRIPTORS, type AppConfig } from "../settings/config";
@@ -632,296 +633,248 @@ export function QueuePage() {
 
   if (!hasQueueDashboard) {
     return (
-      <AdminPageFrame
-        title={i18n.t("admin.queue.title")}
-        routeAnchor="admin-route-queue"
-      >
-        <Tabs
-          value="settings"
-          onValueChange={setActiveTab}
-          layout="page"
-          variant="default"
-        >
-          <AdminSubnav
-            items={[
-              {
-                value: "settings",
-                label: i18n.t("admin.queue.tab.settings"),
-              },
-            ]}
-          />
-          <AdminPageScroll>
-            <Stack>
-              <SettingsSection
-                title={i18n.t("admin.queue.unavailable-title")}
-                description={i18n.t("admin.queue.unavailable-description")}
-                actions={<AlertTriangle aria-hidden />}
-              />
-              <TabsContent value="settings" forceMount layout="stack">
-                <JobSettingsTab {...configProps} />
-              </TabsContent>
-            </Stack>
-          </AdminPageScroll>
-        </Tabs>
-      </AdminPageFrame>
+      <Stack data-testid="queue-workbench">
+        <SettingsSection
+          title={i18n.t("admin.queue.unavailable-title")}
+          description={i18n.t("admin.queue.unavailable-description")}
+          actions={<AlertTriangle aria-hidden />}
+        />
+        <JobSettingsTab {...configProps} />
+      </Stack>
     );
   }
 
   return (
-    <AdminPageFrame
-      routeAnchor="admin-route-queue"
-      title={i18n.t("admin.queue.title")}
-    >
-      <Tabs
-        value={activeTab}
-        onValueChange={setActiveTab}
-        layout="page"
-        variant="default"
-      >
-        <AdminSubnav
-          items={[
-            {
-              value: "queues",
-              label: i18n.t("admin.queue.tab.queues"),
-            },
-            {
-              value: "settings",
-              label: i18n.t("admin.queue.tab.settings"),
-            },
-          ]}
-        />
-        <AdminPageScroll>
-          <Stack>
-            <TabsContent value="queues" forceMount layout="stack">
-              <Stack>
-                {health.state === "ready" ? (
-                  <SettingsToolbar>
+    <Stack data-testid="queue-workbench">
+      <Tabs value={activeTab} onValueChange={setActiveTab} layout="embedded">
+        <Stack>
+          <TabsList data-testid="queue-subnav">
+            <TabsTrigger value="queues" data-testid="queue-subtab-queues">
+              {i18n.t("admin.queue.tab.queues")}
+            </TabsTrigger>
+            <TabsTrigger value="settings" data-testid="queue-subtab-settings">
+              {i18n.t("admin.queue.tab.settings")}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="queues" forceMount layout="stack">
+            <Stack>
+              {health.state === "ready" ? (
+                <SettingsToolbar>
+                  <Button
+                    variant="plain"
+                    prefix={<PauseCircle aria-hidden />}
+                    onClick={handlePauseAll}
+                  >
+                    {i18n.t("admin.queue.pause-all")}
+                  </Button>
+                  <Button
+                    variant="plain"
+                    prefix={<Play aria-hidden />}
+                    onClick={handleResumeAll}
+                  >
+                    {i18n.t("admin.queue.resume-all")}
+                  </Button>
+                  <Button
+                    variant="plain"
+                    prefix={<RefreshCw aria-hidden />}
+                    onClick={loadQueues}
+                  >
+                    {i18n.t("admin.queue.refresh")}
+                  </Button>
+                </SettingsToolbar>
+              ) : null}
+              {health.state === "loading" && (
+                <EmptyState
+                  title={i18n.t("admin.queue.loading-title")}
+                  description={i18n.t("admin.queue.loading-description")}
+                />
+              )}
+              {health.state === "empty" && (
+                <EmptyState
+                  title={i18n.t("admin.queue.empty-title")}
+                  description={i18n.t("admin.queue.empty-description")}
+                />
+              )}
+              {health.state === "error" && (
+                <EmptyState
+                  title={i18n.t("admin.queue.unavailable-title")}
+                  description={health.message}
+                  cta={
                     <Button
-                      variant="plain"
-                      prefix={<PauseCircle aria-hidden />}
-                      onClick={handlePauseAll}
-                    >
-                      {i18n.t("admin.queue.pause-all")}
-                    </Button>
-                    <Button
-                      variant="plain"
-                      prefix={<Play aria-hidden />}
-                      onClick={handleResumeAll}
-                    >
-                      {i18n.t("admin.queue.resume-all")}
-                    </Button>
-                    <Button
-                      variant="plain"
-                      prefix={<RefreshCw aria-hidden />}
                       onClick={loadQueues}
+                      variant="secondary"
+                      prefix={<RefreshCw aria-hidden />}
                     >
-                      {i18n.t("admin.queue.refresh")}
+                      {i18n.t("admin.queue.retry")}
                     </Button>
-                  </SettingsToolbar>
-                ) : null}
-                {health.state === "loading" && (
-                  <EmptyState
-                    title={i18n.t("admin.queue.loading-title")}
-                    description={i18n.t("admin.queue.loading-description")}
-                  />
-                )}
-                {health.state === "empty" && (
-                  <EmptyState
-                    title={i18n.t("admin.queue.empty-title")}
-                    description={i18n.t("admin.queue.empty-description")}
-                  />
-                )}
-                {health.state === "error" && (
-                  <EmptyState
-                    title={i18n.t("admin.queue.unavailable-title")}
-                    description={health.message}
-                    cta={
-                      <Button
-                        onClick={loadQueues}
-                        variant="secondary"
-                        prefix={<RefreshCw aria-hidden />}
-                      >
-                        {i18n.t("admin.queue.retry")}
-                      </Button>
-                    }
-                  />
-                )}
-                {health.state === "ready" && (
-                  <TableScrollContainer>
-                    <Table
-                      highlightOnHover
-                      aria-label={i18n.t("admin.queue.list-aria")}
-                    >
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{i18n.t("admin.queue.title")}</TableHead>
-                          <TableHead>
-                            {i18n.t("admin.queue.summary.state")}
-                          </TableHead>
-                          <TableHead>
-                            {i18n.t("admin.queue.count.waiting")}
-                          </TableHead>
-                          <TableHead>
-                            {i18n.t("admin.queue.count.active")}
-                          </TableHead>
-                          <TableHead>
-                            {i18n.t("admin.queue.count.delayed")}
-                          </TableHead>
-                          <TableHead>
-                            {i18n.t("admin.queue.count.completed")}
-                          </TableHead>
-                          <TableHead>
-                            {i18n.t("admin.queue.count.failed")}
-                          </TableHead>
-                          <TableHead>
-                            {i18n.t("admin.queue.history.title")}
-                          </TableHead>
-                          <TableHead>
-                            {i18n.t("admin.common.actions")}
-                          </TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {health.queues.map((q) => {
-                          const history = queueHistorySeries(q.history ?? []);
-                          const description = history
-                            ? i18n.t("admin.queue.history.summary", {
-                                queue: q.displayName,
-                                start: historyTime.format(history.start),
-                                end: historyTime.format(history.end),
-                                count: new Intl.NumberFormat(
-                                  i18n.language,
-                                ).format(history.last),
-                              })
-                            : q.history === null
-                              ? i18n.t("admin.queue.history.unavailable")
-                              : i18n.t("admin.queue.history.insufficient");
-                          return (
-                            <TableRow
-                              key={q.name}
-                              onClick={() => handleQueueClick(q)}
-                              data-myoxus-ui-role="queue-row"
-                            >
-                              <TableCell>
-                                <InlineActionButton
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    handleQueueClick(q);
-                                  }}
+                  }
+                />
+              )}
+              {health.state === "ready" && (
+                <TableScrollContainer>
+                  <Table
+                    highlightOnHover
+                    aria-label={i18n.t("admin.queue.list-aria")}
+                  >
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{i18n.t("admin.queue.title")}</TableHead>
+                        <TableHead>
+                          {i18n.t("admin.queue.summary.state")}
+                        </TableHead>
+                        <TableHead>
+                          {i18n.t("admin.queue.count.waiting")}
+                        </TableHead>
+                        <TableHead>
+                          {i18n.t("admin.queue.count.active")}
+                        </TableHead>
+                        <TableHead>
+                          {i18n.t("admin.queue.count.delayed")}
+                        </TableHead>
+                        <TableHead>
+                          {i18n.t("admin.queue.count.completed")}
+                        </TableHead>
+                        <TableHead>
+                          {i18n.t("admin.queue.count.failed")}
+                        </TableHead>
+                        <TableHead>
+                          {i18n.t("admin.queue.history.title")}
+                        </TableHead>
+                        <TableHead>{i18n.t("admin.common.actions")}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {health.queues.map((q) => {
+                        const history = queueHistorySeries(q.history ?? []);
+                        const description = history
+                          ? i18n.t("admin.queue.history.summary", {
+                              queue: q.displayName,
+                              start: historyTime.format(history.start),
+                              end: historyTime.format(history.end),
+                              count: new Intl.NumberFormat(
+                                i18n.language,
+                              ).format(history.last),
+                            })
+                          : q.history === null
+                            ? i18n.t("admin.queue.history.unavailable")
+                            : i18n.t("admin.queue.history.insufficient");
+                        return (
+                          <TableRow
+                            key={q.name}
+                            onClick={() => handleQueueClick(q)}
+                            data-myoxus-ui-role="queue-row"
+                          >
+                            <TableCell>
+                              <InlineActionButton
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  handleQueueClick(q);
+                                }}
+                              >
+                                {q.displayName}
+                              </InlineActionButton>
+                            </TableCell>
+                            <TableCell>
+                              <Badge tone={q.paused ? "warning" : "success"}>
+                                {q.paused
+                                  ? i18n.t("admin.queue.paused")
+                                  : i18n.t("admin.queue.running")}
+                              </Badge>
+                            </TableCell>
+                            <TableCell tabular>{q.counts.waiting}</TableCell>
+                            <TableCell tabular>{q.counts.active}</TableCell>
+                            <TableCell tabular>{q.counts.delayed}</TableCell>
+                            <TableCell tabular>{q.counts.completed}</TableCell>
+                            <TableCell tabular>{q.counts.failed}</TableCell>
+                            <TableCell>
+                              <Tooltip
+                                content={description}
+                                events={{
+                                  hover: true,
+                                  focus: true,
+                                  touch: false,
+                                }}
+                              >
+                                {history ? (
+                                  <Sparkline
+                                    data={history.data}
+                                    role="img"
+                                    aria-label={description}
+                                    tabIndex={0}
+                                    data-myoxus-ui-role="queue-history"
+                                  />
+                                ) : (
+                                  <Text aria-label={description} tabIndex={0}>
+                                    —
+                                  </Text>
+                                )}
+                              </Tooltip>
+                            </TableCell>
+                            <TableCell>
+                              <Group
+                                onClick={(e) => e.stopPropagation()}
+                                data-myoxus-ui-role="queue-row-actions"
+                              >
+                                <Menu
+                                  contentOptions={{ align: "end" }}
+                                  items={
+                                    <>
+                                      <MenuItem
+                                        prefixIcon={
+                                          q.paused ? (
+                                            <Play aria-hidden />
+                                          ) : (
+                                            <Pause aria-hidden />
+                                          )
+                                        }
+                                        onSelect={() => handlePauseResume(q)}
+                                      >
+                                        {q.paused
+                                          ? i18n.t("admin.queue.resume-queue")
+                                          : i18n.t("admin.queue.pause-queue")}
+                                      </MenuItem>
+                                      <MenuSeparator />
+                                      <MenuItem
+                                        prefixIcon={<CheckCircle aria-hidden />}
+                                        onSelect={() => handleClean(q)}
+                                      >
+                                        {i18n.t("admin.queue.clean-completed")}
+                                      </MenuItem>
+                                      <MenuSeparator />
+                                      <MenuItem
+                                        type="danger"
+                                        prefixIcon={<Trash2 aria-hidden />}
+                                        onSelect={() => setEmptyTarget(q)}
+                                      >
+                                        {i18n.t("admin.queue.empty-queue")}
+                                      </MenuItem>
+                                    </>
+                                  }
                                 >
-                                  {q.displayName}
-                                </InlineActionButton>
-                              </TableCell>
-                              <TableCell>
-                                <Badge tone={q.paused ? "warning" : "success"}>
-                                  {q.paused
-                                    ? i18n.t("admin.queue.paused")
-                                    : i18n.t("admin.queue.running")}
-                                </Badge>
-                              </TableCell>
-                              <TableCell tabular>{q.counts.waiting}</TableCell>
-                              <TableCell tabular>{q.counts.active}</TableCell>
-                              <TableCell tabular>{q.counts.delayed}</TableCell>
-                              <TableCell tabular>
-                                {q.counts.completed}
-                              </TableCell>
-                              <TableCell tabular>{q.counts.failed}</TableCell>
-                              <TableCell>
-                                <Tooltip
-                                  content={description}
-                                  events={{
-                                    hover: true,
-                                    focus: true,
-                                    touch: false,
-                                  }}
-                                >
-                                  {history ? (
-                                    <Sparkline
-                                      data={history.data}
-                                      role="img"
-                                      aria-label={description}
-                                      tabIndex={0}
-                                      data-myoxus-ui-role="queue-history"
-                                    />
-                                  ) : (
-                                    <Text aria-label={description} tabIndex={0}>
-                                      —
-                                    </Text>
-                                  )}
-                                </Tooltip>
-                              </TableCell>
-                              <TableCell>
-                                <Group
-                                  onClick={(e) => e.stopPropagation()}
-                                  data-myoxus-ui-role="queue-row-actions"
-                                >
-                                  <Menu
-                                    contentOptions={{ align: "end" }}
-                                    items={
-                                      <>
-                                        <MenuItem
-                                          prefixIcon={
-                                            q.paused ? (
-                                              <Play aria-hidden />
-                                            ) : (
-                                              <Pause aria-hidden />
-                                            )
-                                          }
-                                          onSelect={() => handlePauseResume(q)}
-                                        >
-                                          {q.paused
-                                            ? i18n.t("admin.queue.resume-queue")
-                                            : i18n.t("admin.queue.pause-queue")}
-                                        </MenuItem>
-                                        <MenuSeparator />
-                                        <MenuItem
-                                          prefixIcon={
-                                            <CheckCircle aria-hidden />
-                                          }
-                                          onSelect={() => handleClean(q)}
-                                        >
-                                          {i18n.t(
-                                            "admin.queue.clean-completed",
-                                          )}
-                                        </MenuItem>
-                                        <MenuSeparator />
-                                        <MenuItem
-                                          type="danger"
-                                          prefixIcon={<Trash2 aria-hidden />}
-                                          onSelect={() => setEmptyTarget(q)}
-                                        >
-                                          {i18n.t("admin.queue.empty-queue")}
-                                        </MenuItem>
-                                      </>
-                                    }
-                                  >
-                                    <IconButton
-                                      icon={<MoreHorizontal aria-hidden />}
-                                      tooltip={i18n.t(
-                                        "admin.queue.actions-aria",
-                                      )}
-                                      aria-label={i18n.t(
-                                        "admin.queue.actions-aria",
-                                      )}
-                                    />
-                                  </Menu>
-                                </Group>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </TableScrollContainer>
-                )}
-              </Stack>
-            </TabsContent>
+                                  <IconButton
+                                    icon={<MoreHorizontal aria-hidden />}
+                                    tooltip={i18n.t("admin.queue.actions-aria")}
+                                    aria-label={i18n.t(
+                                      "admin.queue.actions-aria",
+                                    )}
+                                  />
+                                </Menu>
+                              </Group>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableScrollContainer>
+              )}
+            </Stack>
+          </TabsContent>
 
-            <TabsContent value="settings" forceMount layout="stack">
-              <JobSettingsTab {...configProps} />
-            </TabsContent>
-          </Stack>
-        </AdminPageScroll>
+          <TabsContent value="settings" forceMount layout="stack">
+            <JobSettingsTab {...configProps} />
+          </TabsContent>
+        </Stack>
       </Tabs>
 
       {/* Queue job detail drawer */}
@@ -965,8 +918,8 @@ export function QueuePage() {
         closeOnConfirm
         onConfirm={handleEmpty}
       />
-    </AdminPageFrame>
+    </Stack>
   );
 }
 
-export { QueuePage as Component };
+export { QueuePage as QueueWorkbench, QueuePage as Component };

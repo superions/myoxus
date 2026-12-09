@@ -2266,6 +2266,7 @@ mod tests {
       None,
       HashMap::new(),
       super::context_prompt::WorkflowPromptKind::Chat,
+      super::context_prompt::CopilotPromptCapabilities::default(),
     );
     assert_eq!(
       turns.iter().map(|message| message.role.clone()).collect::<Vec<_>>(),

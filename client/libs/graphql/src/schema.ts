@@ -53,6 +53,15 @@ export enum AdminConfigValueType {
   String = "String",
 }
 
+export interface AdminCopilotProviderTestInput {
+  apiKey?: InputMaybe<Scalars["String"]["input"]>;
+  endpoint?: InputMaybe<Scalars["String"]["input"]>;
+  kind?: InputMaybe<Scalars["String"]["input"]>;
+  model: Scalars["String"]["input"];
+  providerId: Scalars["String"]["input"];
+  timeoutMs?: InputMaybe<Scalars["Int"]["input"]>;
+}
+
 export interface AdminDashboardInput {
   sharedLinkWindowDays?: InputMaybe<Scalars["Int"]["input"]>;
   storageHistoryDays?: InputMaybe<Scalars["Int"]["input"]>;
@@ -5135,6 +5144,8 @@ export interface ContextWorkspaceEmbeddingStatus {
   available: Scalars["Boolean"]["output"];
   embedded: Scalars["Int"]["output"];
   error: Maybe<Scalars["String"]["output"]>;
+  /** Whether native full-text workspace search (`search_docs`) is available on this server. */
+  nativeSearchAvailable: Scalars["Boolean"]["output"];
   status: ContextEmbedStatus;
   total: Scalars["Int"]["output"];
 }

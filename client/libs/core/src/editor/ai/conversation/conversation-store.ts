@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { UserFriendlyError } from "@myoxus/error";
 import type { AIToolsConfigService } from "@myoxus/core/modules/ai-button";
 import type { AIModelService } from "@myoxus/core/modules/ai-button/services/models";
 import type {
@@ -122,8 +123,14 @@ export class ConversationSessionStore {
   readonly images$ = signal<File[]>([]);
   readonly quote$ = signal<string>("");
   readonly markdown$ = signal<string>("");
+  readonly selectionSourceDocId$ = signal<string | undefined>(undefined);
   readonly pendingDraft$ = signal<string | null>(null);
   readonly retrievalAvailable$ = signal<boolean>(true);
+  readonly nativeSearchAvailable$ = signal<boolean | null>(null);
+  readonly semanticSearchState$ =
+    signal<VirgultumPresets.SemanticSearchState>("unknown");
+  readonly searchPermissionDenied$ = signal<boolean>(false);
+  readonly streamToolsSupported$ = signal<boolean | null>(null);
   readonly loadingSession$ = signal<boolean>(false);
   readonly sessionError$ = signal<boolean>(false);
   readonly embeddingProgress$ = signal<[number, number]>([0, 0]);
@@ -323,6 +330,7 @@ export class ConversationSessionStore {
       this.images$.value = [];
       this.quote$.value = "";
       this.markdown$.value = "";
+      this.selectionSourceDocId$.value = undefined;
     });
   }
 
@@ -331,6 +339,9 @@ export class ConversationSessionStore {
     batch(() => {
       this.loadingSession$.value = true;
       this.sessionError$.value = false;
+      this.quote$.value = "";
+      this.markdown$.value = "";
+      this.selectionSourceDocId$.value = undefined;
     });
     try {
       const fetched = await this.fetchSessionById(sessionId);
@@ -756,10 +767,31 @@ export class ConversationSessionStore {
     this.images$.value = this.images$.value.filter((item) => item !== file);
   }
 
-  setSelectionContext(quote: string, markdown?: string): void {
+  setSelectionContext(
+    quote: string,
+    markdown?: string,
+    sourceDocId?: string,
+  ): void {
+    const normalizedQuote = quote.trim();
+    const normalizedMarkdown = (markdown ?? quote).trim();
     batch(() => {
-      this.quote$.value = quote;
-      this.markdown$.value = markdown ?? quote;
+      if (!normalizedQuote && !normalizedMarkdown) {
+        this.quote$.value = "";
+        this.markdown$.value = "";
+        this.selectionSourceDocId$.value = undefined;
+      } else {
+        this.quote$.value = normalizedQuote || normalizedMarkdown;
+        this.markdown$.value = normalizedMarkdown || normalizedQuote;
+        this.selectionSourceDocId$.value = sourceDocId ?? this.docId;
+      }
+    });
+  }
+
+  clearSelectionContext(): void {
+    batch(() => {
+      this.quote$.value = "";
+      this.markdown$.value = "";
+      this.selectionSourceDocId$.value = undefined;
     });
   }
 
@@ -829,17 +861,53 @@ export class ConversationSessionStore {
     this.embeddingAbort?.abort();
     const ac = new AbortController();
     this.embeddingAbort = ac;
+    this.searchPermissionDenied$.value = false;
     void AIProvider.context
       ?.pollEmbeddingStatus(
         this.workspaceId,
         (s: ContextWorkspaceEmbeddingStatus) => {
           if (!ac.signal.aborted && !this.disposed) {
-            this.retrievalAvailable$.value = Boolean(s.available);
+            const semanticAvailable = Boolean(s.available);
+            const semanticState: VirgultumPresets.SemanticSearchState =
+              semanticAvailable
+                ? "available"
+                : s.error === "EMBEDDING_UNCONFIGURED"
+                  ? "unconfigured"
+                  : s.status === "processing"
+                    ? "processing"
+                    : "unavailable";
+            const nativeSearch =
+              typeof s.nativeSearchAvailable === "boolean"
+                ? s.nativeSearchAvailable
+                : null;
+            batch(() => {
+              this.searchPermissionDenied$.value = false;
+              this.semanticSearchState$.value = semanticState;
+              if (nativeSearch !== null) {
+                this.nativeSearchAvailable$.value = nativeSearch;
+              }
+              this.retrievalAvailable$.value = Boolean(
+                nativeSearch || semanticAvailable,
+              );
+            });
           }
         },
         ac.signal,
       )
-      .catch(() => {});
+      .catch((error: unknown) => {
+        if (ac.signal.aborted || this.disposed) return;
+        const friendly =
+          error instanceof UserFriendlyError
+            ? error
+            : UserFriendlyError.fromAny(error);
+        if (
+          friendly.status === 403 ||
+          friendly.name === "ACTION_FORBIDDEN" ||
+          friendly.code === "FORBIDDEN"
+        ) {
+          this.searchPermissionDenied$.value = true;
+        }
+      });
   }
 
   // -------------------------------------------------------------------------
@@ -977,6 +1045,7 @@ export class ConversationSessionStore {
           this.images$.value = [];
           this.quote$.value = "";
           this.markdown$.value = "";
+          this.selectionSourceDocId$.value = undefined;
           if (this.status$.value === "loading") {
             this.status$.value = "transmitting";
           }
@@ -1078,6 +1147,21 @@ export class ConversationSessionStore {
         onMessageCreated: args.onMessageCreated,
         onRetrievalStatus: (available) => {
           if (!this.disposed) this.retrievalAvailable$.value = available;
+        },
+        onRetrievalDetail: (detail) => {
+          if (this.disposed) return;
+          batch(() => {
+            this.retrievalAvailable$.value = detail.available;
+            if (typeof detail.nativeSearchAvailable === "boolean") {
+              this.nativeSearchAvailable$.value = detail.nativeSearchAvailable;
+            }
+            if (detail.semanticState) {
+              this.semanticSearchState$.value = detail.semanticState;
+            }
+            if (typeof detail.toolsSupported === "boolean") {
+              this.streamToolsSupported$.value = detail.toolsSupported;
+            }
+          });
         },
       });
 

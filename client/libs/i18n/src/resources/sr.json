@@ -359,7 +359,6 @@
   "admin.config.auth.passwordRequirements.desc": "Zahtevi za jačinu lozinke pri postavljanju nove lozinke.",
   "admin.config.auth.rejectPlusAliases.desc": "Odbaci adrese e-pošte koje sadrže „+“ alijase (npr. user+tag@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Proveri domene e-pošte preko DNS-a (MX, SPF, DMARC zapisi) pre dozvoljavanja registracije.",
-  "admin.config.auth.requireEmailVerification.desc": "Zahtevaj od korisnika da potvrde adresu e-pošte pre pristupa sistemu (još nije implementirano).",
   "admin.config.auth.session.ttl.desc": "Vreme isteka autentifikacije aplikacije u sekundama.",
   "admin.config.auth.session.ttr.desc": "Vreme osvežavanja autentifikacije aplikacije u sekundama.",
   "admin.config.branding.accentPrimary.desc": "Primarna akcentna boja za runtime brendiranje (hex, npr. #1E96EB).",

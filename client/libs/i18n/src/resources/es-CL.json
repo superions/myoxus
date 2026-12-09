@@ -515,7 +515,6 @@
   "admin.config.auth.passwordRequirements.desc": "Requisitos de fortaleza de contraseña al establecer una nueva contraseña.",
   "admin.config.auth.rejectPlusAliases.desc": "Rechazar direcciones de correo electrónico que contengan alias '+' (p.ej. usuario+etiqueta@example.com).",
   "admin.config.auth.requireEmailDomainVerification.desc": "Validar dominios de correo electrónico mediante DNS (MX, SPF, DMARC) antes de permitir el registro.",
-  "admin.config.auth.requireEmailVerification.desc": "Requerir que los usuarios verifiquen su dirección de correo electrónico antes de acceder al sistema (aún no implementado).",
   "admin.config.auth.session.ttl.desc": "Tiempo de expiración de la sesión de autenticación en segundos.",
   "admin.config.auth.session.ttr.desc": "Tiempo en segundos a partir del cual se renueva la sesión de autenticación.",
   "admin.config.branding.accentPrimary.desc": "Color de acento principal para el branding en tiempo de ejecución (hex, p.ej. #1E96EB).",

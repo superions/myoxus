@@ -21,6 +21,8 @@ pub struct ContextWorkspaceEmbeddingStatusType {
   pub available: bool,
   pub status: ContextEmbedStatusType,
   pub error: Option<String>,
+  /// Whether native full-text workspace search (`search_docs`) is available on this server.
+  pub native_search_available: bool,
 }
 
 /// Workspace embedding resolver container — returned by `workspace { embedding { ... } }`.
@@ -343,6 +345,7 @@ pub(super) async fn query_workspace_embedding_status(
     } else {
       None
     },
+    native_search_available: state.search_repository().is_some(),
   })
 }
 

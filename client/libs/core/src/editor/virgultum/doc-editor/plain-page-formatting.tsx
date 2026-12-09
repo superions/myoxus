@@ -214,10 +214,9 @@ export function PageFormatting({
                     host: null,
                     docId: page.id,
                     mode: "page",
-                    autoSelect: true,
+                    autoSelect: !quoted,
                     ...(quoted
                       ? {
-                          input: quoted,
                           context: { quote: quoted, markdown: quoted },
                         }
                       : {}),

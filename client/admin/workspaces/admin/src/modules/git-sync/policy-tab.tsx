@@ -61,6 +61,8 @@ import {
 } from "../settings/config-form-fields";
 import { ConfigPageSaveButtons } from "../settings/config-page-save-buttons";
 import { buildSchemaFieldMap } from "../settings/schema-utils";
+import { isFieldSetDirty } from "../settings/utils";
+import { POLICY_FIELD_KEYS } from "./field-keys";
 import type { GitSyncTabProps } from "./index";
 
 // ---------------------------------------------------------------------------
@@ -454,16 +456,23 @@ export function PolicyTab({
   schema,
   onUpdate,
   onSaveGroup,
+  onSaveField,
   onResetGroup,
   isGroupDirty,
   isGroupSaving,
   getGroupVersion,
   fieldErrorsByPath,
   configFieldStates = {},
+  updates,
 }: GitSyncTabProps) {
   const i18n = useI18n();
   const module = "git_sync";
-  const dirty = isGroupDirty(module);
+  const dirty = isFieldSetDirty(
+    updates,
+    module,
+    POLICY_FIELD_KEYS,
+    isGroupDirty(module),
+  );
   const saving = isGroupSaving(module);
   const sourceConfig = patchedAppConfig[module] ?? appConfig[module];
   const version = getGroupVersion(module);
@@ -617,7 +626,15 @@ export function PolicyTab({
     };
     if (typeof field === "string") {
       if (schemaField?.valueType === "Boolean") {
-        return <ConfigBooleanField key={fieldPath} {...commonProps} />;
+        const isImmediate = Boolean(schemaField?.immediate_apply);
+        return (
+          <ConfigBooleanField
+            key={fieldPath}
+            {...commonProps}
+            immediateApply={isImmediate}
+            onSave={isImmediate ? onSaveField : undefined}
+          />
+        );
       }
       return (
         <ConfigTextField

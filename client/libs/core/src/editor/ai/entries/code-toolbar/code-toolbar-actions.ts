@@ -80,10 +80,15 @@ export function buildAICodeItemGroups(): AIItemGroupConfig[] {
           iconName: continueInChat.iconName,
           handler: (host: EditorHost) => {
             void extractSelectedContent(host).then((context) => {
+              const hasSelection = Boolean(
+                context.quote?.trim() ||
+                context.markdown?.trim() ||
+                context.images?.length,
+              );
               AIProvider.slots.requestOpenWithChat.next({
                 host,
                 docId: host.store.id,
-                autoSelect: true,
+                autoSelect: !hasSelection,
                 context,
               });
             });

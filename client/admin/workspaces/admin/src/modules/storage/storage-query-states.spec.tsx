@@ -52,6 +52,32 @@ vi.mock("@myoxus/ui-facade", async (importOriginal) => {
   };
 });
 
+const appConfigMock = vi.hoisted(() => ({
+  value: {
+    schema: null,
+    appConfig: {} as Record<string, unknown>,
+    patchedAppConfig: {} as Record<string, unknown>,
+    update: vi.fn(),
+    saveGroup: vi.fn().mockResolvedValue(undefined),
+    resetGroup: vi.fn(),
+    isGroupDirty: (_module: string) => false as boolean,
+    isGroupSaving: () => false,
+    getGroupVersion: () => 0,
+    fieldErrorsByPath: {},
+    updates: undefined as Record<string, unknown> | undefined,
+    isLoading: false,
+    schemaError: null as Error | null,
+    valuesError: null as Error | null,
+  },
+}));
+vi.mock("../settings/use-app-config", () => ({
+  useAppConfig: () => appConfigMock.value,
+}));
+vi.mock("../common", () => ({
+  useRevalidateServerConfig: () => vi.fn(),
+}));
+
+import { StoragePage } from "./index";
 import { OrphanedWorkspacesContent } from "./orphaned-workspaces";
 
 const orphan = {
@@ -204,5 +230,110 @@ describe("Storage query state and mutation ownership", () => {
     ).toBe(orphan.id);
     expect(mocks.success).not.toHaveBeenCalled();
     expect(mocks.queries.orphanedWorkspacesQuery.mutate).not.toHaveBeenCalled();
+  });
+
+  test("renders honest StoragePage status summary across loaded, loading and error states", () => {
+    appConfigMock.value = {
+      ...appConfigMock.value,
+      isLoading: false,
+      schemaError: null,
+      valuesError: null,
+      appConfig: {
+        storage: {
+          backend: "s3",
+          min_free_space_mb: 2048,
+          default_workspace_quota_mb: 5120,
+        },
+      },
+      patchedAppConfig: {
+        storage: {
+          backend: "s3",
+          min_free_space_mb: 2048,
+          default_workspace_quota_mb: 5120,
+        },
+      },
+    };
+    const { rerender } = render(
+      <MyoxusUIProvider>
+        <StoragePage />
+      </MyoxusUIProvider>,
+    );
+    const summary = screen.getByTestId("storage-status-summary");
+    expect(summary.textContent).toContain("S3");
+    expect(summary.textContent).toContain("2,048 MB");
+    expect(summary.textContent).toContain("5,120 MB");
+
+    appConfigMock.value = {
+      ...appConfigMock.value,
+      isLoading: true,
+    };
+    rerender(
+      <MyoxusUIProvider>
+        <StoragePage />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      screen.getByTestId("storage-status-summary").textContent,
+    ).not.toContain("S3");
+
+    appConfigMock.value = {
+      ...appConfigMock.value,
+      isLoading: false,
+      valuesError: new Error("config failed"),
+    };
+    rerender(
+      <MyoxusUIProvider>
+        <StoragePage />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      screen.getByTestId("storage-status-summary").textContent,
+    ).not.toContain("S3");
+  });
+
+  test("isolates dirty sticky bar and tab badge per field set across shared storage module", () => {
+    appConfigMock.value = {
+      ...appConfigMock.value,
+      isLoading: false,
+      schemaError: null,
+      valuesError: null,
+      appConfig: {
+        storage: {
+          root: "/data",
+          max_upload_mb: 100,
+          backend: "local",
+        },
+      },
+      patchedAppConfig: {
+        storage: {
+          root: "/data",
+          max_upload_mb: 250,
+          backend: "local",
+        },
+      },
+      isGroupDirty: (module: string) => module === "storage",
+      updates: { "storage.max_upload_mb": { from: 100, to: 250 } },
+    };
+
+    render(
+      <MyoxusUIProvider>
+        <StoragePage />
+      </MyoxusUIProvider>,
+    );
+
+    const elevatedBars = document.querySelectorAll(
+      '[data-myoxus-ui-role="config-page-save-actions"][data-elevated="true"]',
+    );
+    expect(elevatedBars).toHaveLength(1);
+    expect(
+      screen
+        .getByTestId("storage-tab-workspace-storage")
+        .querySelector('[data-myoxus-ui-role="status-dot:warning"]'),
+    ).not.toBeNull();
+    expect(
+      screen
+        .getByTestId("storage-tab-blob-storage")
+        .querySelector('[data-myoxus-ui-role="status-dot:warning"]'),
+    ).toBeNull();
   });
 });

@@ -218,8 +218,8 @@ export function DocumentStatusBar({
 
   return (
     <DocumentStatusBarSurface data-testid="document-status-bar">
-      <Group justify="space-between" wrap="wrap">
-        <Group wrap="wrap" miw={0}>
+      <Group align="center" gap="xs" justify="space-between" wrap="wrap">
+        <Group align="center" gap="sm" miw={0} wrap="wrap">
           <MyoxusText
             component="span"
             tone="secondary"
@@ -257,7 +257,7 @@ export function DocumentStatusBar({
           </Button>
         </Group>
 
-        <Group wrap="nowrap">
+        <Group align="center" gap="xs" wrap="nowrap">
           {!permissionReadonly ? (
             <Button
               size="compact"

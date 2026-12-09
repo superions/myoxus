@@ -51,7 +51,6 @@ const ConfigWizardPage = lazy(
 const SecurityPage = lazy(() => import("./modules/security"), pageLoading);
 const DashboardPage = lazy(() => import("./modules/dashboard"), pageLoading);
 const WorkspacesPage = lazy(() => import("./modules/workspaces"), pageLoading);
-const QueuePage = lazy(() => import("./modules/queue"), pageLoading);
 const GitSyncPage = lazy(() => import("./modules/git-sync"), pageLoading);
 const TemplatesPage = lazy(() => import("./modules/templates"), pageLoading);
 const DocumentsPage = lazy(() => import("./modules/documents"), pageLoading);
@@ -64,7 +63,6 @@ const OrganizationPage = lazy(
   pageLoading,
 );
 const DesignPage = lazy(() => import("./modules/design"), pageLoading);
-const TypographyPage = lazy(() => import("./modules/typography"), pageLoading);
 const StoragePage = lazy(() => import("./modules/storage"), pageLoading);
 const PerformancePage = lazy(
   () => import("./modules/performance"),
@@ -82,7 +80,6 @@ const authenticatedPages: AdminRoute[] = [
   { path: ROUTES.admin.dashboard, element: <DashboardPage /> },
   { path: ROUTES.admin.security, element: <SecurityPage /> },
   { path: ROUTES.admin.workspaces, element: <WorkspacesPage /> },
-  { path: `${ROUTES.admin.queue}/*`, element: <QueuePage /> },
   { path: ROUTES.admin.gitSync, element: <GitSyncPage /> },
   { path: ROUTES.admin.templates, element: <TemplatesPage /> },
   { path: ROUTES.admin.documents, element: <DocumentsPage /> },
@@ -93,7 +90,6 @@ const authenticatedPages: AdminRoute[] = [
     element: <OrganizationPage defaultTab="organigram" />,
   },
   { path: ROUTES.admin.design, element: <DesignPage /> },
-  { path: ROUTES.admin.typography, element: <TypographyPage /> },
   { path: ROUTES.admin.storage, element: <StoragePage /> },
   { path: ROUTES.admin.performance, element: <PerformancePage /> },
   { path: ROUTES.admin.ai, element: <AiPage /> },
