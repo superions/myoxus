@@ -59,9 +59,13 @@ if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload || true; f
 EOF
 chmod 0755 "$root/DEBIAN/postinst" "$root/DEBIAN/prerm" "$root/DEBIAN/postrm"
 mkdir -p "$output"
-# Keep universal xz format compatibility across Debian 12/13 and Ubuntu 22.04/24.04
-# while enabling multi-threaded compression (-z3 --threads-max=0 when supported).
-deb_compress_args=(-Zxz -z3)
+# Prefer zstd compression (supported natively on Debian 12+/13 and Ubuntu 22.04/24.04)
+# to cut .deb packaging from ~200s (xz) to ~5s; fall back to xz on older dpkg-deb.
+if dpkg-deb --help 2>/dev/null | grep -q 'zstd'; then
+  deb_compress_args=(-Zzstd -z3)
+else
+  deb_compress_args=(-Zxz -z3)
+fi
 if dpkg-deb --help 2>/dev/null | grep -q -- '--threads-max'; then
   deb_compress_args+=(--threads-max=0)
 fi

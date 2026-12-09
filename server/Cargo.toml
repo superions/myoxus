@@ -296,15 +296,19 @@ strip = "debuginfo"
 debug = 0
 strip = "symbols"
 # Disable Thin-local-LTO and use opt-level = 1 on orchestration workspace crates
-# (especially the large async-graphql myoxus-api schema) while keeping all
-# third-party crates and compute-heavy workspace engines at opt-level = 3.
-# Cuts release compile time ~30% and keeps peak rustc RAM safe on 18 GiB CI hosts.
+# while keeping all third-party crates and compute-heavy workspace engines at
+# opt-level = 3. The 115k-line async-graphql/Axum glue crate myoxus-api uses
+# opt-level = 0 (no debuginfo, no debug-assertions, stripped) so LLVM does not
+# spend 14-19m optimizing resolver dispatch wrappers on low-clock CI cores.
 codegen-units = 16
 lto           = "off"
 opt-level     = 1
 
   [profile.release.package."*"]
   opt-level = 3
+
+  [profile.release.package.myoxus-api]
+  opt-level = 0
 
   [profile.release.package.myoxus-doc-pipeline]
   opt-level = 3
