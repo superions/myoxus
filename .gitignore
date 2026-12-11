@@ -56,7 +56,6 @@ tsconfig.tsbuildinfo
 /*.md
 !/CONTRIBUTING.md
 !/CODE_OF_CONDUCT.md
-!/CONTRIBUTOR_LICENSE_AGREEMENT.md
 !/TODO-server.md
 !/TODO-adminfrontend.md
 !/TODO-webfrontend.md

@@ -40,26 +40,17 @@ The project accepts only contributions that can be distributed under
 requires them and record third-party provenance for imported or generated
 material.
 
-## Rights and Contributor Agreement
+## Developer Certificate of Origin (DCO)
 
-Standard contributions are accepted under the project's [Developer Certificate
-of Origin](./contribute/developer-certificate-of-origin), the AGPL-3.0-or-later
-license, and the contributor's sign-off. By signing off, you confirm that you
-have the right to submit the work under AGPL-3.0-or-later and that the project
-may preserve that license when distributing the contribution.
+Sign off each commit with `git commit -s`. Your sign-off certifies that you
+have the right to submit the contribution under the terms of the
+[Developer Certificate of Origin](./contribute/developer-certificate-of-origin).
+Myoxus accepts contributions under [AGPL-3.0-or-later](./LICENSE). The same
+DCO process applies to individuals and organizations. No separate contributor
+license agreement (CLA) is required.
 
-Add the sign-off automatically with `git commit -s`. The sign-off must use your
-real name and a reachable email address. A maintainer must not add a sign-off
-for somebody else.
-
-For a large code grant, a contribution from an organization, or a central
-component where the project needs broader rights, maintainers may require the
-separate [Contributor License Agreement](./CONTRIBUTOR_LICENSE_AGREEMENT.md).
-That agreement grants, to the extent permitted by applicable law, exclusive,
-worldwide, perpetual, irrevocable, transferable, sublicensable, and royalty-free
-usage rights while keeping the public Myoxus codebase open source under
-AGPL-3.0-or-later. A pull request alone is not a substitute for a requested
-CLA.
+Use your real name and an email address associated with you. You may use your
+GitHub-provided noreply address. Only sign off your own commits.
 
 ## Pull Requests
 
@@ -140,10 +131,9 @@ formatting and linting gates.
 ## Review and Merging
 
 A maintainer reviews scope, correctness, security, provenance, tests, and
-operational impact. Merges require the applicable required checks, a valid DCO
-sign-off, and a CLA where one was explicitly requested. Maintainers may squash
-commits and adjust
-metadata without changing the substantive contribution.
+operational impact. Merges require the applicable checks and a valid DCO
+sign-off. Maintainers may squash commits and adjust metadata without changing
+the substantive contribution.
 
 ## Code of Conduct
 

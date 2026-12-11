@@ -40,6 +40,13 @@ sensitive allegations or security vulnerabilities. Include the relevant links,
 approximate dates, witnesses where appropriate, and any immediate safety
 concerns. Remove credentials and unrelated personal data.
 
+If a report concerns a maintainer, only uninvolved maintainers may handle it
+or decide the outcome. For conduct on GitHub that may violate GitHub's rules,
+you can bypass the project mailbox and
+[report directly to GitHub Support](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
+Choose **Report abuse to GitHub Support** if offered a choice of recipients.
+GitHub reviews those reports under its own policies.
+
 Maintainers will acknowledge reports, keep them confidential where practical,
 assess conflicts of interest, and take proportionate action. They may request
 additional information, remove content, restrict participation, or involve
@@ -52,8 +59,7 @@ private warning, temporary restriction, removal of content, or permanent
 exclusion from project spaces. Retaliation against a good-faith report is not
 accepted.
 
-Maintainers who are involved in a report must not decide its outcome. Appeals
-and enforcement details will be documented in the project's support policy once
+Appeals and enforcement details will be documented in the project's support policy once
 that policy is published.
 
 ## Attribution
