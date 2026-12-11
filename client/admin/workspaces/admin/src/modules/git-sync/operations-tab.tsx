@@ -29,6 +29,7 @@ import type { GitSyncTabProps } from "./index";
 interface OperationField {
   key: string;
   type: "Number" | "String";
+  labelKey: string;
   descKey: string;
   suffix?: string;
 }
@@ -49,18 +50,21 @@ const OPERATION_GROUPS: OperationGroup[] = [
       {
         key: "network_timeout_secs",
         type: "Number",
+        labelKey: "admin.git-sync.operations.field.network-timeout.label",
         descKey: "admin.git-sync.operations.field.network-timeout.desc",
         suffix: "s",
       },
       {
         key: "local_timeout_secs",
         type: "Number",
+        labelKey: "admin.git-sync.operations.field.local-timeout.label",
         descKey: "admin.git-sync.operations.field.local-timeout.desc",
         suffix: "s",
       },
       {
         key: "lock_ttl_seconds",
         type: "Number",
+        labelKey: "admin.git-sync.operations.field.lock-ttl.label",
         descKey: "admin.git-sync.operations.field.lock-ttl.desc",
         suffix: "s",
       },
@@ -74,21 +78,25 @@ const OPERATION_GROUPS: OperationGroup[] = [
       {
         key: "clone_depth",
         type: "Number",
+        labelKey: "admin.git-sync.operations.field.clone-depth.label",
         descKey: "admin.git-sync.operations.field.clone-depth.desc",
       },
       {
         key: "push_max_retries",
         type: "Number",
+        labelKey: "admin.git-sync.operations.field.push-max-retries.label",
         descKey: "admin.git-sync.operations.field.push-max-retries.desc",
       },
       {
         key: "commit_author_name",
         type: "String",
+        labelKey: "admin.git-sync.operations.field.commit-author-name.label",
         descKey: "admin.git-sync.operations.field.commit-author-name.desc",
       },
       {
         key: "commit_author_email",
         type: "String",
+        labelKey: "admin.git-sync.operations.field.commit-author-email.label",
         descKey: "admin.git-sync.operations.field.commit-author-email.desc",
       },
     ],
@@ -101,12 +109,15 @@ const OPERATION_GROUPS: OperationGroup[] = [
       {
         key: "parallel_conversion_threshold",
         type: "Number",
+        labelKey:
+          "admin.git-sync.operations.field.parallel-conversion-threshold.label",
         descKey:
           "admin.git-sync.operations.field.parallel-conversion-threshold.desc",
       },
       {
         key: "max_docs_per_sync",
         type: "Number",
+        labelKey: "admin.git-sync.operations.field.max-docs-per-sync.label",
         descKey: "admin.git-sync.operations.field.max-docs-per-sync.desc",
       },
     ],
@@ -160,6 +171,7 @@ export function OperationsTab({
               const fieldState = configFieldStates[`${module}.${field.key}`];
               const commonProps = {
                 field: fieldPath,
+                label: field.labelKey,
                 desc: i18n.t(field.descKey),
                 defaultValue: sourceConfig?.[field.key],
                 onChange: onUpdate,

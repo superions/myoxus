@@ -254,6 +254,7 @@ type PolicyField =
 
 const POLICY_CAPABILITY_FIELDS: PolicyField[] = [
   "enabled",
+  "auto_sync_allowed",
   {
     key: "allowed_directions",
     type: "CheckboxGroup",
@@ -266,7 +267,6 @@ const POLICY_CAPABILITY_FIELDS: PolicyField[] = [
     options: ["https_token", "https_password", "ssh_key"],
     labelGroup: "auth",
   },
-  "auto_sync_allowed",
   "webhook_allowed",
 ];
 
@@ -535,6 +535,29 @@ export function PolicyTab({
     }),
     [i18n],
   );
+  const policyLabels = useMemo(
+    () => ({
+      enabled: i18n.t("admin.git-sync.policy.enabled.label"),
+      allowed_directions: i18n.t(
+        "admin.git-sync.policy.allowed-directions.label",
+      ),
+      allowed_auth_methods: i18n.t(
+        "admin.git-sync.policy.allowed-auth-methods.label",
+      ),
+      default_branch: i18n.t("admin.git-sync.policy.default-branch.label"),
+      auto_sync_allowed: i18n.t(
+        "admin.git-sync.policy.auto-sync-allowed.label",
+      ),
+      webhook_allowed: i18n.t("admin.git-sync.policy.webhook-allowed.label"),
+      ssh_host_key_policy: i18n.t(
+        "admin.git-sync.policy.ssh-host-key-policy.label",
+      ),
+      https_certificate_policy: i18n.t(
+        "admin.git-sync.policy.https-certificate-policy.label",
+      ),
+    }),
+    [i18n],
+  );
   const policyDescriptions = useMemo(
     () => ({
       enabled: i18n.t("admin.git-sync.policy.enabled.desc"),
@@ -606,11 +629,13 @@ export function PolicyTab({
     const fieldPath = `${module}/${key}${
       typeof field !== "string" && field.sub ? `/${field.sub}` : ""
     }`;
+    const label = policyLabels[key as keyof typeof policyLabels];
     const desc =
       policyDescriptions[key as keyof typeof policyDescriptions] ??
       descriptor.desc;
     const commonProps = {
       field: fieldPath,
+      label,
       desc,
       defaultValue: sourceConfig?.[key],
       onChange: onUpdate,
@@ -819,6 +844,7 @@ export function PolicyTab({
                     <ConfigSelectField
                       key={`${module}/mime_validation_mode`}
                       field={`${module}/mime_validation_mode`}
+                      label="admin.git-sync.mime-validation-mode.label"
                       desc={i18n.t("admin.git-sync.mime-validation-mode.desc")}
                       options={MIME_VALIDATION_FIELD.options}
                       labels={optionLabels.mimeValidation}

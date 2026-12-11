@@ -24,7 +24,6 @@ import {
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
-  XIcon,
 } from "@myoxus/icons/react";
 import {
   Button,
@@ -358,8 +357,9 @@ function TemplatesTabContent() {
               >
                 <RefreshCwIcon aria-hidden />
               </IconButton>
-              <IconButton
-                tooltip={i18n.t("admin.pdf-export.filter.reset")}
+              <Button
+                type="button"
+                variant="plain"
                 disabled={!hasActiveFilters}
                 onClick={() => {
                   setSearch("");
@@ -368,8 +368,8 @@ function TemplatesTabContent() {
                   setShowDeleted(false);
                 }}
               >
-                <XIcon aria-hidden />
-              </IconButton>
+                {i18n.t("admin.pdf-export.filter.reset")}
+              </Button>
               <Button
                 onClick={() => setUploadOpen(true)}
                 prefix={<PlusIcon aria-hidden />}

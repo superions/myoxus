@@ -26,6 +26,7 @@ import {
   SettingsPanelTitle,
   SettingsStatusText,
   SettingsToolbar,
+  SimpleGrid,
   Stack,
   StatCell,
   StatGrid,
@@ -211,7 +212,7 @@ export function MetricsLiveStats() {
         </SettingsNotice>
       )}
 
-      <StatGrid>
+      <SimpleGrid cols={3}>
         <StatCell
           label={i18n.t("admin.system.metrics.live.active-series")}
           value={formatAdminInteger(i18n.language, metrics.activeSeries)}
@@ -262,7 +263,7 @@ export function MetricsLiveStats() {
             metrics.counters.cardinalityDropsTotal,
           )}
         />
-      </StatGrid>
+      </SimpleGrid>
 
       <Stack>
         <SettingsPanelTitle>

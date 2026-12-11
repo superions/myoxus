@@ -37,6 +37,7 @@ import {
   useUpsertDocumentStatusTransitionMutation,
   useUpsertDocumentStatusValueMutation,
 } from "../api";
+import { metadataFieldDisplayLabel } from "./shared";
 
 const SCHEMA_COMPLEXITY = ["simple", "review", "controlled", "custom"];
 const CREATES_VERSION = ["never", "optional", "required"];
@@ -349,8 +350,8 @@ export function StatusSchemasTab() {
                   <Badge tone={selectedSchema.isActive ? "success" : "neutral"}>
                     {i18n.t(
                       selectedSchema.isActive
-                        ? "admin.common.yes"
-                        : "admin.common.no",
+                        ? "admin.common.active"
+                        : "com.myoxus.inactive",
                     )}
                   </Badge>
                 }
@@ -509,7 +510,9 @@ export function StatusSchemasTab() {
                 rightSection={
                   <Badge tone={schema.isActive ? "success" : "neutral"}>
                     {i18n.t(
-                      schema.isActive ? "admin.common.yes" : "admin.common.no",
+                      schema.isActive
+                        ? "admin.common.active"
+                        : "com.myoxus.inactive",
                     )}
                   </Badge>
                 }
@@ -742,7 +745,7 @@ export function StatusSchemasTab() {
                 label={i18n.t("admin.documents.field.required-metadata-fields")}
                 data={metadataFieldsQuery.definitions.map((field) => ({
                   value: field.key,
-                  label: field.label,
+                  label: metadataFieldDisplayLabel(i18n, field),
                 }))}
                 searchable
                 clearable

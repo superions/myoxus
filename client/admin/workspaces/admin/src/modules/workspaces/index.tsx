@@ -103,7 +103,12 @@ function WorkspaceInventoryItem({
       : sync
     : null;
   const inventoryDetails = [
-    `${workspace.memberCount} ${i18n.t("admin.workspaces.columns.members")}`,
+    i18n.t(
+      workspace.memberCount === 1
+        ? "admin.workspaces.list.members_one"
+        : "admin.workspaces.list.members_other",
+      { count: workspace.memberCount },
+    ),
     `${formatBytes(storageBytes)} ${i18n.t("admin.workspaces.list.storage-used")}`,
     workspace.public ? i18n.t("admin.workspaces.flags.public") : null,
     syncLabel,

@@ -112,23 +112,6 @@ for (const skillDir of skillDirs) {
     fail(skillFile, "SKILL.md exceeds 500 lines");
   }
 
-  const metadataFile = path.join(skillDir, "agents/openai.yaml");
-  if (!existsSync(metadataFile)) {
-    fail(skillDir, "missing agents/openai.yaml");
-  } else {
-    const metadata = readFileSync(metadataFile, "utf8");
-    for (const field of [
-      "display_name:",
-      "short_description:",
-      "default_prompt:",
-    ]) {
-      if (!metadata.includes(field)) fail(metadataFile, `missing ${field}`);
-    }
-    if (frontmatter && !metadata.includes(`$${frontmatter.name}`)) {
-      fail(metadataFile, `default prompt does not invoke $${frontmatter.name}`);
-    }
-  }
-
   for (const match of source.matchAll(
     /(?:^|[`(\s])((?:scripts|references)\/[A-Za-z0-9_./-]+)/gm,
   )) {
@@ -140,7 +123,7 @@ for (const skillDir of skillDirs) {
 }
 
 const skillFiles = walkFiles(skillsRoot);
-const toolFiles = walkFiles(path.join(repo, "tools/codex"));
+const toolFiles = walkFiles(path.join(repo, "tools/skills"));
 for (const file of skillFiles) {
   const source = readFileSync(file, "utf8");
   if (

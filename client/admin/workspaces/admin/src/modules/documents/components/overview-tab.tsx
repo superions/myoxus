@@ -23,6 +23,7 @@ import {
   useDocumentTypesQuery,
   useDocumentVersionPoliciesQuery,
 } from "../api";
+import { metadataFieldDisplayLabel } from "./shared";
 
 type RuntimeBucket = {
   key?: string | null;
@@ -46,6 +47,7 @@ export function OverviewTab() {
   const policiesQuery = useDocumentVersionPoliciesQuery();
   const runtimeQuery = useDocumentRuntimeOverviewQuery();
   const overview = runtimeQuery.overview;
+  const numberFormatter = new Intl.NumberFormat(i18n.language || undefined);
 
   const requiredMetadataFields = metadataFieldsQuery.definitions.filter(
     (definition) => definition.requiredMode !== "never",
@@ -68,23 +70,25 @@ export function OverviewTab() {
       <SimpleGrid cols={5}>
         <MetricCard
           label={i18n.t("admin.documents.overview.metric.documents")}
-          value={overview?.totalDocuments ?? "-"}
+          value={
+            overview ? numberFormatter.format(overview.totalDocuments) : "—"
+          }
         />
         <MetricCard
           label={i18n.t("admin.documents.overview.metric.metadata-fields")}
-          value={metadataFieldsQuery.definitions.length}
+          value={numberFormatter.format(metadataFieldsQuery.definitions.length)}
         />
         <MetricCard
           label={i18n.t("admin.documents.overview.metric.schemas")}
-          value={schemasQuery.schemas.length}
+          value={numberFormatter.format(schemasQuery.schemas.length)}
         />
         <MetricCard
           label={i18n.t("admin.documents.overview.metric.types")}
-          value={typesQuery.types.length}
+          value={numberFormatter.format(typesQuery.types.length)}
         />
         <MetricCard
           label={i18n.t("admin.documents.overview.metric.policies")}
-          value={policiesQuery.policies.length}
+          value={numberFormatter.format(policiesQuery.policies.length)}
         />
       </SimpleGrid>
 
@@ -123,7 +127,9 @@ export function OverviewTab() {
                         {buckets.map((bucket) => (
                           <TableRow key={bucket.key ?? "__unset"}>
                             <TableCell>{bucketLabel(i18n, bucket)}</TableCell>
-                            <TableCell>{bucket.count}</TableCell>
+                            <TableCell>
+                              {numberFormatter.format(bucket.count)}
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -149,7 +155,7 @@ export function OverviewTab() {
             {requiredMetadataFields.map((definition) => (
               <SettingsDefinitionItem
                 key={definition.key}
-                label={definition.label}
+                label={metadataFieldDisplayLabel(i18n, definition)}
               >
                 <SettingsToolbar>
                   <Badge>{definition.key}</Badge>
@@ -174,7 +180,7 @@ export function OverviewTab() {
             {exportRequired.map((definition) => (
               <SettingsDefinitionItem
                 key={definition.key}
-                label={definition.label}
+                label={metadataFieldDisplayLabel(i18n, definition)}
                 mono
               >
                 <Badge>{definition.key}</Badge>

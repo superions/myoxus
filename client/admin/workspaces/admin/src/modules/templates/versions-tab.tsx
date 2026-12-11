@@ -16,7 +16,6 @@ import {
   Button,
   Drawer,
   Group,
-  MetricStack,
   MonoText,
   Select,
   SettingsDefinitionItem,
@@ -411,20 +410,6 @@ function VersionsContent() {
       <SettingsDetailHeader
         title={i18n.t("admin.templates.versions.title")}
         description={i18n.t("admin.templates.versions.description")}
-        actions={
-          <MetricStack
-            rows={[
-              {
-                label: i18n.t("admin.templates.versions.metric.templates"),
-                value: templates.length,
-              },
-              {
-                label: i18n.t("admin.templates.versions.metric.selected"),
-                value: selectedTemplateId ? "01" : "00",
-              },
-            ]}
-          />
-        }
         headingLevel={2}
       />
       <Stack>

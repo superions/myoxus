@@ -89,7 +89,10 @@ function splitConfigCopy(copy: string): {
   if (!sentenceBoundary?.index) return { title: trimmed };
 
   const titleEnd = sentenceBoundary.index + 1;
-  const title = trimmed.slice(0, titleEnd).trim();
+  const rawTitle = trimmed.slice(0, titleEnd).trim();
+  const title = rawTitle.endsWith(".")
+    ? rawTitle.slice(0, -1).trim()
+    : rawTitle;
   const description = trimmed.slice(titleEnd).trim();
   return description ? { title, description } : { title };
 }

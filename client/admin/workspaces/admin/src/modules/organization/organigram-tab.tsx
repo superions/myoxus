@@ -168,11 +168,35 @@ export function OrganigramTab() {
                 {unit.slug}
               </SurfaceListText>
               <SurfaceListText kind="description">
-                {i18n.t("admin.organization.organigram.node-counts", {
-                  children: childCount(unit),
-                  members: memberCount(unit),
-                  workspaces: workspaceCount(unit),
-                })}
+                {[
+                  (() => {
+                    const count = childCount(unit);
+                    return i18n.t(
+                      count === 1
+                        ? "admin.organization.organigram.child-units_one"
+                        : "admin.organization.organigram.child-units_other",
+                      { count },
+                    );
+                  })(),
+                  (() => {
+                    const count = memberCount(unit);
+                    return i18n.t(
+                      count === 1
+                        ? "admin.organization.organigram.members_one"
+                        : "admin.organization.organigram.members_other",
+                      { count },
+                    );
+                  })(),
+                  (() => {
+                    const count = workspaceCount(unit);
+                    return i18n.t(
+                      count === 1
+                        ? "admin.organization.organigram.workspaces_one"
+                        : "admin.organization.organigram.workspaces_other",
+                      { count },
+                    );
+                  })(),
+                ].join(" · ")}
               </SurfaceListText>
             </SurfaceListItemMain>
             <StatusDot

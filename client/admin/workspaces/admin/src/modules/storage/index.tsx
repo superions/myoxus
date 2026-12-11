@@ -86,6 +86,7 @@ type ConfigTabProps = {
 type ProviderFieldDef = {
   key: string;
   type?: "String" | "Number" | "Enum";
+  label?: string;
   desc?: string;
   options?: string[];
   placeholder?: string;
@@ -96,6 +97,7 @@ type ProviderFieldDef = {
 const PROVIDER_FIELDS: ProviderFieldDef[] = [
   {
     key: "backend",
+    label: "admin.storage.field.blob-provider.label",
     desc: "admin.storage.field.blob-provider.desc",
     type: "Enum",
     options: ["local", "s3", "r2"],
@@ -135,7 +137,9 @@ const PROVIDER_FIELDS: ProviderFieldDef[] = [
   {
     key: "prefix",
     type: "String",
-    desc: "admin.storage.section.providers-description",
+    label: "admin.config.storage.prefix.label",
+    desc: "admin.config.storage.prefix.desc",
+    placeholder: "myoxus/",
   },
 ];
 
@@ -200,6 +204,7 @@ function ProvidersTab(props: ConfigTabProps) {
                 <ConfigSelectField
                   key={fieldPath}
                   field={fieldPath}
+                  label={field.label}
                   desc={field.desc ?? descriptor.desc}
                   defaultValue={defaultValue}
                   onChange={props.onUpdate}
@@ -215,6 +220,7 @@ function ProvidersTab(props: ConfigTabProps) {
               <ConfigTextField
                 key={fieldPath}
                 field={fieldPath}
+                label={field.label}
                 desc={field.desc ?? descriptor.desc}
                 defaultValue={defaultValue}
                 onChange={props.onUpdate}
@@ -250,10 +256,12 @@ function ProvidersTab(props: ConfigTabProps) {
 
 const PATHS_FIELDS: Array<{
   key: string;
+  label?: string;
   desc: string;
 }> = [
   {
     key: "root",
+    label: "admin.storage.field.storage-root.label",
     desc: "admin.storage.field.storage-root.desc",
   },
 ];
@@ -264,33 +272,10 @@ function PathsTab(props: ConfigTabProps) {
   const i18n = useI18n();
   const module = "storage";
   const fieldErrorsByPath = props.fieldErrorsByPath ?? {};
-  const dirty = isFieldSetDirty(
-    props.updates,
-    module,
-    PATHS_FIELD_KEYS,
-    props.isGroupDirty(module),
-  );
-  const saving = props.isGroupSaving(module);
   const sourceConfig =
     props.patchedAppConfig[module] ?? props.appConfig[module];
   const schemaFieldMap = buildSchemaFieldMap(props.schema, module);
   const version = props.getGroupVersion(module);
-
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const hasErrors = Object.keys(fieldErrors).length > 0;
-
-  const onFieldErrorChange = useCallback((field: string, error?: string) => {
-    setFieldErrors((prev) => {
-      if (error) {
-        if (prev[field] === error) return prev;
-        return { ...prev, [field]: error };
-      }
-      if (!(field in prev)) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  }, []);
 
   return (
     <Stack component="section">
@@ -313,6 +298,7 @@ function PathsTab(props: ConfigTabProps) {
               <ConfigTextField
                 key={fieldPath}
                 field={fieldPath}
+                label={field.label}
                 desc={field.desc}
                 defaultValue={sourceConfig?.[field.key]}
                 onChange={props.onUpdate}
@@ -320,20 +306,10 @@ function PathsTab(props: ConfigTabProps) {
                 databaseWritable={schemaField?.databaseWritable}
                 restartRequired={Boolean(schemaField?.restart_required)}
                 error={fieldErrorsByPath[fieldPath]?.message}
-                onErrorChange={onFieldErrorChange}
               />
             );
           })}
         </SimpleGrid>
-
-        <ConfigPageSaveButtons
-          sticky={false}
-          dirty={dirty}
-          hasFieldError={hasErrors}
-          saving={saving}
-          onReset={() => props.onResetGroup(module)}
-          onSave={() => props.onSaveGroup(module)}
-        />
       </Stack>
     </Stack>
   );
@@ -357,7 +333,7 @@ function LimitsTab(props: ConfigTabProps) {
   const dirty = isFieldSetDirty(
     props.updates,
     module,
-    LIMITS_FIELDS,
+    [...PATHS_FIELD_KEYS, ...LIMITS_FIELDS],
     props.isGroupDirty(module),
   );
   const saving = props.isGroupSaving(module);

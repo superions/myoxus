@@ -6,7 +6,17 @@
  */
 import { Box, Card as MantineCard, Group, Stack, Text } from "@mantine/core";
 import { cssTypographyVar, cssVar } from "@myoxus/theme";
-import { type PropsWithChildren, type ReactNode } from "react";
+import { Children, type PropsWithChildren, type ReactNode } from "react";
+
+/**
+ * Mantine `<Group>` filters children with `.filter(Boolean)`, which silently
+ * drops bare numeric `0`. Stringify numeric children so zero counters render.
+ */
+function preserveNumericZeroChildren(children: ReactNode): ReactNode {
+  return Children.map(children, (child) =>
+    typeof child === "number" ? String(child) : child,
+  );
+}
 
 export function SettingsSummaryCard({
   label,
@@ -32,7 +42,7 @@ export function SettingsSummaryCard({
           wrap="nowrap"
           data-myoxus-ui-role="settings-summary-value"
         >
-          {children}
+          {preserveNumericZeroChildren(children)}
         </Group>
       </Stack>
     </MantineCard>
@@ -115,7 +125,7 @@ export function SettingsDefinitionItem({
             : "settings-definition-value")
         }
       >
-        {children}
+        {preserveNumericZeroChildren(children)}
       </Group>
     </>
   );

@@ -6,7 +6,6 @@
  */
 import { useI18n } from "@myoxus/i18n";
 import {
-  MetricStack,
   SettingsDetailHeader,
   SettingsFieldGroup,
   Stack,
@@ -34,29 +33,42 @@ const RECONCILE_MODE_OPTIONS = [
   "manual_update",
 ];
 
-const SETTINGS_FIELDS: Array<
-  | string
-  | {
-      key: string;
-      type?: string;
-      options?: string[];
-      desc?: string;
-      suffix?: string;
-    }
-> = [
-  "enabled",
+const SETTINGS_FIELDS: Array<{
+  key: string;
+  type?: string;
+  label: string;
+  options?: string[];
+  labelKeys?: Record<string, string>;
+  desc?: string;
+  suffix?: string;
+}> = [
+  {
+    key: "enabled",
+    label: "admin.templates.settings.field.enabled.label",
+  },
   {
     key: "import_max_bundle_size_mb",
+    label: "admin.templates.settings.field.import-max-bundle-size.label",
     suffix: "MB",
   },
   {
     key: "reconcile_default_mode",
     type: "Enum",
+    label: "admin.templates.settings.field.reconcile-default-mode.label",
     options: RECONCILE_MODE_OPTIONS,
+    labelKeys: {
+      seed_once: "admin.templates.badge.seed-once",
+      managed_until_local_edit: "admin.templates.badge.managed",
+      manual_update: "admin.templates.badge.manual",
+    },
   },
-  "drift_scan_enabled",
+  {
+    key: "drift_scan_enabled",
+    label: "admin.templates.settings.field.drift-scan-enabled.label",
+  },
   {
     key: "drift_scan_interval_seconds",
+    label: "admin.templates.settings.field.drift-scan-interval.label",
     suffix: "s",
   },
 ];
@@ -115,29 +127,13 @@ export function SettingsTab({
       <SettingsDetailHeader
         title={i18n.t("admin.templates.settings.title")}
         description={i18n.t("admin.templates.settings.description")}
-        actions={
-          <MetricStack
-            rows={[
-              {
-                label: i18n.t("admin.templates.settings.metric.fields"),
-                value: SETTINGS_FIELDS.length + 1,
-              },
-              {
-                label: i18n.t("admin.templates.settings.metric.state"),
-                value:
-                  dirty || rootDirty
-                    ? i18n.t("admin.state.unsaved-changes")
-                    : i18n.t("admin.state.saved"),
-              },
-            ]}
-          />
-        }
         headingLevel={2}
       />
       <Stack key={`${rootModule}-${getGroupVersion(rootModule)}`}>
         <SettingsFieldGroup>
           <ConfigTextField
             field={rootField}
+            label="admin.templates.settings.field.root-dir.label"
             desc={ALL_CONFIG_DESCRIPTORS.templates.root_dir.desc}
             defaultValue={rootConfig?.root_dir}
             onChange={onUpdate}
@@ -148,37 +144,20 @@ export function SettingsTab({
             restartRequired={Boolean(rootSchema?.restart_required)}
           />
         </SettingsFieldGroup>
-        <ConfigPageSaveButtons
-          sticky={false}
-          dirty={rootDirty}
-          hasFieldError={rootHasErrors}
-          saving={rootSaving}
-          onReset={() => onResetGroup(rootModule)}
-          onSave={() => {
-            onSaveGroup(rootModule).catch((err) => {
-              console.error(err);
-            });
-          }}
-        />
       </Stack>
       <Stack key={`${module}-${version}`}>
         <SettingsFieldGroup>
           {SETTINGS_FIELDS.map((field) => {
-            const key = typeof field === "string" ? field : field.key;
+            const { key } = field;
             const descriptor = ALL_CONFIG_DESCRIPTORS[module]?.[key];
             if (!descriptor) return null;
             const schemaField = schemaFieldMap[key];
-            const fieldType =
-              typeof field === "string"
-                ? schemaField?.valueType
-                : (field.type ?? schemaField?.valueType);
+            const fieldType = field.type ?? schemaField?.valueType;
             const fieldPath = `${module}/${key}`;
             const commonProps = {
               field: fieldPath,
-              desc:
-                typeof field === "string"
-                  ? descriptor.desc
-                  : (field.desc ?? descriptor.desc),
+              label: field.label,
+              desc: field.desc ?? descriptor.desc,
               defaultValue: sourceConfig?.[key],
               onChange: onUpdate,
               error: fieldErrorsByPath[fieldPath]?.message,
@@ -195,30 +174,42 @@ export function SettingsTab({
                 <ConfigNumberField
                   key={fieldPath}
                   {...commonProps}
-                  suffix={typeof field === "string" ? undefined : field.suffix}
+                  suffix={field.suffix}
                 />
               );
             }
-            if (typeof field === "string") {
-              return null;
-            }
+            const labels = field.labelKeys
+              ? Object.fromEntries(
+                  Object.entries(field.labelKeys).map(([val, k]) => [
+                    val,
+                    i18n.t(k as never),
+                  ]),
+                )
+              : undefined;
             return (
               <ConfigSelectField
                 key={fieldPath}
                 {...commonProps}
                 options={field.options ?? []}
+                labels={labels}
               />
             );
           })}
         </SettingsFieldGroup>
 
         <ConfigPageSaveButtons
-          dirty={dirty}
-          hasFieldError={hasErrors}
-          saving={saving}
-          onReset={() => onResetGroup(module)}
+          dirty={rootDirty || dirty}
+          hasFieldError={rootHasErrors || hasErrors}
+          saving={rootSaving || saving}
+          onReset={() => {
+            if (rootDirty) onResetGroup(rootModule);
+            if (dirty) onResetGroup(module);
+          }}
           onSave={() => {
-            onSaveGroup(module).catch((err) => {
+            (async () => {
+              if (rootDirty) await onSaveGroup(rootModule);
+              if (dirty) await onSaveGroup(module);
+            })().catch((err) => {
               console.error(err);
             });
           }}

@@ -72,7 +72,7 @@ function ReadOnlyField({
 }) {
   return (
     <SettingsDefinitionItem label={label}>
-      {value ?? "—"}
+      {value === null || value === undefined || value === "" ? "—" : value}
     </SettingsDefinitionItem>
   );
 }
@@ -305,7 +305,7 @@ export function TemplateDetailDrawer({
           </SettingsDefinitionItem>
           <ReadOnlyField
             label={i18n.t("admin.templates.detail.field.min-client-version")}
-            value={entry.minClientVersion}
+            value={entry.minClientVersion || null}
           />
           <ReadOnlyField
             label={i18n.t("admin.templates.detail.field.created")}

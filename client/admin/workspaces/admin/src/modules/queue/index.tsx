@@ -120,6 +120,7 @@ async function fetchQueueList(): Promise<QueueHealth> {
 type JobFieldDef = {
   key: string;
   type?: ConfigControlType;
+  label?: string;
   descKey?: string;
   suffix?: string;
   options?: string[];
@@ -174,6 +175,7 @@ function QueueConfigField({
     <AdminConfigFieldDispatcher
       field={fieldPath}
       type={type}
+      label={field.label}
       desc={field.descKey ? field.descKey : (descriptor?.desc ?? "")}
       defaultValue={defaultValue}
       onChange={onUpdate}
@@ -218,11 +220,13 @@ const JOB_SECTIONS: JobSection[] = [
         type: "Number",
         min: 0,
         max: 50,
+        label: "admin.queue.settings.field.attempts.label",
         descKey: "admin.queue.settings.field.attempts.desc",
       },
       {
         key: "removeOnComplete",
         type: "Boolean",
+        label: "admin.queue.settings.field.remove-on-complete.label",
         descKey: "admin.queue.settings.field.remove-on-complete.desc",
       },
     ],
@@ -239,6 +243,7 @@ const JOB_SECTIONS: JobSection[] = [
           exponential: "admin.queue.settings.field.backoff-type.exponential",
           fixed: "admin.queue.settings.field.backoff-type.fixed",
         },
+        label: "admin.queue.settings.field.backoff-type.label",
         descKey: "admin.queue.settings.field.backoff-type.desc",
       },
       {
@@ -246,6 +251,7 @@ const JOB_SECTIONS: JobSection[] = [
         type: "Number",
         suffix: "ms",
         min: 100,
+        label: "admin.queue.settings.field.backoff-delay.label",
         descKey: "admin.queue.settings.field.backoff-delay.desc",
       },
     ],
@@ -259,12 +265,14 @@ const JOB_SECTIONS: JobSection[] = [
         type: "Number",
         suffix: "s",
         min: 0,
+        label: "admin.queue.settings.field.remove-on-fail-age.label",
         descKey: "admin.queue.settings.field.remove-on-fail-age.desc",
       },
       {
         key: "count",
         type: "Number",
         min: 0,
+        label: "admin.queue.settings.field.remove-on-fail-count.label",
         descKey: "admin.queue.settings.field.remove-on-fail-count.desc",
       },
     ],
@@ -300,6 +308,8 @@ const JOB_SECTIONS: JobSection[] = [
         suffix: "s",
         min: 1,
         max: 60,
+        label: "admin.queue.settings.field.poll-timeout.label",
+        descKey: "admin.queue.settings.field.poll-timeout.desc",
       },
     ],
   },
@@ -373,9 +383,10 @@ function JobSettingsTab({
                 defaultValue = getByPath(sourceConfig, field.key);
               }
 
-              // Determine the schema key: for parentKey sections, use parentKey;
-              // for subField sections (queues.*), use the field key directly.
-              const schemaLookupKey = section.parentKey ?? field.key;
+              // Determine the schema key: nested queue sub-objects (queue.backoff,
+              // queue.removeOnFail) map to the top-level "queue" schema descriptor.
+              const schemaLookupKey =
+                section.parentKey?.split(".")[0] ?? field.key;
               const schemaField = schemaFieldMap[schemaLookupKey];
               const labels = field.labelKeys
                 ? Object.fromEntries(
@@ -407,7 +418,7 @@ function JobSettingsTab({
         const description =
           section.titleKey === "admin.queue.settings.queue-defaults"
             ? i18n.t("admin.queue.settings.description")
-            : i18n.t("admin.config.changes-without-restart");
+            : i18n.t("admin.queue.settings.restart-required-note");
 
         if (section.subField === "concurrency") {
           return (
@@ -466,7 +477,9 @@ export function QueuePage() {
     dateStyle: "short",
     timeStyle: "short",
   });
-  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(TAB_IDS, "queues");
+  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(TAB_IDS, "queues", {
+    paramName: "subtab",
+  });
   const {
     capabilities: { hasQueueDashboard },
   } = useAdminContext();

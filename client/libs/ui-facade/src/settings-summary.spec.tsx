@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * @vitest-environment happy-dom
+ */
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "vitest";
+
+import {
+  SettingsDefinitionItem,
+  SettingsDefinitionList,
+  SettingsSummaryCard,
+} from "./index";
+import { MyoxusUIProvider } from "./provider";
+
+describe("Settings summary & definition numeric zero preservation", () => {
+  afterEach(() => cleanup());
+
+  test("renders numeric 0 instead of dropping it inside Mantine Group", () => {
+    render(
+      <MyoxusUIProvider>
+        <SettingsSummaryCard label="Open items" data-testid="summary-zero">
+          {0}
+        </SettingsSummaryCard>
+        <SettingsDefinitionList data-testid="definition-zero">
+          <SettingsDefinitionItem label="Members">{0}</SettingsDefinitionItem>
+          <SettingsDefinitionItem label="Shared Pages">
+            {0}
+          </SettingsDefinitionItem>
+        </SettingsDefinitionList>
+      </MyoxusUIProvider>,
+    );
+
+    const summaryValue = screen
+      .getByTestId("summary-zero")
+      .querySelector('[data-myoxus-ui-role="settings-summary-value"]');
+    expect(summaryValue?.textContent).toBe("0");
+
+    const definitionValues = screen
+      .getByTestId("definition-zero")
+      .querySelectorAll('[data-myoxus-ui-role="settings-definition-value"]');
+    expect(definitionValues).toHaveLength(2);
+    expect(definitionValues[0]?.textContent).toBe("0");
+    expect(definitionValues[1]?.textContent).toBe("0");
+  });
+});

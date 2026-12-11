@@ -84,6 +84,7 @@ import { getByPath } from "../settings/utils";
 type FieldDef = {
   key: string;
   type?: ConfigControlType;
+  label?: string;
   desc?: string;
   suffix?: string;
   options?: string[];
@@ -149,6 +150,7 @@ function PerformanceConfigField({
     <AdminConfigFieldDispatcher
       field={fieldPath}
       type={type}
+      label={field.label}
       desc={field.desc ?? descriptor?.desc ?? ""}
       defaultValue={getByPath(sourceConfig, field.key)}
       onChange={update}
@@ -191,11 +193,13 @@ const SERVER_WEBSOCKET_SECTION: PerfSection = {
         {
           key: "broadcast_channel_capacity",
           type: "Number",
+          label: "admin.performance.field.ws-broadcast-capacity.label",
           desc: "admin.performance.field.ws-broadcast-capacity.desc",
         },
         {
           key: "max_http_buffer_size_mb",
           type: "Number",
+          label: "admin.performance.field.ws-max-http-buffer.label",
           desc: "admin.performance.field.ws-max-http-buffer.desc",
           suffix: "MB",
         },
@@ -231,36 +235,43 @@ const WORKERS_SECTION: PerfSection = {
         {
           key: "polling.doc_maintenance_interval_ms",
           type: "Number",
+          label: "admin.performance.field.worker-doc-maintenance.label",
           desc: "admin.performance.field.worker-doc-maintenance.desc",
           suffix: "ms",
         },
         {
           key: "polling.indexer_auto_index_interval_ms",
           type: "Number",
+          label: "admin.performance.field.worker-indexer-auto-index.label",
           desc: "admin.performance.field.worker-indexer-auto-index.desc",
           suffix: "ms",
         },
         {
           key: "polling.document_graph_reindex_interval_ms",
           type: "Number",
+          label: "admin.performance.field.worker-document-graph-reindex.label",
           desc: "admin.performance.field.worker-document-graph-reindex.desc",
           suffix: "ms",
         },
         {
           key: "polling.database_projection_interval_ms",
           type: "Number",
+          label: "admin.performance.field.worker-database-projection.label",
           desc: "admin.performance.field.worker-database-projection.desc",
           suffix: "ms",
         },
         {
           key: "polling.workspace_automation_retry_interval_ms",
           type: "Number",
+          label:
+            "admin.performance.field.worker-workspace-automation-retry.label",
           desc: "admin.performance.field.worker-workspace-automation-retry.desc",
           suffix: "ms",
         },
         {
           key: "cron_tick_interval_seconds",
           type: "Number",
+          label: "admin.performance.field.cron-tick-interval.label",
           desc: "admin.performance.field.cron-tick-interval.desc",
           suffix: "s",
         },
@@ -272,19 +283,9 @@ const WORKERS_SECTION: PerfSection = {
         {
           key: "max_history",
           type: "Number",
+          label: "admin.performance.field.logging-max-history.label",
           desc: "admin.performance.field.logging-max-history.desc",
           suffix: "entries",
-        },
-      ],
-    },
-    {
-      module: "server",
-      fields: [
-        {
-          key: "magic_link_ttl_seconds",
-          type: "Number",
-          desc: "admin.performance.field.magic-link-ttl.desc",
-          suffix: "s",
         },
       ],
     },
@@ -300,18 +301,21 @@ const SERVER_CACHE_SECTION: PerfSection = {
         {
           key: "cache_ttl_quota_seconds",
           type: "Number",
+          label: "admin.performance.field.cache-ttl-quota.label",
           desc: "admin.performance.field.cache-ttl-quota.desc",
           suffix: "s",
         },
         {
           key: "cache_ttl_usage_seconds",
           type: "Number",
+          label: "admin.performance.field.cache-ttl-usage.label",
           desc: "admin.performance.field.cache-ttl-usage.desc",
           suffix: "s",
         },
         {
           key: "cache_ttl_git_status_seconds",
           type: "Number",
+          label: "admin.performance.field.cache-ttl-git-status.label",
           desc: "admin.performance.field.cache-ttl-git-status.desc",
           suffix: "s",
         },
@@ -329,6 +333,7 @@ const HTTP_LIMITS_SECTION: PerfSection = {
         {
           key: "proxy_timeout_seconds",
           type: "Number",
+          label: "admin.performance.field.http-proxy-timeout.label",
           desc: "admin.performance.field.http-proxy-timeout.desc",
           suffix: "s",
         },
@@ -340,6 +345,7 @@ const HTTP_LIMITS_SECTION: PerfSection = {
         {
           key: "io_timeout_seconds",
           type: "Number",
+          label: "admin.performance.field.storage-io-timeout.label",
           desc: "admin.performance.field.storage-io-timeout.desc",
           suffix: "s",
         },
@@ -357,9 +363,15 @@ const WS_TRANSPORT_SECTION: PerfSection = {
         {
           key: "transports",
           type: "CheckboxGroup",
+          label: "admin.performance.field.ws-transports.label",
           options: ["websocket", "polling"],
         },
-        { key: "max_http_buffer_size_mb", type: "Number", suffix: "MB" },
+        {
+          key: "max_http_buffer_size_mb",
+          type: "Number",
+          label: "admin.performance.field.ws-max-http-buffer.label",
+          suffix: "MB",
+        },
         { key: "ping_interval_seconds", type: "Number", suffix: "s" },
         {
           key: "max_connections_per_second_per_client",
@@ -377,11 +389,31 @@ const THROTTLE_SECTION: PerfSection = {
     {
       module: "throttle",
       fields: [
-        { key: "enabled", type: "Boolean" },
-        { key: "throttlers.default.ttl_ms", type: "Number" },
-        { key: "throttlers.default.limit", type: "Number" },
-        { key: "throttlers.strict.ttl_ms", type: "Number" },
-        { key: "throttlers.strict.limit", type: "Number" },
+        {
+          key: "enabled",
+          type: "Boolean",
+          label: "admin.performance.field.throttle-enabled.label",
+        },
+        {
+          key: "throttlers.default.ttl_ms",
+          type: "Number",
+          label: "admin.performance.field.throttle-default-ttl.label",
+        },
+        {
+          key: "throttlers.default.limit",
+          type: "Number",
+          label: "admin.performance.field.throttle-default-limit.label",
+        },
+        {
+          key: "throttlers.strict.ttl_ms",
+          type: "Number",
+          label: "admin.performance.field.throttle-strict-ttl.label",
+        },
+        {
+          key: "throttlers.strict.limit",
+          type: "Number",
+          label: "admin.performance.field.throttle-strict-limit.label",
+        },
       ],
     },
   ],
@@ -416,11 +448,13 @@ const DATABASE_LIMITS_SECTION: PerfSection = {
         {
           key: "max_reminders_per_user_per_cell",
           type: "Number",
+          label: "admin.performance.field.database-reminders-per-cell.label",
           desc: "admin.performance.field.database-reminders-per-cell.desc",
         },
         {
           key: "max_reminder_offset_minutes",
           type: "Number",
+          label: "admin.performance.field.database-reminder-offset.label",
           desc: "admin.performance.field.database-reminder-offset.desc",
           suffix: "min",
         },
@@ -436,7 +470,12 @@ const DOC_SECTION: PerfSection = {
       module: "doc",
       fields: [
         { key: "decoder_concurrency", type: "Number" },
-        { key: "history.interval", type: "Number", suffix: "ms" },
+        {
+          key: "history.interval",
+          type: "Number",
+          label: "admin.performance.field.doc-history-interval.label",
+          suffix: "ms",
+        },
       ],
     },
   ],
@@ -447,7 +486,13 @@ const DOC_SERVICE_SECTION: PerfSection = {
   modules: [
     {
       module: "doc_service",
-      fields: [{ key: "endpoint", type: "String" }],
+      fields: [
+        {
+          key: "endpoint",
+          type: "String",
+          label: "admin.performance.field.doc-service-endpoint.label",
+        },
+      ],
     },
   ],
 };
@@ -467,12 +512,14 @@ const DOC_CACHE_SECTION: PerfSection = {
           key: "cache_ttl_doc_snapshot_seconds",
           type: "Number",
           suffix: "s",
+          label: "admin.performance.field.cache-ttl-doc-snapshot.label",
           desc: "admin.performance.field.cache-ttl-doc-snapshot.desc",
         },
         {
           key: "doc_snapshot_cache_max_size_mb",
           type: "Number",
           suffix: "MB",
+          label: "admin.performance.field.doc-snapshot-cache-max-size.label",
           desc: "admin.performance.field.doc-snapshot-cache-max-size.desc",
         },
         {
@@ -495,6 +542,8 @@ const DOC_CACHE_SECTION: PerfSection = {
           key: "cache_ttl_doc_metadata_projection_seconds",
           type: "Number",
           suffix: "s",
+          label:
+            "admin.performance.field.cache-ttl-doc-metadata-projection.label",
           desc: "admin.performance.field.cache-ttl-doc-metadata-projection.desc",
         },
         {
@@ -511,6 +560,7 @@ const DOC_CACHE_SECTION: PerfSection = {
           key: "compaction_lock_ttl_seconds",
           type: "Number",
           suffix: "s",
+          label: "admin.performance.field.compaction-lock-ttl.label",
           desc: "admin.performance.field.compaction-lock-ttl.desc",
         },
         {
@@ -522,21 +572,25 @@ const DOC_CACHE_SECTION: PerfSection = {
           key: "cache_ttl_doc_timestamps_seconds",
           type: "Number",
           suffix: "s",
+          label: "admin.performance.field.cache-ttl-doc-timestamps.label",
           desc: "admin.performance.field.cache-ttl-doc-timestamps.desc",
         },
         {
           key: "doc_timestamps_cache_max_docs",
           type: "Number",
+          label: "admin.performance.field.doc-timestamps-cache-max-docs.label",
           desc: "admin.performance.field.doc-timestamps-cache-max-docs.desc",
         },
         {
           key: "compaction_threshold_default",
           type: "Number",
+          label: "admin.performance.field.compaction-threshold-default.label",
           desc: "admin.performance.field.compaction-threshold-default.desc",
         },
         {
           key: "compaction_threshold_root_doc",
           type: "Number",
+          label: "admin.performance.field.compaction-threshold-root-doc.label",
           desc: "admin.performance.field.compaction-threshold-root-doc.desc",
         },
       ],
@@ -563,18 +617,21 @@ const GENERAL_CACHE_AUTOTUNING_SECTION: PerfSection = {
         {
           key: "server_config_fixed_ttl_seconds",
           type: "Number",
+          label: "admin.performance.field.server-config-fixed-ttl.label",
           desc: "admin.performance.field.server-config-fixed-ttl.desc",
           suffix: "s",
         },
         {
           key: "user_features_fixed_ttl_seconds",
           type: "Number",
+          label: "admin.performance.field.user-features-fixed-ttl.label",
           desc: "admin.performance.field.user-features-fixed-ttl.desc",
           suffix: "s",
         },
         {
           key: "throttle_config_fixed_ttl_seconds",
           type: "Number",
+          label: "admin.performance.field.throttle-config-fixed-ttl.label",
           desc: "admin.performance.field.throttle-config-fixed-ttl.desc",
           suffix: "s",
         },
@@ -592,6 +649,7 @@ const WEBSOCKET_CACHE_AUTOTUNING_SECTION: PerfSection = {
         {
           key: "ws_settings_fixed_ttl_seconds",
           type: "Number",
+          label: "admin.performance.field.ws-settings-fixed-ttl.label",
           desc: "admin.performance.field.ws-settings-fixed-ttl.desc",
           suffix: "s",
         },
@@ -609,24 +667,29 @@ const DOC_CACHE_AUTOTUNING_SECTION: PerfSection = {
         {
           key: "doc_snapshot_fixed_ttl_seconds",
           type: "Number",
+          label: "admin.performance.field.doc-snapshot-fixed-ttl.label",
           desc: "admin.performance.field.doc-snapshot-fixed-ttl.desc",
           suffix: "s",
         },
         {
           key: "doc_metadata_fixed_ttl_seconds",
           type: "Number",
+          label: "admin.performance.field.doc-metadata-fixed-ttl.label",
           desc: "admin.performance.field.doc-metadata-fixed-ttl.desc",
           suffix: "s",
         },
         {
           key: "doc_metadata_projection_fixed_ttl_seconds",
           type: "Number",
+          label:
+            "admin.performance.field.doc-metadata-projection-fixed-ttl.label",
           desc: "admin.performance.field.doc-metadata-projection-fixed-ttl.desc",
           suffix: "s",
         },
         {
           key: "doc_timestamps_fixed_ttl_seconds",
           type: "Number",
+          label: "admin.performance.field.doc-timestamps-fixed-ttl.label",
           desc: "admin.performance.field.doc-timestamps-fixed-ttl.desc",
           suffix: "s",
         },
@@ -1080,7 +1143,7 @@ export function PerformancePage() {
     mutation: adminTriggerFullReindexMutation,
   });
   const [fullReindexDialogOpen, setFullReindexDialogOpen] = useState(false);
-  const [restoringSection, setRestoringSection] = useState<string>();
+  const [restoringTab, setRestoringTab] = useState<string>();
 
   const handleFullReindex = useCallback(() => {
     triggerFullReindex()
@@ -1135,23 +1198,14 @@ export function PerformancePage() {
       ),
     );
 
-  // Shared section renderer used in both tabs.
+  // Shared section renderer used across Performance config tabs.
   const renderSection = (section: PerfSection) => {
     const moduleKeys = [
       ...new Set(section.modules.map((m: { module: string }) => m.module)),
     ];
-    const dirty = isSectionDirty(section);
-    const saving = moduleKeys.some((m) => isGroupSaving(m));
-    const hasErrors = hasFieldError(moduleKeys);
     const versionKey = moduleKeys
       .map((m) => `${m}-${getGroupVersion(m)}`)
       .join("_");
-    const overriddenPaths = section.modules.flatMap(({ module, fields }) =>
-      fields
-        .map(({ key }) => `${module}.${key}`)
-        .filter((path) => configFieldStates[path]?.winningSource === "DATABASE")
-        .map((path) => path.replace(".", "/")),
-    );
 
     const sectionYamlOnlyCount = section.modules.reduce((count, moduleDef) => {
       const sfMap = buildSchemaFieldMap(schema, moduleDef.module);
@@ -1163,33 +1217,6 @@ export function PerformancePage() {
       );
     }, 0);
     const showGroupYamlBanner = sectionYamlOnlyCount >= 2;
-
-    const handleSave = async () => {
-      for (const m of moduleKeys) {
-        if (isGroupDirty(m)) {
-          await saveGroup(m);
-        }
-      }
-      await revalidateServerConfig();
-    };
-
-    const handleReset = () => {
-      for (const m of moduleKeys) {
-        if (isGroupDirty(m)) {
-          resetGroup(m);
-        }
-      }
-    };
-
-    const handleRestoreBaseline = async () => {
-      setRestoringSection(section.titleKey);
-      try {
-        await removeOverrides(overriddenPaths);
-        await revalidateServerConfig();
-      } finally {
-        setRestoringSection(undefined);
-      }
-    };
 
     return (
       <Stack key={section.titleKey} component="section">
@@ -1258,33 +1285,92 @@ export function PerformancePage() {
               });
             })}
           </SimpleGrid>
-          {/* Save / Cancel per section */}
-          <ConfigPageSaveButtons
-            dirty={dirty}
-            hasFieldError={hasErrors}
-            saving={saving}
-            hasSavedOverride={overriddenPaths.length > 0}
-            restoring={restoringSection === section.titleKey}
-            onReset={handleReset}
-            onRestoreBaseline={() => {
-              handleRestoreBaseline().catch((err) => {
-                notify.error({
-                  title: i18n.t("admin.common.save-failed"),
-                  message: err?.message ?? String(err),
-                });
-              });
-            }}
-            onSave={() => {
-              handleSave().catch((err) => {
-                notify.error({
-                  title: i18n.t("admin.common.save-failed"),
-                  message: err?.message ?? String(err),
-                });
-              });
-            }}
-          />
         </Stack>
       </Stack>
+    );
+  };
+
+  const renderTabSaveBar = (tab: PerformanceTab) => {
+    const sections = tab.sections;
+    if (!sections || sections.length === 0) return null;
+
+    const moduleKeys = [
+      ...new Set(
+        sections.flatMap((section) =>
+          section.modules.map((m: { module: string }) => m.module),
+        ),
+      ),
+    ];
+    const dirty = sections.some((section) => isSectionDirty(section));
+    const saving = moduleKeys.some((m) => isGroupSaving(m));
+    const hasErrors = hasFieldError(moduleKeys);
+    const overriddenPaths = Array.from(
+      new Set(
+        sections.flatMap((section) =>
+          section.modules.flatMap(({ module, fields }) =>
+            fields
+              .map(({ key }) => `${module}.${key}`)
+              .filter(
+                (path) => configFieldStates[path]?.winningSource === "DATABASE",
+              )
+              .map((path) => path.replace(".", "/")),
+          ),
+        ),
+      ),
+    );
+
+    const handleSave = async () => {
+      for (const m of moduleKeys) {
+        if (isGroupDirty(m)) {
+          await saveGroup(m);
+        }
+      }
+      await revalidateServerConfig();
+    };
+
+    const handleReset = () => {
+      for (const m of moduleKeys) {
+        if (isGroupDirty(m)) {
+          resetGroup(m);
+        }
+      }
+    };
+
+    const handleRestoreBaseline = async () => {
+      setRestoringTab(tab.id);
+      try {
+        await removeOverrides(overriddenPaths);
+        await revalidateServerConfig();
+      } finally {
+        setRestoringTab(undefined);
+      }
+    };
+
+    return (
+      <ConfigPageSaveButtons
+        dirty={dirty}
+        hasFieldError={hasErrors}
+        saving={saving}
+        hasSavedOverride={overriddenPaths.length > 0}
+        restoring={restoringTab === tab.id}
+        onReset={handleReset}
+        onRestoreBaseline={() => {
+          handleRestoreBaseline().catch((err) => {
+            notify.error({
+              title: i18n.t("admin.common.save-failed"),
+              message: err?.message ?? String(err),
+            });
+          });
+        }}
+        onSave={() => {
+          handleSave().catch((err) => {
+            notify.error({
+              title: i18n.t("admin.common.save-failed"),
+              message: err?.message ?? String(err),
+            });
+          });
+        }}
+      />
     );
   };
 
@@ -1420,6 +1506,7 @@ export function PerformancePage() {
                     <>
                       {tab.renderContent?.()}
                       {tab.sections?.map((section) => renderSection(section))}
+                      {renderTabSaveBar(tab)}
                       {tab.id === "sync-pipeline"
                         ? renderMaintenanceSection()
                         : null}

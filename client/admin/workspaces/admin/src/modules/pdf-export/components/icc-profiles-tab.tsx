@@ -21,10 +21,10 @@ import {
   Divider,
   EmptyState,
   FormSelect,
-  Group,
   Input,
   Modal,
   notify,
+  SettingsDetailHeader,
   Table,
   TableScrollContainer,
   TableHeader,
@@ -276,15 +276,21 @@ function IccProfilesTabContent() {
 
   return (
     <>
-      <Stack>
-        <Group justify="flex-end">
-          <Button
-            onClick={() => setUploadOpen(true)}
-            prefix={<UploadIcon aria-hidden />}
-          >
-            {i18n.t("admin.pdf-icc.upload.button")}
-          </Button>
-        </Group>
+      <Stack component="section">
+        <SettingsDetailHeader
+          title={i18n.t("admin.pdf-export.tab.icc")}
+          description={i18n.t("admin.pdf-export.tab.icc.description")}
+          headingLevel={2}
+          divider={false}
+          actions={
+            <Button
+              onClick={() => setUploadOpen(true)}
+              prefix={<UploadIcon aria-hidden />}
+            >
+              {i18n.t("admin.pdf-icc.upload.button")}
+            </Button>
+          }
+        />
         <SettingsNotice tone="neutral">
           {i18n.t("admin.pdf-icc.system-default-hint")}
         </SettingsNotice>
@@ -328,7 +334,7 @@ function IccProfilesTabContent() {
                     <TableCell>
                       <MonoText>{p.sha256.slice(0, 16)}...</MonoText>
                     </TableCell>
-                    <TableCell>{p.uploadedBy ?? "-"}</TableCell>
+                    <TableCell>{p.uploadedBy ?? "—"}</TableCell>
                     <TableCell>
                       {formatDate(p.uploadedAt, i18n.language)}
                     </TableCell>

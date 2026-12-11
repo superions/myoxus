@@ -17,6 +17,7 @@ import {
   AccordionPanel,
   AuthoringTypographyText,
   Badge,
+  Box,
   Button,
   Divider,
   Group,
@@ -508,49 +509,50 @@ export function StylesTab({
       ref={sectionRef}
       data-testid="typography-styles-tab"
     >
-      <SettingsHeadingGroup>
-        <SettingsSectionHeading level={headingLevel}>
-          {i18n.t("admin.typography.styles.title")}
-        </SettingsSectionHeading>
-        <SettingsSectionDescription>
-          {i18n.t("admin.typography.styles.helper")}
-        </SettingsSectionDescription>
-      </SettingsHeadingGroup>
-      <Group justify="flex-end">
-        {dirty ? (
-          <StatusDot
-            tone="warning"
-            label={i18n.t("admin.typography.styles.changed", {
-              count: String(dirtyStyles.length),
-            })}
-          />
-        ) : saved ? (
-          <StatusDot tone="success" label={i18n.t("admin.state.saved")} />
-        ) : null}
-        <StatusDot
-          tone="info"
-          label={`${visibleStyles.length}/${draft.length}`}
-        />
-        {dirty ? (
+      <Group justify="space-between" align="flex-start" wrap="nowrap">
+        <Box flex={1} miw={0}>
+          <SettingsHeadingGroup>
+            <SettingsSectionHeading level={headingLevel}>
+              {i18n.t("admin.typography.styles.title")}
+            </SettingsSectionHeading>
+            <SettingsSectionDescription>
+              {i18n.t("admin.typography.styles.helper")}
+            </SettingsSectionDescription>
+          </SettingsHeadingGroup>
+        </Box>
+        <Group justify="flex-end">
+          {dirty ? (
+            <StatusDot
+              tone="warning"
+              label={i18n.t("admin.typography.styles.changed", {
+                count: String(dirtyStyles.length),
+              })}
+            />
+          ) : saved ? (
+            <StatusDot tone="success" label={i18n.t("admin.state.saved")} />
+          ) : null}
+          <Badge tone="neutral">{`${visibleStyles.length}/${draft.length}`}</Badge>
+          {dirty ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={disabled}
+              data-testid="typography-styles-discard"
+              onClick={discard}
+            >
+              {i18n.t("admin.actions.cancel")}
+            </Button>
+          ) : null}
           <Button
             type="button"
-            variant="secondary"
-            disabled={disabled}
-            data-testid="typography-styles-discard"
-            onClick={discard}
+            variant="primary"
+            disabled={!dirty || disabled}
+            onClick={() => void save()}
+            data-testid="typography-styles-save"
           >
-            {i18n.t("admin.actions.cancel")}
+            {i18n.t("admin.actions.save")}
           </Button>
-        ) : null}
-        <Button
-          type="button"
-          variant="primary"
-          disabled={!dirty || disabled}
-          onClick={() => void save()}
-          data-testid="typography-styles-save"
-        >
-          {i18n.t("admin.actions.save")}
-        </Button>
+        </Group>
       </Group>
       <SettingsField
         label={i18n.t("admin.typography.styles.search-placeholder")}

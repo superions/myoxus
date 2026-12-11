@@ -22,11 +22,10 @@ import {
   SettingsListItemMeta,
   SettingsNotice,
   SettingsPanelTitle,
-  SettingsStatusText,
   SettingsToolbar,
+  SimpleGrid,
   Stack,
   StatCell,
-  StatGrid,
 } from "@myoxus/ui-facade";
 import { useEffect, useState } from "react";
 
@@ -111,16 +110,52 @@ export function TelemetryLiveStats() {
   }
 
   const telemetry = data as AdminTelemetryStatus;
-  const counterRows: Array<[string, number]> = [
-    ["offered", telemetry.counters.offeredTotal],
-    ["accepted", telemetry.counters.acceptedTotal],
-    ["rejected_disabled", telemetry.counters.rejectedDisabledTotal],
-    ["rejected_category", telemetry.counters.rejectedCategoryTotal],
-    ["rejected_sampled", telemetry.counters.rejectedSampledTotal],
-    ["rejected_duplicate", telemetry.counters.rejectedDuplicateTotal],
-    ["rejected_invalid", telemetry.counters.rejectedInvalidTotal],
-    ["buffer_overflow", telemetry.counters.bufferOverflowTotal],
-    ["flushed", telemetry.counters.flushedTotal],
+  const counterRows: Array<[string, string, number]> = [
+    [
+      "offered",
+      i18n.t("admin.system.telemetry.live.counter.offered"),
+      telemetry.counters.offeredTotal,
+    ],
+    [
+      "accepted",
+      i18n.t("admin.system.telemetry.live.counter.accepted"),
+      telemetry.counters.acceptedTotal,
+    ],
+    [
+      "rejected_disabled",
+      i18n.t("admin.system.telemetry.live.counter.rejected-disabled"),
+      telemetry.counters.rejectedDisabledTotal,
+    ],
+    [
+      "rejected_category",
+      i18n.t("admin.system.telemetry.live.counter.rejected-category"),
+      telemetry.counters.rejectedCategoryTotal,
+    ],
+    [
+      "rejected_sampled",
+      i18n.t("admin.system.telemetry.live.counter.rejected-sampled"),
+      telemetry.counters.rejectedSampledTotal,
+    ],
+    [
+      "rejected_duplicate",
+      i18n.t("admin.system.telemetry.live.counter.rejected-duplicate"),
+      telemetry.counters.rejectedDuplicateTotal,
+    ],
+    [
+      "rejected_invalid",
+      i18n.t("admin.system.telemetry.live.counter.rejected-invalid"),
+      telemetry.counters.rejectedInvalidTotal,
+    ],
+    [
+      "buffer_overflow",
+      i18n.t("admin.system.telemetry.live.counter.buffer-overflow"),
+      telemetry.counters.bufferOverflowTotal,
+    ],
+    [
+      "flushed",
+      i18n.t("admin.system.telemetry.live.counter.flushed"),
+      telemetry.counters.flushedTotal,
+    ],
   ];
 
   const dedupePct = formatAdminPercent(i18n.language, telemetry.dedupeHitRate);
@@ -178,7 +213,7 @@ export function TelemetryLiveStats() {
         </SettingsNotice>
       )}
 
-      <StatGrid>
+      <SimpleGrid cols={3}>
         <StatCell
           label={i18n.t("admin.system.telemetry.live.hot-buffer")}
           value={formatAdminInteger(i18n.language, telemetry.hotBufferLen)}
@@ -226,22 +261,22 @@ export function TelemetryLiveStats() {
           label={i18n.t("admin.system.telemetry.live.dedupe-hit-rate")}
           value={dedupePct}
         />
-      </StatGrid>
+      </SimpleGrid>
 
       <Stack>
         <SettingsPanelTitle>
           {i18n.t("admin.system.telemetry.live.counters")}
         </SettingsPanelTitle>
-        <StatGrid>
-          {counterRows.map(([key, value]) => (
+        <SimpleGrid cols={3}>
+          {counterRows.map(([key, label, value]) => (
             <StatCell
               key={key}
               density="compact"
-              label={<SettingsStatusText>{key}</SettingsStatusText>}
+              label={label}
               value={formatAdminInteger(i18n.language, value)}
             />
           ))}
-        </StatGrid>
+        </SimpleGrid>
       </Stack>
     </Stack>
   );

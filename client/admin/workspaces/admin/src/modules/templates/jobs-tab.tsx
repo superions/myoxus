@@ -9,21 +9,19 @@ import { RefreshCwIcon } from "@myoxus/icons/react";
 import {
   Button,
   Group,
-  MetricStack,
   MonoText,
-  SettingsDefinitionItem,
-  SettingsDefinitionList,
   SettingsDetailHeader,
   SettingsEmptyState,
-  SettingsListItemMeta,
-  SettingsListItemTitle,
   SettingsNotice,
   SettingsSkeleton,
-  SettingsStatusText,
   Stack,
-  SurfaceList,
-  SurfaceListItem,
-  SurfaceListItemMain,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableScrollContainer,
 } from "@myoxus/ui-facade";
 import { useCallback } from "react";
 
@@ -32,7 +30,6 @@ import { useTemplateJobsQuery, useTemplateRegistryRevalidate } from "./api";
 import {
   type TemplateJobKind,
   TemplateJobKindBadge,
-  templateJobKindLabel,
   type TemplateJobState,
   TemplateJobStateBadge,
 } from "./badges";
@@ -45,7 +42,7 @@ function formatDate(
   language: string | undefined,
   iso: string | null | undefined,
 ): string {
-  return formatAdminDateTime(language, iso, "--");
+  return formatAdminDateTime(language, iso, "—");
 }
 
 // ---------------------------------------------------------------------------
@@ -100,57 +97,69 @@ function JobsContent() {
           description={i18n.t("admin.templates.jobs.empty-hint")}
         />
       ) : (
-        <SurfaceList data-testid="templates-jobs-soft-list">
-          {jobs.map((job: any) => (
-            <SurfaceListItem key={job.id}>
-              <Group align="flex-start" justify="space-between" wrap="wrap">
-                <SurfaceListItemMain grow>
-                  <SettingsListItemTitle truncate>
-                    {templateJobKindLabel(i18n, job.jobType)}
-                  </SettingsListItemTitle>
-                  <SettingsListItemMeta lineClamp={2}>
-                    {i18n.t("admin.templates.jobs.card.subtitle")}
-                  </SettingsListItemMeta>
-                  {job.id ? (
-                    <SettingsStatusText mono truncate>
-                      <MonoText>{job.id}</MonoText>
-                    </SettingsStatusText>
-                  ) : null}
-                </SurfaceListItemMain>
-                <Group align="center" wrap="wrap">
-                  <TemplateJobKindBadge kind={job.jobType as TemplateJobKind} />
-                  <TemplateJobStateBadge
-                    state={job.state as TemplateJobState}
-                  />
-                </Group>
-              </Group>
-              <SettingsDefinitionList>
-                <SettingsDefinitionItem
-                  label={i18n.t("admin.templates.jobs.col.template")}
-                  mono
-                >
-                  {job.templateId ? job.templateId : "\u2014"}
-                </SettingsDefinitionItem>
-                <SettingsDefinitionItem
-                  label={i18n.t("admin.templates.jobs.col.workspace")}
-                  mono
-                >
-                  {job.workspaceId ? job.workspaceId : "\u2014"}
-                </SettingsDefinitionItem>
-                <SettingsDefinitionItem
-                  label={i18n.t("admin.templates.jobs.col.started")}
-                >
-                  {formatDate(i18n.language, job.startedAt)}
-                </SettingsDefinitionItem>
-                <SettingsDefinitionItem
-                  label={i18n.t("admin.templates.jobs.col.finished")}
-                >
-                  {formatDate(i18n.language, job.finishedAt)}
-                </SettingsDefinitionItem>
-              </SettingsDefinitionList>
-            </SurfaceListItem>
-          ))}
-        </SurfaceList>
+        <TableScrollContainer>
+          <Table
+            aria-label={i18n.t("admin.templates.jobs.title")}
+            data-testid="templates-jobs-table"
+          >
+            <TableHeader>
+              <TableRow>
+                <TableHead>{i18n.t("admin.templates.jobs.col.type")}</TableHead>
+                <TableHead>
+                  {i18n.t("admin.templates.jobs.col.state")}
+                </TableHead>
+                <TableHead>
+                  {i18n.t("admin.templates.jobs.col.template")}
+                </TableHead>
+                <TableHead>
+                  {i18n.t("admin.templates.jobs.col.workspace")}
+                </TableHead>
+                <TableHead>
+                  {i18n.t("admin.templates.jobs.col.started")}
+                </TableHead>
+                <TableHead>
+                  {i18n.t("admin.templates.jobs.col.finished")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {jobs.map((job: any) => (
+                <TableRow key={job.id}>
+                  <TableCell>
+                    <TemplateJobKindBadge
+                      kind={job.jobType as TemplateJobKind}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <TemplateJobStateBadge
+                      state={job.state as TemplateJobState}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    {job.templateId ? (
+                      <MonoText>{job.templateId}</MonoText>
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {job.workspaceId ? (
+                      <MonoText>{job.workspaceId}</MonoText>
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {formatDate(i18n.language, job.startedAt)}
+                  </TableCell>
+                  <TableCell>
+                    {formatDate(i18n.language, job.finishedAt)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableScrollContainer>
       )}
     </Stack>
   );
@@ -167,20 +176,6 @@ export function JobsTab() {
       <SettingsDetailHeader
         title={i18n.t("admin.templates.jobs.title")}
         description={i18n.t("admin.templates.jobs.description")}
-        actions={
-          <MetricStack
-            rows={[
-              {
-                label: i18n.t("admin.templates.jobs.metric.window"),
-                value: "50",
-              },
-              {
-                label: i18n.t("admin.templates.jobs.metric.action-label"),
-                value: i18n.t("admin.templates.jobs.metric.manual"),
-              },
-            ]}
-          />
-        }
         headingLevel={2}
       />
       <JobsContent />

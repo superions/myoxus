@@ -15,6 +15,8 @@ import {
   Checkbox,
   Button,
   FormFieldset,
+  Group,
+  Paper,
   SettingsHeadingGroup,
   SettingsNotice,
   SettingsSectionDescription,
@@ -254,83 +256,94 @@ export function TranscriptionTab({
             {i18n.t("admin.transcription.description")}
           </SettingsSectionDescription>
         </SettingsHeadingGroup>
-        <Stack aria-live="polite">
-          {statusLoading ? (
-            <SettingsStatusText role="status">
-              {i18n.t("admin.common.loading")}
-            </SettingsStatusText>
-          ) : statusError || !status ? (
-            <SettingsNotice
-              tone="error"
-              title={i18n.t("admin.config.error.load-failed")}
-            >
-              <Button type="button" variant="secondary" onClick={refreshStatus}>
-                {i18n.t("admin.error.retry")}
-              </Button>
-            </SettingsNotice>
-          ) : (
-            <>
-              <SettingsStatusText>
-                {i18n.t("admin.transcription.activation")}:{" "}
-                {i18n.t(
-                  status.capability.enabled
-                    ? "admin.ai.global.enabled"
-                    : "admin.common.disabled",
-                )}
-              </SettingsStatusText>
-              <SettingsStatusText>
-                {i18n.t("admin.transcription.configuration")}:{" "}
-                {i18n.t(
-                  status.capability.configured
-                    ? "admin.ai.provider.configured"
-                    : "admin.ai.provider.not-configured",
-                )}
-              </SettingsStatusText>
-              {outcome?.error ? (
+        <Paper withBorder p="md" aria-live="polite">
+          <Group justify="space-between" align="flex-start" wrap="nowrap">
+            <Stack>
+              {statusLoading ? (
+                <SettingsStatusText role="status">
+                  {i18n.t("admin.common.loading")}
+                </SettingsStatusText>
+              ) : statusError || !status ? (
                 <SettingsNotice
                   tone="error"
-                  title={i18n.t("admin.transcription.last-check")}
+                  title={i18n.t("admin.config.error.load-failed")}
                 >
-                  {outcome.error}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={refreshStatus}
+                  >
+                    {i18n.t("admin.error.retry")}
+                  </Button>
                 </SettingsNotice>
               ) : (
-                <SettingsStatusText>
-                  {i18n.t("admin.transcription.last-check")}:{" "}
-                  {i18n.t(
-                    !outcome
-                      ? "admin.transcription.not-checked"
-                      : outcome.catalogSupported === false
-                        ? "admin.transcription.catalog-unsupported"
-                        : outcome.modelListed === true
-                          ? "admin.transcription.model-listed"
-                          : outcome.modelListed === false
-                            ? "admin.transcription.model-not-listed"
-                            : "admin.transcription.model-not-verified",
+                <>
+                  <SettingsStatusText>
+                    {i18n.t("admin.transcription.activation")}:{" "}
+                    {i18n.t(
+                      status.capability.enabled
+                        ? "admin.ai.global.enabled"
+                        : "admin.common.disabled",
+                    )}
+                  </SettingsStatusText>
+                  <SettingsStatusText>
+                    {i18n.t("admin.transcription.configuration")}:{" "}
+                    {i18n.t(
+                      status.capability.configured
+                        ? "admin.ai.provider.configured"
+                        : "admin.ai.provider.not-configured",
+                    )}
+                  </SettingsStatusText>
+                  {outcome?.error ? (
+                    <SettingsNotice
+                      tone="error"
+                      title={i18n.t("admin.transcription.last-check")}
+                    >
+                      {outcome.error}
+                    </SettingsNotice>
+                  ) : (
+                    <SettingsStatusText>
+                      {i18n.t("admin.transcription.last-check")}:{" "}
+                      {i18n.t(
+                        !outcome
+                          ? "admin.transcription.not-checked"
+                          : outcome.catalogSupported === false
+                            ? "admin.transcription.catalog-unsupported"
+                            : outcome.modelListed === true
+                              ? "admin.transcription.model-listed"
+                              : outcome.modelListed === false
+                                ? "admin.transcription.model-not-listed"
+                                : "admin.transcription.model-not-verified",
+                      )}
+                    </SettingsStatusText>
                   )}
-                </SettingsStatusText>
+                  <SettingsSectionDescription>
+                    {i18n.t("admin.transcription.recognition-not-verified")}
+                  </SettingsSectionDescription>
+                </>
               )}
-              <SettingsSectionDescription>
-                {i18n.t("admin.transcription.recognition-not-verified")}
-              </SettingsSectionDescription>
-            </>
-          )}
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={
-              saving || dirty || statusLoading || !status?.capability.configured
-            }
-            loading={connectionCheck.isMutating}
-            onClick={checkConnection}
-          >
-            {i18n.t("admin.transcription.check-connection")}
-          </Button>
-          {dirty ? (
-            <SettingsStatusText>
-              {i18n.t("admin.transcription.save-before-check")}
-            </SettingsStatusText>
-          ) : null}
-        </Stack>
+              {dirty ? (
+                <SettingsStatusText>
+                  {i18n.t("admin.transcription.save-before-check")}
+                </SettingsStatusText>
+              ) : null}
+            </Stack>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={
+                saving ||
+                dirty ||
+                statusLoading ||
+                !status?.capability.configured
+              }
+              loading={connectionCheck.isMutating}
+              onClick={checkConnection}
+            >
+              {i18n.t("admin.transcription.check-connection")}
+            </Button>
+          </Group>
+        </Paper>
         <ConfigBooleanField
           {...fieldProps("enabled")}
           label="admin.ai.provider.field.enabled"

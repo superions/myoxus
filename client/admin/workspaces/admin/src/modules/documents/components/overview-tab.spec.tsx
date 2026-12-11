@@ -7,7 +7,7 @@ import enJson from "../../../../../../../libs/i18n/src/resources/en.json";
 
 const en: Record<string, string> = enJson;
 vi.mock("@myoxus/i18n", () => ({
-  useI18n: () => ({ t: (key: string) => en[key] ?? key }),
+  useI18n: () => ({ t: (key: string) => en[key] ?? key, language: "en" }),
 }));
 
 const populatedOverview = {
@@ -108,7 +108,7 @@ describe("document overview", () => {
     expect(screen.getByText("Aggregate unavailable").textContent).toBe(
       "Aggregate unavailable",
     );
-    expect(screen.getByText("-").textContent).toBe("-");
+    expect(screen.getByText("—").textContent).toBe("—");
     expect(screen.queryByText("0")).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
   });
@@ -128,6 +128,6 @@ describe("document overview", () => {
       </MyoxusUIProvider>,
     );
     expect(screen.getByText("0").textContent).toBe("0");
-    expect(screen.queryByText("-")).toBeNull();
+    expect(screen.queryByText("—")).toBeNull();
   });
 });

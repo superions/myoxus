@@ -310,7 +310,7 @@ describe("PolicyTab — MIME Policy fields (M1-D1)", () => {
     );
     expect(
       screen.getByText(
-        "SSH host-key verification is disabled. Use only for short diagnostics and return to accept_new or strict afterwards.",
+        "SSH host-key verification is disabled. Use only for short diagnostics and return to Accept new and pin or Strict afterwards.",
       ),
     ).toBeTruthy();
   });

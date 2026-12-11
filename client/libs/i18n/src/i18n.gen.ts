@@ -511,7 +511,7 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.provider.kind.local"](): string;
   /** Local (Ollama/vLLM) */
   ["admin.ai.provider.kind.local.long"](): string;
-  /** OpenAI */
+  /** OpenAI-compat */
   ["admin.ai.provider.kind.openai"](): string;
   /** OpenAI-compatible cloud */
   ["admin.ai.provider.kind.openai.long"](): string;
@@ -1143,7 +1143,7 @@ export interface MyoxusI18nFunctions {
   ["admin.config.client.downloadUrl.desc"](): string;
   /** Enforce minimum client version before allowing access to the server. */
   ["admin.config.client.versionControl.enabled.desc"](): string;
-  /** Allowed version range of the app that allowed to access the server. Requires 'client/versionControl.enabled' to be true to take effect. */
+  /** SemVer range of client versions allowed to connect to this server. Takes effect when minimum client version checks are enabled. */
   ["admin.config.client.versionControl.requiredVersion.desc"](): string;
   /** Enable the AI copilot plugin. See documentation at https://github.com/superions/myoxus/blob/main/docs/ops/integrations/ai.md */
   ["admin.config.copilot.enabled.desc"](): string;
@@ -1263,7 +1263,7 @@ export interface MyoxusI18nFunctions {
   ["admin.config.gitSync.repoBaseDir.desc"](): string;
   /** Allow users to configure webhook-triggered sync from Git providers. */
   ["admin.config.gitSync.webhookAllowed.desc"](): string;
-  /** Comma-separated locale codes shown in the web frontend language selector. Leave empty to expose every supported web locale. Available codes: en, ko, pt-BR, zh-Hans, zh-Hant, fr, es, es-AR, es-CL, pl, de, ru, ja, it, ca, sv-SE, ar, fa, uk, nb-NO, el-GR, nl, cs, hu, sk, ro, hr, sr. */
+  /** Languages shown in the web frontend language selector. Leave empty to expose every supported web language. Available codes: en, ko, pt-BR, zh-Hans, zh-Hant, fr, es, es-AR, es-CL, pl, de, ru, ja, it, ca, sv-SE, ar, fa, uk, nb-NO, el-GR, nl, cs, hu, sk, ro, hr, sr. */
   ["admin.config.i18n.availableLocales.desc"](): string;
   /** Default ISO-4217 currency used by new Database currency fields and project cost templates. */
   ["admin.config.i18n.defaultCurrency.desc"](): string;
@@ -1369,8 +1369,12 @@ export interface MyoxusI18nFunctions {
   ["admin.config.mailer.fallbackSMTP.verifyCertificate.desc"](): string;
   /** Enable MCP API key management endpoints and operations. */
   ["admin.config.mcp.enabled.desc"](): string;
+  /** Enable MCP API keys */
+  ["admin.config.mcp.enabled.label"](): string;
   /** Enable MCP OAuth 2.0 sign-in for external clients. Requires MCP to be enabled; manual API keys remain unaffected. */
   ["admin.config.mcp.oauth.enabled.desc"](): string;
+  /** Enable MCP OAuth 2.0 sign-in */
+  ["admin.config.mcp.oauth.enabled.label"](): string;
   /** Hard upper bound on distinct label combinations per metric name. Samples beyond the limit are dropped and counted in myoxus_metrics_cardinality_drops_total (INV-MET-06). */
   ["admin.config.metrics.cardinalityLimitPerMetric.desc"](): string;
   /** Cardinality limit */
@@ -1435,7 +1439,7 @@ export interface MyoxusI18nFunctions {
   ["admin.config.sensitive.configuredPlaceholder"](): string;
   /** Server deployment mode. Controls client behavior: socket transport resilience, telemetry method, UI modules, sign-in flow. */
   ["admin.config.server.deploymentType.desc"](): string;
-  /** Base URL of the server, used for generating external URLs. Defaults to `[server.protocol]://[server.host][:server.port]` if unset. */
+  /** Base URL of the server, used for generating external URLs. Derived from server protocol, host, and port when left empty. */
   ["admin.config.server.externalUrl.desc"](): string;
   /** Public hostname for this server (FQDN). */
   ["admin.config.server.host.desc"](): string;
@@ -1459,6 +1463,10 @@ export interface MyoxusI18nFunctions {
   ["admin.config.storage.minFreeSpaceMb.desc"](): string;
   /** Multipart upload threshold */
   ["admin.config.storage.multipartThresholdMb.desc"](): string;
+  /** Optional path prefix applied to every object key, useful for multi-tenant buckets. */
+  ["admin.config.storage.prefix.desc"](): string;
+  /** Object key prefix */
+  ["admin.config.storage.prefix.label"](): string;
   /** Local filesystem path for blob storage. Must be writable by the server process. */
   ["admin.config.storage.root.desc"](): string;
   /** Time-to-live for pre-signed download/upload URLs */
@@ -1497,7 +1505,7 @@ export interface MyoxusI18nFunctions {
   ["admin.config.telemetry.batch.maxEvents.desc"](): string;
   /** Events per flush */
   ["admin.config.telemetry.batch.maxEvents.label"](): string;
-  /** Per-category ingest allowlist. Events whose `category` maps to `false` are dropped as rejected_category (INV-TEL-02). */
+  /** Per-category ingest allowlist. Disabled categories are dropped during ingest. */
   ["admin.config.telemetry.categories.desc"](): string;
   /** Maximum in-memory dedupe entries kept when the Redis dedupe store is unavailable (fallback path). */
   ["admin.config.telemetry.dedupe.maxEntries.desc"](): string;
@@ -1507,7 +1515,7 @@ export interface MyoxusI18nFunctions {
   ["admin.config.telemetry.dedupe.ttlHours.desc"](): string;
   /** Dedupe retention */
   ["admin.config.telemetry.dedupe.ttlHours.label"](): string;
-  /** Master switch for the telemetry pipeline. When disabled, /api/telemetry/collect returns 202 and drops every event with rejected_disabled. */
+  /** Master switch for the telemetry pipeline. When disabled, /api/telemetry/collect returns 202 and drops every event as rejected (disabled). */
   ["admin.config.telemetry.enabled.desc"](): string;
   /** Enable telemetry pipeline */
   ["admin.config.telemetry.enabled.label"](): string;
@@ -1537,7 +1545,7 @@ export interface MyoxusI18nFunctions {
   ["admin.config.templateRegistry.enabled.desc"](): string;
   /** Maximum bundle size for template imports (in MB). */
   ["admin.config.templateRegistry.importMaxBundleSizeMb.desc"](): string;
-  /** Default reconciliation mode for templates: seed_once, managed_until_local_edit, or manual_update. */
+  /** Default rollout mode for workspace templates: Seed once, Managed (until local edit), or Manual. */
   ["admin.config.templateRegistry.reconcileDefaultMode.desc"](): string;
   /** Shared root for mail, document, PDF and HTML templates. Relative paths resolve from the server working directory. In Docker, use the path inside the API container (default: /opt/myoxus/templates). Changes take effect after an API restart. */
   ["admin.config.templates.rootDir.desc"](): string;
@@ -1577,7 +1585,7 @@ export interface MyoxusI18nFunctions {
   ["admin.config.websocket.pingIntervalSeconds.desc"](): string;
   /** Proxy read/send timeouts must exceed {{configured}} s for the configured heartbeat (active: {{active}} s). Set MYOXUS_SOCKET_IO_PROXY_READ_TIMEOUT_SECONDS and MYOXUS_SOCKET_IO_PROXY_SEND_TIMEOUT_SECONDS in deployment ENV; shipped defaults: 300 s. Restart or recreate the frontend after changing them, and adjust every external proxy hop. */
   ["admin.config.websocket.proxyRequirement"](options: { readonly ["configured"]: string; readonly ["active"]: string; }): string;
-  /** The enabled transports for accepting websocket traffics. */
+  /** Enabled transports for WebSocket traffic. */
   ["admin.config.websocket.transports.desc"](): string;
   /** Enable server-owned Workspace Automations. Requires restart. */
   ["admin.config.workspaceAutomation.enabled.desc"](): string;
@@ -2079,7 +2087,7 @@ export interface MyoxusI18nFunctions {
   ["admin.design.branding.dropzone.logo.title"](): string;
   /** Drop product mark here */
   ["admin.design.branding.dropzone.mark.title"](): string;
-  /** browse manually */
+  /** Browse manually */
   ["admin.design.branding.dropzone.pick"](): string;
   /** Hard contrast violations (Save blocked) */
   ["admin.design.branding.error-contrast-hard"](): string;
@@ -3113,6 +3121,8 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.mime-validation-mode"](): string;
   /** How to handle files matching the blocklist or not in the allowlist. */
   ["admin.git-sync.mime-validation-mode.desc"](): string;
+  /** Blocked file handling */
+  ["admin.git-sync.mime-validation-mode.label"](): string;
   /** Strict (reject blocked files) */
   ["admin.git-sync.mime-validation-mode.strict"](): string;
   /** Warn (allow with warning) */
@@ -3125,24 +3135,42 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.operations.description"](): string;
   /** Positive shallow clone/fetch depth for network remotes. 1 minimizes storage and clone time; 0 is rejected. Default: 1. */
   ["admin.git-sync.operations.field.clone-depth.desc"](): string;
+  /** Shallow clone depth */
+  ["admin.git-sync.operations.field.clone-depth.label"](): string;
   /** Author email for sync commits. */
   ["admin.git-sync.operations.field.commit-author-email.desc"](): string;
+  /** Commit author email */
+  ["admin.git-sync.operations.field.commit-author-email.label"](): string;
   /** Author name for sync commits. */
   ["admin.git-sync.operations.field.commit-author-name.desc"](): string;
+  /** Commit author name */
+  ["admin.git-sync.operations.field.commit-author-name.label"](): string;
   /** Timeout for DNS resolution of Git remote hosts. Default: 10 seconds. */
   ["admin.git-sync.operations.field.dns-timeout.desc"](): string;
   /** Timeout for local Git operations such as merge and diff. Default: 30 seconds. */
   ["admin.git-sync.operations.field.local-timeout.desc"](): string;
+  /** Local Git timeout */
+  ["admin.git-sync.operations.field.local-timeout.label"](): string;
   /** TTL of the per-profile Redis lock. It must cover the maximum expected sync runtime so another server instance cannot start the same profile while a long run is still active. Valid: 1..3600 seconds. Default: 300. */
   ["admin.git-sync.operations.field.lock-ttl.desc"](): string;
+  /** Profile lock TTL */
+  ["admin.git-sync.operations.field.lock-ttl.label"](): string;
   /** Document/Markdown batch size for partial sync sessions. 0 means unlimited. Default: 0. */
   ["admin.git-sync.operations.field.max-docs-per-sync.desc"](): string;
+  /** Partial sync batch size */
+  ["admin.git-sync.operations.field.max-docs-per-sync.label"](): string;
   /** Timeout for network operations such as clone, fetch and push. Default: 120 seconds. */
   ["admin.git-sync.operations.field.network-timeout.desc"](): string;
+  /** Network operation timeout */
+  ["admin.git-sync.operations.field.network-timeout.label"](): string;
   /** Number of documents above which conversion runs in parallel. Default: 10. */
   ["admin.git-sync.operations.field.parallel-conversion-threshold.desc"](): string;
+  /** Parallel conversion threshold */
+  ["admin.git-sync.operations.field.parallel-conversion-threshold.label"](): string;
   /** Maximum retry attempts for push operations. Default: 1. */
   ["admin.git-sync.operations.field.push-max-retries.desc"](): string;
+  /** Push retry attempts */
+  ["admin.git-sync.operations.field.push-max-retries.label"](): string;
   /** Control clone depth, push retries and generated commit identity. */
   ["admin.git-sync.operations.repository.description"](): string;
   /** Repository and commit defaults */
@@ -3151,8 +3179,12 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.operations.title"](): string;
   /** Allowed authentication methods for workspace Git remotes. */
   ["admin.git-sync.policy.allowed-auth-methods.desc"](): string;
+  /** Allowed authentication methods */
+  ["admin.git-sync.policy.allowed-auth-methods.label"](): string;
   /** Allowed sync directions for users. Select one or more. */
   ["admin.git-sync.policy.allowed-directions.desc"](): string;
+  /** Allowed sync directions */
+  ["admin.git-sync.policy.allowed-directions.label"](): string;
   /** Allowed Git hosts. Empty means all hosts are allowed. Add hostnames one at a time. */
   ["admin.git-sync.policy.allowed-hosts.desc"](): string;
   /** Allowed Git hosts */
@@ -3167,8 +3199,12 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.policy.auth.ssh_key"](): string;
   /** Allow automatic background sync runs for eligible workspace profiles. */
   ["admin.git-sync.policy.auto-sync-allowed.desc"](): string;
+  /** Automatic background sync */
+  ["admin.git-sync.policy.auto-sync-allowed.label"](): string;
   /** Default branch name used when a profile does not specify one. */
   ["admin.git-sync.policy.default-branch.desc"](): string;
+  /** Default Git branch */
+  ["admin.git-sync.policy.default-branch.label"](): string;
   /** Control which Git Sync capabilities are available to workspace users. New sync operations pick up changes immediately. */
   ["admin.git-sync.policy.description"](): string;
   /** Bidirectional (recommended) */
@@ -3179,9 +3215,11 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.policy.direction.myoxus_to_git"](): string;
   /** Enable Git Sync for the instance. */
   ["admin.git-sync.policy.enabled.desc"](): string;
+  /** Enable Git Sync */
+  ["admin.git-sync.policy.enabled.label"](): string;
   /** Optional PEM CA bundle path relative to the runtime-config directory. Place the file on the existing writable config mount; a server restart is required. */
   ["admin.git-sync.policy.https-ca-bundle-path.desc"](): string;
-  /** HTTPS certificate verification for Git transports. Strict uses the configured trust roots; insecure_no_verify is limited to explicitly allowed hosts. */
+  /** Strict verification uses the configured trust roots; disabling verification is limited to explicitly allowed hosts. */
   ["admin.git-sync.policy.https-certificate-policy.desc"](): string;
   /** HTTPS certificate verification can only be disabled when Allowed Git hosts contains at least one explicit host. Saving is blocked until the allowlist is configured. */
   ["admin.git-sync.policy.https-certificate-policy.hosts-required"](): string;
@@ -3189,6 +3227,8 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.policy.https-certificate-policy.insecure-warning"](): string;
   /** Insecure: no verification */
   ["admin.git-sync.policy.https-certificate-policy.insecure_no_verify"](): string;
+  /** HTTPS certificate verification */
+  ["admin.git-sync.policy.https-certificate-policy.label"](): string;
   /** Strict verification */
   ["admin.git-sync.policy.https-certificate-policy.strict"](): string;
   /** HTTPS certificates are verified. A private CA can be added with the CA bundle path without disabling verification. */
@@ -3197,22 +3237,26 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.policy.remote.description"](): string;
   /** Remote access and transport security */
   ["admin.git-sync.policy.remote.title"](): string;
-  /** Default accept_new is not blind trust: the first observed SSH host key is pinned and later fingerprint changes are rejected. */
+  /** Accept new and pin is not blind trust: the first observed SSH host key is pinned and later fingerprint changes are rejected. */
   ["admin.git-sync.policy.ssh-host-key-policy.accept-new-note"](): string;
   /** Accept new and pin */
   ["admin.git-sync.policy.ssh-host-key-policy.accept_new"](): string;
-  /** SSH host-key policy for Git transports. accept_new pins the first key, strict requires an existing pin, insecure_no_verify is diagnostics only. */
+  /** Accept new and pin stores the first observed key, Strict requires an existing pin, and Disabled is for short diagnostics only. */
   ["admin.git-sync.policy.ssh-host-key-policy.desc"](): string;
-  /** SSH host-key verification is disabled. Use only for short diagnostics and return to accept_new or strict afterwards. */
+  /** SSH host-key verification is disabled. Use only for short diagnostics and return to Accept new and pin or Strict afterwards. */
   ["admin.git-sync.policy.ssh-host-key-policy.insecure-warning"](): string;
   /** Insecure: no verification */
   ["admin.git-sync.policy.ssh-host-key-policy.insecure_no_verify"](): string;
+  /** SSH host-key policy */
+  ["admin.git-sync.policy.ssh-host-key-policy.label"](): string;
   /** Strict pins only */
   ["admin.git-sync.policy.ssh-host-key-policy.strict"](): string;
   /** Policy settings */
   ["admin.git-sync.policy.title"](): string;
   /** Allow inbound webhooks to trigger Git Sync runs. */
   ["admin.git-sync.policy.webhook-allowed.desc"](): string;
+  /** Inbound webhooks */
+  ["admin.git-sync.policy.webhook-allowed.label"](): string;
   /** All workspaces and their Git Sync status. Click a workspace to see its full sync profile in the Workspaces page. */
   ["admin.git-sync.profiles.description"](): string;
   /** Show all workspaces */
@@ -3357,10 +3401,16 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.storage.description"](): string;
   /** Maximum total disk space for Git mirror repositories. Default: 1024 MB. */
   ["admin.git-sync.storage.field.max-mirror-storage.desc"](): string;
+  /** Maximum mirror storage */
+  ["admin.git-sync.storage.field.max-mirror-storage.label"](): string;
   /** Minimum free disk space required before sync operations are allowed. Default: 500 MB. */
   ["admin.git-sync.storage.field.min-free-disk.desc"](): string;
+  /** Minimum free disk space */
+  ["admin.git-sync.storage.field.min-free-disk.label"](): string;
   /** Local filesystem path where Git Sync repository mirrors are stored. The server must be able to write there. */
   ["admin.git-sync.storage.field.repo-base-dir.desc"](): string;
+  /** Mirror storage path */
+  ["admin.git-sync.storage.field.repo-base-dir.label"](): string;
   /** Mirror storage */
   ["admin.git-sync.storage.title"](): string;
   /** {{freeDiskMb}} MB free on filesystem */
@@ -3705,9 +3755,9 @@ export interface MyoxusI18nFunctions {
   ["admin.organization.import.description"](): string;
   /** Click to choose a file or paste directly */
   ["admin.organization.import.dropzone.hint"](): string;
-  /** paste manually */
+  /** Paste manually */
   ["admin.organization.import.dropzone.paste"](): string;
-  /** choose file */
+  /** Choose file */
   ["admin.organization.import.dropzone.pick"](): string;
   /** Drop JSON snapshot here */
   ["admin.organization.import.dropzone.title"](): string;
@@ -3809,6 +3859,10 @@ export interface MyoxusI18nFunctions {
   ["admin.organization.members.memberships.empty.title"](): string;
   /** OUs */
   ["admin.organization.members.memberships.short"](): string;
+  /** {{count}} OU */
+  ["admin.organization.members.memberships.short_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} OUs */
+  ["admin.organization.members.memberships.short_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** Email */
   ["admin.organization.members.profile.email"](): string;
   /** Email not verified */
@@ -3839,18 +3893,30 @@ export interface MyoxusI18nFunctions {
   ["admin.organization.members.toast.profile-updated"](): string;
   /** Failed to create reset link: {{message}} */
   ["admin.organization.members.toast.reset-link-failed"](options: { readonly ["message"]: string; }): string;
+  /** {{count}} child unit */
+  ["admin.organization.organigram.child-units_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} child units */
+  ["admin.organization.organigram.child-units_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** Visual hierarchy of organization units with direct counts. Selecting a node opens the audited inspector on the right. */
   ["admin.organization.organigram.description"](): string;
   /** Create the first organization unit in the Units tab. */
   ["admin.organization.organigram.empty-hint"](): string;
   /** No organization units yet */
   ["admin.organization.organigram.empty-title"](): string;
+  /** {{count}} member */
+  ["admin.organization.organigram.members_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} members */
+  ["admin.organization.organigram.members_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** {{children}} child units · {{members}} members · {{workspaces}} workspaces */
   ["admin.organization.organigram.node-counts"](options: { readonly ["children"]: string; readonly ["members"]: string; readonly ["workspaces"]: string; }): string;
   /** Search name, slug or type... */
   ["admin.organization.organigram.search-placeholder"](): string;
   /** Type missing */
   ["admin.organization.organigram.type-missing"](): string;
+  /** {{count}} workspace */
+  ["admin.organization.organigram.workspaces_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} workspaces */
+  ["admin.organization.organigram.workspaces_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** The key is immutable. Changes are recorded in the audit log. */
   ["admin.organization.overview.audit-hint"](): string;
   /** Key (immutable) */
@@ -3915,7 +3981,7 @@ export interface MyoxusI18nFunctions {
   ["admin.organization.policy.state.disabled.desc"](): string;
   /** Requires approval */
   ["admin.organization.policy.state.requires_approval"](): string;
-  /** An admin decides in the inbox tab. */
+  /** An admin decides in the Requests tab. */
   ["admin.organization.policy.state.requires_approval.desc"](): string;
   /** Per-OU project creation */
   ["admin.organization.policy.unit-project"](): string;
@@ -3941,7 +4007,7 @@ export interface MyoxusI18nFunctions {
   ["admin.organization.requests.decided-at"](options: { readonly ["date"]: string; }): string;
   /** Requests from managers that require admin approval. */
   ["admin.organization.requests.description"](): string;
-  /** Manager requests land here when the policy is `requires_approval`. */
+  /** Manager requests appear here when the policy is set to Requires approval. */
   ["admin.organization.requests.empty-hint"](): string;
   /** No open requests. */
   ["admin.organization.requests.empty-title"](): string;
@@ -3987,7 +4053,7 @@ export interface MyoxusI18nFunctions {
   ["admin.organization.unit-detail.audit-hint"](): string;
   /** Actor */
   ["admin.organization.unit-detail.audit.actor"](): string;
-  /** Select an audit entry to inspect oldValue, newValue and metadata. */
+  /** Select an audit entry to inspect its recorded changes and metadata. */
   ["admin.organization.unit-detail.audit.drawer-empty"](): string;
   /** JSON diff */
   ["admin.organization.unit-detail.audit.drawer-title"](): string;
@@ -4143,6 +4209,8 @@ export interface MyoxusI18nFunctions {
   ["admin.organization.unit-detail.workspaces.relationship.managed"](): string;
   /** Owner */
   ["admin.organization.unit-detail.workspaces.relationship.owner"](): string;
+  /** Remove workspace link */
+  ["admin.organization.unit-detail.workspaces.remove"](): string;
   /** This removes the relationship between this organisation unit and the workspace. The workspace itself is not deleted. */
   ["admin.organization.unit-detail.workspaces.remove-description"](): string;
   /** Remove workspace link? */
@@ -4737,7 +4805,7 @@ export interface MyoxusI18nFunctions {
   ["admin.pdf-export.template.builtin.report.description"](): string;
   /** Report */
   ["admin.pdf-export.template.builtin.report.name"](): string;
-  /** PDF export */
+  /** PDF Export */
   ["admin.pdf-export.title"](): string;
   /** Upload template */
   ["admin.pdf-export.upload.button"](): string;
@@ -5255,94 +5323,174 @@ export interface MyoxusI18nFunctions {
   ["admin.performance.field.app-config-fixed-ttl.desc"](): string;
   /** Metadata projection cache TTL (seconds). Default: 60. */
   ["admin.performance.field.cache-ttl-doc-metadata-projection.desc"](): string;
+  /** Metadata projection TTL */
+  ["admin.performance.field.cache-ttl-doc-metadata-projection.label"](): string;
   /** Metadata cache TTL (seconds). Default: 60 */
   ["admin.performance.field.cache-ttl-doc-metadata.desc"](): string;
   /** Snapshot cache TTL (seconds). Default: 120. Range: 5–86400 */
   ["admin.performance.field.cache-ttl-doc-snapshot.desc"](): string;
+  /** Snapshot cache TTL */
+  ["admin.performance.field.cache-ttl-doc-snapshot.label"](): string;
   /** Timestamp cache TTL (seconds). Default: 30. */
   ["admin.performance.field.cache-ttl-doc-timestamps.desc"](): string;
+  /** Timestamp cache TTL */
+  ["admin.performance.field.cache-ttl-doc-timestamps.label"](): string;
   /** Cache TTL for Git Sync status lookups (seconds). Default: 60 · Min: 5 */
   ["admin.performance.field.cache-ttl-git-status.desc"](): string;
+  /** Git Sync status cache TTL */
+  ["admin.performance.field.cache-ttl-git-status.label"](): string;
   /** Cache TTL for workspace quota lookups (seconds). Default: 300 (5 min) · Min: 5 */
   ["admin.performance.field.cache-ttl-quota.desc"](): string;
+  /** Workspace quota cache TTL */
+  ["admin.performance.field.cache-ttl-quota.label"](): string;
   /** Cache TTL for workspace storage usage lookups (seconds). Default: 300 (5 min) · Min: 5 */
   ["admin.performance.field.cache-ttl-usage.desc"](): string;
+  /** Workspace usage cache TTL */
+  ["admin.performance.field.cache-ttl-usage.label"](): string;
   /** Enable distributed compaction lock. Prevents parallel compaction of the same document across instances. */
   ["admin.performance.field.compaction-lock-enabled.desc"](): string;
   /** Compaction lock TTL (seconds). Safety timeout in case a server crashes mid-compaction. */
   ["admin.performance.field.compaction-lock-ttl.desc"](): string;
+  /** Compaction lock TTL */
+  ["admin.performance.field.compaction-lock-ttl.label"](): string;
   /** Number of pending updates before auto-compaction triggers. Default: 500 */
   ["admin.performance.field.compaction-threshold-default.desc"](): string;
+  /** Auto-compaction threshold */
+  ["admin.performance.field.compaction-threshold-default.label"](): string;
   /** Auto-compaction threshold for root documents. Default: 50 */
   ["admin.performance.field.compaction-threshold-root-doc.desc"](): string;
+  /** Root doc compaction threshold */
+  ["admin.performance.field.compaction-threshold-root-doc.label"](): string;
   /** Admission interval for shared SQL scheduling, in seconds. Requires an API restart. */
   ["admin.performance.field.cron-tick-interval.desc"](): string;
+  /** Cron scheduler interval */
+  ["admin.performance.field.cron-tick-interval.label"](): string;
   /** Enable daily TTL auto-tuning cycle. */
   ["admin.performance.field.daily-enabled.desc"](): string;
   /** Maximum due Database Row reminders claimed per worker cycle. Default: 100. Changes require a restart. */
   ["admin.performance.field.database-reminder-batch-size.desc"](): string;
   /** Maximum reminder offset in minutes. Default: 525600 (one year). Changes require a restart. */
   ["admin.performance.field.database-reminder-offset.desc"](): string;
+  /** Max reminder lead time */
+  ["admin.performance.field.database-reminder-offset.label"](): string;
   /** Maximum personal reminders one user can set for one DateTime cell. Default: 5. Changes require a restart. */
   ["admin.performance.field.database-reminders-per-cell.desc"](): string;
+  /** Max reminders per cell */
+  ["admin.performance.field.database-reminders-per-cell.label"](): string;
+  /** Edit-capture interval */
+  ["admin.performance.field.doc-history-interval.label"](): string;
   /** Enable Redis metadata cache. Reduces DB queries for document metadata lookups. */
   ["admin.performance.field.doc-metadata-cache-enabled.desc"](): string;
   /** Fixed TTL override for doc_metadata cache (seconds). 0 = use auto-tuning. */
   ["admin.performance.field.doc-metadata-fixed-ttl.desc"](): string;
+  /** Doc metadata fixed TTL */
+  ["admin.performance.field.doc-metadata-fixed-ttl.label"](): string;
   /** Enable Redis metadata projection cache. Caches canonical document metadata projections separately from sync metadata. */
   ["admin.performance.field.doc-metadata-projection-cache-enabled.desc"](): string;
   /** Fixed TTL override for doc_metadata_projection cache (seconds). 0 = use auto-tuning. */
   ["admin.performance.field.doc-metadata-projection-fixed-ttl.desc"](): string;
+  /** Metadata projection fixed TTL */
+  ["admin.performance.field.doc-metadata-projection-fixed-ttl.label"](): string;
+  /** Doc service endpoint */
+  ["admin.performance.field.doc-service-endpoint.label"](): string;
   /** Enable Redis snapshot cache for documents. Reduces DB load for frequently accessed documents. */
   ["admin.performance.field.doc-snapshot-cache-enabled.desc"](): string;
   /** Maximum document size to cache (MB). Documents larger than this are always loaded from DB. */
   ["admin.performance.field.doc-snapshot-cache-max-size.desc"](): string;
+  /** Max cached document size */
+  ["admin.performance.field.doc-snapshot-cache-max-size.label"](): string;
   /** Fixed TTL override for doc_snapshot cache (seconds). 0 = use auto-tuning. Range: 5–86400 */
   ["admin.performance.field.doc-snapshot-fixed-ttl.desc"](): string;
+  /** Doc snapshot fixed TTL */
+  ["admin.performance.field.doc-snapshot-fixed-ttl.label"](): string;
   /** Enable Redis timestamp cache. Reduces DB load for workspace document lists. */
   ["admin.performance.field.doc-timestamps-cache-enabled.desc"](): string;
   /** Maximum documents per workspace for timestamp caching. Larger workspaces always query DB. */
   ["admin.performance.field.doc-timestamps-cache-max-docs.desc"](): string;
+  /** Max cached docs per workspace */
+  ["admin.performance.field.doc-timestamps-cache-max-docs.label"](): string;
   /** Fixed TTL override for doc_timestamps cache (seconds). 0 = use auto-tuning. */
   ["admin.performance.field.doc-timestamps-fixed-ttl.desc"](): string;
+  /** Doc timestamps fixed TTL */
+  ["admin.performance.field.doc-timestamps-fixed-ttl.label"](): string;
   /** Enable Redis-based view deduplication. Required for correct unique view counts across multiple server instances. */
   ["admin.performance.field.doc-view-dedup-enabled.desc"](): string;
   /** Enable hourly TTL auto-tuning cycle. When disabled, TTLs are not adjusted automatically. */
   ["admin.performance.field.hourly-enabled.desc"](): string;
   /** Timeout in seconds for outbound proxy HTTP requests (doc-service, copilot). Default: 10 · Min: 1 · May require restart for full effect. */
   ["admin.performance.field.http-proxy-timeout.desc"](): string;
+  /** Outbound proxy timeout */
+  ["admin.performance.field.http-proxy-timeout.label"](): string;
   /** Maximum number of in-memory log entries retained for the admin logging view. Default: 1000 · Min: 100 */
   ["admin.performance.field.logging-max-history.desc"](): string;
+  /** In-memory log buffer */
+  ["admin.performance.field.logging-max-history.label"](): string;
   /** Time-to-live for magic sign-in links in seconds. Default: 1800 (30 min) · Min: 60 */
   ["admin.performance.field.magic-link-ttl.desc"](): string;
   /** Fixed TTL override for the server_config cache (seconds). Range: 5–86400 */
   ["admin.performance.field.server-config-fixed-ttl.desc"](): string;
+  /** Server config fixed TTL */
+  ["admin.performance.field.server-config-fixed-ttl.label"](): string;
   /** S3/storage operation timeout in seconds. Increase for high-latency object stores. Default: 15 · Min: 1 */
   ["admin.performance.field.storage-io-timeout.desc"](): string;
+  /** Storage I/O timeout */
+  ["admin.performance.field.storage-io-timeout.label"](): string;
   /** Fixed TTL override for the throttle_config cache (seconds). Range: 5–86400 */
   ["admin.performance.field.throttle-config-fixed-ttl.desc"](): string;
+  /** Rate-limit config fixed TTL */
+  ["admin.performance.field.throttle-config-fixed-ttl.label"](): string;
+  /** Default window request limit */
+  ["admin.performance.field.throttle-default-limit.label"](): string;
+  /** Default window duration */
+  ["admin.performance.field.throttle-default-ttl.label"](): string;
+  /** Enable rate limiting */
+  ["admin.performance.field.throttle-enabled.label"](): string;
+  /** Strict window request limit */
+  ["admin.performance.field.throttle-strict-limit.label"](): string;
+  /** Strict window duration */
+  ["admin.performance.field.throttle-strict-ttl.label"](): string;
   /** Fixed TTL override for the user_features cache (seconds). Range: 5–86400 */
   ["admin.performance.field.user-features-fixed-ttl.desc"](): string;
+  /** User features fixed TTL */
+  ["admin.performance.field.user-features-fixed-ttl.label"](): string;
   /** Interval (ms) for calendar reminder enqueue sweeps. Default: 60000 (1 min) · Min: 5000 · May require restart for full effect. */
   ["admin.performance.field.worker-calendar-reminder.desc"](): string;
   /** Interval (ms) for Database projection catch-up. Default: 30000 (30 s) · Min: 5000 · May require restart for full effect. */
   ["admin.performance.field.worker-database-projection.desc"](): string;
+  /** Database projection interval */
+  ["admin.performance.field.worker-database-projection.label"](): string;
   /** Polling interval for due Database Row reminders. Default: 60000 ms. Changes require a restart. */
   ["admin.performance.field.worker-database-reminder.desc"](): string;
   /** Interval (ms) for doc maintenance background jobs (pending update counts, empty summaries). Default: 120000 (2 min) · Min: 5000 · May require restart for full effect. */
   ["admin.performance.field.worker-doc-maintenance.desc"](): string;
+  /** Doc maintenance interval */
+  ["admin.performance.field.worker-doc-maintenance.label"](): string;
   /** Interval (ms) for the Document Graph catch-up reindex loop. Default: 30000 (30 s) · Min: 5000 · May require restart for full effect. */
   ["admin.performance.field.worker-document-graph-reindex.desc"](): string;
+  /** Document Graph reindex interval */
+  ["admin.performance.field.worker-document-graph-reindex.label"](): string;
   /** Interval (ms) for the indexer auto-index polling loop. Default: 30000 (30 s) · Min: 5000 · May require restart for full effect. */
   ["admin.performance.field.worker-indexer-auto-index.desc"](): string;
+  /** Auto-index polling interval */
+  ["admin.performance.field.worker-indexer-auto-index.label"](): string;
   /** Interval (ms) for retrying failed Workspace Automation runs. Default: 30000 (30 s) · Min: 5000 · May require restart for full effect. */
   ["admin.performance.field.worker-workspace-automation-retry.desc"](): string;
+  /** Automation retry interval */
+  ["admin.performance.field.worker-workspace-automation-retry.label"](): string;
   /** WebSocket broadcast channel buffer size. Higher values reduce dropped messages under burst load but use more memory. Default: 4096 · Min: 16 */
   ["admin.performance.field.ws-broadcast-capacity.desc"](): string;
+  /** WebSocket broadcast buffer */
+  ["admin.performance.field.ws-broadcast-capacity.label"](): string;
   /** Maximum Socket.IO message payload (in MB). Sessions exceeding this limit are closed. Default: 100 MB */
   ["admin.performance.field.ws-max-http-buffer.desc"](): string;
+  /** Max Socket.IO payload */
+  ["admin.performance.field.ws-max-http-buffer.label"](): string;
   /** Fixed TTL override for the ws_settings cache (seconds). Range: 5–86400 */
   ["admin.performance.field.ws-settings-fixed-ttl.desc"](): string;
+  /** WebSocket settings fixed TTL */
+  ["admin.performance.field.ws-settings-fixed-ttl.label"](): string;
+  /** WebSocket transports */
+  ["admin.performance.field.ws-transports.label"](): string;
   /** Flush All Doc Caches */
   ["admin.performance.flush-all-doc-caches"](): string;
   /** Invalidate snapshot, metadata and timestamp caches simultaneously. */
@@ -5597,30 +5745,48 @@ export interface MyoxusI18nFunctions {
   ["admin.queue.running"](): string;
   /** Retry backoff */
   ["admin.queue.settings.backoff"](): string;
-  /** Default queue behavior is applied live; validate retry and retention changes before saving. */
+  /** Queue retry and retention defaults take effect after an API/worker restart; validate changes before saving. */
   ["admin.queue.settings.description"](): string;
   /** Maximum retry attempts per job. */
   ["admin.queue.settings.field.attempts.desc"](): string;
+  /** Max retry attempts */
+  ["admin.queue.settings.field.attempts.label"](): string;
   /** Initial backoff delay in milliseconds. */
   ["admin.queue.settings.field.backoff-delay.desc"](): string;
+  /** Initial backoff delay */
+  ["admin.queue.settings.field.backoff-delay.label"](): string;
   /** Backoff strategy between retry attempts. */
   ["admin.queue.settings.field.backoff-type.desc"](): string;
   /** Exponential */
   ["admin.queue.settings.field.backoff-type.exponential"](): string;
   /** Fixed */
   ["admin.queue.settings.field.backoff-type.fixed"](): string;
+  /** Backoff strategy */
+  ["admin.queue.settings.field.backoff-type.label"](): string;
+  /** Seconds a worker waits for a new job before polling again. */
+  ["admin.queue.settings.field.poll-timeout.desc"](): string;
+  /** Worker poll timeout */
+  ["admin.queue.settings.field.poll-timeout.label"](): string;
   /** Remove a job from its queue after successful completion. */
   ["admin.queue.settings.field.remove-on-complete.desc"](): string;
+  /** Remove completed jobs */
+  ["admin.queue.settings.field.remove-on-complete.label"](): string;
   /** Maximum age of failed jobs to retain, in seconds. 0 keeps them forever. */
   ["admin.queue.settings.field.remove-on-fail-age.desc"](): string;
+  /** Failed job retention age */
+  ["admin.queue.settings.field.remove-on-fail-age.label"](): string;
   /** Maximum number of failed jobs retained per queue. 0 keeps all failed jobs. */
   ["admin.queue.settings.field.remove-on-fail-count.desc"](): string;
+  /** Max retained failed jobs */
+  ["admin.queue.settings.field.remove-on-fail-count.label"](): string;
   /** Per-queue concurrency */
   ["admin.queue.settings.per-queue"](): string;
   /** Default Queue Settings */
   ["admin.queue.settings.queue-defaults"](): string;
   /** Failed job retention */
   ["admin.queue.settings.remove-on-fail"](): string;
+  /** Changes are saved immediately and take effect after restarting the API and worker processes. */
+  ["admin.queue.settings.restart-required-note"](): string;
   /** Worker settings */
   ["admin.queue.settings.worker"](): string;
   /** Ready */
@@ -5679,14 +5845,22 @@ export interface MyoxusI18nFunctions {
   ["admin.security.auth.allow-signup-for-oauth.label"](): string;
   /** Allow sign-up */
   ["admin.security.auth.allow-signup.label"](): string;
+  /** Allowed email domains */
+  ["admin.security.auth.allowed-email-domains.label"](): string;
   /** Configure local sign-up, e-mail verification and password policy. These are the same server-side auth settings used by the public sign-in flow. */
   ["admin.security.auth.description"](): string;
   /** Timeout in seconds for DNS-based email domain verification lookups */
   ["admin.security.auth.dns-timeout.desc"](): string;
+  /** DNS lookup timeout */
+  ["admin.security.auth.dns-timeout.label"](): string;
+  /** Magic sign-in link lifetime */
+  ["admin.security.auth.magic-link-ttl.label"](): string;
   /** Maximum password length */
   ["admin.security.auth.password-max.desc"](): string;
   /** Minimum password length */
   ["admin.security.auth.password-min.desc"](): string;
+  /** Password reset link lifetime */
+  ["admin.security.auth.password-reset-ttl.label"](): string;
   /** Reject plus aliases */
   ["admin.security.auth.reject-plus-aliases.label"](): string;
   /** Verify e-mail domains via DNS */
@@ -5701,8 +5875,24 @@ export interface MyoxusI18nFunctions {
   ["admin.security.auth.section.registration"](): string;
   /** Authentication rules */
   ["admin.security.auth.title"](): string;
+  /** Proof-of-work hash family */
+  ["admin.security.captcha.algorithm.label"](): string;
+  /** Challenge lifetime */
+  ["admin.security.captcha.challenge-expires-seconds.label"](): string;
   /** Tune ALTCHA proof-of-work challenges, rate limits and honeypot naming for sensitive authentication endpoints. */
   ["admin.security.captcha.description"](): string;
+  /** Enable ALTCHA CAPTCHA */
+  ["admin.security.captcha.enabled.label"](): string;
+  /** HMAC signing key */
+  ["admin.security.captcha.hmac-key.label"](): string;
+  /** Honeypot field name */
+  ["admin.security.captcha.honeypot-field-name.label"](): string;
+  /** Proof-of-work upper bound */
+  ["admin.security.captcha.max-number.label"](): string;
+  /** Per-account rate limit */
+  ["admin.security.captcha.rate-limit-account.label"](): string;
+  /** Per-IP rate limit */
+  ["admin.security.captcha.rate-limit-ip.label"](): string;
   /** Activation & Challenge */
   ["admin.security.captcha.section.challenge"](): string;
   /** Abuse Protection & Rate Limits */
@@ -5733,8 +5923,16 @@ export interface MyoxusI18nFunctions {
   ["admin.security.captcha.test-title"](): string;
   /** CAPTCHA protection */
   ["admin.security.captcha.title"](): string;
+  /** Allowed custom HTTP headers */
+  ["admin.security.cors.allowed-custom-headers.label"](): string;
+  /** Allowed web origins */
+  ["admin.security.cors.allowed-origins.label"](): string;
+  /** Allowed app URI schemes */
+  ["admin.security.cors.app-origins.label"](): string;
   /** Define which browser origins and custom headers may access the API. HTTP methods are server-fixed; the exposed operator controls are origins, headers and preflight cache time. */
   ["admin.security.cors.description"](): string;
+  /** Preflight cache duration */
+  ["admin.security.cors.max-age-seconds.label"](): string;
   /** CORS allow-list */
   ["admin.security.cors.title"](): string;
   /** Authentication */
@@ -6201,12 +6399,16 @@ export interface MyoxusI18nFunctions {
   ["admin.storage.field.blob-endpoint.desc"](): string;
   /** The storage provider for user uploaded blobs */
   ["admin.storage.field.blob-provider.desc"](): string;
+  /** Blob storage provider */
+  ["admin.storage.field.blob-provider.label"](): string;
   /** AWS region or equivalent for the blob storage bucket */
   ["admin.storage.field.blob-region.desc"](): string;
   /** Secret Access Key — stored securely, masked for display */
   ["admin.storage.field.blob-secret-key.desc"](): string;
   /** Root directory for local file storage. All blobs, avatars, and temporary files are stored under this path when using the filesystem backend. */
   ["admin.storage.field.storage-root.desc"](): string;
+  /** Local storage root directory */
+  ["admin.storage.field.storage-root.label"](): string;
   /** Recover ownerless workspaces or permanently delete them from the storage cleanup workflow. */
   ["admin.storage.orphaned-workspaces-description"](): string;
   /** Avatar Storage */
@@ -6257,7 +6459,7 @@ export interface MyoxusI18nFunctions {
   ["admin.system.deploymentType.desc"](): string;
   /** Selfhosted — Resilient socket transport (polling + WebSocket upgrade), HTTP telemetry, selfhost-optimized UI. Recommended for all on-premise and Docker deployments. */
   ["admin.system.deploymentType.selfhosted"](): string;
-  /** Proof-of-work hash family. SHA-256 is a safe default; Argon2id/Scrypt are stronger but much slower to solve on low-end devices. */
+  /** Proof-of-work hash family. SHA-256 is a safe default; SHA-384 and SHA-512 increase digest size. */
   ["admin.system.field.captcha.algorithm.desc"](): string;
   /** How long a single challenge stays solvable. Shorter values reduce replay windows; longer values help users on slow clients. */
   ["admin.system.field.captcha.challenge-expires-seconds.desc"](): string;
@@ -6271,6 +6473,10 @@ export interface MyoxusI18nFunctions {
   ["admin.system.field.captcha.rate-limit-account.desc"](): string;
   /** Per-IP captcha attempts allowed per minute before HTTP 429. */
   ["admin.system.field.captcha.rate-limit-ip.desc"](): string;
+  /** Legacy HTTP clipboard fallback */
+  ["admin.system.field.clipboard-http-fallback.label"](): string;
+  /** Cryptographic private key */
+  ["admin.system.field.crypto-private-key.label"](): string;
   /** Server deployment mode. Controls client socket transport, telemetry and UI behavior. */
   ["admin.system.field.deployment-type.desc"](): string;
   /** Cloud */
@@ -6279,6 +6485,18 @@ export interface MyoxusI18nFunctions {
   ["admin.system.field.deployment-type.option.standalone"](): string;
   /** App Download URL — shown to users as the app download link. Overrides the build-time default. Leave empty to use the build-time default. */
   ["admin.system.field.download-url.desc"](): string;
+  /** App download URL */
+  ["admin.system.field.download-url.label"](): string;
+  /** Guest demo workspaces */
+  ["admin.system.field.guest-demo.label"](): string;
+  /** Public hostname */
+  ["admin.system.field.server-host.label"](): string;
+  /** Server listen port */
+  ["admin.system.field.server-port.label"](): string;
+  /** Minimum client version check */
+  ["admin.system.field.version-control-enabled.label"](): string;
+  /** Required client version range */
+  ["admin.system.field.version-control-required.label"](): string;
   /** Frontend */
   ["admin.system.frontend.title"](): string;
   /** Locale/Calendar */
@@ -6287,10 +6505,16 @@ export interface MyoxusI18nFunctions {
   ["admin.system.locale.admin-default-locale"](): string;
   /** Language for the Admin-Frontend interface. Separate from the web frontend language setting. */
   ["admin.system.locale.admin-default-locale-desc"](): string;
+  /** Available web languages */
+  ["admin.system.locale.available-locales.label"](): string;
   /** Default currency */
   ["admin.system.locale.default-currency"](): string;
   /** Default ISO-4217 currency used by new Database currency fields and project cost templates. */
   ["admin.system.locale.default-currency-desc"](): string;
+  /** First day of the week */
+  ["admin.system.locale.first-day-of-week.label"](): string;
+  /** ISO calendar week numbers */
+  ["admin.system.locale.show-calendar-weeks.label"](): string;
   /** Default Language (Web-Frontend) */
   ["admin.system.locale.web-default-locale"](): string;
   /** Localization */
@@ -6477,7 +6701,7 @@ export interface MyoxusI18nFunctions {
   ["admin.system.telemetry.categories.col.name"](): string;
   /** Sampling rate */
   ["admin.system.telemetry.categories.col.sampling"](): string;
-  /** Fine-grained per-category ingest control. Disabled categories are dropped with `rejected_category`; sampling accepts a fraction in [0.0, 1.0]. */
+  /** Fine-grained per-category ingest control. Disabled categories are dropped during ingest; sampling accepts a fraction in [0.0, 1.0]. */
   ["admin.system.telemetry.categories.desc"](): string;
   /** No telemetry categories configured. */
   ["admin.system.telemetry.categories.empty"](): string;
@@ -6485,6 +6709,24 @@ export interface MyoxusI18nFunctions {
   ["admin.system.telemetry.categories.title"](): string;
   /** Telemetry is event data reported by clients (web, desktop, mobile) — page views, feature usage, errors and similar user-side signals sent to the server for ingestion. It describes how the product is being used, not how the server is running. */
   ["admin.system.telemetry.explainer"](): string;
+  /** Accepted */
+  ["admin.system.telemetry.live.counter.accepted"](): string;
+  /** Buffer overflows */
+  ["admin.system.telemetry.live.counter.buffer-overflow"](): string;
+  /** Flushed */
+  ["admin.system.telemetry.live.counter.flushed"](): string;
+  /** Offered */
+  ["admin.system.telemetry.live.counter.offered"](): string;
+  /** Rejected (category) */
+  ["admin.system.telemetry.live.counter.rejected-category"](): string;
+  /** Rejected (disabled) */
+  ["admin.system.telemetry.live.counter.rejected-disabled"](): string;
+  /** Rejected (duplicate) */
+  ["admin.system.telemetry.live.counter.rejected-duplicate"](): string;
+  /** Rejected (invalid) */
+  ["admin.system.telemetry.live.counter.rejected-invalid"](): string;
+  /** Rejected (sampled) */
+  ["admin.system.telemetry.live.counter.rejected-sampled"](): string;
   /** Runtime counters */
   ["admin.system.telemetry.live.counters"](): string;
   /** Daily rollups (7d) */
@@ -6777,7 +7019,7 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.catalog.filter.source.all"](): string;
   /** total */
   ["admin.templates.catalog.metric.total"](): string;
-  /** visible */
+  /** Visible */
   ["admin.templates.catalog.metric.visible"](): string;
   /** New Template */
   ["admin.templates.catalog.new-template"](): string;
@@ -7121,6 +7363,18 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.presentation.preview-cover"](): string;
   /** Configure the shared template root and the document registry: enable/disable, import limits, reconciliation mode, and drift scanning. */
   ["admin.templates.settings.description"](): string;
+  /** Periodic drift scanning */
+  ["admin.templates.settings.field.drift-scan-enabled.label"](): string;
+  /** Drift scan interval */
+  ["admin.templates.settings.field.drift-scan-interval.label"](): string;
+  /** Enable template registry */
+  ["admin.templates.settings.field.enabled.label"](): string;
+  /** Maximum import bundle size */
+  ["admin.templates.settings.field.import-max-bundle-size.label"](): string;
+  /** Default reconciliation mode */
+  ["admin.templates.settings.field.reconcile-default-mode.label"](): string;
+  /** Template root directory */
+  ["admin.templates.settings.field.root-dir.label"](): string;
   /** fields */
   ["admin.templates.settings.metric.fields"](): string;
   /** state */
@@ -7869,7 +8123,7 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.create.creating"](): string;
   /** Workspace could not be created: {{message}} */
   ["admin.workspaces.create.failed"](options: { readonly ["message"]: string; }): string;
-  /** Filtered by target_type=workspace and this workspace ID. */
+  /** Filtered to workspace audit events for this workspace ID. */
   ["admin.workspaces.drawer.audit.description"](): string;
   /** No audit entries have been recorded for this workspace. */
   ["admin.workspaces.drawer.audit.none"](): string;
@@ -7973,6 +8227,10 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.git-sync-filter.running"](): string;
   /** Created */
   ["admin.workspaces.list.created"](): string;
+  /** {{count}} member */
+  ["admin.workspaces.list.members_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} members */
+  ["admin.workspaces.list.members_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** Next */
   ["admin.workspaces.list.next"](): string;
   /** No workspaces match the current filters. */

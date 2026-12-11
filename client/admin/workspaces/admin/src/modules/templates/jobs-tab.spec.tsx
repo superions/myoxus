@@ -49,9 +49,10 @@ describe("JobsTab", () => {
     cleanup();
   });
 
-  test("refresh button triggers job revalidation and renders localized job title and PascalCase badges", async () => {
+  test("refresh button triggers job revalidation and renders compact job table with PascalCase badges", async () => {
     renderWithFacade(<JobsTab />);
-    expect(screen.getAllByText("Import")).toHaveLength(2);
+    expect(screen.getByRole("table", { name: "Template Jobs" })).toBeTruthy();
+    expect(screen.getAllByText("Import")).toHaveLength(1);
     expect(screen.queryByText("IMPORT")).toBeNull();
     expect(screen.getByText("Completed")).not.toBeNull();
     expect(screen.queryByText("Reconcile")).toBeNull();

@@ -98,18 +98,3 @@ export async function fetchBrandingThemeCss(
   if (!response.ok) return null;
   return response.text();
 }
-
-export async function fetchSystemHealth(): Promise<HealthSnapshot | null> {
-  const response = await adminFetch(`${runtimeSubPath()}/health`, {
-    admin: {
-      channel: "health",
-      operationName: "systemHealth",
-      invalidateOnAuthFailure: false,
-    },
-  });
-  if (!response.ok) return null;
-  const payload = await response.json();
-  return payload && typeof payload === "object"
-    ? (payload as HealthSnapshot)
-    : null;
-}

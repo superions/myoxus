@@ -165,5 +165,10 @@ if (json) {
 }
 
 if (findings.some((finding) => finding.level === "error")) {
+  if (json) {
+    for (const finding of findings.filter((item) => item.level === "error")) {
+      console.error(`- ${finding.level}: ${finding.crate}: ${finding.message}`);
+    }
+  }
   process.exit(1);
 }

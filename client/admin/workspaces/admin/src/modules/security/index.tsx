@@ -100,7 +100,7 @@ import { adminConfigSnapshotToAppConfig } from "../settings/use-admin-config-con
 import { useOrganizationUnitsQuery } from "../organization/api";
 import { useAppConfig } from "../settings/use-app-config";
 import { useFieldErrors } from "../settings/use-field-errors";
-import { getByPath } from "../settings/utils";
+import { getByPath, isFieldSetDirty } from "../settings/utils";
 import {
   applyOidcProviderPreset,
   equalOidcGroupDirectory,
@@ -128,6 +128,7 @@ import {
 
 type ConfigFieldDef = {
   key: string;
+  module?: "auth" | "server";
   sub?: string;
   type?: ConfigControlType;
   label?: string;
@@ -153,6 +154,7 @@ type ConfigTabProps = {
   headerExtra?: ReactNode;
   appConfig: AppConfig;
   patchedAppConfig: AppConfig;
+  updates?: Record<string, unknown>;
   schema: unknown;
   update: (path: string, value: unknown) => void;
   saveGroup: (module: string) => Promise<void>;
@@ -174,7 +176,7 @@ function SecurityConfigField({
   onErrorChange,
   update,
 }: {
-  module: ConfigTabProps["module"];
+  module: string;
   field: ConfigFieldDef;
   sourceConfig: Record<string, unknown> | undefined;
   schemaField?: AdminConfigSchemaField | null;
@@ -198,6 +200,7 @@ function SecurityConfigField({
       desc={field.desc ?? descriptor?.desc ?? ""}
       defaultValue={getByPath(sourceConfig, valuePath)}
       onChange={update}
+      options={field.options ?? schemaField?.enum}
       databaseWritable={schemaField?.databaseWritable}
       restartRequired={Boolean(schemaField?.restart_required)}
       suppressYamlBanner={showYamlBanner}
@@ -249,10 +252,15 @@ const AUTH_FIELDS: ConfigFieldDef[] = [
     type: "Boolean",
     label: "admin.security.auth.reject-plus-aliases.label",
   },
-  { key: "allowed_email_domains", type: "Array" },
+  {
+    key: "allowed_email_domains",
+    type: "Array",
+    label: "admin.security.auth.allowed-email-domains.label",
+  },
   {
     key: "dns_timeout_seconds",
     type: "Number",
+    label: "admin.security.auth.dns-timeout.label",
     desc: "admin.security.auth.dns-timeout.desc",
   },
   {
@@ -261,28 +269,62 @@ const AUTH_FIELDS: ConfigFieldDef[] = [
     suffix: "s",
     min: 300,
     max: 86400,
+    label: "admin.security.auth.password-reset-ttl.label",
     desc: "admin.config.auth.passwordResetTtlSeconds.desc",
+  },
+  {
+    key: "magic_link_ttl_seconds",
+    module: "server",
+    type: "Number",
+    suffix: "s",
+    label: "admin.security.auth.magic-link-ttl.label",
+    desc: "admin.performance.field.magic-link-ttl.desc",
   },
 ];
 
 const CORS_FIELDS: ConfigFieldDef[] = [
-  { key: "allowed_origins", type: "Array" },
-  { key: "app_origins", type: "Array" },
-  { key: "allowed_custom_headers", type: "Array" },
-  { key: "max_age_seconds", type: "Number", suffix: "s", min: 0, max: 86400 },
+  {
+    key: "allowed_origins",
+    type: "Array",
+    label: "admin.security.cors.allowed-origins.label",
+  },
+  {
+    key: "app_origins",
+    type: "Array",
+    label: "admin.security.cors.app-origins.label",
+  },
+  {
+    key: "allowed_custom_headers",
+    type: "Array",
+    label: "admin.security.cors.allowed-custom-headers.label",
+  },
+  {
+    key: "max_age_seconds",
+    type: "Number",
+    suffix: "s",
+    min: 0,
+    max: 86400,
+    label: "admin.security.cors.max-age-seconds.label",
+  },
 ];
 
 const CAPTCHA_FIELDS: ConfigFieldDef[] = [
-  { key: "enabled", type: "Boolean" },
+  {
+    key: "enabled",
+    type: "Boolean",
+    label: "admin.security.captcha.enabled.label",
+  },
   {
     key: "algorithm",
     type: "Enum",
-    options: ["SHA-256", "SHA-384", "SHA-512", "Argon2id", "Scrypt"],
+    options: ["SHA-256", "SHA-384", "SHA-512"],
+    label: "admin.security.captcha.algorithm.label",
     desc: "admin.system.field.captcha.algorithm.desc",
   },
   {
     key: "hmac_key",
     type: "String",
+    label: "admin.security.captcha.hmac-key.label",
     desc: "admin.system.field.captcha.hmac-key.desc",
   },
   {
@@ -291,6 +333,7 @@ const CAPTCHA_FIELDS: ConfigFieldDef[] = [
     suffix: "s",
     min: 60,
     max: 86400,
+    label: "admin.security.captcha.challenge-expires-seconds.label",
     desc: "admin.system.field.captcha.challenge-expires-seconds.desc",
   },
   {
@@ -298,6 +341,7 @@ const CAPTCHA_FIELDS: ConfigFieldDef[] = [
     type: "Number",
     min: 1000,
     max: 10000000,
+    label: "admin.security.captcha.max-number.label",
     desc: "admin.system.field.captcha.max-number.desc",
   },
   {
@@ -306,6 +350,7 @@ const CAPTCHA_FIELDS: ConfigFieldDef[] = [
     suffix: "/min",
     min: 1,
     max: 10000,
+    label: "admin.security.captcha.rate-limit-ip.label",
     desc: "admin.system.field.captcha.rate-limit-ip.desc",
   },
   {
@@ -314,11 +359,13 @@ const CAPTCHA_FIELDS: ConfigFieldDef[] = [
     suffix: "/h",
     min: 1,
     max: 10000,
+    label: "admin.security.captcha.rate-limit-account.label",
     desc: "admin.system.field.captcha.rate-limit-account.desc",
   },
   {
     key: "honeypot_field_name",
     type: "String",
+    label: "admin.security.captcha.honeypot-field-name.label",
     desc: "admin.system.field.captcha.honeypot-field-name.desc",
   },
 ];
@@ -351,7 +398,11 @@ const AUTH_SECTIONS: readonly ConfigSectionDef[] = [
     id: "auth-password-policy",
     titleKey: "admin.security.auth.section.password-policy",
     fields: AUTH_FIELDS.filter((f) =>
-      ["password_requirements", "password_reset_ttl_seconds"].includes(f.key),
+      [
+        "password_requirements",
+        "password_reset_ttl_seconds",
+        "magic_link_ttl_seconds",
+      ].includes(f.key),
     ),
   },
 ];
@@ -402,6 +453,7 @@ const ConfigTab = memo(function ConfigTab({
   headerExtra,
   appConfig,
   patchedAppConfig,
+  updates,
   schema,
   update,
   saveGroup,
@@ -414,16 +466,61 @@ const ConfigTab = memo(function ConfigTab({
 }: ConfigTabProps) {
   const i18n = useI18n();
   const { hasFieldError, onFieldErrorChange } = useFieldErrors();
-  const dirty = isGroupDirty(module);
-  const saving = isGroupSaving(module);
-  const sourceConfig = patchedAppConfig[module] ?? appConfig[module] ?? {};
-  const schemaFieldMap = buildSchemaFieldMap(schema as never, module);
-  const version = getGroupVersion(module);
+  const extraModuleFieldKeys = new Map<string, string[]>();
+  for (const field of fields) {
+    const fieldMod = field.module ?? module;
+    if (fieldMod !== module) {
+      const list = extraModuleFieldKeys.get(fieldMod) ?? [];
+      list.push(field.key);
+      extraModuleFieldKeys.set(fieldMod, list);
+    }
+  }
+  const effectiveModules = [module, ...extraModuleFieldKeys.keys()];
+  const isEffectiveModuleDirty = (mod: string) => {
+    if (mod === module) return isGroupDirty(mod);
+    return isFieldSetDirty(
+      updates,
+      mod,
+      extraModuleFieldKeys.get(mod) ?? [],
+      isGroupDirty(mod),
+    );
+  };
+  const dirty = effectiveModules.some(isEffectiveModuleDirty);
+  const saving = effectiveModules.some((m) => isGroupSaving(m));
+  const schemaFieldMaps = Object.fromEntries(
+    effectiveModules.map((m) => [m, buildSchemaFieldMap(schema as never, m)]),
+  );
+  const versionKey = effectiveModules
+    .map((m) => `${m}-${getGroupVersion(m)}`)
+    .join("_");
   const yamlOnlyCount = fields.filter((field) => {
+    const fieldMod = field.module ?? module;
     const schemaKey = field.sub ? field.key : fieldValuePath(field);
-    return schemaFieldMap[schemaKey]?.databaseWritable === false;
+    return schemaFieldMaps[fieldMod]?.[schemaKey]?.databaseWritable === false;
   }).length;
   const showYamlBanner = yamlOnlyCount >= 2;
+
+  const renderField = (field: ConfigFieldDef) => {
+    const fieldMod = field.module ?? module;
+    const schemaKey = field.sub ? field.key : fieldValuePath(field);
+    const schemaField = schemaFieldMaps[fieldMod]?.[schemaKey];
+    const uiPath = fieldUiPath(fieldMod, field);
+    const sourceConfig =
+      patchedAppConfig[fieldMod] ?? appConfig[fieldMod] ?? {};
+    return (
+      <SecurityConfigField
+        key={uiPath}
+        module={fieldMod}
+        field={field}
+        sourceConfig={sourceConfig}
+        schemaField={schemaField}
+        showYamlBanner={showYamlBanner}
+        error={fieldErrorsByPath[uiPath]?.message}
+        onErrorChange={onFieldErrorChange}
+        update={update}
+      />
+    );
+  };
 
   return (
     <Stack component="section" data-testid={`security-tab-${module}`}>
@@ -435,7 +532,7 @@ const ConfigTab = memo(function ConfigTab({
           {i18n.t(descriptionKey)}
         </SettingsSectionDescription>
       </SettingsHeadingGroup>
-      <Stack key={`${module}-${version}`}>
+      <Stack key={versionKey}>
         {headerExtra}
         {showYamlBanner ? <YamlOnlyBanner /> : null}
         {sections ? (
@@ -446,59 +543,33 @@ const ConfigTab = memo(function ConfigTab({
               data-testid={`security-section-${section.id}`}
             >
               <SimpleGrid cols={2}>
-                {section.fields.map((field) => {
-                  const schemaKey = field.sub
-                    ? field.key
-                    : fieldValuePath(field);
-                  const schemaField = schemaFieldMap[schemaKey];
-                  const uiPath = fieldUiPath(module, field);
-                  return (
-                    <SecurityConfigField
-                      key={uiPath}
-                      module={module}
-                      field={field}
-                      sourceConfig={sourceConfig}
-                      schemaField={schemaField}
-                      showYamlBanner={showYamlBanner}
-                      error={fieldErrorsByPath[uiPath]?.message}
-                      onErrorChange={onFieldErrorChange}
-                      update={update}
-                    />
-                  );
-                })}
+                {section.fields.map(renderField)}
               </SimpleGrid>
             </SettingsSection>
           ))
         ) : (
-          <SimpleGrid cols={2}>
-            {fields.map((field) => {
-              const schemaKey = field.sub ? field.key : fieldValuePath(field);
-              const schemaField = schemaFieldMap[schemaKey];
-              const uiPath = fieldUiPath(module, field);
-              return (
-                <SecurityConfigField
-                  key={uiPath}
-                  module={module}
-                  field={field}
-                  sourceConfig={sourceConfig}
-                  schemaField={schemaField}
-                  showYamlBanner={showYamlBanner}
-                  error={fieldErrorsByPath[uiPath]?.message}
-                  onErrorChange={onFieldErrorChange}
-                  update={update}
-                />
-              );
-            })}
-          </SimpleGrid>
+          <SimpleGrid cols={2}>{fields.map(renderField)}</SimpleGrid>
         )}
         {extra}
         <ConfigPageSaveButtons
           dirty={dirty}
-          hasFieldError={hasFieldError([module])}
+          hasFieldError={hasFieldError(effectiveModules)}
           saving={saving}
-          onReset={() => resetGroup(module)}
+          onReset={() => {
+            for (const m of effectiveModules) {
+              if (isEffectiveModuleDirty(m)) {
+                resetGroup(m);
+              }
+            }
+          }}
           onSave={() => {
-            saveGroup(module).catch((err) => {
+            (async () => {
+              for (const m of effectiveModules) {
+                if (isEffectiveModuleDirty(m)) {
+                  await saveGroup(m);
+                }
+              }
+            })().catch((err) => {
               notify.error({
                 title: i18n.t("admin.common.save-failed"),
                 message: err?.message ?? String(err),
@@ -2155,6 +2226,7 @@ export function SecurityPage() {
   const {
     appConfig,
     patchedAppConfig,
+    updates,
     schema,
     update,
     saveGroup,
@@ -2180,6 +2252,7 @@ export function SecurityPage() {
   const configProps = {
     appConfig,
     patchedAppConfig,
+    updates,
     schema,
     update,
     saveGroup: handleSaveGroup,
@@ -2277,9 +2350,16 @@ export function SecurityPage() {
               value: "auth",
               label: i18n.t("admin.security.tab.auth"),
               testId: "security-tab-trigger-auth",
-              badge: isGroupDirty("auth") ? (
-                <StatusDot tone="warning" />
-              ) : undefined,
+              badge:
+                isGroupDirty("auth") ||
+                isFieldSetDirty(
+                  updates,
+                  "server",
+                  ["magic_link_ttl_seconds"],
+                  isGroupDirty("server"),
+                ) ? (
+                  <StatusDot tone="warning" />
+                ) : undefined,
             },
             {
               value: "oauth",

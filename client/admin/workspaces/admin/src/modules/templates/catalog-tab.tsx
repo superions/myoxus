@@ -15,9 +15,9 @@ import {
   PowerIcon,
   PowerOffIcon,
   RefreshCwIcon,
-  XIcon,
 } from "@myoxus/icons/react";
 import {
+  Badge,
   Button,
   Group,
   FormSelect,
@@ -638,10 +638,10 @@ function CatalogContent() {
               {i18n.t("admin.templates.export.from-workspace")}
             </Button>
             {!catalogError && (
-              <SettingsListItemMeta>
+              <Badge tone="neutral">
                 {i18n.t("admin.templates.catalog.metric.visible")}:{" "}
                 {new Intl.NumberFormat(i18n.language).format(filtered.length)}
-              </SettingsListItemMeta>
+              </Badge>
             )}
             <IconButton
               tooltip={i18n.t("admin.common.refresh")}
@@ -649,13 +649,14 @@ function CatalogContent() {
             >
               <RefreshCwIcon aria-hidden />
             </IconButton>
-            <IconButton
-              tooltip={i18n.t("admin.templates.catalog.filter.clear")}
+            <Button
+              type="button"
+              variant="plain"
               disabled={!hasFilters}
               onClick={clearFilters}
             >
-              <XIcon aria-hidden />
-            </IconButton>
+              {i18n.t("admin.templates.catalog.filter.clear")}
+            </Button>
           </>
         }
       />

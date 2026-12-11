@@ -35,7 +35,12 @@ import {
   useDocumentMetadataFieldDefinitionsQuery,
   useUpdateDocumentMetadataFieldDefinitionMutation,
 } from "../api";
-import { asJson, fieldError, parseJsonField } from "./shared";
+import {
+  asJson,
+  fieldError,
+  metadataFieldDisplayLabel,
+  parseJsonField,
+} from "./shared";
 
 const REQUIRED_MODES = [
   "never",
@@ -181,7 +186,7 @@ function MetadataFieldEditor({
   return (
     <Stack component="section">
       <SettingsDetailHeader
-        title={definition.label}
+        title={metadataFieldDisplayLabel(i18n, definition)}
         headingLevel={2}
         description={i18n.t(
           "admin.documents.metadata-fields.editor.description",
@@ -379,7 +384,7 @@ export function MetadataFieldsTab() {
 
   const definitions = query.definitions;
   const matchingDefinitions = definitions.filter((definition) =>
-    `${definition.label} ${definition.key}`
+    `${metadataFieldDisplayLabel(i18n, definition)} ${definition.label} ${definition.key}`
       .toLocaleLowerCase(i18n.language)
       .includes(search.trim().toLocaleLowerCase(i18n.language)),
   );
@@ -443,30 +448,33 @@ export function MetadataFieldsTab() {
             />
           ) : null}
           <SurfaceList data-testid="documents-metadata-fields-soft-list">
-            {matchingDefinitions.map((definition) => (
-              <NavigationLink
-                component="button"
-                type="button"
-                key={definition.key}
-                label={definition.label}
-                aria-label={definition.label}
-                description={definition.key}
-                data-testid={`documents-metadata-field-row-${definition.key}`}
-                active={selected?.key === definition.key}
-                aria-pressed={selected?.key === definition.key}
-                rightSection={
-                  <Badge tone={definition.enabled ? "success" : "neutral"}>
-                    {i18n.t(
-                      definition.enabled
-                        ? "admin.common.yes"
-                        : "admin.common.no",
-                    )}
-                  </Badge>
-                }
-                disabled={detailBusy}
-                onClick={() => selectDefinition(definition.key)}
-              />
-            ))}
+            {matchingDefinitions.map((definition) => {
+              const displayLabel = metadataFieldDisplayLabel(i18n, definition);
+              return (
+                <NavigationLink
+                  component="button"
+                  type="button"
+                  key={definition.key}
+                  label={displayLabel}
+                  aria-label={displayLabel}
+                  description={definition.key}
+                  data-testid={`documents-metadata-field-row-${definition.key}`}
+                  active={selected?.key === definition.key}
+                  aria-pressed={selected?.key === definition.key}
+                  rightSection={
+                    <Badge tone={definition.enabled ? "success" : "neutral"}>
+                      {i18n.t(
+                        definition.enabled
+                          ? "admin.documents.field.enabled"
+                          : "admin.common.disabled",
+                      )}
+                    </Badge>
+                  }
+                  disabled={detailBusy}
+                  onClick={() => selectDefinition(definition.key)}
+                />
+              );
+            })}
           </SurfaceList>
         </Stack>
       </SettingsMasterDetailLayout>

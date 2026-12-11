@@ -117,7 +117,6 @@ const FLAGS = [
 
 type FlagKey = (typeof FLAGS)[number]["key"];
 type Form = { key: string; label: string } & Record<FlagKey, boolean>;
-type UnitTypeTone = "neutral" | "success" | "warning" | "error" | "info";
 
 const defaultForm = (): Form => ({
   key: "",
@@ -132,12 +131,6 @@ const defaultForm = (): Form => ({
   isStaffUnit: false,
   requiresAdminApproval: false,
 });
-
-function toneToStatus(
-  tone: UnitTypeTone,
-): "neutral" | "success" | "warning" | "error" | "info" {
-  return tone;
-}
 
 export function UnitTypesTab() {
   const i18n = useI18n();
@@ -221,15 +214,14 @@ export function UnitTypesTab() {
                           {i18n.t(catalog.nameKey as never)}
                         </SettingsListItemTitle>
                       </SettingsToolbar>
-                      <StatusDot
-                        tone={toneToStatus(catalog.tone)}
-                        label={i18n.t(
-                          active
-                            ? "admin.organization.unit-types.catalog.selected"
-                            : "admin.organization.unit-types.package-count",
-                          { count: catalog.count },
-                        )}
-                      />
+                      {active ? null : (
+                        <Badge tone="neutral">
+                          {i18n.t(
+                            "admin.organization.unit-types.package-count",
+                            { count: catalog.count },
+                          )}
+                        </Badge>
+                      )}
                     </SettingsToolbar>
                     <SettingsListItemMeta>
                       {i18n.t(catalog.descriptionKey as never)}

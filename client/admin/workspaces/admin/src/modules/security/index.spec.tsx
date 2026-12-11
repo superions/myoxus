@@ -209,6 +209,9 @@ function createDefaultSecurityAppConfig() {
         rateLimitPerAccountPerHour: 50,
         honeypotFieldName: "website",
       },
+      server: {
+        magic_link_ttl_seconds: 1800,
+      },
       oauth: {
         providers: {
           google: { clientId: "gid", clientSecret: "secret" },
@@ -219,6 +222,7 @@ function createDefaultSecurityAppConfig() {
       },
     },
     patchedAppConfig: {},
+    updates: {},
     schema: {},
     update: updateMock,
     saveGroup: saveGroupMock,
@@ -1048,5 +1052,27 @@ describe("SecurityPage", () => {
     expect(verifyField.textContent).toContain(
       "admin.security.auth.require-email-verification.label",
     );
+    expect(
+      screen.getByTestId("config-field-server/magic_link_ttl_seconds"),
+    ).toBeTruthy();
+  });
+
+  test("forwards server-valid algorithm options to Captcha Select so active SHA-256 is selected", () => {
+    securityConfigOverride = {
+      appConfig: {
+        ...createDefaultSecurityAppConfig().appConfig,
+        captcha: { enabled: false, algorithm: "SHA-256" },
+      },
+    };
+    renderWithFacade(<SecurityPage />);
+    fireEvent.click(screen.getByTestId("security-tab-trigger-captcha"));
+
+    const algoField = screen.getByTestId("config-field-captcha/algorithm");
+    const selectInput = within(algoField).getByRole(
+      "combobox",
+    ) as HTMLInputElement;
+    expect(selectInput.value).toBe("SHA-256");
+    expect(algoField.textContent).not.toContain("Argon2id");
+    expect(algoField.textContent).not.toContain("Scrypt");
   });
 });

@@ -256,3 +256,45 @@ fn inv_p_ar_0_s03_non_admin_denied() {
     helpers::cleanup_users(&pool, &[user_id]).await;
   });
 }
+
+#[test]
+fn admin_search_workspaces_excludes_soft_deleted_workspaces() {
+  helpers::block_on_large_stack("admin_search_workspaces_excludes_soft_deleted_workspaces", || async {
+    let (app, pool, auth) = helpers::setup_app().await;
+    let (admin_id, admin_session) = helpers::seed_admin(&pool, &auth).await;
+    let owner_id = helpers::create_user(&pool, "softdel_search_owner", false).await;
+
+    let token = format!("softdel-search-{}", &Uuid::new_v4().to_string()[..8]);
+    let active_ws = insert_named_workspace(&pool, owner_id, &format!("Active {token}")).await;
+    let deleted_ws = insert_named_workspace(&pool, owner_id, &format!("Deleted {token}")).await;
+
+    sqlx::query("UPDATE workspaces SET deleted_at = now() WHERE id = $1")
+      .bind(deleted_ws)
+      .execute(&pool)
+      .await
+      .expect("soft-delete workspace");
+
+    let resp = helpers::gql(
+      &app,
+      admin_session,
+      json!({
+        "query": "query($q: String!) { admin { adminSearchWorkspaces(query: $q) { id } } }",
+        "variables": {"q": token}
+      }),
+    )
+    .await;
+    assert!(resp["errors"].is_null(), "adminSearchWorkspaces failed: {resp}");
+    let hits = resp["data"]["admin"]["adminSearchWorkspaces"]
+      .as_array()
+      .expect("hits array");
+    assert_eq!(
+      hits.len(),
+      1,
+      "soft-deleted workspace must be excluded from search: {resp}"
+    );
+    assert_eq!(hits[0]["id"].as_str(), Some(active_ws.to_string().as_str()));
+
+    helpers::cleanup_workspaces(&pool, &[active_ws, deleted_ws]).await;
+    helpers::cleanup_users(&pool, &[admin_id, owner_id]).await;
+  });
+}

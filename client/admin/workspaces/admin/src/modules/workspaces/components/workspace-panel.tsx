@@ -497,7 +497,7 @@ function WorkspacePanelContent({
           </>
         }
       />
-      <Tabs defaultValue={initialTab} layout="embedded" variant="default">
+      <Tabs defaultValue={initialTab} layout="embedded">
         <TabsList variant="panel" data-testid="workspace-drawer-tabs-nav">
           {drawerTabItems.map((item) => (
             <TabsTrigger

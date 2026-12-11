@@ -508,4 +508,41 @@ describe("QueuePage", () => {
       expect(copilotField.dataset.value).toBe("2");
     });
   });
+
+  test("uses subtab URL parameter when switching to Settings so parent tab=queues is preserved", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/adminfrontend/performance?tab=queues",
+    );
+    useAdminCapabilitiesMock.mockReturnValue({
+      hasQueueDashboard: true,
+    });
+    useAppConfigMock.mockReturnValue({
+      appConfig: {},
+      patchedAppConfig: {},
+      schema: {},
+      update: vi.fn(),
+      saveGroup: vi.fn(),
+      saveField: vi.fn(),
+      resetGroup: vi.fn(),
+      isGroupDirty: () => false,
+      isGroupSaving: () => false,
+      getGroupVersion: () => 0,
+      fieldErrorsByPath: {},
+    } as any);
+
+    renderWithFacade(<QueuePage />);
+
+    const settingsTab = await screen.findByRole("tab", {
+      name: /settings/i,
+    });
+    fireEvent.click(settingsTab);
+
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search);
+      expect(params.get("tab")).toBe("queues");
+      expect(params.get("subtab")).toBe("settings");
+    });
+  });
 });

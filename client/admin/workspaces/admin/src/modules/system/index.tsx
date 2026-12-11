@@ -12,6 +12,7 @@
  * ("disabled features always visible"). Captcha and CORS deliberately moved to
  * Security; this page keeps only system/runtime ownership.
  */
+import type { GraphQLQuery } from "@myoxus/graphql";
 import {
   type Language,
   SUPPORTED_LANGUAGE_CODES,
@@ -35,18 +36,14 @@ import {
   SimpleGrid,
   Stack,
   StatCell,
-  StatGrid,
   StatusDot,
   Tabs,
   TabsContent,
 } from "@myoxus/ui-facade";
-import { type ComponentType, type ReactNode, useEffect, useState } from "react";
+import { type ComponentType, type ReactNode } from "react";
 
-import {
-  fetchSystemHealth,
-  type HealthSnapshot,
-} from "../../api/runtime-status-api";
 import { PageConfigErrorBoundary } from "../../components/page-config-error-boundary";
+import { useQuery } from "../../use-query";
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
 import { useServerConfig } from "../common";
@@ -231,28 +228,40 @@ function formatDuration(totalSeconds?: number) {
   return `${minutes}m`;
 }
 
-function useSystemHealth() {
-  const [health, setHealth] = useState<HealthSnapshot | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    fetchSystemHealth()
-      .then((payload) => {
-        if (!cancelled && payload && typeof payload === "object") {
-          setHealth(payload as HealthSnapshot);
+const systemRuntimeUptimeQuery: GraphQLQuery<
+  SystemRuntimeUptimeResponse,
+  undefined
+> = {
+  id: "adminSystemRuntimeUptimeQuery",
+  op: "adminSystemRuntimeUptime",
+  query: `query adminSystemRuntimeUptime {
+    admin {
+      adminDashboard {
+        runtime {
+          processUptimeSeconds
         }
-      })
-      .catch(() => {
-        if (!cancelled) setHealth(null);
-      });
+      }
+    }
+  }`,
+};
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+type SystemRuntimeUptimeResponse = {
+  admin?: {
+    adminDashboard?: {
+      runtime?: {
+        processUptimeSeconds?: number | null;
+      } | null;
+    } | null;
+  } | null;
+};
 
-  return health;
+function useSystemUptimeSeconds(): number | undefined {
+  const { data } = useQuery({
+    query: systemRuntimeUptimeQuery,
+    variables: undefined,
+  });
+  const seconds = data?.admin?.adminDashboard?.runtime?.processUptimeSeconds;
+  return typeof seconds === "number" ? seconds : undefined;
 }
 
 function SystemOverviewSnapshot({
@@ -304,11 +313,11 @@ function SystemOverviewSnapshot({
   ];
 
   return (
-    <StatGrid data-testid="system-overview-snapshot">
+    <SimpleGrid cols={4} data-testid="system-overview-snapshot">
       {facts.map((fact) => (
         <StatCell key={fact.label} label={fact.label} value={fact.value} />
       ))}
-    </StatGrid>
+    </SimpleGrid>
   );
 }
 
@@ -402,17 +411,33 @@ const SECTIONS: SystemSection[] = [
             key: "origin",
             label: "admin.system.overview.base-url",
           },
-          { key: "host" },
-          { key: "port", type: "Number", min: 1, max: 65535 },
+          { key: "host", label: "admin.system.field.server-host.label" },
+          {
+            key: "port",
+            type: "Number",
+            min: 1,
+            max: 65535,
+            label: "admin.system.field.server-port.label",
+          },
         ],
       },
       {
         module: "crypto",
-        fields: [{ key: "private_key" }],
+        fields: [
+          {
+            key: "private_key",
+            label: "admin.system.field.crypto-private-key.label",
+          },
+        ],
       },
       {
         module: "flags",
-        fields: [{ key: "allow_guest_demo_workspace" }],
+        fields: [
+          {
+            key: "allow_guest_demo_workspace",
+            label: "admin.system.field.guest-demo.label",
+          },
+        ],
       },
     ],
   },
@@ -682,6 +707,7 @@ const SECTIONS: SystemSection[] = [
             type: "Array" as const,
             options: WEB_FRONTEND_LOCALE_OPTIONS,
             labels: SHARED_LOCALE_LABELS,
+            label: "admin.system.locale.available-locales.label",
           },
           {
             key: "default_currency",
@@ -707,7 +733,10 @@ const SECTIONS: SystemSection[] = [
       {
         module: "journal",
         fields: [
-          { key: "show_calendar_weeks" },
+          {
+            key: "show_calendar_weeks",
+            label: "admin.system.locale.show-calendar-weeks.label",
+          },
           {
             key: "first_day_of_week",
             type: "Enum",
@@ -716,13 +745,10 @@ const SECTIONS: SystemSection[] = [
               monday: "com.myoxus.common.week.monday",
               sunday: "com.myoxus.common.week.sunday",
             },
+            label: "admin.system.locale.first-day-of-week.label",
             desc: "com.myoxus.common.week.first-day.desc",
           },
         ],
-      },
-      {
-        module: "calendar",
-        fields: [{ key: "google" }, { key: "caldav" }],
       },
     ],
   },
@@ -736,11 +762,21 @@ const SECTIONS: SystemSection[] = [
           {
             key: "download_url",
             type: "String",
+            label: "admin.system.field.download-url.label",
             desc: "admin.system.field.download-url.desc",
           },
-          { key: "version_control.enabled" },
-          { key: "version_control.required_version" },
-          { key: "clipboard_http_fallback" },
+          {
+            key: "version_control.enabled",
+            label: "admin.system.field.version-control-enabled.label",
+          },
+          {
+            key: "version_control.required_version",
+            label: "admin.system.field.version-control-required.label",
+          },
+          {
+            key: "clipboard_http_fallback",
+            label: "admin.system.field.clipboard-http-fallback.label",
+          },
         ],
       },
     ],
@@ -782,7 +818,7 @@ export function SystemPage() {
     "overview",
   );
   const serverInfo = useServerConfig();
-  const health = useSystemHealth();
+  const uptimeSeconds = useSystemUptimeSeconds();
   const {
     appConfig,
     patchedAppConfig,
@@ -802,8 +838,11 @@ export function SystemPage() {
 
   const { hasFieldError, onFieldErrorChange } = useFieldErrors();
 
-  /** Renders the field rows and Save/Cancel for one section (tab content). */
-  function renderSection(section: SystemSection) {
+  /** Renders the field rows and optional Save/Cancel for one section. */
+  function renderSection(
+    section: SystemSection,
+    options?: { hideSaveButtons?: boolean },
+  ) {
     if (section.renderStandaloneContent) {
       return section.renderStandaloneContent();
     }
@@ -888,7 +927,7 @@ export function SystemPage() {
           {section.id === "overview" ? (
             <SystemOverviewSnapshot
               serverInfo={serverInfo ?? {}}
-              uptimeSeconds={health?.uptime_seconds}
+              uptimeSeconds={uptimeSeconds}
             />
           ) : null}
           {section.renderContent?.()}
@@ -951,20 +990,22 @@ export function SystemPage() {
           })}
 
           {/* Save / Cancel */}
-          <ConfigPageSaveButtons
-            dirty={dirty}
-            hasFieldError={hasErrors}
-            saving={saving}
-            onReset={handleReset}
-            onSave={() => {
-              handleSave().catch((err) => {
-                notify.error({
-                  title: i18n.t("admin.common.save-failed"),
-                  message: err?.message ?? String(err),
+          {options?.hideSaveButtons ? null : (
+            <ConfigPageSaveButtons
+              dirty={dirty}
+              hasFieldError={hasErrors}
+              saving={saving}
+              onReset={handleReset}
+              onSave={() => {
+                handleSave().catch((err) => {
+                  notify.error({
+                    title: i18n.t("admin.common.save-failed"),
+                    message: err?.message ?? String(err),
+                  });
                 });
-              });
-            }}
-          />
+              }}
+            />
+          )}
         </Stack>
       </Stack>
     );
@@ -1005,7 +1046,9 @@ export function SystemPage() {
             {
               label: i18n.t("admin.system.overview.deployment"),
               value: deploymentRaw ? (
-                <Badge tone="neutral">{deploymentRaw}</Badge>
+                <Badge tone="neutral">
+                  {formatDeploymentType(deploymentRaw, i18n)}
+                </Badge>
               ) : (
                 "—"
               ),
@@ -1074,18 +1117,60 @@ export function SystemPage() {
                   forceMount
                   layout="stack"
                 >
-                  {tab.id === "observability" ? (
-                    <Stack>
-                      <SettingsSection>
-                        {renderSection(TELEMETRY_SECTION)}
-                      </SettingsSection>
-                      <SettingsSection>
-                        {renderSection(METRICS_SECTION)}
-                      </SettingsSection>
-                    </Stack>
-                  ) : (
-                    renderSection(tab.section)
-                  )}
+                  {tab.id === "observability"
+                    ? (() => {
+                        const obsModules = [
+                          ...new Set(
+                            [TELEMETRY_SECTION, METRICS_SECTION].flatMap((s) =>
+                              s.modules.map((m) => m.module),
+                            ),
+                          ),
+                        ];
+                        const obsDirty = obsModules.some((m) =>
+                          isGroupDirty(m),
+                        );
+                        const obsSaving = obsModules.some((m) =>
+                          isGroupSaving(m),
+                        );
+                        const obsHasErrors = hasFieldError(obsModules);
+                        return (
+                          <Stack>
+                            <SettingsSection>
+                              {renderSection(TELEMETRY_SECTION, {
+                                hideSaveButtons: true,
+                              })}
+                            </SettingsSection>
+                            <SettingsSection>
+                              {renderSection(METRICS_SECTION, {
+                                hideSaveButtons: true,
+                              })}
+                            </SettingsSection>
+                            <ConfigPageSaveButtons
+                              dirty={obsDirty}
+                              hasFieldError={obsHasErrors}
+                              saving={obsSaving}
+                              onReset={() => {
+                                for (const m of obsModules) {
+                                  if (isGroupDirty(m)) resetGroup(m);
+                                }
+                              }}
+                              onSave={() => {
+                                (async () => {
+                                  for (const m of obsModules) {
+                                    if (isGroupDirty(m)) await saveGroup(m);
+                                  }
+                                })().catch((err) => {
+                                  notify.error({
+                                    title: i18n.t("admin.common.save-failed"),
+                                    message: err?.message ?? String(err),
+                                  });
+                                });
+                              }}
+                            />
+                          </Stack>
+                        );
+                      })()
+                    : renderSection(tab.section)}
                 </TabsContent>
               ))}
             </Stack>

@@ -6,7 +6,7 @@
       "id": "server.test-ownership",
       "tier": "precommit",
       "owner_domain": "server",
-      "command": "node build/scripts/test/verify-server-test-ownership.mjs --json >/dev/null",
+      "command": "node build/scripts/test/verify-server-test-ownership.mjs",
       "cwd": ".",
       "current_workflows": [],
       "planned_workflows": ["server-fast.yml"],

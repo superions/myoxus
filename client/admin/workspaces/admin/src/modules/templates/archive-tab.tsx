@@ -10,7 +10,6 @@ import { ArchiveRestoreIcon } from "@myoxus/icons/react";
 import {
   Button,
   Group,
-  MetricStack,
   MonoText,
   notify,
   SettingsDefinitionItem,
@@ -34,7 +33,7 @@ import {
   useTemplateCatalogQuery,
   useTemplateRegistryRevalidate,
 } from "./api";
-import { TemplateStatusBadge, templateStatusLabel } from "./badges";
+import { TemplateStatusBadge } from "./badges";
 import { withTemplateErrorContext } from "./error-utils";
 import {
   templateDisplayDescription,
@@ -114,16 +113,6 @@ function ArchiveContent() {
         description={i18n.t("admin.templates.archive.description", {
           count: totalCount,
         })}
-        actions={
-          <MetricStack
-            rows={[
-              {
-                label: i18n.t("admin.templates.archive.metric.count"),
-                value: totalCount,
-              },
-            ]}
-          />
-        }
         headingLevel={2}
       />
       {error ? (
@@ -191,11 +180,6 @@ function ArchiveContent() {
                     label={i18n.t("admin.templates.archive.col.category")}
                   >
                     {translateTemplateCategory(i18n, entry.category)}
-                  </SettingsDefinitionItem>
-                  <SettingsDefinitionItem
-                    label={i18n.t("admin.templates.archive.col.status")}
-                  >
-                    {templateStatusLabel(i18n, entry.status ?? "Archived")}
                   </SettingsDefinitionItem>
                 </SettingsDefinitionList>
               </SurfaceListItem>

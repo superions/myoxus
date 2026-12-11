@@ -35,6 +35,28 @@ vi.mock("@myoxus/i18n", () => ({
     changeLanguage: () => Promise.resolve(),
   }),
 }));
+const uptimeQueryMock = vi.hoisted(() => ({
+  data: {
+    admin: {
+      adminDashboard: {
+        runtime: { processUptimeSeconds: 90_060 },
+      },
+    },
+  } as
+    | {
+        admin?: {
+          adminDashboard?: {
+            runtime?: { processUptimeSeconds?: number | null } | null;
+          } | null;
+        } | null;
+      }
+    | undefined,
+}));
+
+vi.mock("../../use-query", () => ({
+  useQuery: () => ({ data: uptimeQueryMock.data }),
+}));
+
 vi.mock("../common", () => ({
   useServerConfig: () => ({
     version: "0.38.0",
@@ -198,9 +220,27 @@ describe("SystemPage", () => {
     expect(within(obsPanel).getByTestId("metrics-live-stats")).toBeTruthy();
 
     const summary = screen.getByTestId("system-status-summary");
-    expect(summary.textContent).toContain("standalone");
+    expect(summary.textContent).toContain("Standalone");
     expect(summary.textContent).toContain("Configured");
     expect(summary.textContent).toContain("INFO");
     expect(summary.textContent).not.toContain("SQLX");
+  });
+
+  test("renders formatted server uptime from GraphQL runtime query and honest em-dash when unavailable", () => {
+    uptimeQueryMock.data = {
+      admin: {
+        adminDashboard: {
+          runtime: { processUptimeSeconds: 90_060 },
+        },
+      },
+    };
+    renderPage();
+    expect(screen.getByText("1d 1h 1m")).toBeTruthy();
+
+    cleanup();
+    uptimeQueryMock.data = undefined;
+    renderPage();
+    expect(screen.queryByText("1d 1h 1m")).toBeNull();
+    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   });
 });

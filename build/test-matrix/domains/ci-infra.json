@@ -176,18 +176,18 @@
       "id": "skills.repo",
       "tier": "precommit",
       "owner_domain": "ci-infra",
-      "command": "node tools/codex/test-skill-scripts.mjs",
+      "command": "node tools/skills/test-skill-scripts.mjs",
       "cwd": ".",
       "current_workflows": [],
       "planned_workflows": [],
       "replaces_scripts": [],
       "blocking_mode": "blocking",
       "default_gate": false,
-      "default_inclusion_reason": "Repository-owned Codex skills must remain discoverable, portable, structurally valid and fail on representative bad fixtures.",
+      "default_inclusion_reason": "Repository-owned agent skills must remain discoverable, portable, structurally valid and fail on representative bad fixtures.",
       "estimated_cost_center": "Node startup, skill source validation and temporary fixture self-tests",
       "cheaper_layer_candidate": "none; the suite is the direct source and behavior contract for repository skills",
       "removal_or_quarantine_candidate": "keep",
-      "changed_path_selectors": [".agents/skills/**", "tools/codex/**"],
+      "changed_path_selectors": [".agents/skills/**", "tools/skills/**"],
       "required_services": [],
       "expected_artifacts": [],
       "timeout_seconds": 30,
@@ -1269,9 +1269,9 @@
     },
     {
       "id": "repository-skills",
-      "paths": [".agents/skills/**", "tools/codex/**"],
+      "paths": [".agents/skills/**", "tools/skills/**"],
       "select_suites": ["skills.repo"],
-      "reason": "Repository-owned Codex skills and their portable validators must pass structural and representative failure-fixture checks."
+      "reason": "Repository-owned agent skills and their portable validators must pass structural and representative failure-fixture checks."
     },
     {
       "id": "rust-test-quality-ratchet",

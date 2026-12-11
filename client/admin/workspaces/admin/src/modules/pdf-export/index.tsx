@@ -224,15 +224,7 @@ export function PdfExportPage() {
             </TabsContent>
 
             <TabsContent value="icc">
-              <Stack component="section">
-                <SettingsDetailHeader
-                  title={i18n.t("admin.pdf-export.tab.icc")}
-                  description={i18n.t("admin.pdf-export.tab.icc.description")}
-                  headingLevel={2}
-                  divider={false}
-                />
-                <IccProfilesTab />
-              </Stack>
+              <IccProfilesTab />
             </TabsContent>
 
             <TabsContent value="jobs">

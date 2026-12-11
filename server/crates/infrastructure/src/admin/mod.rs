@@ -207,7 +207,7 @@ impl AdminStore for SqlxAdminStore {
     let mut query = QueryBuilder::<Postgres>::new(
       "SELECT w.id, w.owner_user_id, w.name, w.description, w.avatar_key, w.public, w.enable_ai, \
        w.enable_sharing, w.enable_url_preview, w.enable_doc_embedding, w.created_at, w.updated_at, w.initial_content_policy, w.overview_settings, w.overview_revision \
-       FROM workspaces w WHERE w.lifecycle_state = 'active' AND (w.name ILIKE ",
+       FROM workspaces w WHERE w.lifecycle_state = 'active' AND w.deleted_at IS NULL AND (w.name ILIKE ",
     );
     query.push_bind(q.clone());
     query.push(" OR w.id::text ILIKE ");
@@ -250,7 +250,7 @@ impl AdminStore for SqlxAdminStore {
   async fn count_workspaces_filtered(&self, filter: &AdminWorkspaceFilter) -> AuthResult<i64> {
     let q = format!("%{}%", filter.query.as_deref().unwrap_or_default());
     let mut query = QueryBuilder::<Postgres>::new(
-      "SELECT COUNT(*) FROM workspaces w WHERE w.lifecycle_state = 'active' AND (w.name ILIKE ",
+      "SELECT COUNT(*) FROM workspaces w WHERE w.lifecycle_state = 'active' AND w.deleted_at IS NULL AND (w.name ILIKE ",
     );
     query.push_bind(q.clone());
     query.push(" OR w.id::text ILIKE ");
@@ -269,7 +269,7 @@ impl AdminStore for SqlxAdminStore {
             SELECT id, owner_user_id, name, description, avatar_key, public, enable_ai, enable_sharing,
                    enable_url_preview, enable_doc_embedding, created_at, updated_at, deleted_at, initial_content_policy, overview_settings, overview_revision
             FROM workspaces
-            WHERE id = $1 AND lifecycle_state = 'active'
+            WHERE id = $1 AND lifecycle_state = 'active' AND deleted_at IS NULL
             "#,
     )
     .bind(workspace_id)
@@ -499,7 +499,7 @@ impl AdminStore for SqlxAdminStore {
         ORDER BY runs.started_at DESC
         LIMIT 1
       ) run ON true
-      WHERE w.id = $1
+      WHERE w.id = $1 AND w.lifecycle_state = 'active' AND w.deleted_at IS NULL
       "#,
     )
     .bind(workspace_id)
@@ -552,7 +552,7 @@ impl AdminStore for SqlxAdminStore {
                 )                 AS linked_ous
            FROM workspaces w
            LEFT JOIN users u ON u.id = w.owner_user_id
-          WHERE w.lifecycle_state = 'active' AND w.name ILIKE "#,
+          WHERE w.lifecycle_state = 'active' AND w.deleted_at IS NULL AND w.name ILIKE "#,
     );
     qb.push_bind(pattern);
 

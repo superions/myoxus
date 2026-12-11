@@ -67,12 +67,9 @@ function walkScripts(root) {
 }
 
 run("skill validator", process.execPath, [
-  path.join(repo, "tools/codex/validate-skills.mjs"),
+  path.join(repo, "tools/skills/validate-skills.mjs"),
   "--repo",
   repo,
-]);
-run("TODO issue source and dependency invariants", process.execPath, [
-  path.join(skillsRoot, "myoxus-todo-to-issue/scripts/test-todo-issues.mjs"),
 ]);
 run("Forgejo request and temporary token lifecycle", process.execPath, [
   path.join(
@@ -249,119 +246,6 @@ try {
     "--source",
     "valid.tsx",
   ]);
-
-  const visualAudit = path.join(
-    skillsRoot,
-    "myoxus-visual-qa/scripts/audit-visual-evidence.mjs",
-  );
-  for (const phase of ["before", "after"]) {
-    const dir = path.join(temp, phase);
-    mkdirSync(dir);
-    writeFileSync(
-      path.join(dir, "all-light-desktop.png"),
-      Buffer.alloc(512, 1),
-    );
-    writeFileSync(
-      path.join(dir, "report.json"),
-      JSON.stringify({
-        failures: [],
-        url: "http://localhost:3010/workspace/id/all",
-        captures: [
-          {
-            theme: "light",
-            viewport: { label: "desktop", width: 1440, height: 1000 },
-            finalUrl: "http://localhost:3010/workspace/id/all",
-            screenshot: "all-light-desktop.png",
-            consoleMessages: [],
-            pageErrors: [],
-            workerErrors: [],
-            interactionFailures: [],
-            waitFailures: [],
-            dom: {
-              horizontalOverflow: false,
-              requiredProbes: [{ label: "main", visibleCount: 1 }],
-              requiredExists: [],
-            },
-          },
-        ],
-      }),
-    );
-  }
-  run("visual matched pair", process.execPath, [
-    visualAudit,
-    "--before-dir",
-    path.join(temp, "before"),
-    "--after-dir",
-    path.join(temp, "after"),
-    "--expect-themes",
-    "light",
-    "--expect-viewports",
-    "desktop",
-  ]);
-  const badReport = JSON.parse(
-    readFileSync(path.join(temp, "after/report.json"), "utf8"),
-  );
-  badReport.captures[0].consoleMessages.push({ type: "error", text: "boom" });
-  writeFileSync(
-    path.join(temp, "after/report.json"),
-    JSON.stringify(badReport),
-  );
-  run(
-    "visual console rejection",
-    process.execPath,
-    [visualAudit, "--dir", path.join(temp, "after")],
-    { expectFailure: true },
-  );
-  badReport.captures[0].consoleMessages = [];
-  badReport.captures[0].finalUrl = "http://localhost:3010/sign-in";
-  writeFileSync(
-    path.join(temp, "after/report.json"),
-    JSON.stringify(badReport),
-  );
-  run(
-    "visual auth redirect rejection",
-    process.execPath,
-    [visualAudit, "--dir", path.join(temp, "after")],
-    { expectFailure: true },
-  );
-  badReport.captures[0].finalUrl = "http://localhost:3010/workspace/id/all";
-  badReport.captures[0].theme = "dark";
-  writeFileSync(
-    path.join(temp, "after/report.json"),
-    JSON.stringify(badReport),
-  );
-  run(
-    "visual pair coverage rejection",
-    process.execPath,
-    [
-      visualAudit,
-      "--before-dir",
-      path.join(temp, "before"),
-      "--after-dir",
-      path.join(temp, "after"),
-    ],
-    { expectFailure: true },
-  );
-
-  const selector = path.join(
-    skillsRoot,
-    "myoxus-test-gates/scripts/select-gates.mjs",
-  );
-  const selected = run("matrix selector", process.execPath, [
-    selector,
-    "--repo",
-    repo,
-    "--files",
-    "AGENTS.md",
-    "--json",
-  ]);
-  if (selected.status === 0) {
-    try {
-      JSON.parse(selected.stdout);
-    } catch (error) {
-      failures.push(`matrix selector returned invalid JSON: ${error.message}`);
-    }
-  }
 
   const stackSnapshot = path.join(
     skillsRoot,

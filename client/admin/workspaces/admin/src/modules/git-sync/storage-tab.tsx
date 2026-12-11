@@ -35,6 +35,7 @@ import type { GitSyncTabProps } from "./index";
 interface StorageField {
   key: string;
   type: "Number" | "String";
+  labelKey: string;
   descKey: string;
   suffix?: string;
   /** When true, render a SizeUnitInput with MB/GB toggle instead of plain config form field */
@@ -46,11 +47,13 @@ const STORAGE_FIELDS: StorageField[] = [
   {
     key: "repo_base_dir",
     type: "String",
+    labelKey: "admin.git-sync.storage.field.repo-base-dir.label",
     descKey: "admin.git-sync.storage.field.repo-base-dir.desc",
   },
   {
     key: "max_mirror_storage_mb",
     type: "Number",
+    labelKey: "admin.git-sync.storage.field.max-mirror-storage.label",
     descKey: "admin.git-sync.storage.field.max-mirror-storage.desc",
     useSizeUnit: true,
     allowGb: true,
@@ -58,6 +61,7 @@ const STORAGE_FIELDS: StorageField[] = [
   {
     key: "min_free_disk_mb",
     type: "Number",
+    labelKey: "admin.git-sync.storage.field.min-free-disk.label",
     descKey: "admin.git-sync.storage.field.min-free-disk.desc",
     useSizeUnit: true,
     allowGb: false,
@@ -168,16 +172,18 @@ export function StorageTab({
                 currentValue !== undefined && currentValue !== null
                   ? Number(currentValue)
                   : null;
+              const label = i18n.t(field.labelKey);
               const desc = i18n.t(field.descKey);
               return (
                 <SettingsField
                   key={fieldPath}
-                  label={desc}
+                  label={label}
+                  description={desc}
                   disabled={!fieldState?.editable}
                   data-testid={`field-${fieldPath}`}
                 >
                   <SizeUnitInput
-                    ariaLabel={desc}
+                    ariaLabel={label}
                     unitAriaLabel={i18n.t("admin.config.input.size-unit")}
                     value={mbValue}
                     onChange={(mb) => onUpdate(`${module}/${field.key}`, mb)}
@@ -203,6 +209,7 @@ export function StorageTab({
               <ConfigTextField
                 key={`${module}/${field.key}`}
                 field={`${module}/${field.key}`}
+                label={field.labelKey}
                 desc={i18n.t(field.descKey)}
                 defaultValue={currentValue}
                 onChange={onUpdate}

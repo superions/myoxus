@@ -25,3 +25,33 @@ export function fieldError(error: GraphQLError | undefined, field: string) {
     extensions?.fieldErrors?.[field] ?? extensions?.fields?.[field] ?? null
   );
 }
+
+const SYSTEM_METADATA_FIELD_I18N_KEYS: Record<string, string> = {
+  createdAt: "com.myoxus.document-metadata.field.created-at",
+  updatedAt: "com.myoxus.document-metadata.field.updated-at",
+  createdBy: "com.myoxus.document-metadata.field.created-by",
+  updatedBy: "com.myoxus.document-metadata.field.updated-by",
+  metadataRevision: "com.myoxus.document-metadata.field.metadata-revision",
+  journalDate: "com.myoxus.document-metadata.field.journal-date",
+  templateState: "com.myoxus.document-metadata.field.template-state",
+};
+
+/**
+ * Resolves a human-readable display label for built-in system metadata fields
+ * whose persisted label still equals their raw camelCase key. Editor drafts
+ * must keep the raw persisted `definition.label` to avoid accidental rewrites.
+ */
+export function metadataFieldDisplayLabel(
+  i18n: { t: (key: string) => string },
+  definition: { key: string; label: string },
+): string {
+  if (definition.label !== definition.key) {
+    return definition.label;
+  }
+  const i18nKey = SYSTEM_METADATA_FIELD_I18N_KEYS[definition.key];
+  if (!i18nKey) {
+    return definition.label;
+  }
+  const translated = i18n.t(i18nKey);
+  return translated === i18nKey ? definition.label : translated;
+}

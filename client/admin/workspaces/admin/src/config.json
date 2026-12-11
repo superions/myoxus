@@ -641,7 +641,7 @@
       "desc": "admin.config.storage.multipartThresholdMb.desc"
     },
     "prefix": {
-      "desc": "admin.storage.section.providers-description"
+      "desc": "admin.config.storage.prefix.desc"
     },
     "region": {
       "desc": "admin.storage.field.blob-region.desc"

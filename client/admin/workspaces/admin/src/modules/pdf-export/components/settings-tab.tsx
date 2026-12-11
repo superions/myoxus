@@ -1076,7 +1076,7 @@ function SettingsTabContent() {
       <Stack>
         <Stack>
           <SettingsNotice
-            tone="success"
+            tone="info"
             title={i18n.t("admin.pdf-settings.audit-banner")}
           />
           <Stack>

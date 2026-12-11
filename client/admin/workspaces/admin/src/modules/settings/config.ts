@@ -73,7 +73,6 @@ export const MODULES_WITH_DEDICATED_PAGES = new Set([
   "client", // → System page (Frontend)
   "i18n", // → System page (Localization)
   "journal", // → System page (Localization)
-  "calendar", // → System page (Localization)
   "crypto", // → System page (Overview)
   "flags", // → System page (Overview)
   "mail", // → System page (Mail/Notification)

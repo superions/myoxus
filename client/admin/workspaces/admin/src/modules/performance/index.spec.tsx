@@ -324,8 +324,8 @@ describe("PerformancePage", () => {
       screen.getByTestId("field-worker/polling.doc_maintenance_interval_ms"),
     ).toBeTruthy();
     expect(
-      screen.getByTestId("field-server/magic_link_ttl_seconds"),
-    ).toBeTruthy();
+      screen.queryByTestId("field-server/magic_link_ttl_seconds"),
+    ).toBeNull();
     expect(
       screen.queryByTestId("field-cache/app_config_fixed_ttl_seconds"),
     ).toBeNull();

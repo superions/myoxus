@@ -11,18 +11,17 @@
  */
 import { ProvisioningModeType, SelectionModeType } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { PencilIcon } from "@myoxus/icons/react";
+import { PencilIcon, SearchIcon } from "@myoxus/icons/react";
 import {
   Button,
   Drawer,
   Group,
-  MetricStack,
+  Input,
   MonoText,
   notify,
   RadioGroup,
   ResponsiveGrid,
-  SettingsDefinitionItem,
-  SettingsDefinitionList,
+  SettingsCollectionToolbar,
   SettingsDetailHeader,
   SettingsEmptyState,
   SettingsListItemMeta,
@@ -50,12 +49,9 @@ import {
   useTemplateRevisionsQuery,
 } from "./api";
 import {
-  TemplateEnabledBadge,
   TemplateProvisioningModeBadge,
-  templateProvisioningModeLabel,
   TemplateSelectionModeBadge,
   templateSelectionModeKind,
-  templateSelectionModeLabel,
 } from "./badges";
 import { withTemplateErrorContext } from "./error-utils";
 import {
@@ -237,6 +233,7 @@ function DefaultPoliciesContent() {
     [templates],
   );
 
+  const [search, setSearch] = useState("");
   const [editTarget, setEditTarget] = useState<DefaultPolicyViewModel | null>(
     null,
   );
@@ -246,15 +243,28 @@ function DefaultPoliciesContent() {
   const savingRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const openPolicies = policies.filter(
+  const normalizedSearch = search.trim().toLocaleLowerCase(i18n.language);
+  const filteredPolicies = normalizedSearch
+    ? policies.filter((policy) => {
+        const entry = templateById.get(policy.templateId);
+        const displayTitle = entry
+          ? templateDisplayTitle(i18n, entry)
+          : policy.templateId;
+        return `${displayTitle} ${entry?.slug ?? ""} ${policy.templateId}`
+          .toLocaleLowerCase(i18n.language)
+          .includes(normalizedSearch);
+      })
+    : policies;
+
+  const openPolicies = filteredPolicies.filter(
     (policy) => !policy.applyToNewWorkspaces,
   );
-  const curatedPolicies = policies.filter(
+  const curatedPolicies = filteredPolicies.filter(
     (policy) =>
       policy.applyToNewWorkspaces &&
       templateSelectionModeKind(policy.selectionMode) === "published",
   );
-  const lockedPolicies = policies.filter(
+  const lockedPolicies = filteredPolicies.filter(
     (policy) =>
       policy.applyToNewWorkspaces &&
       templateSelectionModeKind(policy.selectionMode) !== "published",
@@ -364,24 +374,6 @@ function DefaultPoliciesContent() {
         <SettingsDetailHeader
           title={i18n.t("admin.templates.default-policies.title")}
           description={i18n.t("admin.templates.default-policies.description")}
-          actions={
-            <MetricStack
-              rows={[
-                {
-                  label: i18n.t(
-                    "admin.templates.default-policies.metric.total",
-                  ),
-                  value: policies.length,
-                },
-                {
-                  label: i18n.t(
-                    "admin.templates.default-policies.metric.applied",
-                  ),
-                  value: curatedPolicies.length + lockedPolicies.length,
-                },
-              ]}
-            />
-          }
           headingLevel={2}
         />
         <Stack>
@@ -419,127 +411,127 @@ function DefaultPoliciesContent() {
             />
           ) : (
             <Stack>
-              {emptyPolicyGroups.length > 0 ? (
-                <Stack>
-                  {emptyPolicyGroups.map((group) => (
-                    <SettingsNotice
-                      key={group.key}
-                      tone="neutral"
-                      title={group.title}
-                      data-testid={`default-policy-empty-group-${group.key}`}
-                    >
-                      {group.hint}{" "}
-                      {i18n.t("admin.templates.default-policies.tableau.none")}
-                    </SettingsNotice>
-                  ))}
-                </Stack>
-              ) : null}
+              <SettingsCollectionToolbar
+                search={
+                  <Input
+                    aria-label={i18n.t("admin.common.search")}
+                    placeholder={i18n.t("admin.common.search")}
+                    preFix={<SearchIcon aria-hidden />}
+                    value={search}
+                    onChange={setSearch}
+                  />
+                }
+              />
+              {filteredPolicies.length === 0 ? (
+                <SettingsEmptyState
+                  title={i18n.t("admin.common.no-results-found")}
+                />
+              ) : (
+                <>
+                  {!normalizedSearch && emptyPolicyGroups.length > 0 ? (
+                    <Stack>
+                      {emptyPolicyGroups.map((group) => (
+                        <SettingsNotice
+                          key={group.key}
+                          tone="neutral"
+                          title={group.title}
+                          data-testid={`default-policy-empty-group-${group.key}`}
+                        >
+                          {group.hint}{" "}
+                          {i18n.t(
+                            "admin.templates.default-policies.tableau.none",
+                          )}
+                        </SettingsNotice>
+                      ))}
+                    </Stack>
+                  ) : null}
 
-              <ResponsiveGrid
-                cols={filledPolicyGroups.length > 1 ? { base: 1, lg: 2 } : 1}
-              >
-                {filledPolicyGroups.map((group) => (
-                  <SettingsSection
-                    key={group.key}
-                    title={group.title}
-                    description={group.hint}
-                    component="section"
+                  <ResponsiveGrid
+                    cols={
+                      filledPolicyGroups.length > 1 ? { base: 1, lg: 2 } : 1
+                    }
                   >
-                    <div data-testid={`default-policy-group-${group.key}`}>
-                      <Stack>
-                        <SurfaceList>
-                          {group.items.map((policy) => (
-                            <SurfaceListItem key={policy.templateId}>
-                              <Stack>
-                                <Group
-                                  align="flex-start"
-                                  justify="space-between"
-                                  wrap="wrap"
-                                >
-                                  <SurfaceListItemMain grow>
-                                    <SettingsListItemTitle truncate>
-                                      {templateById.has(policy.templateId)
-                                        ? templateDisplayTitle(
-                                            i18n,
-                                            templateById.get(policy.templateId),
-                                          )
-                                        : policy.templateId}
-                                    </SettingsListItemTitle>
-                                    <SettingsListItemMeta lineClamp={2}>
-                                      {i18n.t(
-                                        "admin.templates.default-policies.card.subtitle",
+                    {filledPolicyGroups.map((group) => (
+                      <SettingsSection
+                        key={group.key}
+                        title={group.title}
+                        description={group.hint}
+                        component="section"
+                      >
+                        <div data-testid={`default-policy-group-${group.key}`}>
+                          <Stack>
+                            <SurfaceList>
+                              {group.items.map((policy) => (
+                                <SurfaceListItem key={policy.templateId}>
+                                  <Stack>
+                                    <Group
+                                      align="flex-start"
+                                      justify="space-between"
+                                      wrap="wrap"
+                                    >
+                                      <SurfaceListItemMain grow>
+                                        <SettingsListItemTitle truncate>
+                                          {templateById.has(policy.templateId)
+                                            ? templateDisplayTitle(
+                                                i18n,
+                                                templateById.get(
+                                                  policy.templateId,
+                                                ),
+                                              )
+                                            : policy.templateId}
+                                        </SettingsListItemTitle>
+                                        <SettingsListItemMeta lineClamp={2}>
+                                          {i18n.t(
+                                            "admin.templates.default-policies.card.subtitle",
+                                          )}
+                                        </SettingsListItemMeta>
+                                        <SettingsStatusText mono truncate>
+                                          <MonoText>
+                                            {formatAdminDateTime(
+                                              i18n.language,
+                                              policy.updatedAt,
+                                            )}
+                                          </MonoText>
+                                        </SettingsStatusText>
+                                      </SurfaceListItemMain>
+                                      <Button
+                                        type="button"
+                                        variant="plain"
+                                        prefix={<PencilIcon />}
+                                        onClick={() => handleEditOpen(policy)}
+                                      >
+                                        {i18n.t("admin.common.edit")}
+                                      </Button>
+                                    </Group>
+                                    <SettingsSwitchRow
+                                      label={i18n.t(
+                                        "admin.templates.default-policies.col.apply",
                                       )}
-                                    </SettingsListItemMeta>
-                                    <SettingsStatusText mono truncate>
-                                      <MonoText>
-                                        {formatAdminDateTime(
-                                          i18n.language,
-                                          policy.updatedAt,
-                                        )}
-                                      </MonoText>
-                                    </SettingsStatusText>
-                                  </SurfaceListItemMain>
-                                  <Button
-                                    type="button"
-                                    variant="plain"
-                                    prefix={<PencilIcon />}
-                                    onClick={() => handleEditOpen(policy)}
-                                  >
-                                    {i18n.t("admin.common.edit")}
-                                  </Button>
-                                </Group>
-                                <SettingsSwitchRow
-                                  label={i18n.t(
-                                    "admin.templates.default-policies.col.apply",
-                                  )}
-                                  checked={policy.applyToNewWorkspaces}
-                                  disabled={isSaving}
-                                  onCheckedChange={() => {
-                                    setToggleTarget({ ...policy });
-                                  }}
-                                />
-                                <Group align="center" wrap="wrap">
-                                  <TemplateEnabledBadge
-                                    enabled={policy.applyToNewWorkspaces}
-                                  />
-                                  <TemplateSelectionModeBadge
-                                    mode={policy.selectionMode}
-                                  />
-                                  <TemplateProvisioningModeBadge
-                                    mode={policy.provisioningMode}
-                                  />
-                                </Group>
-                                <SettingsDefinitionList>
-                                  <SettingsDefinitionItem
-                                    label={i18n.t(
-                                      "admin.templates.default-policies.col.selection",
-                                    )}
-                                  >
-                                    {templateSelectionModeLabel(
-                                      i18n,
-                                      policy.selectionMode,
-                                    )}
-                                  </SettingsDefinitionItem>
-                                  <SettingsDefinitionItem
-                                    label={i18n.t(
-                                      "admin.templates.default-policies.col.provisioning",
-                                    )}
-                                  >
-                                    {templateProvisioningModeLabel(
-                                      i18n,
-                                      policy.provisioningMode,
-                                    )}
-                                  </SettingsDefinitionItem>
-                                </SettingsDefinitionList>
-                              </Stack>
-                            </SurfaceListItem>
-                          ))}
-                        </SurfaceList>
-                      </Stack>
-                    </div>
-                  </SettingsSection>
-                ))}
-              </ResponsiveGrid>
+                                      checked={policy.applyToNewWorkspaces}
+                                      disabled={isSaving}
+                                      onCheckedChange={() => {
+                                        setToggleTarget({ ...policy });
+                                      }}
+                                    />
+                                    <Group align="center" wrap="wrap">
+                                      <TemplateSelectionModeBadge
+                                        mode={policy.selectionMode}
+                                      />
+                                      <TemplateProvisioningModeBadge
+                                        mode={policy.provisioningMode}
+                                      />
+                                    </Group>
+                                  </Stack>
+                                </SurfaceListItem>
+                              ))}
+                            </SurfaceList>
+                          </Stack>
+                        </div>
+                      </SettingsSection>
+                    ))}
+                  </ResponsiveGrid>
+                </>
+              )}
             </Stack>
           )}
         </Stack>

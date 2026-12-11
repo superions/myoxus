@@ -17,10 +17,10 @@ import {
   Trash2Icon,
 } from "@myoxus/icons/react";
 import {
+  Box,
   Button,
   Group,
   Label,
-  MetricStack,
   MonoText,
   Select,
   SettingsDefinitionItem,
@@ -893,26 +893,23 @@ export function AssignmentsTab() {
       <SettingsDetailHeader
         title={i18n.t("admin.templates.assignments.title")}
         description={i18n.t("admin.templates.assignments.description")}
-        actions={
-          <MetricStack
-            rows={[
-              {
-                label: i18n.t("admin.templates.assignments.metric.workspace"),
-                value: activeWorkspaceId ? "01" : "00",
-              },
-              {
-                label: i18n.t("admin.templates.assignments.metric.mode"),
-                value: i18n.t("admin.templates.assignments.metric.picker"),
-              },
-            ]}
-          />
-        }
         headingLevel={2}
       />
       <Stack>
         <SettingsSection
           description={i18n.t("admin.templates.assignments.picker-hint")}
-          actions={
+        >
+          <Group align="flex-end" wrap="nowrap">
+            <Box flex={1} miw={0}>
+              <WorkspacePicker
+                value={pickedWorkspaceId}
+                onChange={handleWorkspaceChange}
+                placeholder={i18n.t(
+                  "admin.templates.assignments.search-placeholder",
+                )}
+                data-testid="templates-assignment-workspace-picker"
+              />
+            </Box>
             <Button
               type="button"
               variant="plain"
@@ -922,16 +919,7 @@ export function AssignmentsTab() {
             >
               {i18n.t("admin.common.search")}
             </Button>
-          }
-        >
-          <WorkspacePicker
-            value={pickedWorkspaceId}
-            onChange={handleWorkspaceChange}
-            placeholder={i18n.t(
-              "admin.templates.assignments.search-placeholder",
-            )}
-            data-testid="templates-assignment-workspace-picker"
-          />
+          </Group>
         </SettingsSection>
 
         {activeWorkspaceId ? (

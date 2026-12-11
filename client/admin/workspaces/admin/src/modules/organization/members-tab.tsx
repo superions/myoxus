@@ -432,8 +432,14 @@ function MemberRow({
       }
       rightSection={
         <SettingsListItemMeta tone="active">
-          {ready ? memberships.length : "—"}{" "}
-          {i18n.t("admin.organization.members.memberships.short")}
+          {ready
+            ? i18n.t(
+                memberships.length === 1
+                  ? "admin.organization.members.memberships.short_one"
+                  : "admin.organization.members.memberships.short_other",
+                { count: memberships.length },
+              )
+            : "—"}
         </SettingsListItemMeta>
       }
     />
@@ -488,7 +494,6 @@ function MemberDrawer({
           if (value) setTab(value as DrawerTab);
         }}
         layout="embedded"
-        variant="default"
       >
         <TabsList variant="panel">
           {tabs.map((value) => (

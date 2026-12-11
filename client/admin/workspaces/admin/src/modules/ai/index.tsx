@@ -121,6 +121,7 @@ const AI_SECTION_DESCRIPTION_KEYS = {
 type FieldDef = {
   key: string;
   type?: ConfigControlType;
+  label?: string;
   desc?: string;
   suffix?: string;
   options?: string[];
@@ -179,6 +180,7 @@ function AiConfigField({
     <AdminConfigFieldDispatcher
       field={fieldPath}
       type={type}
+      label={field.label}
       desc={field.desc ?? descriptor?.desc ?? ""}
       defaultValue={getByPath(sourceConfig, field.key)}
       onChange={update}
@@ -278,8 +280,16 @@ const SIMPLE_SECTIONS: SimpleSection[] = [
       {
         module: "mcp",
         fields: [
-          { key: "enabled", type: "Boolean" },
-          { key: "oauth.enabled", type: "Boolean" },
+          {
+            key: "enabled",
+            type: "Boolean",
+            label: "admin.config.mcp.enabled.label",
+          },
+          {
+            key: "oauth.enabled",
+            type: "Boolean",
+            label: "admin.config.mcp.oauth.enabled.label",
+          },
         ],
       },
     ],

@@ -239,7 +239,7 @@ export function ProfilesTab() {
         }
         filters={
           <FormSelect
-            aria-label={i18n.t("admin.common.status")}
+            label={i18n.t("admin.common.status")}
             value={showAll ? "all" : "enabled"}
             data={[
               {

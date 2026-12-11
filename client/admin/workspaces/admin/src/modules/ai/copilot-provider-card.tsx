@@ -390,12 +390,14 @@ export function CopilotProviderCard({
           <Group justify="space-between">
             {providerName}
             <Group>
-              <Badge
-                tone={KIND_TONE[localKind]}
-                data-testid={`provider-kind-badge-${providerId}`}
-              >
-                {kindLabel(localKind)}
-              </Badge>
+              {providerId === "openai" && localKind === "openai" ? null : (
+                <Badge
+                  tone={KIND_TONE[localKind]}
+                  data-testid={`provider-kind-badge-${providerId}`}
+                >
+                  {kindLabel(localKind)}
+                </Badge>
+              )}
               {pendingRestart ? (
                 <Badge
                   tone="warning"

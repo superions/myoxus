@@ -8,6 +8,7 @@
  */
 import { useI18n } from "@myoxus/i18n";
 import {
+  MetricStack,
   SettingsEmptyState,
   Stack,
   Tabs,
@@ -17,6 +18,11 @@ import { Suspense } from "react";
 
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
+import {
+  useDocumentMetadataFieldDefinitionsQuery,
+  useDocumentRuntimeOverviewQuery,
+  useDocumentTypesQuery,
+} from "./api";
 import { AuditTab } from "./components/audit-tab";
 import { DocumentTypesTab } from "./components/document-types-tab";
 import { MetadataFieldsTab } from "./components/metadata-fields-tab";
@@ -53,12 +59,46 @@ const TAB_LABEL_KEYS: Record<(typeof TAB_IDS)[number], string> = {
 export function DocumentsPage() {
   const i18n = useI18n();
   const [activeTab, setActiveTab] = useUrlSyncedAdminTab(TAB_IDS, "overview");
+  const runtimeQuery = useDocumentRuntimeOverviewQuery();
+  const metadataFieldsQuery = useDocumentMetadataFieldDefinitionsQuery();
+  const typesQuery = useDocumentTypesQuery();
+  const numberFormatter = new Intl.NumberFormat(i18n.language || undefined);
 
   return (
     <AdminPageFrame
       title={i18n.t("admin.documents.title")}
       routeAnchor="admin-route-documents"
       testId="documents-admin-module"
+      actions={
+        <MetricStack
+          data-testid="documents-status-summary"
+          rows={[
+            {
+              label: i18n.t("admin.documents.overview.metric.documents"),
+              value:
+                !runtimeQuery.error && runtimeQuery.overview
+                  ? numberFormatter.format(runtimeQuery.overview.totalDocuments)
+                  : "—",
+            },
+            {
+              label: i18n.t("admin.documents.overview.metric.metadata-fields"),
+              value:
+                !metadataFieldsQuery.error && metadataFieldsQuery.data
+                  ? numberFormatter.format(
+                      metadataFieldsQuery.definitions.length,
+                    )
+                  : "—",
+            },
+            {
+              label: i18n.t("admin.documents.overview.metric.types"),
+              value:
+                !typesQuery.error && typesQuery.data
+                  ? numberFormatter.format(typesQuery.types.length)
+                  : "—",
+            },
+          ]}
+        />
+      }
     >
       <Tabs
         value={activeTab}

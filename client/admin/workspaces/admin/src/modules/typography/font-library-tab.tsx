@@ -685,7 +685,7 @@ function FontAddonDetailContent({ addon }: { addon: FontAddonDetail }) {
         <SettingsDefinitionItem
           label={i18n.t("admin.typography.font-addons.field.uploaded-by")}
         >
-          {addon.uploadedBy ?? "-"}
+          {addon.uploadedBy ?? "—"}
         </SettingsDefinitionItem>
         <SettingsDefinitionItem
           label={i18n.t("admin.typography.font-addons.field.uploaded-at")}

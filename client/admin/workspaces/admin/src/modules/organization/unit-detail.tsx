@@ -28,6 +28,7 @@ import {
   RotateCcw,
   Save,
   Trash2,
+  Unlink,
   UserMinus,
   UserPlus,
 } from "@myoxus/icons/react";
@@ -811,7 +812,7 @@ export function UnitDetail({
         }
       />
 
-      <Tabs defaultValue="master-data" layout="embedded" variant="default">
+      <Tabs defaultValue="master-data" layout="embedded">
         <TabsList>
           {DETAIL_TABS.map(({ value, labelKey }) => (
             <TabsTrigger
@@ -1002,8 +1003,8 @@ export function UnitDetail({
             </SettingsSectionHeading>
             <SettingsListItemMeta>{members.length}</SettingsListItemMeta>
           </SettingsToolbar>
-          <Stack component="section">
-            <ResponsiveGrid cols={2}>
+          <Group align="flex-end" wrap="nowrap">
+            <Box flex={1} miw={0}>
               <UserPicker
                 label={i18n.t(
                   "admin.organization.unit-detail.members.add-label",
@@ -1018,6 +1019,8 @@ export function UnitDetail({
                 disabled={assignMember.isMutating}
                 data-testid="unit-detail-add-member-picker"
               />
+            </Box>
+            <Box flex={1} miw={0}>
               <FormSelect
                 label={i18n.t("admin.common.role")}
                 allowDeselect={false}
@@ -1029,20 +1032,18 @@ export function UnitDetail({
                 data-testid="unit-detail-add-member-role"
                 disabled={assignMember.isMutating}
               />
-            </ResponsiveGrid>
-            <Group justify="flex-end">
-              <Button
-                type="button"
-                variant="primary"
-                disabled={!newMemberId || assignMember.isMutating}
-                onClick={addMember}
-                data-testid="unit-detail-add-member-button"
-                prefix={<UserPlus aria-hidden="true" />}
-              >
-                {i18n.t("admin.organization.unit-detail.members.add")}
-              </Button>
-            </Group>
-          </Stack>
+            </Box>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={!newMemberId || assignMember.isMutating}
+              onClick={addMember}
+              data-testid="unit-detail-add-member-button"
+              prefix={<UserPlus aria-hidden="true" />}
+            >
+              {i18n.t("admin.organization.unit-detail.members.add")}
+            </Button>
+          </Group>
           {members.length === 0 ? (
             <SettingsEmptyState
               title={i18n.t(
@@ -1185,8 +1186,8 @@ export function UnitDetail({
             />
           </FactList>
 
-          <Stack component="section">
-            <ResponsiveGrid cols={2}>
+          <Group align="flex-end" wrap="nowrap">
+            <Box flex={1} miw={0}>
               <WorkspacePicker
                 label={i18n.t(
                   "admin.organization.unit-detail.workspaces.add-workspace",
@@ -1197,6 +1198,8 @@ export function UnitDetail({
                 disabled={assignWorkspace.isMutating}
                 data-testid="unit-detail-add-workspace-picker"
               />
+            </Box>
+            <Box flex={1} miw={0}>
               <FormSelect
                 label={i18n.t(
                   "admin.organization.unit-detail.workspaces.relationship",
@@ -1212,20 +1215,18 @@ export function UnitDetail({
                 disabled={assignWorkspace.isMutating}
                 allowDeselect={false}
               />
-            </ResponsiveGrid>
-            <Group justify="flex-end">
-              <Button
-                type="button"
-                variant="primary"
-                disabled={!newWorkspaceId || assignWorkspace.isMutating}
-                onClick={addWorkspace}
-                data-testid="unit-detail-add-workspace-button"
-                prefix={<Briefcase aria-hidden="true" />}
-              >
-                {i18n.t("admin.organization.unit-detail.workspaces.add")}
-              </Button>
-            </Group>
-          </Stack>
+            </Box>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={!newWorkspaceId || assignWorkspace.isMutating}
+              onClick={addWorkspace}
+              data-testid="unit-detail-add-workspace-button"
+              prefix={<Briefcase aria-hidden="true" />}
+            >
+              {i18n.t("admin.organization.unit-detail.workspaces.add")}
+            </Button>
+          </Group>
 
           {links.length === 0 ? (
             <SettingsEmptyState
@@ -1325,9 +1326,13 @@ export function UnitDetail({
                           type="button"
                           onClick={() => setRemoveWorkspaceLink(link)}
                           data-testid={`unit-detail-workspace-remove-${link.workspaceId}`}
-                          aria-label={i18n.t("admin.actions.delete-confirm")}
-                          tooltip={i18n.t("admin.actions.delete-confirm")}
-                          icon={<UserMinus aria-hidden="true" />}
+                          aria-label={i18n.t(
+                            "admin.organization.unit-detail.workspaces.remove",
+                          )}
+                          tooltip={i18n.t(
+                            "admin.organization.unit-detail.workspaces.remove",
+                          )}
+                          icon={<Unlink aria-hidden="true" />}
                           disabled={unassignWorkspace.isMutating}
                         />
                       </TableCell>
@@ -1457,7 +1462,7 @@ export function UnitDetail({
               >
                 {i18n.t("admin.organization.unit-detail.audit.open-full")}
               </InlineLink>
-              <SettingsListItemMeta>{auditTotalCount}</SettingsListItemMeta>
+              <Badge tone="neutral">{auditTotalCount}</Badge>
             </SettingsToolbar>
           </SettingsToolbar>
 

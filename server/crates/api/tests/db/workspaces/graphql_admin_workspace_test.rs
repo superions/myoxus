@@ -572,3 +572,73 @@ fn admin_workspaces_git_sync_filters_and_fields_are_db_backed() {
     helpers::cleanup_users(&pool, &[admin_id]).await;
   });
 }
+
+#[test]
+fn admin_workspace_queries_exclude_soft_deleted_workspaces() {
+  helpers::block_on_large_stack("admin_workspace_queries_exclude_soft_deleted_workspaces", || async {
+    let (app, pool, auth_store) = helpers::setup_app().await;
+    let (admin_id, admin_session_id) = helpers::seed_admin(&pool, &auth_store).await;
+    let active_ws = helpers::create_workspace(&pool, admin_id).await;
+    let deleted_ws = helpers::create_workspace(&pool, admin_id).await;
+    let marker = format!("softdel-{}", &Uuid::new_v4().to_string()[..8]);
+
+    sqlx::query("UPDATE workspaces SET name = $2 WHERE id = $1")
+      .bind(active_ws)
+      .bind(format!("Active {marker}"))
+      .execute(&pool)
+      .await
+      .expect("rename active workspace");
+    sqlx::query("UPDATE workspaces SET name = $2, deleted_at = now() WHERE id = $1")
+      .bind(deleted_ws)
+      .bind(format!("Deleted {marker}"))
+      .execute(&pool)
+      .await
+      .expect("soft-delete workspace");
+
+    let list_resp = helpers::gql(
+      &app,
+      admin_session_id,
+      helpers::gql_query_vars(
+        r#"
+        query SoftDeletedFilterCheck($filter: ListWorkspaceInput!) {
+          admin {
+            adminWorkspaces(filter: $filter) { id }
+            adminWorkspacesCount(filter: $filter)
+          }
+        }
+        "#,
+        json!({
+          "filter": {
+            "first": 20,
+            "skip": 0,
+            "keyword": marker
+          }
+        }),
+      ),
+    )
+    .await;
+    assert!(list_resp.get("errors").is_none(), "adminWorkspaces failed: {list_resp}");
+    let rows = list_resp["data"]["admin"]["adminWorkspaces"]
+      .as_array()
+      .expect("adminWorkspaces array");
+    assert_eq!(rows.len(), 1, "soft-deleted workspace must be excluded: {list_resp}");
+    assert_eq!(rows[0]["id"], active_ws.to_string());
+    assert_eq!(list_resp["data"]["admin"]["adminWorkspacesCount"], json!(1));
+
+    let detail_resp = helpers::gql(
+      &app,
+      admin_session_id,
+      json!({"query": format!(
+        r#"query {{ admin {{ adminWorkspace(id: "{deleted_ws}") {{ id }} }} }}"#
+      )}),
+    )
+    .await;
+    assert!(
+      detail_resp["data"]["admin"]["adminWorkspace"].is_null(),
+      "soft-deleted workspace must not resolve via adminWorkspace: {detail_resp}"
+    );
+
+    helpers::cleanup_workspaces(&pool, &[active_ws, deleted_ws]).await;
+    helpers::cleanup_users(&pool, &[admin_id]).await;
+  });
+}

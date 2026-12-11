@@ -105,7 +105,7 @@ describe("OrganigramTab", () => {
     expect(
       screen.getByTestId("organization-organigram-node-u-root"),
     ).toBeTruthy();
-    expect(screen.getByText(/1 child units/i)).toBeTruthy();
+    expect(screen.getByText(/1 child unit\b/i)).toBeTruthy();
     expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
     expect(screen.queryByText("active")).toBeNull();
     expect(screen.getByTestId("organigram-inspector").textContent).toContain(
