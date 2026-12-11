@@ -205,6 +205,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
 
       let mut tag_assignments = Vec::new();
       let mut doc_updates = Vec::new();
+      let mut copied_pages: Vec<(String, String, Option<&'static str>)> = Vec::new();
       for object in &batch.objects {
         let WorkspaceContentPublicationObject::Document {
           resource,
@@ -230,7 +231,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
             WorkspaceContentErrorCode::DocumentMetadataInvalid.as_str().to_string(),
           ));
         }
-        insert_copy_document(
+        let copied_doc_kind = insert_copy_document(
           &mut tx,
           target_workspace_id,
           batch.operation.actor_id,
@@ -241,6 +242,11 @@ impl PgWorkspaceContentCopyPublicationRepository {
           &projection,
         )
         .await?;
+        copied_pages.push((
+          resource.resource_id().to_string(),
+          title.clone(),
+          copied_doc_kind.root_projection_kind(),
+        ));
         tag_assignments.push((*internal_doc_id, tag_ids.clone()));
         doc_updates.push((*internal_doc_id, 1_i64));
       }
@@ -312,19 +318,9 @@ resource, envelope, .. }
       // Browser discovery and route resolution read meta.pages, not SQL docs.
       // Publish the directory in the same transaction as content and broadcast
       // it through the existing outbox before reporting Copy as successful.
-      let copied_pages = batch
-        .objects
-        .iter()
-        .filter_map(|object| match object {
-          WorkspaceContentPublicationObject::Document { resource, title, .. } => {
-            Some((resource.resource_id().to_string(), title.clone()))
-          }
-          _ => None,
-        })
-        .collect::<Vec<_>>();
       if !copied_pages.is_empty() {
         let target_root = load_full_move_doc(&mut tx, target_workspace_id, target_workspace_id).await?;
-        let update = yjs::add_pages_to_root_doc(&[target_root], &copied_pages)
+        let update = yjs::add_pages_to_root_doc_with_kinds(&[target_root], &copied_pages)
           .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::OrganizerDecode.as_str().to_string()))?;
         if update.is_empty() {
           return Err(publication_failure(WorkspaceContentErrorCode::CopyTargetPageDirectoryChanged));
@@ -589,7 +585,7 @@ pub(super) async fn insert_copy_document(
   title: &str,
   yjs_update: &[u8],
   projection: &DocumentMetadataProjection,
-) -> AuthResult<()> {
+) -> AuthResult<myoxus_domain::entities::DocKind> {
   let field = |key: &str| {
     projection
       .fields
@@ -769,7 +765,7 @@ pub(super) async fn insert_copy_document(
     .await
     .map_err(PgWorkspaceContentOperationRepository::storage)?;
   }
-  Ok(())
+  Ok(copied_doc_kind)
 }
 
 pub(super) fn metadata_source(field: Option<&myoxus_domain::entities::DocumentMetadataFieldValue>) -> &'static str {

@@ -127,10 +127,11 @@ pub use template_instantiation::{
 };
 pub use workspace_root::{
   ImportedWorkspacePage, RootLabelReconciliation, RootPageMetadataMutation, RootPageRemoval, RootTagRemoval,
-  TrashEntry, WorkspaceRootMetadata, WorkspaceRootPage, add_pages_to_root_doc, create_imported_workspace_doc,
-  create_initial_workspace_doc, extract_page_trash_state, extract_page_trash_state_from_updates,
-  extract_workspace_root_metadata, project_workspace_tags_in_root_doc, reconcile_workspace_labels_in_root_doc,
-  remove_pages_from_root_doc, remove_workspace_tags_from_root_doc, update_document_title, update_root_page_metadata,
+  TrashEntry, WorkspaceRootMetadata, WorkspaceRootPage, add_pages_to_root_doc, add_pages_to_root_doc_with_kinds,
+  create_imported_workspace_doc, create_initial_workspace_doc, extract_page_trash_state,
+  extract_page_trash_state_from_updates, extract_workspace_root_metadata, project_workspace_tags_in_root_doc,
+  reconcile_root_pages_system_doc_kind, reconcile_workspace_labels_in_root_doc, remove_pages_from_root_doc,
+  remove_workspace_tags_from_root_doc, update_document_title, update_root_page_metadata,
 };
 
 pub(crate) use builder::{create_yjs_block, create_yjs_table_block, create_yjs_text_block, insert_yjs_segments};

@@ -72,16 +72,51 @@ impl SqlxGitSyncStore {
     let mut document_conflicts_created = 0;
     let mut file_conflicts_created = 0;
     for document in &plan.document_upserts {
-      let existing_workspace = sqlx::query_scalar::<_, Uuid>("SELECT workspace_id FROM docs WHERE id = $1 FOR UPDATE")
-        .bind(document.doc_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(Self::map_db_err)?;
-      if existing_workspace.is_some_and(|workspace_id| workspace_id != plan.workspace_id) {
-        return Err(GitSyncStoreError::Validation(format!(
-          "document {} already belongs to another workspace",
-          document.doc_id
-        )));
+      let existing_doc =
+        sqlx::query_as::<_, (Uuid, String)>("SELECT workspace_id, doc_kind FROM docs WHERE id = $1 FOR UPDATE")
+          .bind(document.doc_id)
+          .fetch_optional(&mut *tx)
+          .await
+          .map_err(Self::map_db_err)?;
+      if let Some((existing_workspace, existing_doc_kind)) = existing_doc {
+        if existing_workspace != plan.workspace_id {
+          return Err(GitSyncStoreError::Validation(format!(
+            "document {} already belongs to another workspace",
+            document.doc_id
+          )));
+        }
+        let kind = myoxus_domain::entities::DocKind::from_storage(&existing_doc_kind);
+        if !matches!(
+          kind,
+          myoxus_domain::entities::DocKind::Content | myoxus_domain::entities::DocKind::Template
+        ) {
+          return Err(GitSyncStoreError::Validation(format!(
+            "document {} has protected doc_kind={} and cannot be overwritten by git sync",
+            document.doc_id,
+            kind.as_str()
+          )));
+        }
+        if document.expected_create {
+          // R2: When a planned CreateInMyoxus collides with an existing row in
+          // the same workspace, `WorkspaceAction::CreateDoc` alone is not enough —
+          // enforce `DocAction::Update` for the actor before allowing an overwrite.
+          let permissions = myoxus_application::permission::PermissionService::new(std::sync::Arc::new(
+            crate::auth::SqlxAuthStore::from_pool(self.pool.clone()),
+          ));
+          let roles = permissions
+            .effective_doc_roles(document.actor_user_id, plan.workspace_id, &[document.doc_id])
+            .await
+            .map_err(|error| GitSyncStoreError::Validation(error.to_string()))?;
+          let can_update = roles
+            .get(&document.doc_id)
+            .is_some_and(|role| role.can(myoxus_domain::permission::DocAction::Update));
+          if !can_update {
+            return Err(GitSyncStoreError::Validation(format!(
+              "document {} already exists and actor lacks DocAction::Update",
+              document.doc_id
+            )));
+          }
+        }
       }
       let document_result = ensure_imported_workspace_document_at(
         &mut tx,
@@ -142,6 +177,7 @@ impl SqlxGitSyncStore {
           document.doc_id,
           &document.doc_id.to_string(),
           &document.title,
+          myoxus_domain::entities::DocKind::Content,
           document.observed_at,
           &root_state,
         )

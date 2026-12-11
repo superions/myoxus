@@ -182,6 +182,21 @@ impl DocumentPublicationService {
       )
       .await?;
 
+    let metadata = self
+      .docs
+      .get_doc_metadata(doc_id)
+      .await?
+      .filter(|doc| doc.workspace_id == Some(workspace_id))
+      .ok_or(DocumentPublicationError::NotFound)?;
+    if metadata.doc_kind == myoxus_domain::entities::DocKind::System {
+      return Err(DocumentPublicationError::NotFound);
+    }
+    if mode.is_some() && !metadata.doc_kind.allows_direct_publish() {
+      return Err(DocumentPublicationError::Authorization(
+        crate::auth::AuthError::ActionForbidden,
+      ));
+    }
+
     if mode.is_some() {
       if !self.delivery_enabled {
         return Err(DocumentPublicationError::DeliveryUnavailable);

@@ -165,7 +165,12 @@ impl ObsidianVaultExportService {
     }
     let documents = documents
       .into_iter()
-      .filter(|document| !document.is_workspace_root && !document.external_id.starts_with("db$"))
+      .filter(|document| {
+        !document.is_workspace_root
+          && !document.blocked
+          && document.deleted_at.is_none()
+          && document.doc_kind == myoxus_domain::entities::DocKind::Content
+      })
       .collect::<Vec<_>>();
     self
       .assert_documents_readable(actor_id, workspace_id, &documents)

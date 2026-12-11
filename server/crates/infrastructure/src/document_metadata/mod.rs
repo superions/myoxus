@@ -984,6 +984,23 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
 
   #[instrument(skip(self, patch), fields(%doc_id, %actor_id), err)]
   async fn apply_patch(&self, doc_id: Uuid, actor_id: Uuid, patch: &DocumentMetadataPatch) -> RepoResult<()> {
+    let has_document_field_patch = patch.document_type_id.is_some()
+      || patch.classification_id.is_some()
+      || patch.retention_policy_id.is_some()
+      || patch.language_id.is_some()
+      || patch.responsible_user_id.is_some()
+      || patch.document_number.is_some()
+      || patch.review_due_at.is_some()
+      || patch.valid_from.is_some()
+      || patch.valid_until.is_some()
+      || patch.journal_date.is_some();
+    let has_template_patch = patch.template_state.is_some()
+      || patch.template_origin.is_some()
+      || patch.template_category.is_some()
+      || patch.template_tags.is_some()
+      || patch.template_id.is_some()
+      || patch.template_revision_id.is_some()
+      || patch.template_instance_id.is_some();
     let workspace_id: Option<Uuid> = sqlx::query_scalar(
       "SELECT workspace_id FROM docs WHERE id = $1 AND workspace_id IS NOT NULL AND deleted_at IS NULL",
     )
@@ -996,20 +1013,39 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
     };
     assert_patch_fields_editable(&self.pool, doc_id, workspace_id, actor_id, patch).await?;
     let mut tx = self.pool.begin().await.map_err(db_error)?;
-    let current_head: Option<(i64, Uuid, String)> = sqlx::query_as(
-      "SELECT metadata_revision, workspace_id, doc_kind FROM docs WHERE id = $1 AND workspace_id IS NOT NULL AND deleted_at IS NULL FOR UPDATE",
+    if has_template_patch {
+      // Marking/unmarking a template projects `meta.pages[].systemDocKind` into
+      // the workspace root doc in this same transaction. Acquire the canonical
+      // sorted root/leaf advisory lock order before locking individual `docs` rows.
+      crate::doc::SqlxDocStore::lock_page_lifecycle_documents(&mut tx, workspace_id, doc_id)
+        .await
+        .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+    }
+    let current_head: Option<(i64, Uuid, String, String)> = sqlx::query_as(
+      "SELECT metadata_revision, workspace_id, doc_kind, external_id FROM docs WHERE id = $1 AND workspace_id IS NOT NULL AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(doc_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_error)?;
-    let Some((current_revision, workspace_id, current_doc_kind)) = current_head else {
+    let Some((current_revision, workspace_id, current_doc_kind, external_id)) = current_head else {
       return Err(RepositoryError::NotFound("document metadata"));
     };
     let current_doc_kind = DocKind::from_storage(&current_doc_kind);
+    if current_doc_kind == DocKind::System {
+      return Err(RepositoryError::NotFound("document metadata"));
+    }
     reject_guide_content_write_locked(&mut tx, doc_id)
       .await
       .map_err(|error| RepositoryError::Validation(error.to_string()))?;
+    if !current_doc_kind.allows_business_metadata_patch()
+      && (has_document_field_patch || patch.audience_ids.is_some() || has_template_patch)
+    {
+      return Err(RepositoryError::Validation(format!(
+        "business metadata cannot be modified on doc_kind={}",
+        current_doc_kind.as_str()
+      )));
+    }
     if let Some(expected_revision) = patch.expected_metadata_revision
       && current_revision != expected_revision
     {
@@ -1031,23 +1067,6 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
         ));
       }
     }
-    let has_document_field_patch = patch.document_type_id.is_some()
-      || patch.classification_id.is_some()
-      || patch.retention_policy_id.is_some()
-      || patch.language_id.is_some()
-      || patch.responsible_user_id.is_some()
-      || patch.document_number.is_some()
-      || patch.review_due_at.is_some()
-      || patch.valid_from.is_some()
-      || patch.valid_until.is_some()
-      || patch.journal_date.is_some();
-    let has_template_patch = patch.template_state.is_some()
-      || patch.template_origin.is_some()
-      || patch.template_category.is_some()
-      || patch.template_tags.is_some()
-      || patch.template_id.is_some()
-      || patch.template_revision_id.is_some()
-      || patch.template_instance_id.is_some();
     if patch.template_category.is_some() || patch.template_tags.is_some() {
       // Registry binding writers hold the same document lock. Keep this check
       // inside the patch transaction so classification cannot outrun assignment.
@@ -1220,6 +1239,46 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+      }
+      let target_doc_kind = if explicit_delete {
+        DocKind::Content
+      } else {
+        DocKind::Template
+      };
+      if target_doc_kind != current_doc_kind {
+        let root_exists: bool = sqlx::query_scalar(
+          "SELECT EXISTS(SELECT 1 FROM docs WHERE id = $1 AND workspace_id = $1 AND is_workspace_root AND deleted_at IS NULL)",
+        )
+        .bind(workspace_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        if root_exists {
+          let root_state = crate::doc::SqlxDocStore::load_full_doc_in_tx(&mut tx, workspace_id, workspace_id)
+            .await
+            .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+          let delta = yjs::reconcile_root_pages_system_doc_kind(
+            &root_state,
+            &[(external_id.clone(), target_doc_kind.root_projection_kind())],
+          )
+          .map_err(RepositoryError::Storage)?;
+          if !delta.is_empty() {
+            let root_delta =
+              crate::doc::SqlxDocStore::append_lifecycle_delta(&mut tx, workspace_id, workspace_id, delta)
+                .await
+                .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+            crate::doc::SqlxDocStore::append_workspace_doc_broadcast_outbox(
+              &mut tx,
+              doc_id,
+              workspace_id,
+              Some(actor_id),
+              "template_state",
+              std::slice::from_ref(&root_delta),
+            )
+            .await
+            .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+          }
+        }
       }
       if patch.template_category.is_some() || patch.template_tags.is_some() {
         // The subsystem trigger tracks state/origin. Classification is also

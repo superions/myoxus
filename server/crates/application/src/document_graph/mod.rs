@@ -353,11 +353,31 @@ impl DocumentGraphService {
       }
     };
 
-    // A soft-deleted document still has a `docs` row and can retain a deleted
-    // graph state. A permanently deleted document has already cascaded its
-    // graph rows; the repository's conditional insert makes this cleanup an
-    // idempotent no-op. In either case there is no extraction work to retry.
-    if !loaded.exists {
+    // A soft-deleted, blocked, or non-content document does not participate in
+    // the Document Graph. Cleaning up its occurrences keeps graph reads free of
+    // templates, guides, system docs, and blocked rows after kind transitions.
+    let eligible_content = if loaded.exists {
+      match self.doc_service.get_metadata_including_deleted(doc_id).await {
+        Ok(Some(doc)) => {
+          doc.workspace_id == Some(workspace_id)
+            && doc.doc_kind == myoxus_domain::entities::DocKind::Content
+            && !doc.blocked
+            && doc.deleted_at.is_none()
+        }
+        Ok(None) => false,
+        Err(error) => {
+          let error = DocumentGraphServiceError::new(ERR_REINDEX_FAILED, error.to_string());
+          let _ = self
+            .repo
+            .mark_doc_graph_failed(workspace_id, doc_id, error.code, &error.message)
+            .await;
+          return Err(error);
+        }
+      }
+    } else {
+      false
+    };
+    if !eligible_content {
       self.repo.mark_doc_graph_deleted(workspace_id, doc_id).await?;
       return Ok(DocumentGraphReindexOutcome {
         workspace_id: Some(workspace_id),
@@ -771,9 +791,14 @@ impl DocumentGraphService {
       {
         continue;
       }
-      let source = self
+      let source = match self
         .readable_node_cached(user_id, workspace_id, edge.source_doc_id, &mut readable_nodes)
-        .await?;
+        .await
+      {
+        Ok(node) => node,
+        Err(error) if error.code == ERR_DOC_NOT_FOUND => continue,
+        Err(error) => return Err(error),
+      };
       // Trash can precede asynchronous index cleanup. A cached occurrence is
       // not an active source and must never reach external identity projection.
       if source.deleted {
@@ -861,11 +886,21 @@ impl DocumentGraphService {
                 .can_doc_read_cached(user_id, target_workspace_id, target_doc_id, &mut read_permissions)
                 .await
               {
-                let target = self
+                match self
                   .readable_node_cached(user_id, target_workspace_id, target_doc_id, &mut readable_nodes)
-                  .await?;
-                readable_target = Some(target.clone());
-                Some(target)
+                  .await
+                {
+                  Ok(target) => {
+                    readable_target = Some(target.clone());
+                    Some(target)
+                  }
+                  Err(error) if error.code == ERR_DOC_NOT_FOUND => {
+                    edge.target_doc_id = None;
+                    edge.target_state = DocumentGraphTargetState::Missing;
+                    None
+                  }
+                  Err(error) => return Err(error),
+                }
               } else {
                 redacted_count += 1;
                 edge.target_doc_id = None;

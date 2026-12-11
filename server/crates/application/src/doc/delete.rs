@@ -188,7 +188,17 @@ impl DocService {
           .load
           .load_full_doc(request.workspace_id, request.workspace_id)
           .await?;
-        let stale_ids = stale_trashed_root_page_ids(&full_doc, request.workspace_id, &candidate_client_ids)?;
+        let raw_trashed_ids = trashed_root_page_ids(&full_doc, request.workspace_id, &candidate_client_ids)?;
+        let existing_sql_ids = self
+          .store
+          .list_existing_external_ids(request.workspace_id, &raw_trashed_ids)
+          .await?;
+        let stale_ids = stale_trashed_root_page_ids(
+          &full_doc,
+          request.workspace_id,
+          &candidate_client_ids,
+          &existing_sql_ids,
+        )?;
         (stale_ids, Some(full_doc))
       } else {
         (Vec::new(), None)
@@ -568,10 +578,13 @@ fn dedupe_strings(values: &[String]) -> Vec<String> {
 }
 
 fn is_protected_delete_candidate(workspace_id: Uuid, candidate: &DocDeleteCandidate) -> bool {
-  candidate.is_workspace_root || candidate.doc_id == workspace_id || candidate.client_doc_id.starts_with("db$")
+  candidate.is_workspace_root
+    || candidate.doc_id == workspace_id
+    || candidate.client_doc_id.starts_with("db$")
+    || !candidate.doc_kind.allows_user_trash()
 }
 
-fn stale_trashed_root_page_ids(
+fn trashed_root_page_ids(
   root_full_doc: &[u8],
   workspace_id: Uuid,
   candidate_client_ids: &HashSet<String>,
@@ -592,4 +605,85 @@ fn stale_trashed_root_page_ids(
     }
   }
   Ok(ids)
+}
+
+/// Return root `meta.pages` entries marked `trash = true` that have no backing
+/// row anywhere in `docs` for `workspace_id`.
+///
+/// Empty Trash selects only `DocumentInventoryScope::UserTrash` (`deleted_at IS NOT NULL`
+/// and `doc_kind IN ('content', 'template')`). Without checking `existing_sql_ids`
+/// across ALL `docs` rows (any `doc_kind`, live or trashed, blocked or unblocked),
+/// a root entry backed by a protected (`overview`, `database_row`, `guide`,
+/// `internal`, `system`), live, or blocked SQL row would be mistaken for an
+/// orphan and silently stripped from `meta.pages`.
+fn stale_trashed_root_page_ids(
+  root_full_doc: &[u8],
+  workspace_id: Uuid,
+  candidate_client_ids: &HashSet<String>,
+  existing_sql_ids: &HashSet<String>,
+) -> AuthResult<Vec<String>> {
+  Ok(
+    trashed_root_page_ids(root_full_doc, workspace_id, candidate_client_ids)?
+      .into_iter()
+      .filter(|id| !existing_sql_ids.contains(id))
+      .collect(),
+  )
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use myoxus_domain::entities::DocKind;
+
+  #[test]
+  fn protected_delete_candidate_allows_only_content_and_template() {
+    let ws = Uuid::new_v4();
+    let candidate = |doc_kind| DocDeleteCandidate {
+      doc_id: Uuid::new_v4(),
+      client_doc_id: "doc-1".to_string(),
+      title: "T".to_string(),
+      workspace_id: ws,
+      is_workspace_root: false,
+      doc_kind,
+      deleted_at: Some(chrono::Utc::now()),
+    };
+    assert!(!is_protected_delete_candidate(ws, &candidate(DocKind::Content)));
+    assert!(!is_protected_delete_candidate(ws, &candidate(DocKind::Template)));
+    for kind in [
+      DocKind::Overview,
+      DocKind::DatabaseRow,
+      DocKind::Guide,
+      DocKind::System,
+      DocKind::Internal,
+    ] {
+      assert!(
+        is_protected_delete_candidate(ws, &candidate(kind)),
+        "{kind:?} must be protected from user Trash deletion"
+      );
+    }
+  }
+
+  #[test]
+  fn stale_trashed_root_page_ids_preserves_every_existing_sql_row() {
+    let ws = Uuid::new_v4();
+    let initial = yjs::create_initial_workspace_doc("Trash WS");
+    let added = yjs::add_pages_to_root_doc(
+      &[initial.clone()],
+      &[
+        ("orphan-id".into(), "Orphan".into()),
+        ("protected-overview".into(), "Overview".into()),
+        ("blocked-live".into(), "Blocked".into()),
+      ],
+    )
+    .unwrap();
+    let mut root = yjs::merge_updates(vec![initial, added]).unwrap();
+    for id in ["orphan-id", "protected-overview", "blocked-live"] {
+      let trash = yjs::update_root_page_metadata(&root, id, None, Some(true), None, 1000).unwrap();
+      root = yjs::merge_updates(vec![root, trash.update]).unwrap();
+    }
+    let candidates = HashSet::new();
+    let existing_sql = HashSet::from(["protected-overview".to_string(), "blocked-live".to_string()]);
+    let stale = stale_trashed_root_page_ids(&root, ws, &candidates, &existing_sql).unwrap();
+    assert_eq!(stale, vec!["orphan-id".to_string()]);
+  }
 }

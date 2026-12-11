@@ -2088,6 +2088,19 @@ impl DocService {
     self.store.resolve_external_doc_ids(workspace_id, doc_ids).await
   }
 
+  /// Resolve client-visible keys for normalized document IDs filtered by scope.
+  pub async fn resolve_external_doc_ids_in_scope(
+    &self,
+    workspace_id: Uuid,
+    doc_ids: &[Uuid],
+    scope: myoxus_domain::entities::DocumentInventoryScope,
+  ) -> AuthResult<HashMap<Uuid, String>> {
+    self
+      .store
+      .resolve_external_doc_ids_in_scope(workspace_id, doc_ids, scope)
+      .await
+  }
+
   /// List active, unblocked public documents by latest update.
   pub async fn list_public_docs(&self, workspace_id: Uuid) -> AuthResult<Vec<Doc>> {
     self.store.list_public_docs(workspace_id).await
@@ -2112,10 +2125,17 @@ impl DocService {
     }
   }
 
-  /// List workspace documents (paginated).
+  /// List ordinary content workspace documents (paginated).
   #[instrument(skip(self))]
   pub async fn list_workspace_docs(&self, workspace_id: Uuid, limit: i64, offset: i64) -> AuthResult<Vec<Doc>> {
     self.store.list_docs_in_workspace(workspace_id, limit, offset).await
+  }
+
+  /// List all live materialized documents across all `doc_kind` values (for
+  /// sync-timestamp ACL filtering and legacy pre-cutover consumers).
+  #[instrument(skip(self))]
+  pub async fn list_sync_workspace_docs(&self, workspace_id: Uuid) -> AuthResult<Vec<Doc>> {
+    self.store.list_sync_workspace_docs(workspace_id).await
   }
 
   /// List active, non-blocked, materialized document IDs in `workspace_id`

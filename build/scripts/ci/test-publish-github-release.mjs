@@ -145,6 +145,8 @@ function fixture(t) {
       return state.tagCommit
         ? response({ object: { type: "commit", sha: state.tagCommit } })
         : response({}, 404);
+    if (u.pathname.endsWith("/releases/latest"))
+      return state.latest ? response(state.latest) : response({}, 404);
     if (u.pathname.includes("/releases/tags/"))
       return state.release && !state.release.draft
         ? response(state.release)
@@ -206,6 +208,7 @@ function fixture(t) {
         "an incomplete draft must never be published",
       );
       Object.assign(state.release, JSON.parse(options.body));
+      if (state.release.make_latest === "true") state.latest = state.release;
       state.tagCommit = commit;
       return response(state.release);
     }
@@ -300,6 +303,22 @@ test("preparation copies qualified bytes and rejects changed source or desktop p
     /HTTP 404/,
   );
   assert.equal(f.state.writes.length, 0);
+  f.state.sourcePublished = true;
+  f.state.expectedAssets = prepared.plan.assets.length;
+  const options = {
+    planFile: path.join(prepared.output, "github-release-plan.json"),
+    expectedSha256: prepared.sha256,
+    token,
+    fetchImpl: f.fetchImpl,
+    copyContainers: async () => {},
+  };
+  f.state.latest = { id: 21, tag_name: "macos-client-v1.2.3" };
+  await publishPreparedRelease(options);
+  assert.equal(f.state.latest.tag_name, f.input.tag);
+  assert.equal(f.state.latest.prerelease, false);
+  f.state.latest = { id: 42, tag_name: "v999.20.0" };
+  await publishPreparedRelease(options);
+  assert.equal(f.state.latest.id, 42);
   f.bodies.set(
     f.input.assets.find((a) => a.kind === "legal").url,
     Buffer.from("different legal bytes"),
@@ -418,6 +437,7 @@ test("desktop copy preserves producer bytes, binds separate public source and pu
     fetchImpl: f.fetchImpl,
   };
   await publishPreparedRelease(options);
+  assert.equal(f.state.release.make_latest, "false");
   assert.equal(
     Buffer.from(f.state.cask.content, "base64").toString(),
     prepared.plan.homebrew.source,

@@ -17,8 +17,8 @@ use crate::doc::{
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use myoxus_domain::document_key::DocumentKey;
-use myoxus_domain::entities::{Doc, DocRole};
-use std::collections::HashMap;
+use myoxus_domain::entities::{Doc, DocKind, DocRole, DocumentInventoryScope};
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// Repository projection used by the permanent-delete use-case.
@@ -31,6 +31,7 @@ pub struct DocDeleteCandidate {
   pub title: String,
   pub workspace_id: Uuid,
   pub is_workspace_root: bool,
+  pub doc_kind: DocKind,
   pub deleted_at: Option<DateTime<Utc>>,
 }
 
@@ -881,6 +882,34 @@ pub trait DocMetadataStore: Send + Sync {
   /// Resolve client-visible document keys for normalized IDs in one workspace.
   async fn resolve_external_doc_ids(&self, workspace_id: Uuid, doc_ids: &[Uuid]) -> AuthResult<HashMap<Uuid, String>>;
 
+  /// Resolve client-visible document keys for normalized IDs in one workspace,
+  /// constrained to a named [`DocumentInventoryScope`].
+  async fn resolve_external_doc_ids_in_scope(
+    &self,
+    workspace_id: Uuid,
+    doc_ids: &[Uuid],
+    _scope: DocumentInventoryScope,
+  ) -> AuthResult<HashMap<Uuid, String>> {
+    self.resolve_external_doc_ids(workspace_id, doc_ids).await
+  }
+
+  /// Return the subset of `external_ids` that have any backing row in `docs`
+  /// for `workspace_id` (any `doc_kind`, live or trashed, blocked or unblocked).
+  async fn list_existing_external_ids(
+    &self,
+    workspace_id: Uuid,
+    external_ids: &[String],
+  ) -> AuthResult<HashSet<String>> {
+    Ok(
+      self
+        .list_delete_candidates(workspace_id, external_ids)
+        .await?
+        .into_iter()
+        .map(|candidate| candidate.client_doc_id)
+        .collect(),
+    )
+  }
+
   /// List active, unblocked public documents by latest update.
   async fn list_public_docs(&self, workspace_id: Uuid) -> AuthResult<Vec<Doc>>;
 
@@ -1006,16 +1035,21 @@ pub trait DocMetadataStore: Send + Sync {
   /// again until it receives new content.
   async fn find_title_backfill_candidates(&self, limit: i64) -> AuthResult<Vec<DocTitleBackfillCandidate>>;
 
-  /// List all non-deleted documents in a workspace, newest first.
-  ///
-  /// Filters on `workspace_id = $1 AND deleted_at IS NULL`. Results are sorted by
-  /// `created_at DESC`. Supports offset-based pagination via `limit` and `offset`.
+  /// List live, unblocked ordinary content documents (`DocumentInventoryScope::OrdinaryContent`),
+  /// newest first, requiring persisted snapshot/update materialization.
   ///
   /// Does not include userspace documents (those have `workspace_id IS NULL`).
   ///
   /// # Errors
   /// - `AuthError::Storage` on database connectivity failures.
   async fn list_docs_in_workspace(&self, workspace_id: Uuid, limit: i64, offset: i64) -> AuthResult<Vec<Doc>>;
+
+  /// List all live materialized documents in `workspace_id` across all `doc_kind`
+  /// values (including the workspace root and system documents) for sync-timestamp
+  /// ACL filtering and legacy pre-cutover consumers.
+  async fn list_sync_workspace_docs(&self, workspace_id: Uuid) -> AuthResult<Vec<Doc>> {
+    self.list_docs_in_workspace(workspace_id, i64::MAX, 0).await
+  }
 
   /// Return only the IDs of active, non-blocked, materialized documents in
   /// `workspace_id`. List projections such as `documentMetadataIndex` use this

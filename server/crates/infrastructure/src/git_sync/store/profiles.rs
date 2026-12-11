@@ -242,6 +242,18 @@ impl SqlxGitSyncStore {
     )
   }
 
+  /// Return every `docs.id` belonging to `workspace_id` across all `doc_kind`,
+  /// `deleted_at`, and `blocked` states so R2 planner checks never confuse an
+  /// existing non-exported document with a missing one.
+  pub async fn list_all_workspace_doc_ids(&self, workspace_id: Uuid) -> GitSyncResult<std::collections::HashSet<Uuid>> {
+    let ids = sqlx::query_scalar::<_, Uuid>("SELECT id FROM docs WHERE workspace_id = $1")
+      .bind(workspace_id)
+      .fetch_all(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?;
+    Ok(ids.into_iter().collect())
+  }
+
   /// Return document ids deleted at or after the supplied reconciliation
   /// watermark. Database failures are surfaced instead of silently dropping
   /// delete propagation.

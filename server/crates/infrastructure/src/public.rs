@@ -100,7 +100,7 @@ impl PublicRepository for PgPublicRepository {
   async fn decide_document(&self, workspace_id: Uuid, doc_id: Uuid) -> PublicResult<PublicAclDecision> {
     let row = sqlx::query(
       r#"
-      SELECT d.title, d.public_mode, d.blocked, d.deleted_at,
+      SELECT d.title, d.public_mode, d.blocked, d.deleted_at, d.doc_kind,
              w.name AS workspace_title, w.description AS workspace_description,
              w.public AS workspace_public, w.enable_sharing, w.deleted_at AS workspace_deleted_at
       FROM docs d
@@ -117,6 +117,12 @@ impl PublicRepository for PgPublicRepository {
     let Some(row) = row else {
       return Ok(PublicAclDecision::DenyNotFound(PublicDenyReason::Missing));
     };
+    if matches!(
+      myoxus_domain::entities::DocKind::from_storage(row.get::<String, _>("doc_kind").as_str()),
+      myoxus_domain::entities::DocKind::System | myoxus_domain::entities::DocKind::Internal
+    ) {
+      return Ok(PublicAclDecision::DenyNotFound(PublicDenyReason::Missing));
+    }
     if row
       .get::<Option<chrono::DateTime<chrono::Utc>>, _>("workspace_deleted_at")
       .is_some()
@@ -161,6 +167,7 @@ impl PublicRepository for PgPublicRepository {
         AND d.public_mode IS NOT NULL
         AND d.deleted_at IS NULL
         AND d.blocked = false
+        AND d.doc_kind NOT IN ('system', 'internal')
         AND w.lifecycle_state = 'active'
         AND w.deleted_at IS NULL
         AND w.enable_sharing = true

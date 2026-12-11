@@ -357,6 +357,43 @@ impl DocKind {
       Self::Overview | Self::DatabaseRow | Self::Template | Self::Guide | Self::Internal => Some(self.as_str()),
     }
   }
+
+  /// Whether direct user trash, restore, and Empty Trash mutations are permitted.
+  pub const fn allows_user_trash(self) -> bool {
+    matches!(self, Self::Content | Self::Template)
+  }
+
+  /// Whether direct `publishDoc` publication is permitted.
+  ///
+  /// Overview documents use their dedicated overview-only publication path;
+  /// `system`, `guide`, `database_row`, and `internal` cannot be directly published.
+  pub const fn allows_direct_publish(self) -> bool {
+    matches!(self, Self::Content | Self::Template)
+  }
+
+  /// Whether this document may be placed as an Organizer `doc` link target.
+  pub const fn allows_organizer_link(self) -> bool {
+    matches!(self, Self::Content | Self::Template)
+  }
+
+  /// Whether user-editable business metadata and template-state patches apply.
+  pub const fn allows_business_metadata_patch(self) -> bool {
+    matches!(self, Self::Content | Self::Template)
+  }
+
+  /// Whether this document kind is included by the given [`DocumentInventoryScope`]
+  /// (ignoring lifecycle columns `deleted_at` and `blocked`).
+  pub const fn matches_inventory_scope(self, scope: DocumentInventoryScope) -> bool {
+    match scope {
+      DocumentInventoryScope::OrdinaryContent => matches!(self, Self::Content),
+      DocumentInventoryScope::SearchableContent => matches!(self, Self::Content | Self::DatabaseRow),
+      DocumentInventoryScope::OverviewIntro => matches!(self, Self::Overview),
+      DocumentInventoryScope::TemplateCatalog => matches!(self, Self::Template),
+      DocumentInventoryScope::GuideCatalog => matches!(self, Self::Guide),
+      DocumentInventoryScope::MetadataIndex | DocumentInventoryScope::PageProjection => !matches!(self, Self::System),
+      DocumentInventoryScope::UserTrash => matches!(self, Self::Content | Self::Template),
+    }
+  }
 }
 
 impl std::fmt::Display for DocKind {
@@ -376,7 +413,20 @@ impl std::str::FromStr for DocKind {
 /// Named visibility scope for querying workspace `docs`.
 ///
 /// Mapped centrally to SQL predicates in `myoxus_infrastructure::doc::inventory`
-/// so inventory consumers share one fail-closed definition.
+/// so every server inventory consumer shares one fail-closed definition instead
+/// of maintaining ad-hoc `is_workspace_root` / `db$%` / `document_template_state`
+/// filters.
+///
+/// Important invariants:
+/// - [`Self::MetadataIndex`] intentionally omits any `EXISTS (doc_snapshots / doc_updates)`
+///   subquery because workspace metadata-index cache invalidation is driven solely
+///   by `docs` triggers (`trg_docs_document_metadata_index_facts`); coupling the
+///   SQL projection to payload tables would poison the cached index on late payload writes.
+/// - [`Self::OrdinaryContent`] admits only `doc_kind = 'content'`, excluding
+///   `overview`, `database_row`, `template`, `guide`, `system`, and `internal`.
+/// - [`Self::UserTrash`] is the sole scope selecting soft-deleted rows
+///   (`deleted_at IS NOT NULL`) and restricts them to user-trashable kinds
+///   (`content`, `template`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentInventoryScope {
@@ -390,11 +440,13 @@ pub enum DocumentInventoryScope {
   TemplateCatalog,
   /// Live, unblocked read-only guide introductions (`doc_kind = 'guide'`).
   GuideCatalog,
-  /// Live, unblocked non-system documents projected into `documentMetadataIndex`.
+  /// Live, unblocked non-system documents projected into `documentMetadataIndex`
+  /// (`doc_kind <> 'system'`, without payload-table `EXISTS` filters).
   MetadataIndex,
   /// Live, unblocked documents registered in root `meta.pages` (`doc_kind <> 'system'`).
   PageProjection,
-  /// Soft-deleted documents eligible for user Trash and Empty Trash (`doc_kind IN ('content', 'template')`).
+  /// Soft-deleted documents eligible for user Trash and Empty Trash
+  /// (`deleted_at IS NOT NULL AND doc_kind IN ('content', 'template')`).
   UserTrash,
 }
 

@@ -40,8 +40,8 @@ async fn root_doc_update_count(pool: &PgPool, workspace_id: Uuid) -> i64 {
 async fn seed_root_doc_snapshot(pool: &PgPool, workspace_id: Uuid, user_id: Uuid) {
   sqlx::query(
     r#"
-      INSERT INTO docs (id, workspace_id, is_workspace_root, created_by, updated_by)
-      VALUES ($1, $1, true, $2, $2)
+      INSERT INTO docs (id, workspace_id, is_workspace_root, doc_kind, created_by, updated_by)
+      VALUES ($1, $1, true, 'system', $2, $2)
       ON CONFLICT (id) DO NOTHING
       "#,
   )

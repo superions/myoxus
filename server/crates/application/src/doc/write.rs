@@ -881,6 +881,7 @@ mod tests {
             title: doc.title.clone(),
             workspace_id,
             is_workspace_root: doc.is_workspace_root,
+            doc_kind: doc.doc_kind,
             deleted_at: doc.deleted_at,
           })
           .collect(),
@@ -898,13 +899,19 @@ mod tests {
           .lock()
           .await
           .values()
-          .filter(|doc| doc.workspace_id == Some(workspace_id) && doc.deleted_at.is_some() && !doc.is_workspace_root)
+          .filter(|doc| {
+            doc.workspace_id == Some(workspace_id)
+              && doc.deleted_at.is_some()
+              && !doc.is_workspace_root
+              && doc.doc_kind.allows_user_trash()
+          })
           .map(|doc| DocDeleteCandidate {
             doc_id: doc.id,
             client_doc_id: doc.external_id.clone(),
             title: doc.title.clone(),
             workspace_id,
             is_workspace_root: doc.is_workspace_root,
+            doc_kind: doc.doc_kind,
             deleted_at: doc.deleted_at,
           })
           .collect(),

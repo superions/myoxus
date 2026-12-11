@@ -770,14 +770,22 @@ async fn inv_native_document_search_outbox_retries_without_opening_a_page() {
       .bind(doc).fetch_one(&pool).await.unwrap();
     assert!(repaired.0 && repaired.1==Some(3) && repaired.2.contains("First-field race repaired"));
     let delivered=queue.payloads.lock().unwrap().len();
-    for key in [format!("db${workspace}$folders"),format!("userdata${user}"),format!("external-{doc}")] {
-      sqlx::query("UPDATE docs SET external_id=$2 WHERE id=$1").bind(doc).bind(&key).execute(&pool).await.unwrap();
-      let event = Uuid::new_v4(); events.push(event);
+    let folders_sys_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO docs(id,workspace_id,external_id,title,doc_kind,created_by,updated_by) VALUES($1,$2,$3,'Folders','system',$4,$4)")
+      .bind(folders_sys_id).bind(workspace).bind(format!("db${workspace}$folders")).bind(user).execute(&pool).await.unwrap();
+    let userdata_sys_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO docs(id,workspace_id,external_id,title,doc_kind,created_by,updated_by) VALUES($1,$2,$3,'Userdata','system',$4,$4)")
+      .bind(userdata_sys_id).bind(workspace).bind(format!("userdata${user}")).bind(user).execute(&pool).await.unwrap();
+    for (target_doc, event_workspace) in [
+      (folders_sys_id, workspace),
+      (userdata_sys_id, workspace),
       // Last case is a stale event naming a different workspace, not a new
       // authority to index the document's current owner's content.
-      let event_workspace = if key.starts_with("external-") {Uuid::new_v4()} else {workspace};
+      (doc, Uuid::new_v4()),
+    ] {
+      let event = Uuid::new_v4(); events.push(event);
       sqlx::query("INSERT INTO outbox_events(id,aggregate_type,aggregate_id,event_type,payload) VALUES($1,'doc',$2,'doc_updated',$3)")
-        .bind(event).bind(doc.to_string()).bind(serde_json::json!({"docId":doc,"workspaceId":event_workspace})).execute(&pool).await.unwrap();
+        .bind(event).bind(target_doc.to_string()).bind(serde_json::json!({"docId":target_doc,"workspaceId":event_workspace})).execute(&pool).await.unwrap();
       repository.process_document_search_update(event, &indexer).await.unwrap();
       let processed: bool = sqlx::query_scalar("SELECT processed_at IS NOT NULL FROM outbox_events WHERE id=$1")
         .bind(event).fetch_one(&pool).await.unwrap();

@@ -1744,10 +1744,11 @@ async fn run_sync_with_repository_guard(
   }
 
   // 8. Reconcile (pure function)
-  let mut sync_result = doc_reconcile_plan::plan_doc_sync_for_direction(
+  let mut sync_result = doc_reconcile_plan::plan_doc_sync_for_direction_with_workspace_docs(
     &profile,
     run.direction,
     &myoxus_docs,
+    &load_result.all_workspace_doc_ids,
     &bindings,
     &baselines,
     &git_files,
@@ -2684,11 +2685,28 @@ async fn authorize_document_mutations(
       "document_authorization",
     ));
   }
-  let update_ids = upserts
+  let mut update_ids = upserts
     .iter()
     .filter(|document| !document.expected_create)
     .map(|document| document.doc_id)
     .collect::<HashSet<_>>();
+  // R2: If any `expected_create` doc_id already exists in `docs`, treat it as
+  // an update so `DocAction::Update` is required rather than only `CreateDoc`.
+  let create_ids = upserts
+    .iter()
+    .filter(|document| document.expected_create)
+    .map(|document| document.doc_id)
+    .collect::<Vec<_>>();
+  if !create_ids.is_empty() {
+    let existing_create_ids: Vec<Uuid> =
+      sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND id = ANY($2)")
+        .bind(profile.workspace_id)
+        .bind(&create_ids)
+        .fetch_all(pool)
+        .await
+        .map_err(|error| SyncError::permanent(error.to_string(), profile.id, "document_authorization"))?;
+    update_ids.extend(existing_create_ids);
+  }
   let ids = update_ids
     .iter()
     .copied()

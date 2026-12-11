@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! [`DocMetadataStore`] implementation for [`SqlxDocStore`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use sqlx::Row;
@@ -14,9 +14,9 @@ use myoxus_application::doc::{
   PageLifecycleRepairCommand, PageLifecycleRepairCommit, SourceRetirementOwnership,
 };
 use myoxus_domain::document_key::DocumentKey;
-use myoxus_domain::entities::Doc as DocModel;
+use myoxus_domain::entities::{Doc as DocModel, DocKind, DocumentInventoryScope};
 
-use super::{SqlxDocStore, registration};
+use super::{SqlxDocStore, inventory, registration};
 
 #[async_trait]
 impl DocMetadataStore for SqlxDocStore {
@@ -360,15 +360,16 @@ impl DocMetadataStore for SqlxDocStore {
     after_external_doc_id: Option<&str>,
     limit: usize,
   ) -> AuthResult<Vec<myoxus_application::doc::PageProjectionSqlRow>> {
-    sqlx::query(
+    let kind_filter = inventory::doc_kind_predicate(DocumentInventoryScope::PageProjection);
+    sqlx::query(sqlx::AssertSqlSafe(format!(
       "SELECT id, external_id, title, deleted_at IS NOT NULL AS is_trashed
        FROM docs
        WHERE workspace_id = $1
-         AND NOT is_workspace_root
+         AND {kind_filter}
          AND ($2::text IS NULL OR external_id > $2)
        ORDER BY external_id, id
-       LIMIT $3",
-    )
+       LIMIT $3"
+    )))
     .bind(workspace_id)
     .bind(after_external_doc_id)
     .bind(i64::try_from(limit).map_err(|_| AuthError::InvalidInput("page projection limit is invalid".to_string()))?)
@@ -385,13 +386,17 @@ impl DocMetadataStore for SqlxDocStore {
     limit: usize,
   ) -> AuthResult<Vec<Uuid>> {
     sqlx::query_scalar(
-      "SELECT doc_id FROM (
+      "SELECT leaves.doc_id FROM (
          SELECT doc_id FROM doc_updates WHERE workspace_id = $1 AND doc_id <> $1
          UNION
          SELECT doc_id FROM doc_snapshots WHERE workspace_id = $1 AND doc_id <> $1
        ) leaves
-       WHERE ($2::uuid IS NULL OR doc_id > $2)
-       ORDER BY doc_id
+       WHERE ($2::uuid IS NULL OR leaves.doc_id > $2)
+         AND NOT EXISTS (
+           SELECT 1 FROM docs d
+           WHERE d.workspace_id = $1 AND d.id = leaves.doc_id AND d.doc_kind = 'system'
+         )
+       ORDER BY leaves.doc_id
        LIMIT $3",
     )
     .bind(workspace_id)
@@ -410,12 +415,13 @@ impl DocMetadataStore for SqlxDocStore {
     if external_doc_ids.is_empty() {
       return Ok(Vec::new());
     }
-    sqlx::query(
+    let kind_filter = inventory::doc_kind_predicate(DocumentInventoryScope::PageProjection);
+    sqlx::query(sqlx::AssertSqlSafe(format!(
       "SELECT id, external_id, title, deleted_at IS NOT NULL AS is_trashed
        FROM docs
-       WHERE workspace_id = $1 AND NOT is_workspace_root AND external_id = ANY($2)
-       ORDER BY external_id, id",
-    )
+       WHERE workspace_id = $1 AND {kind_filter} AND external_id = ANY($2)
+       ORDER BY external_id, id"
+    )))
     .bind(workspace_id)
     .bind(external_doc_ids)
     .fetch_all(&self.pool)
@@ -432,12 +438,13 @@ impl DocMetadataStore for SqlxDocStore {
     if doc_ids.is_empty() {
       return Ok(Vec::new());
     }
-    sqlx::query(
+    let kind_filter = inventory::doc_kind_predicate(DocumentInventoryScope::PageProjection);
+    sqlx::query(sqlx::AssertSqlSafe(format!(
       "SELECT id, external_id, title, deleted_at IS NOT NULL AS is_trashed
        FROM docs
-       WHERE workspace_id = $1 AND NOT is_workspace_root AND id = ANY($2)
-       ORDER BY id",
-    )
+       WHERE workspace_id = $1 AND {kind_filter} AND id = ANY($2)
+       ORDER BY id"
+    )))
     .bind(workspace_id)
     .bind(doc_ids)
     .fetch_all(&self.pool)
@@ -624,7 +631,22 @@ impl DocMetadataStore for SqlxDocStore {
 
     let root_state = Self::load_full_doc_in_tx(&mut tx, command.workspace_id, command.workspace_id).await?;
     let root_delta = if command.ensure_root_entry {
-      let create = Self::create_root_page_delta(&root_state, &command.external_doc_id, &command.title, committed_at)?;
+      let repaired_doc_kind =
+        sqlx::query_scalar::<_, String>("SELECT doc_kind FROM docs WHERE workspace_id = $1 AND id = $2")
+          .bind(command.workspace_id)
+          .bind(command.doc_id)
+          .fetch_optional(&mut *tx)
+          .await
+          .map_err(Self::map_db_err)?
+          .map(|value| DocKind::from_storage(&value))
+          .unwrap_or(DocKind::Content);
+      let create = Self::create_root_page_delta(
+        &root_state,
+        &command.external_doc_id,
+        &command.title,
+        repaired_doc_kind,
+        committed_at,
+      )?;
       if command.is_trashed {
         let merged = if root_state.is_empty() {
           create.clone()
@@ -1011,6 +1033,52 @@ impl DocMetadataStore for SqlxDocStore {
     )
   }
 
+  #[instrument(skip(self, doc_ids), fields(%workspace_id, ?scope))]
+  async fn resolve_external_doc_ids_in_scope(
+    &self,
+    workspace_id: Uuid,
+    doc_ids: &[Uuid],
+    scope: DocumentInventoryScope,
+  ) -> AuthResult<HashMap<Uuid, String>> {
+    if doc_ids.is_empty() {
+      return Ok(HashMap::new());
+    }
+    let predicate = inventory::doc_scope_predicate(scope);
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+      "SELECT id, external_id FROM docs WHERE workspace_id = $1 AND id = ANY($2) AND {predicate}"
+    )))
+    .bind(workspace_id)
+    .bind(doc_ids)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok(
+      rows
+        .into_iter()
+        .map(|row| (row.get("id"), row.get("external_id")))
+        .collect(),
+    )
+  }
+
+  #[instrument(skip(self, external_ids), fields(%workspace_id, count = external_ids.len()))]
+  async fn list_existing_external_ids(
+    &self,
+    workspace_id: Uuid,
+    external_ids: &[String],
+  ) -> AuthResult<HashSet<String>> {
+    if external_ids.is_empty() {
+      return Ok(HashSet::new());
+    }
+    let rows =
+      sqlx::query_scalar::<_, String>("SELECT external_id FROM docs WHERE workspace_id = $1 AND external_id = ANY($2)")
+        .bind(workspace_id)
+        .bind(external_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(Self::map_db_err)?;
+    Ok(rows.into_iter().collect())
+  }
+
   #[instrument(skip(self))]
   async fn list_public_docs(&self, workspace_id: Uuid) -> AuthResult<Vec<DocModel>> {
     let rows = sqlx::query(
@@ -1020,6 +1088,7 @@ impl DocMetadataStore for SqlxDocStore {
          FROM docs
          WHERE workspace_id = $1 AND public_mode IS NOT NULL
            AND deleted_at IS NULL AND blocked = FALSE
+           AND doc_kind NOT IN ('system', 'internal')
          ORDER BY updated_at DESC"#,
     )
     .bind(workspace_id)
@@ -1107,6 +1176,24 @@ impl DocMetadataStore for SqlxDocStore {
           "workspace must be public with sharing enabled before publishing documents".to_string(),
         ));
       }
+    }
+    let target_kind = sqlx::query_scalar::<_, String>(
+      "SELECT doc_kind FROM docs WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL FOR UPDATE",
+    )
+    .bind(doc_id)
+    .bind(workspace_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    let Some(target_kind) = target_kind else {
+      return Ok(None);
+    };
+    let target_kind = DocKind::from_storage(&target_kind);
+    if target_kind == DocKind::System {
+      return Ok(None);
+    }
+    if public_mode.is_some() && !target_kind.allows_direct_publish() {
+      return Err(AuthError::ActionForbidden);
     }
     let row = sqlx::query(
       r#"UPDATE docs
@@ -1271,6 +1358,7 @@ impl DocMetadataStore for SqlxDocStore {
              title,
              workspace_id,
              is_workspace_root,
+             doc_kind,
              deleted_at
       FROM docs
       WHERE workspace_id = $1
@@ -1292,22 +1380,23 @@ impl DocMetadataStore for SqlxDocStore {
     workspace_id: Uuid,
     limit: i64,
   ) -> AuthResult<Vec<DocDeleteCandidate>> {
-    let rows = sqlx::query(
+    let predicate = inventory::doc_scope_predicate(DocumentInventoryScope::UserTrash);
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
       SELECT id,
              external_id AS client_doc_id,
              title,
              workspace_id,
              is_workspace_root,
+             doc_kind,
              deleted_at
       FROM docs
       WHERE workspace_id = $1
-        AND deleted_at IS NOT NULL
-        AND is_workspace_root = false
+        AND {predicate}
       ORDER BY deleted_at ASC, id ASC
       LIMIT $2
-      "#,
-    )
+      "#
+    )))
     .bind(workspace_id)
     .bind(limit.max(0))
     .fetch_all(&self.pool)
@@ -1387,10 +1476,10 @@ impl DocMetadataStore for SqlxDocStore {
     )
   }
 
-  /// List active workspace documents using offset pagination.
+  /// List active ordinary content workspace documents using offset pagination.
   ///
-  /// Results are workspace-scoped, exclude soft-deleted rows, and order newest
-  /// creation first.
+  /// Uses [`DocumentInventoryScope::OrdinaryContent`] plus persisted payload
+  /// materialization, ordered newest creation first.
   #[instrument(skip(self))]
   async fn list_docs_in_workspace(
     &self,
@@ -1398,28 +1487,21 @@ impl DocMetadataStore for SqlxDocStore {
     limit: i64,
     offset: i64,
   ) -> AuthResult<Vec<myoxus_domain::entities::Doc>> {
-    let rows = sqlx::query(
+    let predicate = inventory::doc_scope_predicate(DocumentInventoryScope::OrdinaryContent);
+    let materialized = inventory::MATERIALIZED_PAYLOAD_PREDICATE;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
       SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
              is_workspace_root, doc_kind, public_mode, default_role,
              created_by, updated_by, created_at, updated_at, deleted_at
       FROM docs
-      WHERE workspace_id = $1 AND deleted_at IS NULL
-        AND (
-          is_workspace_root = TRUE
-          OR EXISTS (
-            SELECT 1 FROM doc_snapshots ds
-            WHERE ds.workspace_id = docs.workspace_id AND ds.doc_id = docs.id
-          )
-          OR EXISTS (
-            SELECT 1 FROM doc_updates du
-            WHERE du.workspace_id = docs.workspace_id AND du.doc_id = docs.id
-          )
-        )
+      WHERE workspace_id = $1
+        AND {predicate}
+        AND {materialized}
       ORDER BY created_at DESC, id ASC
       LIMIT $2 OFFSET $3
-      "#,
-    )
+      "#
+    )))
     .bind(workspace_id)
     .bind(limit)
     .bind(offset)
@@ -1430,29 +1512,45 @@ impl DocMetadataStore for SqlxDocStore {
     Ok(rows.into_iter().map(|r| self.map_doc_row(r)).collect())
   }
 
-  /// Lightweight ID-only counterpart to `list_docs_in_workspace` for bulk ACL
-  /// checks on list projections (e.g. `documentMetadataIndex`). Avoids loading
-  /// JSONB `meta`, titles, and sorting full rows.
+  /// List all live materialized documents across all `doc_kind` values (including
+  /// the workspace root and system documents) for sync-timestamp ACL filtering
+  /// and legacy pre-cutover consumers.
+  #[instrument(skip(self))]
+  async fn list_sync_workspace_docs(&self, workspace_id: Uuid) -> AuthResult<Vec<myoxus_domain::entities::Doc>> {
+    let materialized = inventory::MATERIALIZED_PAYLOAD_PREDICATE;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+      r#"
+      SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
+             is_workspace_root, doc_kind, public_mode, default_role,
+             created_by, updated_by, created_at, updated_at, deleted_at
+      FROM docs
+      WHERE workspace_id = $1 AND deleted_at IS NULL
+        AND (is_workspace_root = TRUE OR {materialized})
+      ORDER BY created_at DESC, id ASC
+      "#
+    )))
+    .bind(workspace_id)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok(rows.into_iter().map(|r| self.map_doc_row(r)).collect())
+  }
+
+  /// Lightweight ID-only projection for bulk ACL checks on `documentMetadataIndex`.
+  ///
+  /// Uses [`DocumentInventoryScope::MetadataIndex`] intentionally without any
+  /// `EXISTS(doc_snapshots/doc_updates)` check to avoid metadata-index cache poisoning.
   #[instrument(skip(self))]
   async fn list_active_workspace_doc_ids(&self, workspace_id: Uuid) -> AuthResult<Vec<Uuid>> {
-    sqlx::query_scalar(
+    let predicate = inventory::doc_scope_predicate(DocumentInventoryScope::MetadataIndex);
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
       r#"
       SELECT id
       FROM docs
-      WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT blocked
-        AND (
-          is_workspace_root = TRUE
-          OR EXISTS (
-            SELECT 1 FROM doc_snapshots ds
-            WHERE ds.workspace_id = docs.workspace_id AND ds.doc_id = docs.id
-          )
-          OR EXISTS (
-            SELECT 1 FROM doc_updates du
-            WHERE du.workspace_id = docs.workspace_id AND du.doc_id = docs.id
-          )
-        )
-      "#,
-    )
+      WHERE workspace_id = $1
+        AND {predicate}
+      "#
+    )))
     .bind(workspace_id)
     .fetch_all(&self.pool)
     .await
@@ -1465,26 +1563,19 @@ impl DocMetadataStore for SqlxDocStore {
     workspace_id: Uuid,
     limit: i64,
   ) -> AuthResult<Vec<myoxus_domain::entities::Doc>> {
-    let rows = sqlx::query(
+    let predicate = inventory::doc_scope_predicate(DocumentInventoryScope::OrdinaryContent);
+    let materialized = inventory::MATERIALIZED_PAYLOAD_PREDICATE;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
                 is_workspace_root, doc_kind, public_mode, default_role,
                 created_by, updated_by, created_at, updated_at, deleted_at
          FROM docs
-         WHERE workspace_id = $1 AND deleted_at IS NULL AND blocked = FALSE
-           AND (
-             is_workspace_root = TRUE
-             OR EXISTS (
-               SELECT 1 FROM doc_snapshots ds
-               WHERE ds.workspace_id = docs.workspace_id AND ds.doc_id = docs.id
-             )
-             OR EXISTS (
-               SELECT 1 FROM doc_updates du
-               WHERE du.workspace_id = docs.workspace_id AND du.doc_id = docs.id
-             )
-           )
+         WHERE workspace_id = $1
+           AND {predicate}
+           AND {materialized}
          ORDER BY updated_at DESC
-         LIMIT $2"#,
-    )
+         LIMIT $2"#
+    )))
     .bind(workspace_id)
     .bind(limit)
     .fetch_all(&self.pool)
@@ -1495,9 +1586,10 @@ impl DocMetadataStore for SqlxDocStore {
 
   #[instrument(skip(self))]
   async fn count_workspace_documents(&self, workspace_id: Uuid) -> AuthResult<i64> {
-    sqlx::query_scalar(
-      "SELECT COUNT(*)::BIGINT FROM docs WHERE workspace_id = $1 AND deleted_at IS NULL AND is_workspace_root = FALSE",
-    )
+    let predicate = inventory::doc_scope_predicate(DocumentInventoryScope::OrdinaryContent);
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+      "SELECT COUNT(*)::BIGINT FROM docs WHERE workspace_id = $1 AND {predicate}"
+    )))
     .bind(workspace_id)
     .fetch_one(&self.pool)
     .await
@@ -1515,7 +1607,7 @@ impl DocMetadataStore for SqlxDocStore {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
     let row = sqlx::query(
       r#"
-      SELECT COALESCE(external_id, id::text) AS external_id, meta
+      SELECT COALESCE(external_id, id::text) AS external_id, meta, doc_kind
       FROM docs
       WHERE workspace_id = $1
         AND id = $2
@@ -1531,6 +1623,14 @@ impl DocMetadataStore for SqlxDocStore {
     .await
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
+
+    let doc_kind = DocKind::from_storage(row.get::<String, _>("doc_kind").as_str());
+    if doc_kind == DocKind::System {
+      return Err(AuthError::NotFound("document".to_string()));
+    }
+    if !doc_kind.allows_business_metadata_patch() {
+      return Err(AuthError::ActionForbidden);
+    }
 
     let external_id: String = row.get("external_id");
     let existing_meta: serde_json::Value = row.get("meta");
@@ -1560,27 +1660,18 @@ impl DocMetadataStore for SqlxDocStore {
     &self,
     workspace_id: Uuid,
   ) -> AuthResult<Vec<myoxus_application::doc::WorkspaceDocumentAliasesEntry>> {
-    let rows = sqlx::query(
+    let predicate = inventory::doc_scope_predicate(DocumentInventoryScope::SearchableContent);
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
       SELECT id, COALESCE(external_id, id::text) AS external_id, COALESCE(title, '') AS title, meta
       FROM docs
       WHERE workspace_id = $1
-        AND deleted_at IS NULL
-        AND NOT blocked
-        AND NOT is_workspace_root
-        AND COALESCE(external_id, '') NOT LIKE 'db$%'
-        AND COALESCE(external_id, '') NOT LIKE 'userdata$%'
-        AND NOT EXISTS (
-          SELECT 1
-          FROM document_template_state dts
-          WHERE dts.doc_id = docs.id
-            AND dts.state <> 'none'
-        )
+        AND {predicate}
         AND (meta ? 'aliases' OR (meta->'obsidian') ? 'aliases')
       ORDER BY updated_at DESC
       LIMIT 500
-      "#,
-    )
+      "#
+    )))
     .bind(workspace_id)
     .fetch_all(&self.pool)
     .await

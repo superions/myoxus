@@ -714,7 +714,7 @@ fn workspace_root_obeys_doc_action_without_prefix_bypass() {
     add_workspace_role(&pool, workspace_id, external_id, "External").await;
 
     sqlx::query(
-    "INSERT INTO docs (id, external_id, workspace_id, title, is_workspace_root, created_by, updated_by) VALUES ($1, $2, $1, 'Workspace Root', TRUE, $3, $3)",
+    "INSERT INTO docs (id, external_id, workspace_id, title, is_workspace_root, doc_kind, created_by, updated_by) VALUES ($1, $2, $1, 'Workspace Root', TRUE, 'system', $3, $3)",
   )
   .bind(workspace_id)
   .bind(workspace_id.to_string())
@@ -1150,9 +1150,15 @@ fn pptx_import_and_export_roundtrip_enforces_acl_and_transcodes_webp() {
     assert_eq!(reparsed.slides[0].notes_text().trim(), "Opening remarks for Q4");
     assert_eq!(reparsed.slides[1].notes_text().trim(), "Backup Q&A notes");
     // Chart was rasterized to WebP on import and transcoded to PNG on export!
-    assert_eq!(reparsed.media.len(), 1);
-    assert_eq!(reparsed.media[0].content_type, "image/png");
-    assert_eq!(&reparsed.media[0].data[0..4], b"\x89PNG");
+    // Embedded fonts (`application/x-fontdata`) also reside in `reparsed.media`.
+    let image_media: Vec<_> = reparsed
+      .media
+      .iter()
+      .filter(|media| media.content_type.starts_with("image/"))
+      .collect();
+    assert_eq!(image_media.len(), 1);
+    assert_eq!(image_media[0].content_type, "image/png");
+    assert_eq!(&image_media[0].data[0..4], b"\x89PNG");
 
     // Exporting a plain Page doc with 0 Edgeless frames returns 422 empty_pptx.
     let page_doc_id = Uuid::new_v4();

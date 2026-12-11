@@ -2661,6 +2661,19 @@ impl DocumentTemplateService {
       .await
       .map_err(|_| DocumentTemplateError::Content)?
       .ok_or(DocumentTemplateError::NotFound)?;
+    let doc = self
+      .docs
+      .get_doc_metadata(doc_id)
+      .await
+      .map_err(|_| DocumentTemplateError::Content)?
+      .filter(|doc| doc.workspace_id == Some(workspace_id))
+      .ok_or(DocumentTemplateError::NotFound)?;
+    if doc.doc_kind == myoxus_domain::entities::DocKind::System {
+      return Err(DocumentTemplateError::NotFound);
+    }
+    if !doc.doc_kind.allows_business_metadata_patch() {
+      return Err(DocumentTemplateError::Forbidden);
+    }
     self
       .permission
       .assert(

@@ -437,6 +437,7 @@ impl SqlxDocStore {
           doc_id,
           &external_id,
           &derived_title,
+          myoxus_domain::entities::DocKind::from_storage(initial_doc_kind),
           committed_at,
           &root_state,
         )
@@ -449,7 +450,7 @@ impl SqlxDocStore {
         ..
       } => {
         let previous = sqlx::query(
-          "SELECT external_id, title
+          "SELECT external_id, title, doc_kind
            FROM docs
            WHERE workspace_id = $1 AND id = $2 AND NOT is_workspace_root AND deleted_at IS NULL
            FOR UPDATE",
@@ -460,6 +461,14 @@ impl SqlxDocStore {
         .await
         .map_err(Self::map_db_err)?
         .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
+        let previous_kind =
+          myoxus_domain::entities::DocKind::from_storage(previous.get::<String, _>("doc_kind").as_str());
+        if previous_kind == myoxus_domain::entities::DocKind::System {
+          return Err(AuthError::NotFound("document".to_string()));
+        }
+        if previous_kind == myoxus_domain::entities::DocKind::Guide {
+          return Err(AuthError::ActionForbidden);
+        }
         let external_id: String = previous.get("external_id");
         let previous_title: String = previous.get("title");
         Self::check_content_revision_in_tx(&mut tx, workspace_id, doc_id, expected_sequence).await?;
@@ -506,8 +515,8 @@ impl SqlxDocStore {
         (self.map_doc_row(row), Some(leaf), root)
       }
       PageLifecycleCommand::SetTrash { is_trashed, .. } => {
-        let external_id = sqlx::query_scalar::<_, String>(
-          "SELECT external_id
+        let target = sqlx::query(
+          "SELECT external_id, doc_kind
            FROM docs
            WHERE workspace_id = $1 AND id = $2 AND NOT is_workspace_root
            FOR UPDATE",
@@ -518,6 +527,14 @@ impl SqlxDocStore {
         .await
         .map_err(Self::map_db_err)?
         .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
+        let target_kind = myoxus_domain::entities::DocKind::from_storage(target.get::<String, _>("doc_kind").as_str());
+        if target_kind == myoxus_domain::entities::DocKind::System {
+          return Err(AuthError::NotFound("document".to_string()));
+        }
+        if !target_kind.allows_user_trash() {
+          return Err(AuthError::ActionForbidden);
+        }
+        let external_id: String = target.get("external_id");
         if is_trashed {
           crate::template_registry::reject_managed_source_write(&mut tx, workspace_id, doc_id).await?;
         }

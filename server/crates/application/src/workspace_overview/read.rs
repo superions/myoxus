@@ -504,7 +504,24 @@ async fn read_authorized_overview_facts(
   let metadata = metadata_index(metadata_service, source_id).await?;
   // Existing browse inventory excludes unmaterialized pages. Read live
   // lifecycle facts and effective roles after the actor-independent cache.
-  let documents = documents_service.list_workspace_docs(source_id, i64::MAX, 0).await?;
+  // Until the single-wave Git-Sync cutover (DKO-08), Git overviews retain
+  // templates via `include_templates = true`, while normal browse uses
+  // `OrdinaryContent` (`list_workspace_docs`).
+  let documents = if include_templates {
+    documents_service
+      .list_sync_workspace_docs(source_id)
+      .await?
+      .into_iter()
+      .filter(|document| {
+        matches!(
+          document.doc_kind,
+          myoxus_domain::entities::DocKind::Content | myoxus_domain::entities::DocKind::Template
+        )
+      })
+      .collect()
+  } else {
+    documents_service.list_workspace_docs(source_id, i64::MAX, 0).await?
+  };
   let ids = documents.iter().map(|document| document.id).collect::<Vec<_>>();
   let roles = match authority {
     Some((permission, user_id)) => Some(permission.effective_doc_roles(user_id, source_id, &ids).await?),

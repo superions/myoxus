@@ -112,6 +112,38 @@ pub fn plan_doc_sync_for_direction(
   baselines: &[(BindingId, BaselineState)],
   git_files: &[(String, String)],
 ) -> DocReconcilePlan {
+  let myoxus_doc_ids: std::collections::HashSet<Uuid> = myoxus_docs.iter().map(|d| d.doc_id).collect();
+  plan_doc_sync_for_direction_with_workspace_docs(
+    profile,
+    direction,
+    myoxus_docs,
+    &myoxus_doc_ids,
+    existing_bindings,
+    baselines,
+    git_files,
+  )
+}
+
+/// Plan a run against both the exportable `myoxus_docs` subset and the complete
+/// set of `all_workspace_doc_ids` present in `docs` for `profile.workspace_id`
+/// (any `doc_kind`, live or soft-deleted, blocked or unblocked).
+///
+/// R2 safety invariants enforced before planning mutations:
+/// - Frontmatter `workspace_id` must match `profile.workspace_id`; mismatches
+///   are quarantined so cross-workspace files cannot bind or overwrite rows.
+/// - Frontmatter `doc_id` or `sync_id` matching a tombstoned binding, an active
+///   binding with a different `sync_id`, or any workspace `docs` row outside
+///   `myoxus_docs` yields a conflict or quarantine rather than `CreateInMyoxus`.
+#[instrument(skip(myoxus_docs, all_workspace_doc_ids, existing_bindings, baselines, git_files))]
+pub fn plan_doc_sync_for_direction_with_workspace_docs(
+  profile: &GitSyncProfile,
+  direction: SyncDirection,
+  myoxus_docs: &[MyoxusDocState],
+  all_workspace_doc_ids: &std::collections::HashSet<Uuid>,
+  existing_bindings: &[GitSyncBinding],
+  baselines: &[(BindingId, BaselineState)],
+  git_files: &[(String, String)],
+) -> DocReconcilePlan {
   let mut result = DocReconcilePlan {
     run_id: Uuid::new_v4(),
     status: RunStatus::Running,
@@ -129,6 +161,7 @@ pub fn plan_doc_sync_for_direction(
       profile_id = %profile.id,
       direction = %direction,
       myoxus_docs = myoxus_docs.len(),
+      all_workspace_docs = all_workspace_doc_ids.len(),
       git_files = git_files.len(),
       bindings = existing_bindings.len(),
       "planning document sync"
@@ -137,11 +170,24 @@ pub fn plan_doc_sync_for_direction(
   // Build lookup maps (LOW-04: O(1) lookups instead of O(n*m) linear scans)
   let baseline_map: HashMap<BindingId, &BaselineState> = baselines.iter().map(|(id, b)| (*id, b)).collect();
 
-  // Parse git files
+  // Parse git files and quarantine frontmatter claiming a foreign workspace_id
+  // before building any identity index.
   let git_parsed: Vec<_> = git_files
     .iter()
     .filter_map(|(path, content)| match parse_imported_file(path, content) {
-      Ok(doc) => Some(doc),
+      Ok(doc) => {
+        if doc.classification == ImportClassification::ExistingDoc && doc.workspace_id != Some(profile.workspace_id) {
+          warn!(
+            path,
+            frontmatter_workspace_id = ?doc.workspace_id,
+            profile_workspace_id = %profile.workspace_id,
+            "frontmatter workspace_id does not match profile — quarantining"
+          );
+          None
+        } else {
+          Some(doc)
+        }
+      }
       Err(e) => {
         warn!(path, error = %e, "failed to parse git file");
         None
@@ -161,15 +207,26 @@ pub fn plan_doc_sync_for_direction(
     .collect::<HashMap<_, _>>();
   let git_by_doc_id: HashMap<Uuid, &super::import::ImportedDoc> =
     git_parsed.iter().filter_map(|g| g.doc_id.map(|did| (did, g))).collect();
-  let active_binding_doc_ids: std::collections::HashSet<Uuid> = existing_bindings
+  let active_binding_by_doc_id: HashMap<Uuid, &GitSyncBinding> = existing_bindings
     .iter()
     .filter(|b| !b.tombstone)
-    .map(|b| b.doc_id)
+    .map(|b| (b.doc_id, b))
     .collect();
+  let active_binding_doc_ids: std::collections::HashSet<Uuid> = active_binding_by_doc_id.keys().copied().collect();
   let active_binding_sync_ids: std::collections::HashSet<Uuid> = existing_bindings
     .iter()
     .filter(|b| !b.tombstone)
     .map(|b| b.sync_id)
+    .collect();
+  let tombstoned_binding_by_doc_id: HashMap<Uuid, &GitSyncBinding> = existing_bindings
+    .iter()
+    .filter(|b| b.tombstone)
+    .map(|b| (b.doc_id, b))
+    .collect();
+  let tombstoned_binding_by_sync_id: HashMap<Uuid, &GitSyncBinding> = existing_bindings
+    .iter()
+    .filter(|b| b.tombstone)
+    .map(|b| (b.sync_id, b))
     .collect();
   let myoxus_doc_ids: std::collections::HashSet<Uuid> = myoxus_docs.iter().map(|d| d.doc_id).collect();
 
@@ -246,9 +303,14 @@ pub fn plan_doc_sync_for_direction(
     }
 
     // P53-C: Check if a git file already references this doc_id (e.g., binding
-    // was not loaded but the file exists with matching frontmatter). This prevents
-    // inflated CreateInGit counts on re-sync when bindings are stale/missing.
-    if let Some(matched_git) = git_by_doc_id.get(&doc.doc_id) {
+    // was not loaded but the file exists with matching frontmatter). Do not
+    // auto-bind if a tombstoned binding exists for that doc_id or sync_id.
+    if let Some(matched_git) = git_by_doc_id.get(&doc.doc_id)
+      && !tombstoned_binding_by_doc_id.contains_key(&doc.doc_id)
+      && matched_git
+        .sync_id
+        .is_none_or(|sid| !tombstoned_binding_by_sync_id.contains_key(&sid))
+    {
       // File already exists in git for this doc — reconcile content instead
       // of blindly creating a new file.
       let myoxus_state = SideState {
@@ -293,10 +355,82 @@ pub fn plan_doc_sync_for_direction(
     if matched_binding_paths.contains(parsed.repo_path.as_str()) {
       continue;
     }
-    // P53-A: ExistingDoc files whose sync_id has no matching binding should
-    // be treated as new docs (e.g., file created by a different profile or
-    // externally with valid frontmatter but no binding in this profile).
+    // P53-A: ExistingDoc files whose sync_id has no matching binding may create
+    // a new doc ONLY when their doc_id/sync_id does not collide with an existing
+    // workspace document (any doc_kind/deleted/blocked) or a tombstoned/active binding.
     let has_binding = parsed.sync_id.is_some_and(|sid| active_binding_sync_ids.contains(&sid));
+
+    // Check tombstoned bindings first so deleted/retired bindings are never
+    // silently resurrected or overwritten via CreateInMyoxus.
+    if parsed.classification == ImportClassification::ExistingDoc && !has_binding {
+      let tombstoned = parsed
+        .sync_id
+        .and_then(|sid| tombstoned_binding_by_sync_id.get(&sid).copied())
+        .or_else(|| {
+          parsed
+            .doc_id
+            .and_then(|did| tombstoned_binding_by_doc_id.get(&did).copied())
+        });
+      if let Some(binding) = tombstoned {
+        if all_workspace_doc_ids.contains(&binding.doc_id) {
+          warn!(
+            repo_path = %parsed.repo_path,
+            doc_id = %binding.doc_id,
+            binding_id = %binding.id,
+            "Git file references tombstoned binding — emitting DeleteConflict instead of CreateInMyoxus"
+          );
+          actions.push((
+            binding.id,
+            binding.doc_id,
+            binding.sync_id,
+            ReconcileAction::DeleteConflict(myoxus_domain::git_sync::ConflictType::DeleteVsModify),
+            Some(parsed.repo_path.clone()),
+          ));
+        } else {
+          warn!(
+            repo_path = %parsed.repo_path,
+            doc_id = %binding.doc_id,
+            binding_id = %binding.id,
+            "Git file references tombstoned binding whose document was removed — quarantining"
+          );
+        }
+        continue;
+      }
+
+      if let Some(did) = parsed.doc_id {
+        if let Some(active) = active_binding_by_doc_id.get(&did) {
+          warn!(
+            repo_path = %parsed.repo_path,
+            doc_id = %did,
+            binding_id = %active.id,
+            "Git file claims doc_id of an active binding under a different sync_id — emitting Conflict"
+          );
+          actions.push((
+            active.id,
+            active.doc_id,
+            active.sync_id,
+            ReconcileAction::Conflict(myoxus_domain::git_sync::ConflictType::BothModified),
+            Some(parsed.repo_path.clone()),
+          ));
+          continue;
+        }
+        if !myoxus_doc_ids.contains(&did) && all_workspace_doc_ids.contains(&did) {
+          warn!(
+            repo_path = %parsed.repo_path,
+            doc_id = %did,
+            "Git file claims existing workspace doc_id outside export inventory — emitting Conflict instead of CreateInMyoxus"
+          );
+          actions.push((
+            Uuid::nil(),
+            did,
+            parsed.sync_id.unwrap_or_else(Uuid::new_v4),
+            ReconcileAction::Conflict(myoxus_domain::git_sync::ConflictType::BothModified),
+            Some(parsed.repo_path.clone()),
+          ));
+          continue;
+        }
+      }
+    }
 
     // P53-C: Skip git files already matched by doc_id in the Myoxus docs loop above
     let already_matched_by_doc_id = parsed.doc_id.is_some_and(|did| myoxus_doc_ids.contains(&did));
@@ -978,5 +1112,96 @@ mod tests {
       result.conflicts_found, 1,
       "different content without baseline → conflict"
     );
+  }
+
+  #[test]
+  fn r2_foreign_workspace_frontmatter_is_quarantined() {
+    let profile = make_profile(SyncDirection::Bidirectional);
+    let doc_id = Uuid::new_v4();
+    let sync_id = Uuid::new_v4();
+    let foreign_ws = Uuid::new_v4();
+    let frontmatter = format!(
+      "---\nsync_id: {sync_id}\ndoc_id: {doc_id}\nworkspace_id: {foreign_ws}\ntitle: \"Foreign\"\n---\n# Foreign\n"
+    );
+    let result = plan_doc_sync(&profile, &[], &[], &[], &[("content/foreign.md".into(), frontmatter)]);
+    assert_eq!(result.docs_created, 0);
+    assert_eq!(result.docs_updated, 0);
+    assert!(result.actions.is_empty(), "foreign workspace_id must be quarantined");
+  }
+
+  #[test]
+  fn r2_unbound_doc_id_matching_non_exported_workspace_doc_emits_conflict() {
+    let profile = make_profile(SyncDirection::Bidirectional);
+    let protected_doc_id = Uuid::new_v4();
+    let sync_id = Uuid::new_v4();
+    let ws_id = profile.workspace_id;
+    let frontmatter = format!(
+      "---\nsync_id: {sync_id}\ndoc_id: {protected_doc_id}\nworkspace_id: {ws_id}\ntitle: \"Crafted\"\n---\n# Crafted\n"
+    );
+    let all_docs = std::collections::HashSet::from([protected_doc_id]);
+    let result = plan_doc_sync_for_direction_with_workspace_docs(
+      &profile,
+      SyncDirection::Bidirectional,
+      &[],
+      &all_docs,
+      &[],
+      &[],
+      &[("content/crafted.md".into(), frontmatter)],
+    );
+    assert_eq!(result.docs_created, 0);
+    assert_eq!(result.conflicts_found, 1);
+    assert!(
+      result
+        .actions
+        .iter()
+        .any(|a| a.doc_id == protected_doc_id && matches!(a.action, ReconcileAction::Conflict(_)))
+    );
+  }
+
+  #[test]
+  fn r2_tombstoned_binding_emits_delete_conflict_or_quarantines() {
+    let profile = make_profile(SyncDirection::Bidirectional);
+    let doc_id = Uuid::new_v4();
+    let sync_id = Uuid::new_v4();
+    let ws_id = profile.workspace_id;
+    let mut tombstoned = make_binding(profile.id, doc_id, sync_id);
+    tombstoned.workspace_id = ws_id;
+    tombstoned.tombstone = true;
+    let frontmatter = format!(
+      "---\nsync_id: {sync_id}\ndoc_id: {doc_id}\nworkspace_id: {ws_id}\ntitle: \"Resurrect\"\n---\n# Resurrect\n"
+    );
+
+    // When doc still exists in workspace docs -> DeleteConflict (never CreateInMyoxus).
+    let with_doc = plan_doc_sync_for_direction_with_workspace_docs(
+      &profile,
+      SyncDirection::Bidirectional,
+      &[],
+      &std::collections::HashSet::from([doc_id]),
+      std::slice::from_ref(&tombstoned),
+      &[],
+      &[("content/resurrect.md".into(), frontmatter.clone())],
+    );
+    assert_eq!(with_doc.docs_created, 0);
+    assert_eq!(with_doc.conflicts_found, 1);
+    assert!(
+      with_doc
+        .actions
+        .iter()
+        .any(|a| matches!(a.action, ReconcileAction::DeleteConflict(_)))
+    );
+
+    // When doc was permanently deleted -> quarantined (no CreateInMyoxus, no invalid conflict FK).
+    let without_doc = plan_doc_sync_for_direction_with_workspace_docs(
+      &profile,
+      SyncDirection::Bidirectional,
+      &[],
+      &std::collections::HashSet::new(),
+      &[tombstoned],
+      &[],
+      &[("content/resurrect.md".into(), frontmatter)],
+    );
+    assert_eq!(without_doc.docs_created, 0);
+    assert_eq!(without_doc.conflicts_found, 0);
+    assert!(without_doc.actions.is_empty());
   }
 }

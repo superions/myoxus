@@ -1791,6 +1791,129 @@ fn test_initial_workspace_doc() {
     yrs::Out::YArray(_) => {} // expected
     other => panic!("expected YArray, got: {:?}", other),
   }
+  assert_eq!(
+    meta.get(&txn, "docKindProjectionVersion"),
+    Some(yrs::Out::Any(yrs::Any::from(1.0_f64))),
+    "new workspace root must declare docKindProjectionVersion = 1"
+  );
+}
+
+#[test]
+fn test_system_doc_kind_projection_and_duplicate_reconciliation() {
+  let initial = create_initial_workspace_doc("Kinds Workspace");
+  let add = add_pages_to_root_doc_with_kinds(
+    &[initial.clone()],
+    &[
+      ("page-content".into(), "Ordinary".into(), None),
+      ("page-template".into(), "Template".into(), Some("template")),
+      ("page-overview".into(), "Overview".into(), Some("overview")),
+    ],
+  )
+  .expect("add pages with kinds");
+  let merged = merge_updates(vec![initial, add]).expect("merge root");
+
+  let entries = extract_page_trash_state(&merged).expect("extract entries");
+  let by_id: std::collections::HashMap<_, _> = entries.into_iter().map(|e| (e.id.clone(), e)).collect();
+  assert_eq!(by_id["page-content"].system_doc_kind, None);
+  assert_eq!(by_id["page-template"].system_doc_kind.as_deref(), Some("template"));
+  assert_eq!(by_id["page-overview"].system_doc_kind.as_deref(), Some("overview"));
+  assert!(!by_id["page-template"].has_system_doc_kind_conflict);
+
+  // Honest state produces an empty reconciliation diff (zero writes).
+  let noop = reconcile_root_pages_system_doc_kind(
+    &merged,
+    &[
+      ("page-content".into(), None),
+      ("page-template".into(), Some("template")),
+    ],
+  )
+  .expect("reconcile noop");
+  assert!(noop.is_empty(), "honest root state must produce empty diff");
+
+  // Simulate a spoofed client push: inject `docKind = "mermaid"` alongside a
+  // duplicate `meta.pages` entry with drifted `systemDocKind` on `page-template`
+  // and spoofed `systemDocKind = "overview"` on `page-content`.
+  let doc = Doc::new();
+  let meta = doc.get_or_insert_map("meta");
+  {
+    let mut txn = doc.transact_mut();
+    txn.apply_update(Update::decode_v1(&merged).unwrap()).unwrap();
+    let yrs::Out::YArray(pages) = meta.get(&txn, "pages").unwrap() else {
+      panic!("pages array missing");
+    };
+    for item in pages.iter(&txn).collect::<Vec<_>>() {
+      if let yrs::Out::YMap(page) = item
+        && let Some(yrs::Out::Any(yrs::Any::String(id))) = page.get(&txn, "id")
+      {
+        if id.as_ref() == "page-content" {
+          page.insert(&mut txn, "docKind", yrs::Any::String("mermaid".into()));
+          page.insert(&mut txn, "systemDocKind", yrs::Any::String("overview".into()));
+        }
+      }
+    }
+    pages.push_back(
+      &mut txn,
+      yrs::MapPrelim::from([
+        ("id".to_string(), yrs::Any::String("page-template".into())),
+        ("title".to_string(), yrs::Any::String("Duplicate".into())),
+        ("systemDocKind".to_string(), yrs::Any::String("content".into())),
+      ]),
+    );
+  }
+  let spoofed = doc.transact().encode_state_as_update_v1(&yrs::StateVector::default());
+  let extracted_spoofed = extract_page_trash_state(&spoofed).expect("extract spoofed");
+  let spoofed_map: std::collections::HashMap<_, _> = extracted_spoofed.into_iter().map(|e| (e.id.clone(), e)).collect();
+  assert!(
+    spoofed_map["page-template"].has_system_doc_kind_conflict,
+    "duplicate disagreeing systemDocKind entries must flag conflict"
+  );
+  assert_eq!(spoofed_map["page-content"].system_doc_kind.as_deref(), Some("overview"));
+
+  let fix = reconcile_root_pages_system_doc_kind(
+    &spoofed,
+    &[
+      ("page-content".into(), None),
+      ("page-template".into(), Some("template")),
+    ],
+  )
+  .expect("reconcile spoofed");
+  assert!(!fix.is_empty());
+  let fixed = merge_updates(vec![spoofed, fix]).expect("merge fix");
+
+  // Verify every entry converged AND Mermaid's `docKind` remained untouched.
+  let check_doc = Doc::new();
+  let check_meta = check_doc.get_or_insert_map("meta");
+  check_doc
+    .transact_mut()
+    .apply_update(Update::decode_v1(&fixed).unwrap())
+    .unwrap();
+  let txn = check_doc.transact();
+  let yrs::Out::YArray(pages) = check_meta.get(&txn, "pages").unwrap() else {
+    panic!("pages missing");
+  };
+  let mut template_count = 0;
+  for item in pages.iter(&txn) {
+    let yrs::Out::YMap(page) = item else { continue };
+    let Some(yrs::Out::Any(yrs::Any::String(id))) = page.get(&txn, "id") else {
+      continue;
+    };
+    if id.as_ref() == "page-content" {
+      assert_eq!(page.get(&txn, "systemDocKind"), None);
+      assert_eq!(
+        page.get(&txn, "docKind"),
+        Some(yrs::Out::Any(yrs::Any::String("mermaid".into()))),
+        "Mermaid/BPMN docKind must never be modified"
+      );
+    } else if id.as_ref() == "page-template" {
+      template_count += 1;
+      assert_eq!(
+        page.get(&txn, "systemDocKind"),
+        Some(yrs::Out::Any(yrs::Any::String("template".into()))),
+        "every duplicate entry must converge to template"
+      );
+    }
+  }
+  assert_eq!(template_count, 2);
 }
 
 // ─── P101-TIMESTAMP: Delete set preservation ────────────────────────────────

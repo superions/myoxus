@@ -49,14 +49,14 @@ pub async fn embed_checked(
   Ok(response.embeddings)
 }
 
-/// Reserved CRDT state is not user-authored retrieval content. Keep admission
-/// aligned with the document predicates in the embedding repository.
+/// Only ordinary live, unblocked content documents enter Copilot embeddings.
+/// Keep admission aligned with `DocumentInventoryScope::OrdinaryContent` in
+/// `myoxus_infrastructure::doc::inventory`.
 pub fn is_embedding_document(doc: &Doc) -> bool {
   !doc.is_workspace_root
     && !doc.blocked
     && doc.deleted_at.is_none()
-    && !doc.external_id.starts_with("db$")
-    && !doc.external_id.starts_with("userdata$")
+    && doc.doc_kind == myoxus_domain::entities::DocKind::Content
 }
 
 pub struct EmbeddingIndexer {

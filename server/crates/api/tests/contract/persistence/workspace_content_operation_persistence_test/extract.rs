@@ -315,8 +315,8 @@ fn exercise_extract_publication(
     let git_directory = tempfile::tempdir().unwrap();
     let outcome = std::panic::AssertUnwindSafe(async {
     sqlx::query(
-      "INSERT INTO docs (id, workspace_id, title, is_workspace_root, created_by, updated_by)
-       VALUES ($1, $1, 'Extract source', true, $2, $2)",
+      "INSERT INTO docs (id, workspace_id, title, is_workspace_root, doc_kind, created_by, updated_by)
+       VALUES ($1, $1, 'Extract source', true, 'system', $2, $2)",
     )
     .bind(source_workspace_id)
     .bind(actor_id)

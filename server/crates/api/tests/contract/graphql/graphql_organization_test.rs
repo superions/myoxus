@@ -530,9 +530,9 @@ fn inv_org_shared_workspace_effective_capability_projection_preserves_raw_role()
       .expect("link shared workspace owner");
       sqlx::query(
         r#"INSERT INTO docs (
-             id, external_id, workspace_id, title, is_workspace_root, created_by, updated_by
+             id, external_id, workspace_id, title, is_workspace_root, doc_kind, created_by, updated_by
            )
-           VALUES ($1, $2, $1, 'Shared capability root', TRUE, $3, $3)"#,
+           VALUES ($1, $2, $1, 'Shared capability root', TRUE, 'system', $3, $3)"#,
       )
       .bind(shared_workspace_id)
       .bind(shared_workspace_id.to_string())

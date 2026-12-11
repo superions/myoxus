@@ -18,7 +18,7 @@ use myoxus_domain::document_graph::{
   DocumentGraphPage, DocumentGraphQuery, DocumentGraphReadModel, DocumentGraphTargetState,
 };
 use myoxus_domain::document_key::DocumentKey;
-use myoxus_domain::entities::Doc;
+use myoxus_domain::entities::{Doc, DocKind, DocumentInventoryScope};
 use myoxus_domain::permission::{DocAction, WorkspaceAction};
 
 use crate::auth::McpAuthContext;
@@ -285,6 +285,7 @@ pub(super) async fn readable_live_document_keys(
   user_id: Uuid,
   workspace_id: Uuid,
   candidates: &[Uuid],
+  scope: DocumentInventoryScope,
 ) -> Result<std::collections::HashMap<Uuid, String>, (i32, String)> {
   myoxus_application::workspace::resource_inventory::readable_live_document_keys(
     &state.doc_service,
@@ -292,6 +293,7 @@ pub(super) async fn readable_live_document_keys(
     user_id,
     workspace_id,
     candidates,
+    scope,
   )
   .await
   .map_err(|_| (-32002, "Document read authorization failed".to_string()))
@@ -441,7 +443,14 @@ pub(super) async fn search_docs_for_user(
       .await
       .map_err(|_| (-32002, "Search failed".to_string()))?;
     let ids = results.iter().map(|doc| doc.doc_id).collect::<Vec<_>>();
-    let readable = readable_live_document_keys(state, user_id, workspace_id, &ids).await?;
+    let readable = readable_live_document_keys(
+      state,
+      user_id,
+      workspace_id,
+      &ids,
+      DocumentInventoryScope::SearchableContent,
+    )
+    .await?;
     for doc in &results {
       if let Some(external_id) = readable.get(&doc.doc_id) {
         if items.len() == limit {
@@ -639,13 +648,19 @@ pub(super) async fn delete_page(
 
   // Replays still revalidate workspace ownership and ACL, but must not require
   // the pre-trash state after the first successful mutation.
-  state
+  let document = state
     .doc_service
     .get_metadata_including_deleted(doc_id)
     .await
     .map_err(map_page_lifecycle_error)?
-    .filter(|document| document.workspace_id == Some(workspace_id))
+    .filter(|document| document.workspace_id == Some(workspace_id) && document.doc_kind != DocKind::System)
     .ok_or_else(|| (-32004, "Document not found in workspace".to_string()))?;
+  if !document.doc_kind.allows_user_trash() {
+    return Err((
+      -32003,
+      "MIX_MCP_DOCUMENT_FORBIDDEN: lifecycle action forbidden".to_string(),
+    ));
+  }
   assert_doc_permission(state, auth.user_id, workspace_id, doc_id, DocAction::Trash).await?;
   let guard = match begin_optional_mcp_idempotency("delete_page", params, auth, state).await? {
     Ok(guard) => guard,
@@ -687,13 +702,19 @@ pub(super) async fn restore_page(
   let external_id = required_string(params, "external_id")?;
   let resolved = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id).await?;
   let doc_id = resolved.internal_id;
-  state
+  let document = state
     .doc_service
     .get_metadata_including_deleted(doc_id)
     .await
     .map_err(map_page_lifecycle_error)?
-    .filter(|document| document.workspace_id == Some(workspace_id))
+    .filter(|document| document.workspace_id == Some(workspace_id) && document.doc_kind != DocKind::System)
     .ok_or_else(|| (-32004, "Document not found in workspace".to_string()))?;
+  if !document.doc_kind.allows_user_trash() {
+    return Err((
+      -32003,
+      "MIX_MCP_DOCUMENT_FORBIDDEN: lifecycle action forbidden".to_string(),
+    ));
+  }
   assert_doc_permission(state, auth.user_id, workspace_id, doc_id, DocAction::Restore).await?;
   let guard = match begin_optional_mcp_idempotency("restore_page", params, auth, state).await? {
     Ok(guard) => guard,
@@ -775,7 +796,14 @@ pub(super) async fn page_projection_scan(
       }
     }
     let ids = identities.values().copied().collect::<Vec<_>>();
-    let readable = readable_live_document_keys(state, auth.user_id, workspace_id, &ids).await?;
+    let readable = readable_live_document_keys(
+      state,
+      auth.user_id,
+      workspace_id,
+      &ids,
+      DocumentInventoryScope::PageProjection,
+    )
+    .await?;
     let visible = |item: &myoxus_application::doc::PageProjectionPresenceEvidence| {
       item
         .external_doc_id

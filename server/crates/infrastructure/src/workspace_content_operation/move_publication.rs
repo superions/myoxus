@@ -664,7 +664,7 @@ impl PgWorkspaceContentMovePublicationRepository {
             .find(|revision| revision.resource == mapping.source)
             .ok_or_else(|| publication_failure(WorkspaceContentErrorCode::MoveDocumentRevisionIsMissing))?;
           let row = sqlx::query(
-            "SELECT id, title, metadata_revision FROM docs
+            "SELECT id, title, metadata_revision, doc_kind FROM docs
            WHERE workspace_id = $1 AND external_id = $2 AND deleted_at IS NULL
            FOR UPDATE",
           )
@@ -676,6 +676,7 @@ impl PgWorkspaceContentMovePublicationRepository {
           .ok_or_else(|| AuthError::NotFound(WorkspaceContentErrorCode::SourceDocumentMissing.as_str().to_string()))?;
           let doc_id: Uuid = row.get("id");
           let title: String = row.get("title");
+          let doc_kind = myoxus_domain::entities::DocKind::from_storage(row.get::<String, _>("doc_kind").as_str());
           let target_conflict: bool = sqlx::query_scalar(
             "SELECT EXISTS(
              SELECT 1 FROM docs
@@ -824,6 +825,7 @@ impl PgWorkspaceContentMovePublicationRepository {
             mapping.source.resource_id().to_string(),
             mapping.target.resource_id().to_string(),
             title,
+            doc_kind.root_projection_kind(),
           ));
         }
 
@@ -867,11 +869,11 @@ impl PgWorkspaceContentMovePublicationRepository {
           let target_root = load_full_move_doc(&mut tx, target_workspace_id, target_workspace_id).await?;
           let source_page_ids = moved_pages
             .iter()
-            .map(|(source_id, _, _)| source_id.clone())
+            .map(|(source_id, _, _, _)| source_id.clone())
             .collect::<Vec<_>>();
           let target_pages = moved_pages
             .iter()
-            .map(|(_, target_id, title)| (target_id.clone(), title.clone()))
+            .map(|(_, target_id, title, kind)| (target_id.clone(), title.clone(), *kind))
             .collect::<Vec<_>>();
           let source_removal = yjs::remove_pages_from_root_doc(&source_root, &source_page_ids)
             .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::OrganizerDecode.as_str().to_string()))?;
@@ -888,7 +890,7 @@ impl PgWorkspaceContentMovePublicationRepository {
               .await?,
             ));
           }
-          let target_update = yjs::add_pages_to_root_doc(std::slice::from_ref(&target_root), &target_pages)
+          let target_update = yjs::add_pages_to_root_doc_with_kinds(std::slice::from_ref(&target_root), &target_pages)
             .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::OrganizerDecode.as_str().to_string()))?;
           if target_update.is_empty() {
             return Err(publication_failure(WorkspaceContentErrorCode::MoveTargetPageDirectoryChanged));

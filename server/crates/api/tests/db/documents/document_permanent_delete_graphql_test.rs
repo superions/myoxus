@@ -382,7 +382,7 @@ async fn permanent_delete_single_original_id_removes_db_dependents_and_root_meta
     index.insert(&mut txn, entry_id, true);
   }
   sqlx::query(
-    "INSERT INTO docs (id,workspace_id,external_id,title,created_by,updated_by) VALUES ($1,$2,$3,'Organizer',$4,$4)",
+    "INSERT INTO docs (id,workspace_id,external_id,title,doc_kind,created_by,updated_by) VALUES ($1,$2,$3,'Organizer','system',$4,$4)",
   )
   .bind(organizer_id)
   .bind(workspace_id)
@@ -823,8 +823,8 @@ async fn empty_trash_root_cleanup_after_compaction_is_persisted_above_snapshot_s
   let stale_original_id = format!("docdel-compacted-stale-{workspace_id}");
 
   sqlx::query(
-    "INSERT INTO docs (id, workspace_id, title, default_role, is_workspace_root, created_by, updated_by)
-     VALUES ($1, $1, 'Workspace root', 'viewer', TRUE, $2, $2)
+    "INSERT INTO docs (id, workspace_id, title, default_role, is_workspace_root, doc_kind, created_by, updated_by)
+     VALUES ($1, $1, 'Workspace root', 'viewer', TRUE, 'system', $2, $2)
      ON CONFLICT (id) DO NOTHING",
   )
   .bind(workspace_id)

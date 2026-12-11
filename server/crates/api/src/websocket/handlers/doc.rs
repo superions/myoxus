@@ -630,7 +630,7 @@ pub(in crate::websocket) async fn handle_load_doc_timestamps(
   match timestamps_result {
     Ok(timestamps) => {
       let timestamps = if data.space_type == SpaceType::Workspace {
-        match state.doc().list_workspace_docs(space_uuid, i64::MAX, 0).await {
+        match state.doc().list_sync_workspace_docs(space_uuid).await {
           Ok(documents) => {
             match crate::document_access::filter_readable_workspace_documents(&state, user_id, space_uuid, documents)
               .await

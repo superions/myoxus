@@ -21,6 +21,8 @@ pub struct ImportedDoc {
   pub sync_id: Option<Uuid>,
   /// The doc_id from frontmatter (None if new document).
   pub doc_id: Option<Uuid>,
+  /// The workspace_id from frontmatter (None if file has no valid frontmatter).
+  pub workspace_id: Option<Uuid>,
   /// Document title (from frontmatter or derived from filename).
   pub title: String,
   /// Markdown content (without frontmatter).
@@ -62,13 +64,14 @@ pub fn parse_imported_file(repo_path: &str, file_content: &str) -> Result<Import
   }
   let (frontmatter_yaml, markdown) = split_markdown_file(file_content);
 
-  let (sync_id, doc_id, title, classification) = match frontmatter_yaml {
+  let (sync_id, doc_id, workspace_id, title, classification) = match frontmatter_yaml {
     Some(yaml) => match ExportFrontmatter::from_yaml(&yaml) {
       Some(fm) => {
-        debug!(sync_id = %fm.sync_id, doc_id = %fm.doc_id, "valid frontmatter");
+        debug!(sync_id = %fm.sync_id, doc_id = %fm.doc_id, workspace_id = %fm.workspace_id, "valid frontmatter");
         (
           Some(fm.sync_id),
           Some(fm.doc_id),
+          Some(fm.workspace_id),
           fm.title,
           ImportClassification::ExistingDoc,
         )
@@ -76,13 +79,13 @@ pub fn parse_imported_file(repo_path: &str, file_content: &str) -> Result<Import
       None => {
         warn!(repo_path, "malformed frontmatter — quarantining");
         let title = title_from_path(repo_path);
-        (None, None, title, ImportClassification::MalformedFrontmatter)
+        (None, None, None, title, ImportClassification::MalformedFrontmatter)
       }
     },
     None => {
       let title = title_from_path(repo_path);
       debug!(repo_path, derived_title = %title, "no frontmatter — treating as new doc");
-      (None, None, title, ImportClassification::NewDoc)
+      (None, None, None, title, ImportClassification::NewDoc)
     }
   };
 
@@ -90,6 +93,7 @@ pub fn parse_imported_file(repo_path: &str, file_content: &str) -> Result<Import
   Ok(ImportedDoc {
     sync_id,
     doc_id,
+    workspace_id,
     title,
     markdown,
     content_hash: hash,

@@ -397,7 +397,10 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
     workspace_id: WorkspaceId,
     query: DocumentGraphQuery,
   ) -> RepoResult<Vec<DocumentGraphEdge>> {
-    let rows = sqlx::query(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::OrdinaryContent,
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
         SELECT o.source_doc_id,
                o.target_workspace_id,
@@ -409,9 +412,12 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
                MIN(NULLIF(o.markdown_preview, '')) AS first_occurrence_preview,
                COALESCE(MAX(s.stale_state), 'current') AS stale_state
         FROM document_graph_occurrences o
+        INNER JOIN docs d
+          ON d.workspace_id = o.workspace_id AND d.id = o.source_doc_id
         LEFT JOIN document_graph_index_state s
           ON s.workspace_id = o.workspace_id AND s.doc_id = o.source_doc_id
         WHERE o.workspace_id = $1
+          AND {scope_predicate}
           AND (
             $2::uuid IS NULL
             OR ($3 = 'outgoing' AND o.source_doc_id = $2)
@@ -421,8 +427,8 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
         GROUP BY o.source_doc_id, o.target_workspace_id, o.target_doc_id, o.raw_target_doc_id, o.target_state, o.link_kind
         ORDER BY o.source_doc_id ASC, o.target_workspace_id ASC, o.target_state ASC, o.link_kind ASC, o.raw_target_doc_id ASC
         LIMIT $4 OFFSET $5
-      "#,
-    )
+      "#
+    )))
     .bind(workspace_id)
     .bind(query.focus_doc_id)
     .bind(query.direction.as_str())
@@ -556,11 +562,17 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
   }
 
   async fn get_document_node(&self, workspace_id: WorkspaceId, doc_id: DocId) -> RepoResult<Option<DocumentGraphNode>> {
+    // Only ordinary `content` documents participate in the Document Graph;
+    // soft-deleted ordinary content rows remain distinguishable so references
+    // project as `Deleted` rather than `Missing`.
     let row = sqlx::query(
       r#"
         SELECT id, external_id, title, deleted_at
         FROM docs
-        WHERE workspace_id = $1 AND id = $2
+        WHERE workspace_id = $1
+          AND id = $2
+          AND doc_kind = 'content'
+          AND NOT blocked
       "#,
     )
     .bind(workspace_id)
@@ -588,22 +600,26 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
   }
 
   async fn get_workspace_index_summary(&self, workspace_id: WorkspaceId) -> RepoResult<DocumentGraphIndexSummary> {
-    let row = sqlx::query(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::OrdinaryContent,
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
         SELECT
-          COUNT(*) FILTER (WHERE s.stale_state = 'current')::BIGINT AS current_count,
-          COUNT(*) FILTER (WHERE s.stale_state = 'stale')::BIGINT AS stale_count,
-          COUNT(*) FILTER (WHERE s.stale_state = 'queued')::BIGINT AS queued_count,
-          COUNT(*) FILTER (WHERE s.stale_state = 'extracting')::BIGINT AS extracting_count,
-          COUNT(*) FILTER (WHERE s.stale_state = 'failed')::BIGINT AS failed_count,
-          COUNT(*) FILTER (WHERE s.stale_state = 'deleted')::BIGINT AS deleted_count,
-          COUNT(*) FILTER (WHERE s.stale_state IS NULL)::BIGINT AS missing_state_count
+          COUNT(*) FILTER (WHERE {scope_predicate} AND s.stale_state = 'current')::BIGINT AS current_count,
+          COUNT(*) FILTER (WHERE {scope_predicate} AND s.stale_state = 'stale')::BIGINT AS stale_count,
+          COUNT(*) FILTER (WHERE {scope_predicate} AND s.stale_state = 'queued')::BIGINT AS queued_count,
+          COUNT(*) FILTER (WHERE {scope_predicate} AND s.stale_state = 'extracting')::BIGINT AS extracting_count,
+          COUNT(*) FILTER (WHERE {scope_predicate} AND s.stale_state = 'failed')::BIGINT AS failed_count,
+          COUNT(*) FILTER (WHERE d.doc_kind = 'content' AND s.stale_state = 'deleted')::BIGINT AS deleted_count,
+          COUNT(*) FILTER (WHERE {scope_predicate} AND s.stale_state IS NULL)::BIGINT AS missing_state_count
         FROM docs d
         LEFT JOIN document_graph_index_state s
           ON s.workspace_id = d.workspace_id AND s.doc_id = d.id
         WHERE d.workspace_id = $1
-      "#,
-    )
+          AND ({scope_predicate} OR (d.doc_kind = 'content' AND s.stale_state = 'deleted'))
+      "#
+    )))
     .bind(workspace_id)
     .fetch_one(&self.pool)
     .await
@@ -621,19 +637,22 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
   }
 
   async fn list_reindex_candidates(&self, workspace_id: WorkspaceId, limit: i64) -> RepoResult<Vec<DocId>> {
-    sqlx::query_scalar(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::OrdinaryContent,
+    );
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
       r#"
         SELECT d.id
         FROM docs d
         LEFT JOIN document_graph_index_state s
           ON s.workspace_id = d.workspace_id AND s.doc_id = d.id
         WHERE d.workspace_id = $1
-          AND d.deleted_at IS NULL
+          AND {scope_predicate}
           AND (s.doc_id IS NULL OR s.stale_state IN ('stale', 'failed'))
         ORDER BY COALESCE(s.failed_at, s.queued_at, s.indexed_at, d.updated_at) ASC NULLS FIRST, d.id ASC
         LIMIT $2
-      "#,
-    )
+      "#
+    )))
     .bind(workspace_id)
     .bind(limit)
     .fetch_all(&self.pool)
@@ -642,19 +661,22 @@ impl DocumentGraphRepository for PgDocumentGraphRepository {
   }
 
   async fn list_workspaces_with_reindex_candidates(&self, limit: i64) -> RepoResult<Vec<WorkspaceId>> {
-    sqlx::query_scalar(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::OrdinaryContent,
+    );
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
       r#"
         SELECT DISTINCT d.workspace_id
         FROM docs d
         LEFT JOIN document_graph_index_state s
           ON s.workspace_id = d.workspace_id AND s.doc_id = d.id
         WHERE d.workspace_id IS NOT NULL
-          AND d.deleted_at IS NULL
+          AND {scope_predicate}
           AND (s.doc_id IS NULL OR s.stale_state IN ('stale', 'failed'))
         ORDER BY d.workspace_id ASC
         LIMIT $1
-      "#,
-    )
+      "#
+    )))
     .bind(limit)
     .fetch_all(&self.pool)
     .await

@@ -909,6 +909,7 @@
       "additionalProperties": false,
       "required": [
         "workspace_id",
+        "doc_kind",
         "projection_version",
         "metadata_revision",
         "metadata_updated_at",
@@ -927,6 +928,18 @@
         "workspace_id": {
           "type": "string",
           "format": "uuid"
+        },
+        "doc_kind": {
+          "type": "string",
+          "enum": [
+            "content",
+            "overview",
+            "database_row",
+            "template",
+            "guide",
+            "system",
+            "internal"
+          ]
         },
         "projection_version": {
           "type": "string"
@@ -1108,6 +1121,8 @@
       "required": [
         "state",
         "origin",
+        "category",
+        "tags",
         "template_id",
         "revision_id",
         "instance_id"
@@ -1123,6 +1138,29 @@
             },
             {
               "type": "string"
+            }
+          ]
+        },
+        "category": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "tags": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           ]
         },
@@ -1539,7 +1577,14 @@
         },
         "targetType": {
           "type": "string",
-          "enum": ["doc", "database", "collection", "tag", "workspace", "folder_link"]
+          "enum": [
+            "doc",
+            "database",
+            "collection",
+            "tag",
+            "workspace",
+            "folder_link"
+          ]
         },
         "targetId": {
           "type": "string"
@@ -2192,7 +2237,13 @@
             },
             "targetType": {
               "type": "string",
-              "enum": ["database", "collection", "tag", "workspace", "folder_link"]
+              "enum": [
+                "database",
+                "collection",
+                "tag",
+                "workspace",
+                "folder_link"
+              ]
             },
             "targetId": {
               "type": "string"

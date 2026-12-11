@@ -126,18 +126,19 @@ impl SqlxOutboxRepository {
         .map_err(|error| AuthError::Storage(error.to_string()))?;
         claimed.extend(siblings);
       }
-      // Snapshot events also cover technical roots and Organizer state. Only a
-      // current ordinary workspace page may enter document search; historical
-      // source-workspace events after a move must not index the new owner's data.
-      let eligible: bool = sqlx::query_scalar(
+      // Snapshot events also cover technical roots, templates, guides, and
+      // Organizer state. Only searchable workspace content may enter document
+      // search; historical source-workspace events after a move must not index
+      // the new owner's data.
+      let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+        myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+      );
+      let eligible: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS(SELECT 1 FROM docs d LEFT JOIN page_registration_evidence e
          ON e.workspace_id=d.workspace_id AND e.doc_id=d.id WHERE d.workspace_id=$1 AND d.id=$2
-         AND d.userspace_owner_id IS NULL AND d.deleted_at IS NULL AND NOT d.blocked
-         AND NOT d.is_workspace_root AND d.id<>d.workspace_id
-         AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-         AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
-         AND COALESCE(e.state,'legacy')<>'deleted')",
-      )
+         AND {scope_predicate}
+         AND COALESCE(e.state,'legacy')<>'deleted')"
+      )))
       .bind(workspace_id)
       .bind(doc_id)
       .fetch_one(&mut *transaction)
@@ -146,9 +147,10 @@ impl SqlxOutboxRepository {
       if eligible {
         publisher.enqueue_search_update(workspace_id, doc_id).await?;
       } else {
-        // When a document was trashed, blocked, deleted, or moved away from this
-        // workspace while a search_content entry still exists, enqueue removal
-        // while retaining the outbox lock so queue outages retry cleanly.
+        // When a document was trashed, blocked, deleted, moved away from this
+        // workspace, or transitioned to a non-searchable `doc_kind` while a
+        // `search_content` entry still exists, enqueue removal while retaining
+        // the outbox lock so queue outages retry cleanly.
         let needs_delete: bool = sqlx::query_scalar(
           "SELECT EXISTS(
              SELECT 1
@@ -161,6 +163,7 @@ impl SqlxOutboxRepository {
                  OR d.workspace_id IS DISTINCT FROM sc.workspace_id
                  OR d.deleted_at IS NOT NULL
                  OR d.blocked
+                 OR d.doc_kind NOT IN ('content', 'overview', 'database_row')
                )
            )",
         )

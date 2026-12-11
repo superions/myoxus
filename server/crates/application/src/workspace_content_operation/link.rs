@@ -288,7 +288,12 @@ impl WorkspaceContentLinkService {
         titles.extend(
           metadata
             .into_iter()
-            .filter(|(_, doc)| doc.deleted_at.is_none() && !doc.blocked && readable.contains(&doc.id))
+            .filter(|(_, doc)| {
+              doc.deleted_at.is_none()
+                && !doc.blocked
+                && doc.doc_kind.allows_organizer_link()
+                && readable.contains(&doc.id)
+            })
             .map(|(key, doc)| ((workspace, key), doc.title)),
         );
       }
@@ -503,7 +508,11 @@ impl WorkspaceContentLinkService {
         else {
           return Ok(None);
         };
-        if metadata.workspace_id != Some(workspace_id) || metadata.deleted_at.is_some() || metadata.blocked {
+        if metadata.workspace_id != Some(workspace_id)
+          || metadata.deleted_at.is_some()
+          || metadata.blocked
+          || !metadata.doc_kind.allows_organizer_link()
+        {
           return Ok(None);
         }
         // A storage failure is not evidence that a previously visible link

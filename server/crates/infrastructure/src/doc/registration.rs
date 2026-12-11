@@ -4,6 +4,7 @@ use myoxus_application::{
   auth::{AuthError, AuthResult},
   doc::PageRegistrationState,
 };
+use sqlx::Row;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 use yjs::page_registration::{PageRegistrationProjection, PageRegistrationRequest};
@@ -191,12 +192,14 @@ impl SqlxDocStore {
         // Existing trash/title/order belong to the established root lifecycle.
         state = "registered";
       } else if matches.is_empty() && intent.is_some() {
-        let created_at = sqlx::query_scalar("SELECT created_at FROM docs WHERE id = $1")
+        let row = sqlx::query("SELECT created_at, doc_kind FROM docs WHERE id = $1")
           .bind(doc_id)
           .fetch_one(&mut **tx)
           .await
           .map_err(Self::map_db_err)?;
-        let delta = Self::create_root_page_delta(&root, external_id, &title, created_at)?;
+        let created_at: chrono::DateTime<chrono::Utc> = row.get("created_at");
+        let doc_kind = myoxus_domain::entities::DocKind::from_storage(row.get::<String, _>("doc_kind").as_str());
+        let delta = Self::create_root_page_delta(&root, external_id, &title, doc_kind, created_at)?;
         root_updates.push(Self::append_lifecycle_delta(tx, workspace_id, workspace_id, delta.clone()).await?);
         // Merge the newly created root entry in memory so `mark_root_creation`
         // below does not reload and re-merge the full workspace root doc.

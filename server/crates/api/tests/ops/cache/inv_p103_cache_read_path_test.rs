@@ -171,8 +171,8 @@ async fn inv_p103_a_06_root_doc_lower_threshold() {
 
   // Root doc: doc_id == workspace_id. Insert the doc row with the workspace UUID.
   sqlx::query(
-    r#"INSERT INTO docs (id, workspace_id, title, default_role, is_workspace_root, created_by, updated_by)
-       VALUES ($1, $2, 'Root', 'owner', TRUE, $3, $3)
+    r#"INSERT INTO docs (id, workspace_id, title, default_role, is_workspace_root, doc_kind, created_by, updated_by)
+       VALUES ($1, $2, 'Root', 'owner', TRUE, 'system', $3, $3)
        ON CONFLICT (id) DO NOTHING"#,
   )
   .bind(ws_id)

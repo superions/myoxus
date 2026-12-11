@@ -495,7 +495,9 @@ async fn inv_mcp_named_restore_survives_cancelled_acknowledgement_without_rewind
     let audit:(String,String,String,Value)=sqlx::query_as("SELECT actor_kind,credential_type,credential_id,new_value FROM admin_audit_log WHERE actor_user_id=$1 AND event_key='document_version.restore'").bind(owner).fetch_one(&pool).await.unwrap();
     assert_eq!((&audit.0,&audit.1,&audit.2),(&"api_key".to_owned(),&"mcp_api_key".to_owned(),&auth.key_id.to_string()));assert_eq!(audit.3["sequence"],revision+1);assert_eq!(audit.3["recoveryHistoryId"],recovery);
     let committed=restore_effects(&pool,workspace,doc.id,owner).await;
-    assert_eq!(committed,(before.0+1,before.1+2,before.2+1,before.3+1,before.4+1));
+    // Named restore emits one `workspace_doc_broadcast` and one `doc_updated`
+    // (`fieldContextChanged`) outbox event from `mark_current_version_in_tx`.
+    assert_eq!(committed,(before.0+1,before.1+2,before.2+1,before.3+2,before.4+1));
     let content=|bytes:&[u8]| {let native=Doc::new();native.transact_mut().apply_update(Update::decode_v1(bytes).unwrap()).unwrap();let blocks=native.get_or_insert_map("blocks");blocks.to_json(&native.transact())};
     let recovery_bytes:Vec<u8>=sqlx::query_scalar("SELECT snapshot FROM doc_histories WHERE id=$1").bind(recovery).fetch_one(&pool).await.unwrap();assert_eq!(content(&recovery_bytes),content(&prestate));
     let source_after:Vec<u8>=sqlx::query_scalar("SELECT snapshot FROM doc_histories WHERE id=$1").bind(source_history).fetch_one(&pool).await.unwrap();assert_eq!(source_after,source);

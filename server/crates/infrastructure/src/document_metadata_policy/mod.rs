@@ -228,7 +228,11 @@ const METADATA_INDEX_VERSION_SQL: &str = r#"
     ON global_list_index.epoch_name = 'list_index'
 "#;
 
-const METADATA_INDEX_SQL: &str = r#"
+fn metadata_index_sql() -> String {
+  let scope_predicate =
+    crate::doc::inventory::doc_scope_predicate_aliased(myoxus_domain::entities::DocumentInventoryScope::MetadataIndex);
+  format!(
+    r#"
   WITH runtime_docs AS (
     SELECT
       d.id AS doc_id, d.external_id, d.doc_kind, d.created_by, d.updated_by, d.journal_date, d.responsible_user_id,
@@ -257,7 +261,7 @@ const METADATA_INDEX_SQL: &str = r#"
       SELECT id FROM document_status_schema
       WHERE is_active ORDER BY key LIMIT 1
     ) first_schema ON true
-    WHERE d.workspace_id = $1 AND d.deleted_at IS NULL
+    WHERE d.workspace_id = $1 AND {scope_predicate}
   )
   SELECT
     rd.doc_id, rd.external_id, rd.doc_kind, rd.created_by, rd.updated_by, rd.journal_date, rd.responsible_user_id,
@@ -277,7 +281,9 @@ const METADATA_INDEX_SQL: &str = r#"
     ORDER BY sort_order, key LIMIT 1
   ) first_status ON true
   ORDER BY rd.doc_id
-"#;
+"#
+  )
+}
 
 async fn fetch_runtime_buckets(pool: &PgPool, query: &str) -> RepoResult<Vec<DocumentRuntimeAggregateBucket>> {
   Ok(
@@ -1309,7 +1315,8 @@ impl DocumentMetadataPolicyRepository for PgDocumentMetadataPolicyRepository {
 
   #[instrument(skip(self), fields(workspace_id = %workspace_id), err)]
   async fn list_metadata_index(&self, workspace_id: uuid::Uuid) -> RepoResult<Vec<DocumentMetadataIndexRow>> {
-    let rows = sqlx::query(METADATA_INDEX_SQL)
+    let sql = metadata_index_sql();
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
       .bind(workspace_id)
       .fetch_all(&self.pool)
       .await
@@ -1338,7 +1345,8 @@ impl DocumentMetadataPolicyRepository for PgDocumentMetadataPolicyRepository {
       .fetch_one(&mut *tx)
       .await
       .map_err(db_error)?;
-    let rows = sqlx::query(METADATA_INDEX_SQL)
+    let sql = metadata_index_sql();
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
       .bind(workspace_id)
       .fetch_all(&mut *tx)
       .await

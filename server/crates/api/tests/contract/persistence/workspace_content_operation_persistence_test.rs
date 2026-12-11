@@ -197,8 +197,8 @@ fn resource(
 
 async fn seed_organizer_root(pool: &sqlx::PgPool, workspace_id: Uuid, actor_id: Uuid) {
   sqlx::query(
-    "INSERT INTO docs (id, workspace_id, title, is_workspace_root, created_by, updated_by)
-     VALUES ($1, $1, 'Workspace root', true, $2, $2)",
+    "INSERT INTO docs (id, workspace_id, title, is_workspace_root, doc_kind, created_by, updated_by)
+     VALUES ($1, $1, 'Workspace root', true, 'system', $2, $2)",
   )
   .bind(workspace_id)
   .bind(actor_id)

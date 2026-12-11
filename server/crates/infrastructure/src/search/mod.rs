@@ -233,7 +233,10 @@ impl SearchRepository for SqlxSearchRepository {
         query_len = normalized_query.len(),
         "executing workspace-scoped full text search"
     );
-    let rows = sqlx::query(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
             WITH candidates AS (
                 SELECT
@@ -262,17 +265,7 @@ impl SearchRepository for SqlxSearchRepository {
                   ON sc.workspace_id = d.workspace_id
                  AND sc.doc_id = d.id
                 WHERE d.workspace_id = $1
-                  AND d.deleted_at IS NULL
-                  AND NOT d.blocked
-                  AND NOT d.is_workspace_root
-                  AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-                  AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
-                  AND NOT EXISTS (
-                    SELECT 1
-                    FROM document_template_state dts
-                    WHERE dts.doc_id = d.id
-                      AND dts.state <> 'none'
-                  )
+                  AND {scope_predicate}
             ),
             ranked AS (
                 SELECT
@@ -337,8 +330,8 @@ impl SearchRepository for SqlxSearchRepository {
                 END DESC,
                 updated_at DESC, doc_id ASC
             LIMIT $7 OFFSET $8
-            "#,
-    )
+            "#
+    )))
     .bind(req.workspace_id)
     .bind(&normalized_query)
     .bind(fts_config)
@@ -395,6 +388,9 @@ impl SearchRepository for SqlxSearchRepository {
     };
     let fts_config = Self::fts_config(language);
     let like = format!("%{}%", Self::escape_like(normalised));
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+    );
     let sql = format!(
       r#"
             SELECT sc.workspace_id, sc.doc_id, sc.title, sc.plain_text, sc.workspace_tags, sc.updated_at
@@ -403,17 +399,7 @@ impl SearchRepository for SqlxSearchRepository {
               ON d.workspace_id = sc.workspace_id
              AND d.id = sc.doc_id
             WHERE sc.workspace_id = $1
-              AND d.deleted_at IS NULL
-              AND NOT d.blocked
-              AND NOT d.is_workspace_root
-              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
-              AND NOT EXISTS (
-                SELECT 1
-                FROM document_template_state dts
-                WHERE dts.doc_id = d.id
-                  AND dts.state <> 'none'
-              )
+              AND {scope_predicate}
               AND (
                 to_tsvector($2::regconfig, COALESCE(sc.{column}, ''))
                   @@ websearch_to_tsquery($2::regconfig, $3)
@@ -452,7 +438,10 @@ impl SearchRepository for SqlxSearchRepository {
   /// `limit`. Powers the `MustNot` set-algebra step.
   #[instrument(skip(self))]
   async fn list_doc_ids_in_workspace(&self, workspace_id: Uuid, limit: i64) -> RepoResult<Vec<uuid::Uuid>> {
-    let rows = sqlx::query(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
             SELECT sc.doc_id
             FROM search_content sc
@@ -460,21 +449,11 @@ impl SearchRepository for SqlxSearchRepository {
               ON d.workspace_id = sc.workspace_id
              AND d.id = sc.doc_id
             WHERE sc.workspace_id = $1
-              AND d.deleted_at IS NULL
-              AND NOT d.blocked
-              AND NOT d.is_workspace_root
-              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
-              AND NOT EXISTS (
-                SELECT 1
-                FROM document_template_state dts
-                WHERE dts.doc_id = d.id
-                  AND dts.state <> 'none'
-              )
+              AND {scope_predicate}
             ORDER BY sc.doc_id
             LIMIT $2
-            "#,
-    )
+            "#
+    )))
     .bind(workspace_id)
     .bind(limit.max(0))
     .fetch_all(&self.pool)
@@ -496,6 +475,9 @@ impl SearchRepository for SqlxSearchRepository {
         )));
       }
     };
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+    );
     let sql = format!(
       r#"
             SELECT sc.doc_id
@@ -504,17 +486,7 @@ impl SearchRepository for SqlxSearchRepository {
               ON d.workspace_id = sc.workspace_id
              AND d.id = sc.doc_id
             WHERE sc.workspace_id = $1
-              AND d.deleted_at IS NULL
-              AND NOT d.blocked
-              AND NOT d.is_workspace_root
-              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
-              AND NOT EXISTS (
-                SELECT 1
-                FROM document_template_state dts
-                WHERE dts.doc_id = d.id
-                  AND dts.state <> 'none'
-              )
+              AND {scope_predicate}
               AND sc.{column} IS NOT NULL
               AND sc.{column} <> ''
             ORDER BY sc.doc_id
@@ -534,7 +506,10 @@ impl SearchRepository for SqlxSearchRepository {
     if ids.is_empty() {
       return Ok(Vec::new());
     }
-    let rows = sqlx::query(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
             SELECT sc.workspace_id, sc.doc_id, sc.title, sc.plain_text, sc.workspace_tags, sc.updated_at
             FROM search_content sc
@@ -543,14 +518,10 @@ impl SearchRepository for SqlxSearchRepository {
              AND d.id = sc.doc_id
             WHERE sc.workspace_id = $1
               AND sc.doc_id = ANY($2)
-              AND d.deleted_at IS NULL
-              AND NOT d.blocked
-              AND NOT d.is_workspace_root
-              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+              AND {scope_predicate}
             ORDER BY sc.updated_at DESC
-            "#,
-    )
+            "#
+    )))
     .bind(workspace_id)
     .bind(ids)
     .fetch_all(&self.pool)
@@ -561,7 +532,10 @@ impl SearchRepository for SqlxSearchRepository {
 
   #[instrument(skip(self))]
   async fn cleanup_trashed_documents(&self) -> RepoResult<u64> {
-    sqlx::query(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+    );
+    sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
       DELETE FROM search_content sc
       WHERE NOT EXISTS (
@@ -569,14 +543,10 @@ impl SearchRepository for SqlxSearchRepository {
         FROM docs d
         WHERE d.id = sc.doc_id
           AND d.workspace_id = sc.workspace_id
-          AND d.deleted_at IS NULL
-          AND NOT d.blocked
-          AND NOT d.is_workspace_root
-          AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-          AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+          AND {scope_predicate}
       )
-      "#,
-    )
+      "#
+    )))
     .execute(&self.pool)
     .await
     .map(|result| result.rows_affected())
@@ -1078,7 +1048,10 @@ impl ApplicationSearchStore for SqlxSearchRepository {
     cursor_doc_id: Option<Uuid>,
     limit: i64,
   ) -> AuthResult<Vec<SearchSourceDoc>> {
-    let rows = sqlx::query(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
             SELECT d.workspace_id,
                    d.id AS doc_id,
@@ -1100,11 +1073,7 @@ impl ApplicationSearchStore for SqlxSearchRepository {
                WHERE workspace_id = d.workspace_id AND doc_id = d.id
             ) update_tail ON true
             WHERE d.workspace_id IS NOT NULL
-              AND d.deleted_at IS NULL
-              AND NOT d.blocked
-              AND NOT d.is_workspace_root
-              AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-              AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
+              AND {scope_predicate}
               AND ($1::uuid IS NULL OR d.workspace_id = $1)
               AND (
                 $2::timestamptz IS NULL
@@ -1122,8 +1091,8 @@ impl ApplicationSearchStore for SqlxSearchRepository {
               )
             ORDER BY source_updated_at ASC, d.id ASC
             LIMIT $4
-            "#,
-    )
+            "#
+    )))
     .bind(workspace_id)
     .bind(cursor_updated_at)
     .bind(cursor_doc_id)
@@ -1194,6 +1163,9 @@ pub async fn hybrid_search(
   let distance = crate::copilot::embedding_store::SqlxCopilotEmbeddingRepository::distance_sql(dimensions)?;
   let like = format!("%{}%", SqlxSearchRepository::escape_like(query_trimmed));
   let token_patterns = SqlxSearchRepository::plain_substring_token_patterns(query_trimmed);
+  let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+    myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+  );
   let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
     r#"
     WITH vector_sources AS (
@@ -1202,9 +1174,7 @@ pub async fn hybrid_search(
         FROM copilot_embeddings e
         JOIN docs d ON d.workspace_id=e.workspace_id AND d.id::text=e.source_id
         WHERE e.workspace_id = $2 AND e.source_type = 'doc' AND e.model=$5 AND vector_dims(e.embedding)={dimensions}
-          AND d.deleted_at IS NULL AND NOT d.blocked AND NOT d.is_workspace_root
-          AND COALESCE(d.external_id, '') NOT LIKE 'db$%' AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
-          AND NOT EXISTS (SELECT 1 FROM document_template_state dts WHERE dts.doc_id = d.id AND dts.state <> 'none')
+          AND {scope_predicate}
           AND NOT (COALESCE((SELECT ignored_doc_ids FROM copilot_workspaces WHERE workspace_id=$2),'[]'::jsonb) ? d.id::text)
           AND NOT EXISTS (SELECT 1 FROM (SELECT state FROM copilot_jobs j WHERE j.workspace_id=e.workspace_id AND j.job_type='copilot.embedding.add' AND j.payload->>'model'=e.model AND COALESCE(j.payload->>'dimensions','1536')=vector_dims(e.embedding)::text AND j.payload->>'sourceId'=e.source_id AND j.payload->>'sourceType'='doc' ORDER BY created_at DESC,id DESC LIMIT 1) latest WHERE latest.state<>'finished')
         ORDER BY e.source_id, {distance}, e.chunk_index
@@ -1237,17 +1207,7 @@ pub async fn hybrid_search(
           ON sc.workspace_id = d.workspace_id
          AND sc.doc_id = d.id
         WHERE d.workspace_id = $2
-          AND d.deleted_at IS NULL
-          AND NOT d.blocked
-          AND NOT d.is_workspace_root
-          AND COALESCE(d.external_id, '') NOT LIKE 'db$%'
-          AND COALESCE(d.external_id, '') NOT LIKE 'userdata$%'
-          AND NOT EXISTS (
-            SELECT 1
-            FROM document_template_state dts
-            WHERE dts.doc_id = d.id
-              AND dts.state <> 'none'
-          )
+          AND {scope_predicate}
     ),
     fts_results AS (
         SELECT doc_id, title, plain_text,

@@ -26,6 +26,7 @@ pub fn create_initial_workspace_doc(name: &str) -> Vec<u8> {
     let mut txn = doc.transact_mut();
     meta.insert(&mut txn, "name", name);
     meta.insert(&mut txn, "pages", yrs::ArrayPrelim::default());
+    meta.insert(&mut txn, "docKindProjectionVersion", Any::from(1_f64));
     txn.encode_update_v1()
   };
   debug!(name, update_size = update.len(), "created initial workspace root doc");
@@ -134,6 +135,24 @@ pub fn project_workspace_tags_in_root_doc(
 /// A Yjs v1 update containing only the new page entries.
 #[instrument(skip(existing_updates, pages))]
 pub fn add_pages_to_root_doc(existing_updates: &[Vec<u8>], pages: &[(String, String)]) -> Result<Vec<u8>, String> {
+  let with_kinds: Vec<(String, String, Option<&str>)> = pages
+    .iter()
+    .map(|(id, title)| (id.clone(), title.clone(), None))
+    .collect();
+  add_pages_to_root_doc_with_kinds(existing_updates, &with_kinds)
+}
+
+/// Adds page entries to the workspace root doc's `meta.pages` YArray while
+/// optionally projecting read-only `systemDocKind` for non-content documents.
+///
+/// Ordinary `"content"` documents pass `None` (or `Some("content")`) and omit
+/// `systemDocKind` so regular creates emit no extra root fields. Mermaid/BPMN's
+/// pre-existing `docKind` key is never touched.
+#[instrument(skip(existing_updates, pages))]
+pub fn add_pages_to_root_doc_with_kinds(
+  existing_updates: &[Vec<u8>],
+  pages: &[(String, String, Option<&str>)],
+) -> Result<Vec<u8>, String> {
   if pages.is_empty() {
     return Ok(Vec::new());
   }
@@ -177,31 +196,45 @@ pub fn add_pages_to_root_doc(existing_updates: &[Vec<u8>], pages: &[(String, Str
       }
     };
 
-    for (page_id, title) in pages {
-      let existing_page = pages_array.iter(&txn).find_map(|item| {
-        let yrs::Out::YMap(page) = item else {
-          return None;
-        };
-        match page.get(&txn, "id") {
-          Some(yrs::Out::Any(yrs::Any::String(id))) if id.as_ref() == page_id.as_str() => Some(page),
-          _ => None,
-        }
-      });
+    for (page_id, title, system_doc_kind) in pages {
+      let normalized_kind = system_doc_kind.filter(|kind| !kind.is_empty() && *kind != "content");
+      let existing_pages: Vec<_> = pages_array
+        .iter(&txn)
+        .filter_map(|item| {
+          let yrs::Out::YMap(page) = item else {
+            return None;
+          };
+          match page.get(&txn, "id") {
+            Some(yrs::Out::Any(yrs::Any::String(id))) if id.as_ref() == page_id.as_str() => Some(page),
+            _ => None,
+          }
+        })
+        .collect();
 
-      if let Some(page) = existing_page {
+      if !existing_pages.is_empty() {
         // A seed/import rerun is allowed to make a live relational document
-        // visible again. Repair the existing CRDT entry instead of appending a
+        // visible again. Repair every matching CRDT entry instead of appending a
         // duplicate, because server-side trash sync uses any-trash-wins for
         // duplicate page IDs.
-        page.insert(&mut txn, "title", yrs::Any::String(title.clone().into()));
-        page.remove(&mut txn, "trash");
+        for page in existing_pages {
+          page.insert(&mut txn, "title", yrs::Any::String(title.clone().into()));
+          page.remove(&mut txn, "trash");
+          if let Some(kind) = normalized_kind {
+            page.insert(&mut txn, "systemDocKind", yrs::Any::String(kind.into()));
+          } else {
+            page.remove(&mut txn, "systemDocKind");
+          }
+        }
         repaired_pages += 1;
       } else {
-        let entry = yrs::MapPrelim::from([
+        let mut fields = HashMap::from([
           ("id".to_string(), yrs::Any::String(page_id.clone().into())),
           ("title".to_string(), yrs::Any::String(title.clone().into())),
         ]);
-        pages_array.push_back(&mut txn, entry);
+        if let Some(kind) = normalized_kind {
+          fields.insert("systemDocKind".to_string(), yrs::Any::String(kind.into()));
+        }
+        pages_array.push_back(&mut txn, fields.into_iter().collect::<yrs::MapPrelim>());
         appended_pages += 1;
       }
     }
@@ -217,6 +250,89 @@ pub fn add_pages_to_root_doc(existing_updates: &[Vec<u8>], pages: &[(String, Str
     diff_size = diff.len(),
     "updated root doc page entries"
   );
+  Ok(diff)
+}
+
+/// Reconcile `meta.pages[].systemDocKind` for one or more page IDs in a single
+/// root-doc pass.
+///
+/// Every matching `meta.pages` entry (including CRDT duplicates) is brought into
+/// alignment with SQL's authoritative `doc_kind`: non-`"content"` kinds write
+/// `systemDocKind`, while `"content"` (`None`) removes any spoofed or stale
+/// `systemDocKind` key. Mermaid/BPMN's `docKind` key is never modified.
+/// Returns an empty `Vec` when no entry requires modification.
+#[instrument(skip(root_doc_update, updates), fields(update_count = updates.len(), root_size = root_doc_update.len()))]
+pub fn reconcile_root_pages_system_doc_kind(
+  root_doc_update: &[u8],
+  updates: &[(String, Option<&str>)],
+) -> Result<Vec<u8>, String> {
+  if root_doc_update.is_empty() || updates.is_empty() {
+    return Ok(Vec::new());
+  }
+  let expected_by_id: HashMap<&str, Option<&str>> = updates
+    .iter()
+    .map(|(id, kind)| (id.as_str(), kind.filter(|k| !k.is_empty() && *k != "content")))
+    .collect();
+
+  let doc = Doc::new();
+  let meta = doc.get_or_insert_map("meta");
+  let update = Update::decode_v1(root_doc_update)
+    .map_err(|error| format!("reconcile_root_pages_system_doc_kind: decode failed: {error}"))?;
+  doc
+    .transact_mut()
+    .apply_update(update)
+    .map_err(|error| format!("reconcile_root_pages_system_doc_kind: apply failed: {error}"))?;
+
+  let state_before = doc.transact().state_vector();
+  let mut changed = false;
+
+  {
+    let mut txn = doc.transact_mut();
+    let Some(yrs::Out::YArray(pages)) = meta.get(&txn, "pages") else {
+      return Ok(Vec::new());
+    };
+    let matching: Vec<(yrs::MapRef, Option<&str>)> = pages
+      .iter(&txn)
+      .filter_map(|item| {
+        let yrs::Out::YMap(page) = item else {
+          return None;
+        };
+        let Some(yrs::Out::Any(Any::String(id))) = page.get(&txn, "id") else {
+          return None;
+        };
+        expected_by_id
+          .get(id.as_ref())
+          .copied()
+          .map(|expected| (page, expected))
+      })
+      .collect();
+
+    for (page, expected) in matching {
+      match expected {
+        Some(kind) => {
+          let matches_current = matches!(
+            page.get(&txn, "systemDocKind"),
+            Some(yrs::Out::Any(Any::String(current))) if current.as_ref() == kind
+          );
+          if !matches_current {
+            page.insert(&mut txn, "systemDocKind", Any::String(kind.into()));
+            changed = true;
+          }
+        }
+        None => {
+          if page.get(&txn, "systemDocKind").is_some() {
+            page.remove(&mut txn, "systemDocKind");
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+
+  if !changed {
+    return Ok(Vec::new());
+  }
+  let diff = doc.transact().encode_diff_v1(&state_before);
   Ok(diff)
 }
 
@@ -683,6 +799,11 @@ pub struct TrashEntry {
   pub title: Option<String>,
   /// `true` when the page's `trash` field in the CRDT is `true`.
   pub is_trashed: bool,
+  /// Server-projected read-only `systemDocKind` in `meta.pages`, if present.
+  pub system_doc_kind: Option<String>,
+  /// `true` when duplicate `meta.pages` entries disagree on `systemDocKind` or
+  /// an entry carries a non-string `systemDocKind` value that requires cleanup.
+  pub has_system_doc_kind_conflict: bool,
 }
 
 /// Portable root-document metadata needed by full-workspace import.
@@ -700,6 +821,8 @@ pub struct WorkspaceRootPage {
   pub tags_present: bool,
   pub id: String,
   pub title: Option<String>,
+  /// Server-projected read-only `systemDocKind` (`None` for ordinary content docs).
+  pub system_doc_kind: Option<String>,
   /// Server-authoritative creation time projected into the client directory.
   pub created_at_ms: Option<i64>,
   /// Last server-authoritative update time projected into the client directory.
@@ -811,6 +934,10 @@ pub fn extract_workspace_root_metadata(update: &[u8]) -> Result<WorkspaceRootMet
     };
     let created_at_ms = timestamp("createDate")?;
     let updated_at_ms = timestamp("updatedDate")?;
+    let system_doc_kind = workspace_label_child(page.clone(), "systemDocKind", &txn)?.and_then(|value| match value {
+      yrs::Out::Any(Any::String(value)) if !value.trim().is_empty() => Some(value.to_string()),
+      _ => None,
+    });
     let tag_value = workspace_label_child(page.clone(), "tags", &txn)?;
     let tags_present = tag_value.is_some();
     let tags = tag_value
@@ -820,6 +947,7 @@ pub fn extract_workspace_root_metadata(update: &[u8]) -> Result<WorkspaceRootMet
     pages.push(WorkspaceRootPage {
       id,
       title,
+      system_doc_kind,
       created_at_ms,
       updated_at_ms,
       order,
@@ -997,8 +1125,26 @@ pub(crate) fn extract_page_trash_state_from_doc(doc: &Doc, meta: &yrs::MapRef) -
           false
         }
       };
-      trace!(%id, ?title, is_trashed, "page root metadata entry extracted");
-      entries.push(TrashEntry { id, title, is_trashed });
+      let (system_doc_kind, has_system_doc_kind_conflict) = match map.get(&txn, "systemDocKind") {
+        Some(yrs::Out::Any(yrs::Any::String(s))) => (Some(s.to_string()), false),
+        None | Some(yrs::Out::Any(yrs::Any::Undefined)) => (None, false),
+        Some(unexpected) => {
+          warn!(
+            %id,
+            ?unexpected,
+            "extract_page_trash_state: systemDocKind field has unexpected type, scheduling reconciliation"
+          );
+          (None, true)
+        }
+      };
+      trace!(%id, ?title, is_trashed, ?system_doc_kind, "page root metadata entry extracted");
+      entries.push(TrashEntry {
+        id,
+        title,
+        is_trashed,
+        system_doc_kind,
+        has_system_doc_kind_conflict,
+      });
     } else {
       skipped += 1;
     }
@@ -1028,6 +1174,9 @@ pub(crate) fn extract_page_trash_state_from_doc(doc: &Doc, meta: &yrs::MapRef) -
           is_trashed = entry.is_trashed,
           "extract_page_trash_state: duplicate page_id discarded (LRN-20260405-290)"
         );
+      }
+      if entry.has_system_doc_kind_conflict || deduped[idx].system_doc_kind != entry.system_doc_kind {
+        deduped[idx].has_system_doc_kind_conflict = true;
       }
       if entry.title.as_deref().is_some_and(|title| !title.is_empty()) {
         let existing_title = deduped[idx].title.as_deref().unwrap_or("");

@@ -87,6 +87,9 @@ pub struct FileLoadResult {
 /// Result of loading Myoxus docs.
 pub struct LoadResult {
   pub docs: Vec<MyoxusDocState>,
+  /// Complete set of `docs.id` rows in this workspace across all `doc_kind`,
+  /// `deleted_at`, and `blocked` states for R2 conflict/quarantine checks.
+  pub all_workspace_doc_ids: HashSet<Uuid>,
   /// Workspace documents visible to the profile owner, without body payloads.
   pub reference_documents: Vec<AuthorizedMarkdownDocument>,
   /// Internal-to-external key map for preserving identity on bound updates.
@@ -143,6 +146,10 @@ pub async fn load_myoxus_docs_since(
   let git_sync_store = SqlxGitSyncStore::new(pool.clone());
   let meta_rows = git_sync_store
     .list_document_projections(workspace_id)
+    .await
+    .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "load_document_inventory"))?;
+  let all_workspace_doc_ids = git_sync_store
+    .list_all_workspace_doc_ids(workspace_id)
     .await
     .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "load_document_inventory"))?;
 
@@ -283,6 +290,7 @@ pub async fn load_myoxus_docs_since(
 
   Ok(LoadResult {
     docs,
+    all_workspace_doc_ids,
     reference_documents,
     reference_external_ids,
     effective_updated_at,

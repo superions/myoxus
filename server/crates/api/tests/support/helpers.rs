@@ -1809,8 +1809,8 @@ pub async fn create_doc(pool: &PgPool, workspace_id: Uuid, created_by: Uuid) -> 
 /// Insert the canonical workspace-root document used by document-owning flows.
 pub async fn create_workspace_root_doc(pool: &PgPool, workspace_id: Uuid, created_by: Uuid) {
   sqlx::query(
-    r#"INSERT INTO docs (id, external_id, workspace_id, title, default_role, is_workspace_root, created_by, updated_by)
-       VALUES ($1, $1::text, $1, 'Workspace root', 'owner', TRUE, $2, $2)"#,
+    r#"INSERT INTO docs (id, external_id, workspace_id, title, default_role, is_workspace_root, doc_kind, created_by, updated_by)
+       VALUES ($1, $1::text, $1, 'Workspace root', 'owner', TRUE, 'system', $2, $2)"#,
   )
   .bind(workspace_id)
   .bind(created_by)

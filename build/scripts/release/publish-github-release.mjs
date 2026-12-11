@@ -721,11 +721,17 @@ export async function prepareRelease({
     size: sums.length,
     sha256: hash(sums),
   });
+  const latestServer =
+    input.scope === "selfhost" &&
+    input.tag === `v${input.version}` &&
+    /^\d+\.\d+\.\d+$/.test(input.version) &&
+    assets.some((asset) => /^myoxus-server[-_].*\.(deb|rpm)$/.test(asset.name));
   const plan = {
     repository: REPOSITORY,
     tag: input.tag,
     version: input.version,
-    prerelease: input.prerelease,
+    prerelease: latestServer ? false : input.prerelease,
+    ...(latestServer ? { latestServer: true } : {}),
     source: identity,
     body: publicContainers.length
       ? body
@@ -1122,6 +1128,27 @@ export async function dispatchContainerCopy(
   }
 }
 
+async function promoteServerRelease(plan, id, fetchImpl, token) {
+  if (!plan.latestServer) return;
+  const url = `${API}/releases/latest`;
+  const latest = await request(fetchImpl, url, { token, missing: true });
+  if (latest?.id === id) return;
+  if (
+    /^v\d+\.\d+\.\d+$/.test(latest?.tag_name) &&
+    latest.tag_name.localeCompare(plan.tag, "en", { numeric: true }) > 0
+  )
+    return;
+  await request(fetchImpl, `${API}/releases/${id}`, {
+    method: "PATCH",
+    token,
+    body: { make_latest: "true" },
+  });
+  if ((await request(fetchImpl, url, { token })).id !== id)
+    throw new Error(
+      "GitHub Latest did not resolve to the published server packages",
+    );
+}
+
 export async function publishPreparedRelease({
   planFile,
   expectedSha256,
@@ -1196,6 +1223,7 @@ export async function publishPreparedRelease({
   );
   if (!release.draft) {
     await verifyAnonymousDownloads(plan, fetchImpl);
+    await promoteServerRelease(plan, release.id, fetchImpl, token);
     await publishHomebrewCask(plan, fetchImpl, token);
     return { id: release.id, alreadyPublished: true };
   }
@@ -1230,6 +1258,7 @@ export async function publishPreparedRelease({
   await verifyTag(plan, fetchImpl, token);
   await verifyRemoteAssets(plan, release.id, fetchImpl, token, true);
   await verifyAnonymousDownloads(plan, fetchImpl);
+  await promoteServerRelease(plan, release.id, fetchImpl, token);
   await publishHomebrewCask(plan, fetchImpl, token);
   return { id: release.id, alreadyPublished: false };
 }

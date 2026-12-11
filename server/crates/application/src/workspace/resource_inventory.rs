@@ -10,7 +10,10 @@ use crate::{
   workspace_content_operation::link::WorkspaceContentLinkService,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use myoxus_domain::{entities::Doc, permission::WorkspaceAction};
+use myoxus_domain::{
+  entities::{Doc, DocumentInventoryScope},
+  permission::WorkspaceAction,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -22,13 +25,15 @@ use uuid::Uuid;
 pub const DOCUMENT_CANDIDATE_BATCH: i64 = 200;
 pub const DOCUMENT_CANDIDATE_BUDGET: i64 = 4_000;
 
-/// Candidate identity filtering shared by list/search, completion and inventory.
+/// Candidate identity filtering shared by list/search, completion, page
+/// projection, and inventory using a named [`DocumentInventoryScope`].
 pub async fn readable_live_document_keys(
   doc: &DocService,
   permission: &PermissionService,
   actor: Uuid,
   workspace: Uuid,
   candidates: &[Uuid],
+  scope: DocumentInventoryScope,
 ) -> AuthResult<HashMap<Uuid, String>> {
   let readable = permission.readable_doc_ids(actor, workspace, candidates).await?;
   let ids = candidates
@@ -36,7 +41,7 @@ pub async fn readable_live_document_keys(
     .copied()
     .filter(|id| *id != workspace && readable.contains(id))
     .collect::<Vec<_>>();
-  doc.resolve_external_doc_ids(workspace, &ids).await
+  doc.resolve_external_doc_ids_in_scope(workspace, &ids, scope).await
 }
 
 /// Offsets count consumed candidates, not visible rows. Retain the first readable
@@ -67,7 +72,15 @@ pub async fn readable_document_page(
       .filter(|row| row.deleted_at.is_none() && !row.is_workspace_root)
       .map(|row| row.id)
       .collect::<Vec<_>>();
-    let readable = readable_live_document_keys(doc, permission, actor, workspace, &ids).await?;
+    let readable = readable_live_document_keys(
+      doc,
+      permission,
+      actor,
+      workspace,
+      &ids,
+      DocumentInventoryScope::OrdinaryContent,
+    )
+    .await?;
     for row in &docs {
       if readable.get(&row.id).is_some_and(|key| key.starts_with(prefix)) {
         if items.len() == limit {

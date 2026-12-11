@@ -258,7 +258,10 @@ async fn inv_mcp_omitted_template_facts_use_committed_target_capture_and_stable_
       None, &HashMap::new(), None).await.unwrap();
     let empty = service.instantiate(actor, workspace, prepared).await.unwrap();
     let body = yjs::extract_blocks_from_yjs(&docs.load_full_doc(workspace, empty.doc_id).await.unwrap()).unwrap().blocks
-      .into_iter().find(|block| block.flavour == "myoxus:paragraph").expect("ordinary native body").plain_text;
+      .into_iter()
+      .find(|block| block.flavour == "myoxus:paragraph" && !block.plain_text.is_empty())
+      .expect("ordinary native body")
+      .plain_text;
     assert_eq!(body, "|||||", "manual application must not invent Project context");
     let explicit_values = HashMap::from([
       ("project.title".into(), myoxus_application::document_template::DocumentTemplateVariable::String("Literal {{workspace.name}}".into())),
@@ -272,7 +275,10 @@ async fn inv_mcp_omitted_template_facts_use_committed_target_capture_and_stable_
       None, &explicit_values, None).await.unwrap();
     let explicit_copy = service.instantiate(actor, workspace, prepared).await.unwrap();
     let body = yjs::extract_blocks_from_yjs(&docs.load_full_doc(workspace, explicit_copy.doc_id).await.unwrap()).unwrap().blocks
-      .into_iter().find(|block| block.flavour == "myoxus:paragraph").expect("literal native body").plain_text;
+      .into_iter()
+      .find(|block| block.flavour == "myoxus:paragraph" && !block.plain_text.is_empty())
+      .expect("literal native body")
+      .plain_text;
     assert_eq!(body, "Literal {{workspace.name}}|Goal|Scope|2026-10-17|2026-10-20|Named accepted member");
     let required_source = create_template(&pool, &docs, workspace, creator, "Required input",
       "{{input.required}}", "managed", "document").await;
@@ -307,9 +313,12 @@ async fn inv_mcp_omitted_template_facts_use_committed_target_capture_and_stable_
       &"{{creator.name}} ".repeat(64), "managed", "document").await;
     let initial = docs.load_full_doc(workspace, size_source.id).await.unwrap();
     let unexpanded_size = yjs::instantiate_native_template(&initial, &HashMap::new()).unwrap().snapshot.len();
-    let expanded_size = yjs::instantiate_native_template(&initial, &HashMap::from([
-      ("creator.name".into(), yjs::NativeTemplateVariable::String("X".repeat(64)))
-    ])).unwrap().snapshot.len();
+    let expanded_size = yjs::bind_native_template_references(
+      &yjs::instantiate_native_template(&initial, &HashMap::from([
+        ("creator.name".into(), yjs::NativeTemplateVariable::String("X".repeat(64)))
+      ])).unwrap().snapshot,
+      None,
+    ).unwrap().len();
     let max_bytes = (unexpanded_size + expanded_size) / 2;
     assert!(unexpanded_size < max_bytes && max_bytes < expanded_size,
       "fixture must straddle the existing ingress policy, not guess raw source size");
@@ -324,7 +333,7 @@ async fn inv_mcp_omitted_template_facts_use_committed_target_capture_and_stable_
     sqlx::query("UPDATE users SET name=$2 WHERE id=$1").bind(actor).bind("X".repeat(64)).execute(&pool).await.unwrap();
     let alive_before_size: i64 = sqlx::query_scalar("SELECT count(*) FROM docs WHERE workspace_id=$1 AND deleted_at IS NULL")
       .bind(workspace).fetch_one(&pool).await.unwrap();
-    assert!(matches!(limited_service.instantiate(actor, workspace, prepared_size).await, Err(DocumentTemplateError::Compensated)),
+    assert!(matches!(limited_service.instantiate(actor, workspace, prepared_size).await, Err(DocumentTemplateError::Lifecycle)),
       "late expansion must not bypass bounded ingress");
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM docs WHERE workspace_id=$1 AND deleted_at IS NULL")
       .bind(workspace).fetch_one(&pool).await.unwrap(), alive_before_size);
@@ -334,7 +343,7 @@ async fn inv_mcp_omitted_template_facts_use_committed_target_capture_and_stable_
     let alive: i64 = sqlx::query_scalar("SELECT count(*) FROM docs WHERE workspace_id=$1 AND deleted_at IS NULL")
       .bind(workspace).fetch_one(&pool).await.unwrap();
     let organizer_before = OrganizerService::new(docs.clone()).snapshot(workspace).await.unwrap();
-    assert!(matches!(service.instantiate(actor, workspace, prepared).await, Err(DocumentTemplateError::Compensated)));
+    assert!(matches!(service.instantiate(actor, workspace, prepared).await, Err(DocumentTemplateError::EmptyField)));
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM docs WHERE workspace_id=$1 AND deleted_at IS NULL")
       .bind(workspace).fetch_one(&pool).await.unwrap(), alive);
     let organizer = OrganizerService::new(docs.clone()).snapshot(workspace).await.unwrap();

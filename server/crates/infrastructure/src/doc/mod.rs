@@ -21,11 +21,12 @@ use tracing::{debug, error, info};
 use uuid::Uuid;
 use yrs::{ReadTxn, Transact};
 
-use myoxus_domain::entities::{Doc as DocModel, DocRole};
+use myoxus_domain::entities::{Doc as DocModel, DocKind, DocRole};
 
 use crate::document_metadata::initial_sync_audit::workspace_document_first_create_lock_key;
 
 mod history;
+pub mod inventory;
 mod lifecycle;
 mod load;
 mod metadata;
@@ -679,14 +680,22 @@ impl SqlxDocStore {
 
     // Under the capture snapshot a writer that committed while the advisory
     // lock was awaited must conflict, not be overwritten using an older leaf.
-    let exists = sqlx::query_scalar::<_, i32>(
-      "SELECT 1 FROM docs WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE",
+    let doc_kind = sqlx::query_scalar::<_, String>(
+      "SELECT doc_kind FROM docs WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(workspace_id)
     .bind(doc_id)
     .fetch_optional(&mut **tx)
     .await?;
-    if exists.is_none() {
+    let Some(doc_kind) = doc_kind else {
+      return Err(AuthError::NotFound("document".to_string()).into());
+    };
+    // Semantic edits and user-initiated restores never target `system` docs
+    // (workspace roots, Organizer `db$*`, `userdata$*`). System-actor snapshot
+    // rollback (`rollback_to_history`) remains permitted for workspace roots.
+    if DocKind::from_storage(&doc_kind) == DocKind::System
+      && (matches!(mutation, ContentChange::Semantic(_)) || actor_user_id.is_some())
+    {
       return Err(AuthError::NotFound("document".to_string()).into());
     }
 
@@ -1228,7 +1237,7 @@ impl SqlxDocStore {
     Ok((Self::merge_doc_parts(updates)?, hex::encode(revision.finalize())))
   }
 
-  async fn append_lifecycle_delta(
+  pub(crate) async fn append_lifecycle_delta(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     workspace_id: Uuid,
     doc_id: Uuid,
@@ -1421,7 +1430,7 @@ impl SqlxDocStore {
     .map_err(Into::into)
   }
 
-  async fn lock_page_lifecycle_documents(
+  pub(crate) async fn lock_page_lifecycle_documents(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     workspace_id: Uuid,
     doc_id: Uuid,
@@ -1448,16 +1457,18 @@ impl SqlxDocStore {
   /// Register an actual, trusted server create through the native page lifecycle.
   /// The caller holds the native root/leaf locks and commits the
   /// returned root delta's broadcast with the leaf. Retired evidence fails closed.
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn register_created_page_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     workspace_id: Uuid,
     doc_id: Uuid,
     external_id: &str,
     title: &str,
+    doc_kind: DocKind,
     created_at: chrono::DateTime<chrono::Utc>,
     root_state: &[u8],
   ) -> AuthResult<PageLifecycleDelta> {
-    let delta = Self::create_root_page_delta(root_state, external_id, title, created_at)?;
+    let delta = Self::create_root_page_delta(root_state, external_id, title, doc_kind, created_at)?;
     let root = Self::append_lifecycle_delta(tx, workspace_id, workspace_id, delta).await?;
     sqlx::query("INSERT INTO page_registration_evidence (workspace_id, external_id, doc_id, state) VALUES ($1,$2,$3,'registered')")
       .bind(workspace_id).bind(external_id).bind(doc_id).execute(&mut **tx).await.map_err(Self::map_db_err)?;
@@ -1468,6 +1479,7 @@ impl SqlxDocStore {
     root_state: &[u8],
     root_page_key: &str,
     title: &str,
+    doc_kind: DocKind,
     committed_at: chrono::DateTime<chrono::Utc>,
   ) -> AuthResult<Vec<u8>> {
     let existing = if root_state.is_empty() {
@@ -1475,8 +1487,15 @@ impl SqlxDocStore {
     } else {
       vec![root_state.to_vec()]
     };
-    let added = yjs::add_pages_to_root_doc(&existing, &[(root_page_key.to_string(), title.to_string())])
-      .map_err(AuthError::Storage)?;
+    let added = yjs::add_pages_to_root_doc_with_kinds(
+      &existing,
+      &[(
+        root_page_key.to_string(),
+        title.to_string(),
+        doc_kind.root_projection_kind(),
+      )],
+    )
+    .map_err(AuthError::Storage)?;
     let state_with_page = if root_state.is_empty() {
       added.clone()
     } else {
@@ -1775,14 +1794,15 @@ impl SqlxDocStore {
     };
     let entries = yjs::extract_page_trash_state(&root_state)
       .map_err(|error| AuthError::Storage(format!("root page metadata is invalid: {error}")))?;
-    // Diff trash state in one bulk read and lock/update only rows whose trash
-    // status actually changed. A naive per-entry FOR UPDATE + UPDATE loop runs
-    // 2N sequential queries and locks every document in the workspace on every
-    // root update (including ordinary document creation).
+    // Diff trash state and read-only `systemDocKind` in one bulk read, locking
+    // only rows whose trash status actually changed and emitting a root delta
+    // only when `systemDocKind` actually drifted or was spoofed. Honest pushes
+    // perform zero extra parses, zero extra queries, and zero extra writes.
+    let mut deltas = Vec::new();
     if !entries.is_empty() {
       let external_ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
-      let current_rows = sqlx::query_as::<_, (String, bool)>(
-        "SELECT external_id, deleted_at IS NOT NULL
+      let current_rows = sqlx::query_as::<_, (String, bool, String)>(
+        "SELECT external_id, deleted_at IS NOT NULL, doc_kind
          FROM docs
          WHERE workspace_id = $1 AND NOT is_workspace_root AND external_id = ANY($2)",
       )
@@ -1791,14 +1811,29 @@ impl SqlxDocStore {
       .fetch_all(&mut **tx)
       .await
       .map_err(Self::map_db_err)?;
-      let current_trashed: std::collections::HashMap<String, bool> = current_rows.into_iter().collect();
+      let current_by_external: std::collections::HashMap<String, (bool, DocKind)> = current_rows
+        .into_iter()
+        .map(|(ext_id, is_trashed, doc_kind)| (ext_id, (is_trashed, DocKind::from_storage(&doc_kind))))
+        .collect();
 
+      let mut kind_drift: Vec<(String, Option<&'static str>)> = Vec::new();
       for entry in &entries {
-        if current_trashed.get(&entry.id).copied() == Some(entry.is_trashed) {
+        if let Some(&(was_trashed, doc_kind)) = current_by_external.get(&entry.id) {
+          let expected_kind = match doc_kind {
+            DocKind::Content => None,
+            other => Some(other.as_str()),
+          };
+          if entry.has_system_doc_kind_conflict || entry.system_doc_kind.as_deref() != expected_kind {
+            kind_drift.push((entry.id.clone(), expected_kind));
+          }
+          if was_trashed == entry.is_trashed || !doc_kind.allows_user_trash() {
+            continue;
+          }
+        } else {
           continue;
         }
-        let target = sqlx::query_as::<_, (Uuid, bool)>(
-          "SELECT id, deleted_at IS NOT NULL
+        let target = sqlx::query_as::<_, (Uuid, bool, String)>(
+          "SELECT id, deleted_at IS NOT NULL, doc_kind
            FROM docs
            WHERE workspace_id = $1 AND external_id = $2 AND NOT is_workspace_root
            FOR UPDATE",
@@ -1808,10 +1843,10 @@ impl SqlxDocStore {
         .fetch_optional(&mut **tx)
         .await
         .map_err(Self::map_db_err)?;
-        let Some((doc_id, was_trashed)) = target else {
+        let Some((doc_id, was_trashed, doc_kind)) = target else {
           continue;
         };
-        if was_trashed == entry.is_trashed {
+        if was_trashed == entry.is_trashed || !DocKind::from_storage(&doc_kind).allows_user_trash() {
           continue;
         }
         if entry.is_trashed && !was_trashed {
@@ -1830,9 +1865,18 @@ impl SqlxDocStore {
         .await
         .map_err(Self::map_db_err)?;
       }
+
+      if !kind_drift.is_empty() {
+        let reconcile_update =
+          yjs::reconcile_root_pages_system_doc_kind(&root_state, &kind_drift).map_err(AuthError::Storage)?;
+        if !reconcile_update.is_empty() {
+          let delta = Self::append_lifecycle_delta(tx, workspace_id, workspace_id, reconcile_update).await?;
+          root_state = yjs::merge_updates(vec![root_state, delta.delta.clone()]).map_err(AuthError::Storage)?;
+          deltas.push(delta);
+        }
+      }
     }
 
-    let mut deltas = Vec::new();
     for leaf_id in locked_leaf_ids.iter().copied().filter(|id| *id != workspace_id) {
       let Some(external_id) = sqlx::query_scalar::<_, String>(
         "SELECT external_id FROM docs WHERE workspace_id = $1 AND id = $2 AND NOT is_workspace_root FOR UPDATE",
@@ -1947,6 +1991,7 @@ impl SqlxDocStore {
       title: row.get("title"),
       workspace_id: row.get("workspace_id"),
       is_workspace_root: row.get("is_workspace_root"),
+      doc_kind: DocKind::from_storage(row.get::<String, _>("doc_kind").as_str()),
       deleted_at: row.get("deleted_at"),
     }
   }
