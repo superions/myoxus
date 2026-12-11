@@ -59,6 +59,7 @@ fn projection(fields: Vec<DocumentMetadataFieldValue>) -> DocumentMetadataProjec
   DocumentMetadataProjection {
     doc_id: Uuid::new_v4(),
     workspace_id: Uuid::new_v4(),
+    doc_kind: myoxus_domain::entities::DocKind::Content,
     projection_version: "test".to_string(),
     metadata_revision: 1,
     metadata_updated_at: None,

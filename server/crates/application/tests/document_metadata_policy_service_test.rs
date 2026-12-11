@@ -345,6 +345,7 @@ impl DocumentMetadataPolicyRepository for MockAttributesRepo {
             responsible_user_id: None,
             doc_id: state.doc_id,
             external_id: state.doc_id.to_string(),
+            doc_kind: myoxus_domain::entities::DocKind::Content,
             created_by: None,
             updated_by: None,
             journal_date: None,
@@ -1113,6 +1114,7 @@ fn projection_for_race(doc_id: Uuid, workspace_id: Uuid, revision: i64) -> Docum
   DocumentMetadataProjection {
     doc_id,
     workspace_id,
+    doc_kind: myoxus_domain::entities::DocKind::Content,
     projection_version: String::new(),
     metadata_revision: revision,
     metadata_updated_at: Some(now),

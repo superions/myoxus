@@ -355,6 +355,11 @@ impl SqlxDocStore {
       } => {
         let derived_title = Self::extract_leaf_title(&initial_leaf_update)?
           .ok_or_else(|| AuthError::Storage("created page leaf has no unambiguous structural title".to_string()))?;
+        let initial_doc_kind = match source_purpose {
+          Some(myoxus_application::template_registry::bundle::TemplatePurpose::Template) => "template",
+          Some(myoxus_application::template_registry::bundle::TemplatePurpose::Guide) => "guide",
+          None => "content",
+        };
         let row = sqlx::query(
           r#"
           WITH requested_language AS (
@@ -391,13 +396,14 @@ impl SqlxDocStore {
             LIMIT 1
           )
           INSERT INTO docs (
-            id, external_id, workspace_id, title, is_workspace_root,
+            id, external_id, workspace_id, title, is_workspace_root, doc_kind,
             created_by, updated_by, language_id, created_at, updated_at
           )
-          VALUES ($1, $1::text, $2, $3, false, $4, $4,
-                  (SELECT id FROM preferred_language), $5, $5)
+          VALUES ($1, $1::text, $2, $3, false, $6, $4, $4,
+                  CASE WHEN $6 IN ('content', 'template') THEN (SELECT id FROM preferred_language) ELSE NULL END,
+                  $5, $5)
           RETURNING id, external_id, workspace_id, userspace_owner_id, title,
-                    meta, blocked, is_workspace_root, public_mode, default_role,
+                    meta, blocked, is_workspace_root, doc_kind, public_mode, default_role,
                     created_by, updated_by, created_at, updated_at, deleted_at
           "#,
         )
@@ -406,21 +412,21 @@ impl SqlxDocStore {
         .bind(&derived_title)
         .bind(actor_user_id)
         .bind(committed_at)
+        .bind(initial_doc_kind)
         .fetch_one(&mut *tx)
         .await
         .map_err(Self::map_db_err)?;
         let external_id: String = row.get("external_id");
-        let leaf = Self::append_lifecycle_delta(&mut tx, workspace_id, doc_id, initial_leaf_update).await?;
-        if let Some(purpose) = source_purpose {
-          // Classify before publishing the leaf/root, so ordinary lists never
-          // observe an unclassified source or introduction after creation.
-          let state = match purpose {
-            myoxus_application::template_registry::bundle::TemplatePurpose::Template => "managed",
-            myoxus_application::template_registry::bundle::TemplatePurpose::Guide => "guide",
-          };
-          sqlx::query("INSERT INTO document_template_state(doc_id,state,source) VALUES($1,$2,'workspace')")
+        let leaf = Self::append_initial_lifecycle_delta(&mut tx, workspace_id, doc_id, initial_leaf_update).await?;
+        if matches!(
+          source_purpose,
+          Some(myoxus_application::template_registry::bundle::TemplatePurpose::Template)
+        ) {
+          // Template docs require a matching `document_template_state` row in the
+          // same transaction to satisfy the deferred 1:1 bijection invariant.
+          // Guide introductions live solely on `docs.doc_kind = 'guide'`.
+          sqlx::query("INSERT INTO document_template_state(doc_id,state,source) VALUES($1,'managed','workspace')")
             .bind(doc_id)
-            .bind(state)
             .execute(&mut *tx)
             .await
             .map_err(Self::map_db_err)?;
@@ -471,7 +477,7 @@ impl SqlxDocStore {
           "UPDATE docs SET title = $3, updated_by = $4, updated_at = $5
            WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL
            RETURNING id, external_id, workspace_id, userspace_owner_id, title,
-                     meta, blocked, is_workspace_root, public_mode, default_role,
+                     meta, blocked, is_workspace_root, doc_kind, public_mode, default_role,
                      created_by, updated_by, created_at, updated_at, deleted_at",
         )
         .bind(workspace_id)
@@ -524,7 +530,7 @@ impl SqlxDocStore {
                updated_at = $5
            WHERE workspace_id = $1 AND id = $2
            RETURNING id, external_id, workspace_id, userspace_owner_id, title,
-                     meta, blocked, is_workspace_root, public_mode, default_role,
+                     meta, blocked, is_workspace_root, doc_kind, public_mode, default_role,
                      created_by, updated_by, created_at, updated_at, deleted_at",
         )
         .bind(workspace_id)

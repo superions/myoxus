@@ -1524,11 +1524,39 @@ impl DocService {
     source_purpose: Option<crate::template_registry::bundle::TemplatePurpose>,
     committed_at: chrono::DateTime<chrono::Utc>,
   ) -> AuthResult<(Doc, CreatedPageSyncUpdates)> {
+    self
+      .create_page_from_snapshot_with_id_at(
+        workspace_id,
+        Uuid::new_v4(),
+        created_by,
+        title,
+        source_snapshot,
+        source_purpose,
+        committed_at,
+      )
+      .await
+  }
+
+  /// Publish already prepared content under a preallocated document UUID so
+  /// pre-rewritten cross-document references remain exact.
+  #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
+  pub(crate) async fn create_page_from_snapshot_with_id_at(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    created_by: Uuid,
+    title: Option<String>,
+    source_snapshot: Vec<u8>,
+    source_purpose: Option<crate::template_registry::bundle::TemplatePurpose>,
+    committed_at: chrono::DateTime<chrono::Utc>,
+  ) -> AuthResult<(Doc, CreatedPageSyncUpdates)> {
     let source_snapshot = self.prepare_editable_document_copy(source_snapshot).await?;
     let committed = self
       .page_lifecycle
-      .create_from_snapshot(
+      .create_from_snapshot_with_id(
         workspace_id,
+        doc_id,
         created_by,
         title,
         source_snapshot,

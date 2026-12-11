@@ -470,18 +470,21 @@ impl TemplateRegistryService {
       let _ = self.store.delete_catalog_entry(template_id).await;
       return Err(error);
     }
+    // Materialize the row-template body atomically via `PageLifecycleService`
+    // so `docs.doc_kind = 'template'`, `document_template_state`, leaf content,
+    // and workspace root `meta.pages` registration commit together.
     if let Err(error) = doc_service
-      .create_doc(workspace_id, workspace_doc_id, title.to_string(), false, actor)
+      .create_page_from_snapshot_with_id_at(
+        workspace_id,
+        workspace_doc_id,
+        actor,
+        Some(title.to_string()),
+        update,
+        Some(super::bundle::TemplatePurpose::Template),
+        now,
+      )
       .await
     {
-      let _ = self.store.delete_catalog_entry(template_id).await;
-      return Err(error);
-    }
-    if let Err(error) = doc_service
-      .push_update_raw(workspace_id, workspace_doc_id, update, DocSpaceKind::Workspace)
-      .await
-    {
-      let _ = doc_service.delete_doc(workspace_id, workspace_doc_id).await;
       let _ = self.store.delete_catalog_entry(template_id).await;
       return Err(error);
     }

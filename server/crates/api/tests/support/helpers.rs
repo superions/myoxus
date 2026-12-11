@@ -2157,7 +2157,7 @@ pub async fn cleanup_users(pool: &PgPool, user_ids: &[Uuid]) {
     .execute(pool)
     .await
     .ok();
-  sqlx::query("UPDATE docs SET userspace_owner_id = NULL WHERE userspace_owner_id = ANY($1)")
+  sqlx::query("DELETE FROM docs WHERE userspace_owner_id = ANY($1)")
     .bind(user_ids)
     .execute(pool)
     .await

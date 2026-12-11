@@ -1028,13 +1028,14 @@ impl SqlxDocStore {
         DocSpaceKind::Workspace => {
           sqlx::query(
             r#"INSERT INTO docs (
-                 id, workspace_id, external_id, created_by, updated_by, created_at, updated_at
+                 id, workspace_id, external_id, is_workspace_root, created_by, updated_by, created_at, updated_at
                )
-               VALUES ($1, $2, $3, $4, $5, $6, $7)"#,
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"#,
           )
           .bind(doc_id)
           .bind(update.workspace_id)
           .bind(&external_id)
+          .bind(doc_id == ws_id)
           .bind(resolved.applied_created_by)
           .bind(resolved.applied_updated_by)
           .bind(resolved.applied_created_at)

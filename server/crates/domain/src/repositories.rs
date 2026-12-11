@@ -1938,15 +1938,14 @@ pub trait DocumentMetadataRepository: Send + Sync {
     workspace_id: uuid::Uuid,
   ) -> RepoResult<Option<DocumentMetadataProjection>>;
 
-  /// Fast-path check for whether an active document carries the read-only
-  /// `guide` template marker without materializing the full metadata projection.
+  /// Fast-path check for whether an active document has `doc_kind = 'guide'`
+  /// without materializing the full metadata projection.
   async fn is_guide_document(&self, doc_id: uuid::Uuid, workspace_id: uuid::Uuid) -> RepoResult<bool> {
     Ok(
       self
         .get_projection(doc_id, workspace_id)
         .await?
-        .and_then(|projection| projection.template)
-        .is_some_and(|template| template.state == "guide"),
+        .is_some_and(|projection| projection.doc_kind == DocKind::Guide),
     )
   }
 

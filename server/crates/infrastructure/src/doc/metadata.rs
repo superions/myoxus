@@ -307,7 +307,7 @@ impl DocMetadataStore for SqlxDocStore {
     if keys.is_empty() {
       return Ok(HashMap::new());
     }
-    let rows = sqlx::query("SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at FROM docs WHERE workspace_id=$1 AND external_id=ANY($2) AND deleted_at IS NULL")
+    let rows = sqlx::query("SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at FROM docs WHERE workspace_id=$1 AND external_id=ANY($2) AND deleted_at IS NULL")
       .bind(workspace_id).bind(keys).fetch_all(&self.pool).await.map_err(Self::map_db_err)?;
     Ok(
       rows
@@ -780,7 +780,7 @@ impl DocMetadataStore for SqlxDocStore {
               created_by, updated_by, language_id
             )
             VALUES ($1, $1::text, $2, $3, $4, $5, $5, (SELECT id FROM preferred_language))
-            RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
+            RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
             "#
         )
         .bind(doc_id)
@@ -822,7 +822,7 @@ impl DocMetadataStore for SqlxDocStore {
             AND deleted_at IS NULL
         )
       RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta,
-                blocked, is_workspace_root, public_mode, default_role,
+                blocked, is_workspace_root, doc_kind, public_mode, default_role,
                 created_by, updated_by, created_at, updated_at, deleted_at
       "#,
     )
@@ -904,7 +904,7 @@ impl DocMetadataStore for SqlxDocStore {
               created_by, updated_by, language_id
             )
             VALUES ($1, $1::text, $2, $3, false, $2, $2, (SELECT id FROM preferred_language))
-            RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
+            RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
             "#
         )
         .bind(doc_id)
@@ -922,7 +922,7 @@ impl DocMetadataStore for SqlxDocStore {
   async fn get_doc_metadata(&self, doc_id: Uuid) -> AuthResult<Option<DocModel>> {
     let row = sqlx::query(
             r#"
-            SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
+            SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
             FROM docs
             WHERE id = $1 AND deleted_at IS NULL
             "#
@@ -942,7 +942,7 @@ impl DocMetadataStore for SqlxDocStore {
     }
     let rows = sqlx::query(
       "SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
-       is_workspace_root, public_mode, default_role, created_by, updated_by,
+       is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by,
        created_at, updated_at, deleted_at FROM docs
        WHERE id = ANY($1) AND deleted_at IS NULL",
     )
@@ -1015,7 +1015,7 @@ impl DocMetadataStore for SqlxDocStore {
   async fn list_public_docs(&self, workspace_id: Uuid) -> AuthResult<Vec<DocModel>> {
     let rows = sqlx::query(
       r#"SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
-                is_workspace_root, public_mode, default_role,
+                is_workspace_root, doc_kind, public_mode, default_role,
                 created_by, updated_by, created_at, updated_at, deleted_at
          FROM docs
          WHERE workspace_id = $1 AND public_mode IS NOT NULL
@@ -1036,7 +1036,7 @@ impl DocMetadataStore for SqlxDocStore {
   async fn get_doc_metadata_including_deleted(&self, doc_id: Uuid) -> AuthResult<Option<DocModel>> {
     let row = sqlx::query(
       r#"
-            SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
+            SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
             FROM docs
             WHERE id = $1
             "#,
@@ -1066,7 +1066,7 @@ impl DocMetadataStore for SqlxDocStore {
          SET default_role = $1, updated_by = $2, updated_at = now()
          WHERE id = $3 AND workspace_id = $4 AND deleted_at IS NULL
          RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta,
-                   blocked, is_workspace_root, public_mode, default_role,
+                   blocked, is_workspace_root, doc_kind, public_mode, default_role,
                    created_by, updated_by, created_at, updated_at, deleted_at"#,
     )
     .bind(role)
@@ -1113,7 +1113,7 @@ impl DocMetadataStore for SqlxDocStore {
          SET public_mode = $1, updated_by = $2, updated_at = now()
          WHERE id = $3 AND workspace_id = $4 AND deleted_at IS NULL
          RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta,
-                   blocked, is_workspace_root, public_mode, default_role,
+                   blocked, is_workspace_root, doc_kind, public_mode, default_role,
                    created_by, updated_by, created_at, updated_at, deleted_at"#,
     )
     .bind(public_mode)
@@ -1401,7 +1401,7 @@ impl DocMetadataStore for SqlxDocStore {
     let rows = sqlx::query(
       r#"
       SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
-             is_workspace_root, public_mode, default_role,
+             is_workspace_root, doc_kind, public_mode, default_role,
              created_by, updated_by, created_at, updated_at, deleted_at
       FROM docs
       WHERE workspace_id = $1 AND deleted_at IS NULL
@@ -1467,7 +1467,7 @@ impl DocMetadataStore for SqlxDocStore {
   ) -> AuthResult<Vec<myoxus_domain::entities::Doc>> {
     let rows = sqlx::query(
       r#"SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
-                is_workspace_root, public_mode, default_role,
+                is_workspace_root, doc_kind, public_mode, default_role,
                 created_by, updated_by, created_at, updated_at, deleted_at
          FROM docs
          WHERE workspace_id = $1 AND deleted_at IS NULL AND blocked = FALSE

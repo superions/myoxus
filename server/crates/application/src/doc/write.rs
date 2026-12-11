@@ -701,6 +701,11 @@ mod tests {
         meta: serde_json::Value::Null,
         blocked: false,
         is_workspace_root: is_root,
+        doc_kind: if is_root || doc_id == workspace_id {
+          myoxus_domain::entities::DocKind::System
+        } else {
+          myoxus_domain::entities::DocKind::Content
+        },
         public_mode: None,
         default_role: DocDefaultRole::Viewer,
         created_by: Some(created_by),
@@ -724,6 +729,7 @@ mod tests {
         meta: serde_json::Value::Null,
         blocked: false,
         is_workspace_root: false,
+        doc_kind: myoxus_domain::entities::DocKind::System,
         public_mode: None,
         default_role: DocDefaultRole::Viewer,
         created_by: Some(owner_id),

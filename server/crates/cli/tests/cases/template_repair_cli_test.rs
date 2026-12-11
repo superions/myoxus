@@ -164,11 +164,18 @@ async fn seed_instance(pool: &PgPool, workspace: Uuid, template: Uuid, doc: Opti
 }
 
 async fn seed_state(pool: &PgPool, doc: Uuid, template: Option<Uuid>, instance: Option<Uuid>) {
+  let mut tx = pool.begin().await.unwrap();
+  sqlx::query("UPDATE docs SET doc_kind='template' WHERE id=$1")
+    .bind(doc)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
   sqlx::query("INSERT INTO document_template_state(doc_id,state,template_id,instance_id) VALUES($1,'managed',$2,$3)")
     .bind(doc)
     .bind(template)
     .bind(instance)
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .unwrap();
+  tx.commit().await.unwrap();
 }

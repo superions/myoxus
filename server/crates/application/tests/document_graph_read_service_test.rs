@@ -273,6 +273,7 @@ fn projection(doc_id: Uuid, workspace_id: Uuid, status: Option<&str>) -> Documen
   DocumentMetadataProjection {
     doc_id,
     workspace_id,
+    doc_kind: myoxus_domain::entities::DocKind::Content,
     projection_version: "v1".to_string(),
     metadata_revision: 1,
     metadata_updated_at: None,

@@ -84,28 +84,28 @@ pub(crate) async fn authorize_workspace_document_meta_with_access(
   if metadata.deleted_at.is_some() && !matches!(action, DocAction::Delete | DocAction::Restore) {
     return Err(AuthError::ActionForbidden);
   }
+  // Reusable template sources are authorized strictly by internal workspace
+  // template-catalog membership; explicit per-document External grants must not
+  // expose template sources. Using already-loaded `metadata.doc_kind` avoids
+  // hitting `document_template_state` on ordinary document reads.
+  let template_read = if action == DocAction::Read && metadata.doc_kind == myoxus_domain::entities::DocKind::Template {
+    match state.document_template_service() {
+      Some(templates) => {
+        templates
+          .authorize_source_read_if_template(access.effective_role, workspace_id, metadata.id)
+          .await?
+      }
+      None => false,
+    }
+  } else {
+    false
+  };
   let role = state
     .permission_service()
     .doc_role_with_access(user_id, metadata.id, access)
     .await?;
-  if !role.can(action) {
-    // Only fall back to the template-source JOIN when normal workspace/doc
-    // permissions did not already grant `DocAction::Read`.
-    let template_read = if action == DocAction::Read {
-      match state.document_template_service() {
-        Some(templates) => {
-          templates
-            .authorize_source_read_if_template(access.effective_role, workspace_id, metadata.id)
-            .await?
-        }
-        None => false,
-      }
-    } else {
-      false
-    };
-    if !template_read {
-      return Err(AuthError::ActionForbidden);
-    }
+  if !template_read && !role.can(action) {
+    return Err(AuthError::ActionForbidden);
   }
   Ok(role)
 }

@@ -900,6 +900,7 @@ mod tests {
         responsible_user_id: None,
         doc_id,
         external_id: "public-document-key".to_string(),
+        doc_kind: myoxus_domain::entities::DocKind::Content,
         created_by: None,
         updated_by: None,
         journal_date: None,

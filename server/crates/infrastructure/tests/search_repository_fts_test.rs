@@ -61,6 +61,56 @@ async fn seed_doc(pool: &PgPool, workspace_id: Uuid, user_id: Uuid, title: &str)
   doc_id
 }
 
+async fn seed_doc_with_external_id(
+  pool: &PgPool,
+  workspace_id: Uuid,
+  user_id: Uuid,
+  title: &str,
+  external_id: &str,
+) -> Uuid {
+  let doc_id = Uuid::new_v4();
+
+  sqlx::query(
+    "INSERT INTO docs (id, workspace_id, external_id, title, is_workspace_root, created_by, updated_by) VALUES ($1, $2, $3, $4, false, $5, $5)",
+  )
+  .bind(doc_id)
+  .bind(workspace_id)
+  .bind(external_id)
+  .bind(title)
+  .bind(user_id)
+  .execute(pool)
+  .await
+  .expect("seed doc with external_id");
+
+  doc_id
+}
+
+async fn mark_doc_template(pool: &PgPool, doc_id: Uuid, metadata_json: Option<&str>) {
+  let mut tx = pool.begin().await.expect("begin template mark tx");
+  sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+    .bind(doc_id)
+    .execute(&mut *tx)
+    .await
+    .expect("set doc_kind template");
+  if let Some(metadata) = metadata_json {
+    sqlx::query(
+      "INSERT INTO document_template_state (doc_id, state, source, metadata) VALUES ($1, 'managed', 'workspace', $2::jsonb)",
+    )
+    .bind(doc_id)
+    .bind(metadata)
+    .execute(&mut *tx)
+    .await
+    .expect("mark template state with metadata");
+  } else {
+    sqlx::query("INSERT INTO document_template_state (doc_id, state, source) VALUES ($1, 'managed', 'workspace')")
+      .bind(doc_id)
+      .execute(&mut *tx)
+      .await
+      .expect("mark template state");
+  }
+  tx.commit().await.expect("commit template mark tx");
+}
+
 #[tokio::test]
 async fn search_docs_are_workspace_scoped_and_ranked() {
   let pool = setup_pool().await;
@@ -73,24 +123,10 @@ async fn search_docs_are_workspace_scoped_and_ranked() {
   let doc_unindexed = seed_doc(&pool, workspace_a, user_a, "Urlaubsantrag 2026").await;
   let doc_template = seed_doc(&pool, workspace_a, user_a, "Rust Vorlage").await;
   let doc_building_block = seed_doc(&pool, workspace_a, user_a, "Rust Baustein").await;
-  sqlx::query("INSERT INTO document_template_state (doc_id, state, source) VALUES ($1, 'managed', 'workspace')")
-    .bind(doc_template)
-    .execute(&pool)
-    .await
-    .expect("mark template doc");
-  sqlx::query(
-    "INSERT INTO document_template_state (doc_id, state, source, metadata) VALUES ($1, 'managed', 'workspace', '{\"category\":\"building-blocks\"}'::jsonb)",
-  )
-  .bind(doc_building_block)
-  .execute(&pool)
-  .await
-  .expect("mark building block doc");
-  let doc_internal = seed_doc(&pool, workspace_a, user_a, "Rust Internal").await;
-  sqlx::query("UPDATE docs SET external_id = 'db$internal$folders' WHERE id = $1")
-    .bind(doc_internal)
-    .execute(&pool)
-    .await
-    .expect("mark internal doc");
+  mark_doc_template(&pool, doc_template, None).await;
+  mark_doc_template(&pool, doc_building_block, Some("{\"category\":\"building-blocks\"}")).await;
+  let doc_internal =
+    seed_doc_with_external_id(&pool, workspace_a, user_a, "Rust Internal", "db$internal$folders").await;
   let (workspace_b, user_b) = seed_workspace(&pool).await;
   let doc_b1 = seed_doc(&pool, workspace_b, user_b, "Foreign").await;
 
@@ -379,20 +415,16 @@ async fn hybrid_search_fuses_fts_only_embedding_only_and_combined_results() {
   let embedding_only = seed_doc(&pool, workspace_id, user_id, "Vector handbook").await;
   let combined = seed_doc(&pool, workspace_id, user_id, "Orchid vector handbook").await;
   let legacy = seed_doc(&pool, workspace_id, user_id, "Legacy vector source").await;
-  let system = seed_doc(&pool, workspace_id, user_id, "Reserved source").await;
-  let template_block = seed_doc(&pool, workspace_id, user_id, "Orchid Baustein").await;
-  sqlx::query(
-    "INSERT INTO document_template_state (doc_id, state, source, metadata) VALUES ($1, 'managed', 'workspace', '{\"category\":\"building-blocks\"}'::jsonb)",
+  let system = seed_doc_with_external_id(
+    &pool,
+    workspace_id,
+    user_id,
+    "Reserved source",
+    "userdata$hybrid-fixture",
   )
-  .bind(template_block)
-  .execute(&pool)
-  .await
-  .expect("mark hybrid building block");
-  sqlx::query("UPDATE docs SET external_id='userdata$hybrid-fixture' WHERE id=$1")
-    .bind(system)
-    .execute(&pool)
-    .await
-    .expect("mark reserved CRDT document");
+  .await;
+  let template_block = seed_doc(&pool, workspace_id, user_id, "Orchid Baustein").await;
+  mark_doc_template(&pool, template_block, Some("{\"category\":\"building-blocks\"}")).await;
 
   for (doc_id, title, body) in [
     (fts_only, "Orchid handbook", "orchid lexical signal"),

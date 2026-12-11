@@ -291,6 +291,11 @@ async fn inspect_instance(
         .execute(&mut **tx)
         .await
         .context("remove proven onboarding misclassification")?;
+      sqlx::query("UPDATE docs SET doc_kind = 'content' WHERE id = $1 AND doc_kind = 'template'")
+        .bind(resolved.id)
+        .execute(&mut **tx)
+        .await
+        .context("reset misclassified onboarding template doc_kind")?;
     } else if actions.contains(&"native-attribution") {
       sqlx::query(
         r#"

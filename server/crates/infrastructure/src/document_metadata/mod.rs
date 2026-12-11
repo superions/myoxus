@@ -10,33 +10,34 @@ use myoxus_application::document_template::{
   DocumentTemplateCandidate, DocumentTemplateRepository, DocumentTemplateSourceState,
 };
 use myoxus_domain::entities::{
-  DocumentMetadataAudience, DocumentMetadataFieldLock, DocumentMetadataFieldValue, DocumentMetadataInheritanceMode,
-  DocumentMetadataIntegration, DocumentMetadataJournal, DocumentMetadataMaterializationSummary, DocumentMetadataPatch,
-  DocumentMetadataPolicy, DocumentMetadataPresentation, DocumentMetadataProjection, DocumentMetadataReferenceValue,
-  DocumentMetadataSource, DocumentMetadataSystemFacts, DocumentMetadataTemplateState,
+  DocKind, DocumentMetadataAudience, DocumentMetadataFieldLock, DocumentMetadataFieldValue,
+  DocumentMetadataInheritanceMode, DocumentMetadataIntegration, DocumentMetadataJournal,
+  DocumentMetadataMaterializationSummary, DocumentMetadataPatch, DocumentMetadataPolicy, DocumentMetadataPresentation,
+  DocumentMetadataProjection, DocumentMetadataReferenceValue, DocumentMetadataSource, DocumentMetadataSystemFacts,
+  DocumentMetadataTemplateState,
 };
 use myoxus_domain::repositories::{DocumentMetadataRepository, RepoResult, RepositoryError};
 
 pub mod initial_sync_audit;
 pub(crate) mod review;
 
-/// Check the read-only `guide` marker after the caller has already acquired a
+/// Check `docs.doc_kind = 'guide'` after the caller has already acquired a
 /// `FOR UPDATE` row lock on `docs(id = doc_id)` in this transaction.
 ///
 /// Reusing the caller's existing row lock avoids a redundant `SELECT ... FOR
 /// UPDATE` round-trip on every document sync push and metadata patch while
-/// preserving the serialization guarantee against concurrent guide marking.
+/// preserving the serialization guarantee against concurrent guide classification.
 pub(crate) async fn reject_guide_content_write_locked(
   conn: &mut PgConnection,
   doc_id: Uuid,
 ) -> Result<(), crate::doc::MutationWriteError> {
-  // Read after acquiring the row lock: a marker committed while waiting must
-  // be visible in this statement's snapshot.
-  let state: Option<String> = sqlx::query_scalar("SELECT state FROM document_template_state WHERE doc_id=$1")
+  // Read after acquiring the row lock: a classification committed while waiting
+  // must be visible in this statement's snapshot.
+  let doc_kind: Option<String> = sqlx::query_scalar("SELECT doc_kind FROM docs WHERE id=$1")
     .bind(doc_id)
     .fetch_optional(conn)
     .await?;
-  if state.as_deref() == Some("guide") {
+  if doc_kind.as_deref() == Some("guide") {
     return Err(myoxus_application::auth::AuthError::ActionForbidden.into());
   }
   Ok(())
@@ -73,9 +74,15 @@ pub struct DocumentDefaultLanguageSyncStats {
 
 impl PgDocumentMetadataRepository {
   /// Ordinary template copies carry no canonical template attribution. Native
-  /// lifecycle writers join this exact metadata operation before their ACK.
+  /// lifecycle writers join this exact metadata operation before their ACK so
+  /// `document_template_state` and `docs.doc_kind` transition atomically.
   pub(crate) async fn clear_template_state_in_tx(conn: &mut PgConnection, doc_id: Uuid) -> RepoResult<()> {
     sqlx::query("DELETE FROM document_template_state WHERE doc_id = $1")
+      .bind(doc_id)
+      .execute(&mut *conn)
+      .await
+      .map_err(db_error)?;
+    sqlx::query("UPDATE docs SET doc_kind = 'content' WHERE id = $1 AND doc_kind = 'template'")
       .bind(doc_id)
       .execute(conn)
       .await
@@ -723,7 +730,7 @@ impl PgDocumentMetadataRepository {
   ) -> RepoResult<Option<(String, DocumentMetadataProjection)>> {
     let row = sqlx::query(
       r#"
-      SELECT d.id, d.workspace_id, d.created_at, d.updated_at, d.created_by, d.updated_by,
+      SELECT d.id, d.workspace_id, d.doc_kind, d.created_at, d.updated_at, d.created_by, d.updated_by,
              d.metadata_revision, d.metadata_updated_at, d.metadata_updated_by,
              d.status_source,
              d.current_version_id, d.dirty_since_current_version, d.version_display_mode, d.last_versioned_at,
@@ -871,6 +878,7 @@ impl PgDocumentMetadataRepository {
     let projection = DocumentMetadataProjection {
       doc_id,
       workspace_id,
+      doc_kind: DocKind::from_storage(row.get::<String, _>("doc_kind").as_str()),
       projection_version: String::new(),
       metadata_revision: row.get("metadata_revision"),
       metadata_updated_at: row.get("metadata_updated_at"),
@@ -957,9 +965,8 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
     sqlx::query_scalar(
       "SELECT EXISTS(
          SELECT 1
-         FROM docs d
-         JOIN document_template_state t ON t.doc_id = d.id
-         WHERE d.id = $1 AND d.workspace_id = $2 AND d.deleted_at IS NULL AND t.state = 'guide'
+         FROM docs
+         WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL AND doc_kind = 'guide'
        )",
     )
     .bind(doc_id)
@@ -989,16 +996,17 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
     };
     assert_patch_fields_editable(&self.pool, doc_id, workspace_id, actor_id, patch).await?;
     let mut tx = self.pool.begin().await.map_err(db_error)?;
-    let current_head: Option<(i64, Uuid)> = sqlx::query_as(
-      "SELECT metadata_revision, workspace_id FROM docs WHERE id = $1 AND workspace_id IS NOT NULL AND deleted_at IS NULL FOR UPDATE",
+    let current_head: Option<(i64, Uuid, String)> = sqlx::query_as(
+      "SELECT metadata_revision, workspace_id, doc_kind FROM docs WHERE id = $1 AND workspace_id IS NOT NULL AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(doc_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(db_error)?;
-    let Some((current_revision, workspace_id)) = current_head else {
+    let Some((current_revision, workspace_id, current_doc_kind)) = current_head else {
       return Err(RepositoryError::NotFound("document metadata"));
     };
+    let current_doc_kind = DocKind::from_storage(&current_doc_kind);
     reject_guide_content_write_locked(&mut tx, doc_id)
       .await
       .map_err(|error| RepositoryError::Validation(error.to_string()))?;
@@ -1128,6 +1136,12 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
     }
 
     if has_template_patch {
+      if !matches!(current_doc_kind, DocKind::Content | DocKind::Template) {
+        return Err(RepositoryError::Validation(format!(
+          "template metadata cannot be modified on doc_kind={}",
+          current_doc_kind.as_str()
+        )));
+      }
       let explicit_delete = matches!(patch.template_state, Some(None));
       if explicit_delete {
         Self::clear_template_state_in_tx(&mut tx, doc_id).await?;
@@ -1153,6 +1167,24 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
           .clone()
           .flatten()
           .unwrap_or_else(|| "managed".to_string());
+        if !matches!(state.as_str(), "seeded" | "managed" | "detached") {
+          return Err(RepositoryError::Validation(format!(
+            "invalid document_template_state: {state}"
+          )));
+        }
+        if current_doc_kind != DocKind::Template {
+          // Transition `docs.doc_kind` to `template` in the same transaction as
+          // the `document_template_state` upsert to satisfy the deferred 1:1 FK.
+          sqlx::query(
+            "UPDATE docs SET doc_kind = 'template', metadata_updated_by = $2
+             WHERE id = $1 AND doc_kind = 'content'",
+          )
+          .bind(doc_id)
+          .bind(actor_id)
+          .execute(&mut *tx)
+          .await
+          .map_err(db_error)?;
+        }
         sqlx::query(
           r#"
           INSERT INTO document_template_state

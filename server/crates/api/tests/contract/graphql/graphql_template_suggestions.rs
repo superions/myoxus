@@ -285,12 +285,23 @@ async fn inv_template_suggestions_graphql_filters_candidates_and_maps_states() {
   );
   assert!(!filtered.to_string().contains(&usable_slug));
 
-  sqlx::query("INSERT INTO document_template_state(doc_id,state,source,updated_by) VALUES($1,'managed','document',$2)")
+  {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+      .bind(usable_doc_id)
+      .execute(&mut *tx)
+      .await
+      .unwrap();
+    sqlx::query(
+      "INSERT INTO document_template_state(doc_id,state,source,updated_by) VALUES($1,'managed','document',$2)",
+    )
     .bind(usable_doc_id)
     .bind(owner_id)
-    .execute(&pool)
+    .execute(&mut *tx)
     .await
     .unwrap();
+    tx.commit().await.unwrap();
+  }
   let preview = helpers::gql(
     &app,
     external_session,
@@ -460,8 +471,8 @@ async fn inv_template_library_graphql_pages_native_sources_and_preserves_missing
   // inventory must neither need nor hydrate their content to list them.
   sqlx::query(r#"
     WITH sources AS (
-      INSERT INTO docs(workspace_id,external_id,title,created_by,updated_at)
-      SELECT $1, 'native-' || n, 'Source ' || lpad(n::text,3,'0'), $2, '2026-01-01'::timestamptz
+      INSERT INTO docs(workspace_id,external_id,title,doc_kind,created_by,updated_at)
+      SELECT $1, 'native-' || n, 'Source ' || lpad(n::text,3,'0'), 'template', $2, '2026-01-01'::timestamptz
       FROM generate_series(0,204) n RETURNING id
     )
     INSERT INTO document_template_state(doc_id,state,source,metadata,updated_by,updated_at)
@@ -609,8 +620,17 @@ async fn inv_template_library_graphql_pages_native_sources_and_preserves_missing
     );
     assert_eq!(exact["data"]["workspace"]["templateSuggestions"]["hasNextPage"], false);
   }
-  sqlx::query("UPDATE document_template_state SET state='none' WHERE doc_id=(SELECT id FROM docs WHERE workspace_id=$1 AND external_id='native-204')")
-    .bind(workspace).execute(&pool).await.unwrap();
+  {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM document_template_state WHERE doc_id=(SELECT id FROM docs WHERE workspace_id=$1 AND external_id='native-204')")
+      .bind(workspace).execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE docs SET doc_kind='content' WHERE workspace_id=$1 AND external_id='native-204'")
+      .bind(workspace)
+      .execute(&mut *tx)
+      .await
+      .unwrap();
+    tx.commit().await.unwrap();
+  }
   let withdrawn = helpers::gql(
     &app,
     session,
@@ -643,8 +663,19 @@ async fn inv_template_library_graphql_pages_native_sources_and_preserves_missing
   .execute(&pool)
   .await
   .unwrap();
-  sqlx::query("INSERT INTO document_template_state(doc_id,state,source,updated_by) SELECT id,'managed','document',$3 FROM docs WHERE workspace_id=$4 AND id IN ($1,$2)")
-    .bind(legacy_doc).bind(preferred_doc).bind(owner).bind(workspace).execute(&pool).await.unwrap();
+  {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE docs SET doc_kind='template' WHERE workspace_id=$3 AND id IN ($1,$2)")
+      .bind(legacy_doc)
+      .bind(preferred_doc)
+      .bind(workspace)
+      .execute(&mut *tx)
+      .await
+      .unwrap();
+    sqlx::query("INSERT INTO document_template_state(doc_id,state,source,updated_by) SELECT id,'managed','document',$3 FROM docs WHERE workspace_id=$4 AND id IN ($1,$2)")
+      .bind(legacy_doc).bind(preferred_doc).bind(owner).bind(workspace).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+  }
   let bound = seed_template(
     &store,
     TemplateSeed {

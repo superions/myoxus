@@ -173,8 +173,14 @@ async fn inv_mcp_omitted_template_facts_use_committed_target_capture_and_stable_
     ])).expect("native source");
     let (source, _) = docs.create_page_from_snapshot_with_sync_updates(workspace, creator,
       Some("Handover {{creator.name}}".into()), yjs::snapshot_blocks_to_yjs(&blocks).unwrap()).await.unwrap();
-    sqlx::query("INSERT INTO document_template_state(doc_id,state,source,materialized_at,updated_by) VALUES($1,'managed','document',now(),$2)")
-      .bind(source.id).bind(creator).execute(&pool).await.unwrap();
+    {
+      let mut tx = pool.begin().await.unwrap();
+      sqlx::query("UPDATE docs SET doc_kind='template' WHERE id=$1")
+        .bind(source.id).execute(&mut *tx).await.unwrap();
+      sqlx::query("INSERT INTO document_template_state(doc_id,state,source,materialized_at,updated_by) VALUES($1,'managed','document',now(),$2)")
+        .bind(source.id).bind(creator).execute(&mut *tx).await.unwrap();
+      tx.commit().await.unwrap();
+    }
     let source_before = docs.load_full_doc(workspace, source.id).await.unwrap();
     let params = json!({"workspace_id":workspace,"template_external_id":source.external_id,
       "folder_id":folder.id,"idempotency_key":"omitted-automatic"});
@@ -530,17 +536,26 @@ async fn create_template(
     .create_page_lifecycle(workspace_id, actor_id, Some(title.to_string()), Some(fragment))
     .await
     .expect("create canonical template document");
-  sqlx::query(
-    "INSERT INTO document_template_state (doc_id, state, source, materialized_at, updated_by) \
-     VALUES ($1, $2, $3, now(), $4)",
-  )
-  .bind(commit.document.id)
-  .bind(state)
-  .bind(source)
-  .bind(actor_id)
-  .execute(pool)
-  .await
-  .expect("mark canonical document template state");
+  if state != "retired" {
+    let mut tx = pool.begin().await.expect("begin canonical template state tx");
+    sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+      .bind(commit.document.id)
+      .execute(&mut *tx)
+      .await
+      .expect("set canonical template doc_kind");
+    sqlx::query(
+      "INSERT INTO document_template_state (doc_id, state, source, materialized_at, updated_by) \
+       VALUES ($1, $2, $3, now(), $4)",
+    )
+    .bind(commit.document.id)
+    .bind(state)
+    .bind(source)
+    .bind(actor_id)
+    .execute(&mut *tx)
+    .await
+    .expect("mark canonical document template state");
+    tx.commit().await.expect("commit canonical template state tx");
+  }
   commit.document
 }
 
@@ -1593,8 +1608,17 @@ async fn inv_mcp_document_template_instantiate_preserves_native_content_and_comp
     )
     .await
     .expect("create isolated repeat template");
-  sqlx::query("INSERT INTO document_template_state (doc_id, state, source, materialized_at, updated_by) VALUES ($1, 'managed', 'document', now(), $2)")
-    .bind(repeat_template.id).bind(owner_id).execute(&pool).await.expect("isolated template state");
+  {
+    let mut tx = pool.begin().await.expect("begin isolated template state tx");
+    sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+      .bind(repeat_template.id)
+      .execute(&mut *tx)
+      .await
+      .expect("isolated template doc_kind");
+    sqlx::query("INSERT INTO document_template_state (doc_id, state, source, materialized_at, updated_by) VALUES ($1, 'managed', 'document', now(), $2)")
+      .bind(repeat_template.id).bind(owner_id).execute(&mut *tx).await.expect("isolated template state");
+    tx.commit().await.expect("commit isolated template state tx");
+  }
   let repeat_before = docs
     .load_full_doc(workspace_id, repeat_template.id)
     .await

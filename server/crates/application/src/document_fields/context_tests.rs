@@ -32,6 +32,7 @@ fn facts() -> DocumentFieldFacts {
     metadata: Some(DocumentMetadataProjection {
       doc_id,
       workspace_id,
+      doc_kind: myoxus_domain::entities::DocKind::Content,
       projection_version: "metadata:17;catalog:3".into(),
       metadata_revision: 17,
       metadata_updated_at: Some(instant),

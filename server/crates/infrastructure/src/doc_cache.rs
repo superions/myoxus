@@ -1229,6 +1229,7 @@ mod tests {
     DocumentMetadataProjection {
       doc_id: doc,
       workspace_id: ws,
+      doc_kind: myoxus_domain::entities::DocKind::Content,
       projection_version: String::new(),
       metadata_revision: revision,
       metadata_updated_at: Some(now),

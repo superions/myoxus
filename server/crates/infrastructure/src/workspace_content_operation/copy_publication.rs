@@ -617,10 +617,16 @@ pub(super) async fn insert_copy_document(
       ));
     }
   }
+  // Preserve explicit technical `doc_kind`, except user copies of read-only
+  // `guide` introductions become editable ordinary `content` documents.
+  let copied_doc_kind = match projection.doc_kind {
+    myoxus_domain::entities::DocKind::Guide => myoxus_domain::entities::DocKind::Content,
+    other => other,
+  };
   sqlx::query(
     r#"
     INSERT INTO docs (
-      id, external_id, workspace_id, title, is_workspace_root, default_role,
+      id, external_id, workspace_id, title, is_workspace_root, doc_kind, default_role,
       created_by, updated_by, created_at, updated_at,
       status_id, document_type_id, classification_id, retention_policy_id,
       language_id, responsible_user_id, document_number, review_due_at,
@@ -630,7 +636,7 @@ pub(super) async fn insert_copy_document(
       retention_policy_source, language_source, responsible_source
     )
     VALUES (
-      $1, $2, $3, $4, false, 'viewer',
+      $1, $2, $3, $4, false, $23, 'viewer',
       $5, $5, now(), now(),
       $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 1,
       now(), $5,
@@ -660,6 +666,7 @@ pub(super) async fn insert_copy_document(
   .bind(metadata_source(field("retentionPolicy")))
   .bind(metadata_source(field("language")))
   .bind(metadata_source(field("responsible")))
+  .bind(copied_doc_kind.as_str())
   .execute(&mut **tx)
   .await
   .map_err(PgWorkspaceContentOperationRepository::storage)?;
@@ -700,7 +707,9 @@ pub(super) async fn insert_copy_document(
     .await
     .map_err(PgWorkspaceContentOperationRepository::storage)?;
   }
-  if let Some(template) = &projection.template {
+  if copied_doc_kind == myoxus_domain::entities::DocKind::Template
+    && let Some(template) = &projection.template
+  {
     // Workspace template instances are source-owned. A copied document keeps
     // its global template/revision provenance but must not point back into the
     // source workspace's managed instance.

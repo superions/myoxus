@@ -986,6 +986,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "search reconcile indexes",
       sha384(include_bytes!("../migrations/1125_search_reconcile_indexes.sql")),
     ),
+    (
+      1126,
+      "doc kind and template cutover",
+      sha384(include_bytes!("../migrations/1126_doc_kind_and_template_cutover.sql")),
+    ),
   ]
 }
 
@@ -1174,6 +1179,21 @@ async fn assert_forward_schema(pool: &PgPool) {
   .await
   .expect("read migration 1125 search reconcile index contract");
   assert_eq!(search_reconcile_index_contract, (true, true, true));
+  let doc_kind_contract: (bool, bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+    "SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.docs'::regclass AND conname='docs_doc_kind_check' AND convalidated),
+            EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.docs'::regclass AND conname='docs_system_kind_invariant' AND convalidated),
+            to_regclass('public.idx_docs_workspace_live_kind') IS NOT NULL,
+            EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.docs'::regclass AND tgname='docs_01_materialize_external_id'),
+            EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.docs'::regclass AND tgname='docs_02_classify_system_doc_kind'),
+            EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.docs'::regclass AND tgname='docs_03_guard_doc_kind_transition'),
+            EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.document_template_state'::regclass AND conname='document_template_state_doc_id_doc_kind_fkey' AND condeferrable AND condeferred AND confdeltype='c' AND convalidated),
+            EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.docs'::regclass AND tgname='trg_docs_assert_template_state_exists')
+              AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.document_template_state'::regclass AND tgname='trg_document_template_state_assert_not_orphaned_template')",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("read migration 1126 doc_kind and template cutover contract");
+  assert_eq!(doc_kind_contract, (true, true, true, true, true, true, true, true));
   let guide_contract: Vec<(String, i32, String)> = sqlx::query_as(
     "SELECT e.slug, e.builder_version, e.provisioning_mode FROM template_catalog_entries e WHERE e.source = 'builtin' AND e.apply_to_new_workspaces IS NOT NULL AND e.slug IN ('agile-retro', 'agile-standup', 'databases-guide-myoxus', 'getting-started-myoxus', 'meeting-notes', 'meeting-templates-myoxus', 'using-folders-myoxus', 'welcome-myoxus') ORDER BY e.slug",
   )
@@ -1225,6 +1245,127 @@ async fn fresh_database_reaches_current_schema_idempotently() {
     myoxus_infrastructure::migrations::run(&pool).await.unwrap();
     assert_current_ledger(&pool).await;
     assert_eq!(relation_snapshot(&pool).await, relations);
+
+    // Verify DKO-01 runtime DB invariants on a fresh schema:
+    // 1. System docs and guides skip business-metadata defaults.
+    // 2. System transitions are forbidden; guide transitions require set_config.
+    // 3. `docs.doc_kind = 'template'` <-> `document_template_state` is 1:1 deferred.
+    let ws = Uuid::new_v4();
+    let user = Uuid::new_v4();
+    sqlx::query("INSERT INTO users(id, email, name) VALUES ($1, $2, 'DKO1')")
+      .bind(user)
+      .bind(format!("dko1-{user}@test.invalid"))
+      .execute(&pool)
+      .await?;
+    sqlx::query("INSERT INTO workspaces(id, owner_user_id, name) VALUES ($1, $2, 'DKO1 WS')")
+      .bind(ws)
+      .bind(user)
+      .execute(&pool)
+      .await?;
+
+    // Workspace root inserted without is_workspace_root=true normalizes to root + system, skipping defaults.
+    let (root_is_root, root_kind, root_status): (bool, String, Option<Uuid>) = sqlx::query_as(
+      "INSERT INTO docs(id, workspace_id, title, created_by) VALUES ($1, $1, 'Root', $2)
+       RETURNING is_workspace_root, doc_kind, status_id",
+    )
+    .bind(ws)
+    .bind(user)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!((root_is_root, root_kind.as_str(), root_status), (true, "system", None));
+
+    // db$* external_id auto-classifies as system and skips defaults.
+    let folder_doc = Uuid::new_v4();
+    let (sys_kind, sys_status): (String, Option<Uuid>) = sqlx::query_as(
+      "INSERT INTO docs(id, workspace_id, external_id, title, created_by) VALUES ($1, $2, $3, 'Folders', $4)
+       RETURNING doc_kind, status_id",
+    )
+    .bind(folder_doc)
+    .bind(ws)
+    .bind(format!("db${ws}$folders"))
+    .bind(user)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!((sys_kind.as_str(), sys_status), ("system", None));
+
+    // Ordinary content materializes defaults; guide skips defaults.
+    let content_doc = Uuid::new_v4();
+    let content_status: Option<Uuid> = sqlx::query_scalar(
+      "INSERT INTO docs(id, workspace_id, title, created_by) VALUES ($1, $2, 'Normal', $3) RETURNING status_id",
+    )
+    .bind(content_doc)
+    .bind(ws)
+    .bind(user)
+    .fetch_one(&pool)
+    .await?;
+    assert!(
+      content_status.is_some(),
+      "content documents must materialize default status"
+    );
+
+    let guide_doc = Uuid::new_v4();
+    let (guide_kind, guide_status): (String, Option<Uuid>) = sqlx::query_as(
+      "INSERT INTO docs(id, workspace_id, doc_kind, title, created_by) VALUES ($1, $2, 'guide', 'Guide', $3)
+       RETURNING doc_kind, status_id",
+    )
+    .bind(guide_doc)
+    .bind(ws)
+    .bind(user)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!((guide_kind.as_str(), guide_status), ("guide", None));
+
+    // Guarded transitions: content->system and unguarded guide->content must fail.
+    assert!(
+      sqlx::query("UPDATE docs SET doc_kind = 'system' WHERE id = $1")
+        .bind(content_doc)
+        .execute(&pool)
+        .await
+        .is_err(),
+      "content -> system transition must be blocked"
+    );
+    assert!(
+      sqlx::query("UPDATE docs SET doc_kind = 'content' WHERE id = $1")
+        .bind(guide_doc)
+        .execute(&pool)
+        .await
+        .is_err(),
+      "guide -> content transition without set_config must be blocked"
+    );
+
+    // Template 1:1 bijection: setting doc_kind='template' alone fails; paired TX succeeds;
+    // deleting document_template_state alone fails; DELETE FROM docs cascades cleanly.
+    assert!(
+      sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+        .bind(content_doc)
+        .execute(&pool)
+        .await
+        .is_err(),
+      "doc_kind='template' without document_template_state must fail at commit"
+    );
+    let mut tx = pool.begin().await?;
+    sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+      .bind(content_doc)
+      .execute(&mut *tx)
+      .await?;
+    sqlx::query("INSERT INTO document_template_state(doc_id, state, source) VALUES ($1, 'managed', 'document')")
+      .bind(content_doc)
+      .execute(&mut *tx)
+      .await?;
+    tx.commit().await?;
+
+    assert!(
+      sqlx::query("DELETE FROM document_template_state WHERE doc_id = $1")
+        .bind(content_doc)
+        .execute(&pool)
+        .await
+        .is_err(),
+      "deleting document_template_state while doc_kind='template' must fail at commit"
+    );
+    sqlx::query("DELETE FROM docs WHERE id = $1")
+      .bind(content_doc)
+      .execute(&pool)
+      .await?;
     Ok::<(), sqlx::Error>(())
   })
   .catch_unwind()
@@ -1517,10 +1658,27 @@ async fn baseline_1000_advances_through_regular_forward_migrations() {
     assert_forward_schema(&pool).await;
     assert_legacy_mcp_receipts_preserved(&pool,legacy_user,legacy_key,legacy_pending).await;
     for (doc, expected_state) in guide_cases {
-      let (state,title): (Option<String>,String) = sqlx::query_as("SELECT native.state,d.title FROM docs d LEFT JOIN document_template_state native ON native.doc_id=d.id WHERE d.id=$1")
-        .bind(doc).fetch_one(&pool).await?;
-      assert_eq!(state,expected_state,"classify only delivery metadata; preserve existing custom source states");
-      assert_eq!(title,"Same arbitrary title");
+      let (doc_kind, state, title): (String, Option<String>, String) = sqlx::query_as(
+        "SELECT d.doc_kind, native.state, d.title FROM docs d LEFT JOIN document_template_state native ON native.doc_id=d.id WHERE d.id=$1",
+      )
+      .bind(doc)
+      .fetch_one(&pool)
+      .await?;
+      match expected_state.as_deref() {
+        Some("guide") => {
+          assert_eq!(doc_kind, "guide", "guide delivery must cut over to docs.doc_kind='guide'");
+          assert_eq!(state, None, "guide documents must not retain document_template_state rows");
+        }
+        Some(template_state) => {
+          assert_eq!(doc_kind, "template", "template delivery must set docs.doc_kind='template'");
+          assert_eq!(state.as_deref(), Some(template_state), "preserve existing custom source states");
+        }
+        None => {
+          assert_eq!(doc_kind, "content");
+          assert_eq!(state, None);
+        }
+      }
+      assert_eq!(title, "Same arbitrary title");
     }
 
     let (search_text, stale_tag_match, visible_text_match): (String, bool, bool) = sqlx::query_as(

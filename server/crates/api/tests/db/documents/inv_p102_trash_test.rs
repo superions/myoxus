@@ -430,15 +430,25 @@ async fn inv_ts09_root_sync_cannot_trash_managed_template_source() {
   .execute(&pool)
   .await
   .expect("seed managed source binding");
+  let mut template_tx = pool.begin().await.expect("begin managed source classification tx");
+  sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+    .bind(page_id)
+    .execute(&mut *template_tx)
+    .await
+    .expect("set managed source doc_kind");
   sqlx::query(
     "INSERT INTO document_template_state (doc_id, state, source, updated_by)
      VALUES ($1, 'managed', 'document', $2)",
   )
   .bind(page_id)
   .bind(user_id)
-  .execute(&pool)
+  .execute(&mut *template_tx)
   .await
   .expect("seed source classification");
+  template_tx
+    .commit()
+    .await
+    .expect("commit managed source classification tx");
 
   let error = make_svc(&pool)
     .await

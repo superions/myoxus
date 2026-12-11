@@ -318,14 +318,21 @@ async fn graphql_and_rest_search_apply_acl_paging_and_sorting() {
     .execute(&pool)
     .await
     .expect("seed template/building-block doc");
+    let mut template_tx = pool.begin().await.expect("begin template fixture tx");
+    sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+      .bind(tpl_doc)
+      .execute(&mut *template_tx)
+      .await
+      .expect("set doc_kind template");
     sqlx::query(
       "INSERT INTO document_template_state (doc_id, state, source, metadata) VALUES ($1, 'managed', 'workspace', $2::jsonb)",
     )
     .bind(tpl_doc)
     .bind(metadata_json)
-    .execute(&pool)
+    .execute(&mut *template_tx)
     .await
     .expect("mark doc template state");
+    template_tx.commit().await.expect("commit template fixture tx");
     SearchRepository::upsert_search_doc(
       search_repo.as_ref(),
       &SearchDocument {

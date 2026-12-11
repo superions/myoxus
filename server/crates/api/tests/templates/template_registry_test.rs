@@ -6141,16 +6141,25 @@ async fn inv_configured_guides_seed_once_and_preserve_reader_copies(pool: PgPool
     .unwrap();
   assert_eq!(new_copy.id, retained.id);
   assert_ne!(new_copy.workspace_doc_id, retained.workspace_doc_id);
-  let guide_states: Vec<String> =
-    sqlx::query_scalar("SELECT state FROM document_template_state WHERE doc_id = ANY($1)")
+  let guide_kinds: Vec<String> = sqlx::query_scalar("SELECT doc_kind FROM docs WHERE id = ANY($1)")
+    .bind(vec![old_doc_id, new_copy.workspace_doc_id.unwrap()])
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+  assert_eq!(
+    guide_kinds,
+    vec!["guide".to_string(), "guide".to_string()],
+    "both original and reinstalled reader copies keep their doc_kind = 'guide' classification"
+  );
+  let guide_template_rows: i64 =
+    sqlx::query_scalar("SELECT COUNT(*) FROM document_template_state WHERE doc_id = ANY($1)")
       .bind(vec![old_doc_id, new_copy.workspace_doc_id.unwrap()])
-      .fetch_all(&pool)
+      .fetch_one(&pool)
       .await
       .unwrap();
   assert_eq!(
-    guide_states,
-    vec!["guide".to_string(), "guide".to_string()],
-    "both original and reinstalled reader copies keep their classification"
+    guide_template_rows, 0,
+    "guides must not carry document_template_state rows"
   );
   let candidates = myoxus_application::document_template::DocumentTemplateRepository::list_candidates(
     &myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone()),
@@ -6172,8 +6181,9 @@ async fn inv_configured_guides_seed_once_and_preserve_reader_copies(pool: PgPool
   .unwrap();
   for doc in [old_doc_id, new_copy.workspace_doc_id.unwrap()] {
     let row = index.iter().find(|row| row.doc_id == doc).unwrap();
-    assert!(row.is_template);
-    assert_eq!(row.template_state.as_deref(), Some("guide"));
+    assert_eq!(row.doc_kind, myoxus_domain::entities::DocKind::Guide);
+    assert!(!row.is_template);
+    assert_eq!(row.template_state, None);
   }
   assert_eq!(
     new_copy.locale_hash.as_deref(),

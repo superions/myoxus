@@ -280,6 +280,124 @@ pub enum DocDefaultRole {
   Editor,
 }
 
+/// Technical/structural classification persisted on `docs.doc_kind`.
+///
+/// Orthogonal to user/admin-editable business `document_type_id`: owns
+/// visibility, mutation guards, business-metadata default eligibility, and
+/// cascade lifecycles across the server and clients.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocKind {
+  /// Ordinary user-facing workspace document.
+  #[default]
+  Content,
+  /// Scope-owned workspace or folder overview document.
+  Overview,
+  /// Exclusively owned database row content document.
+  DatabaseRow,
+  /// Reusable template source bound 1:1 to `document_template_state`.
+  Template,
+  /// Read-only onboarding/learning guide introduction.
+  Guide,
+  /// Structural system document (`is_workspace_root`, userspace, `db$*`, `userdata$*`).
+  System,
+  /// Generic strictly internal subsystem content document.
+  Internal,
+}
+
+impl DocKind {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Content => "content",
+      Self::Overview => "overview",
+      Self::DatabaseRow => "database_row",
+      Self::Template => "template",
+      Self::Guide => "guide",
+      Self::System => "system",
+      Self::Internal => "internal",
+    }
+  }
+
+  pub fn parse(value: &str) -> Option<Self> {
+    match value {
+      "content" => Some(Self::Content),
+      "overview" => Some(Self::Overview),
+      "database_row" => Some(Self::DatabaseRow),
+      "template" => Some(Self::Template),
+      "guide" => Some(Self::Guide),
+      "system" => Some(Self::System),
+      "internal" => Some(Self::Internal),
+      _ => None,
+    }
+  }
+
+  /// Parse a database `docs.doc_kind` value, failing closed to `Internal` if an
+  /// unexpected storage value is ever encountered.
+  pub fn from_storage(value: &str) -> Self {
+    Self::parse(value).unwrap_or(Self::Internal)
+  }
+
+  /// Only `content` and `template` materialize business-metadata defaults on insert.
+  pub const fn materializes_business_metadata_defaults(self) -> bool {
+    matches!(self, Self::Content | Self::Template)
+  }
+
+  /// Whether this kind is registered in workspace root `meta.pages`.
+  pub const fn enters_root_meta_pages(self) -> bool {
+    !matches!(self, Self::System)
+  }
+
+  /// Value projected to root `meta.pages[].systemDocKind`.
+  ///
+  /// Ordinary `content` omits the field so regular page creation emits no extra
+  /// root delta; `system` never enters `meta.pages`.
+  pub const fn root_projection_kind(self) -> Option<&'static str> {
+    match self {
+      Self::Content | Self::System => None,
+      Self::Overview | Self::DatabaseRow | Self::Template | Self::Guide | Self::Internal => Some(self.as_str()),
+    }
+  }
+}
+
+impl std::fmt::Display for DocKind {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str(self.as_str())
+  }
+}
+
+impl std::str::FromStr for DocKind {
+  type Err = String;
+
+  fn from_str(s: &str) -> Result<Self, Self::Err> {
+    Self::parse(s).ok_or_else(|| format!("invalid doc_kind: {s}"))
+  }
+}
+
+/// Named visibility scope for querying workspace `docs`.
+///
+/// Mapped centrally to SQL predicates in `myoxus_infrastructure::doc::inventory`
+/// so inventory consumers share one fail-closed definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentInventoryScope {
+  /// Live, unblocked ordinary user documents (`doc_kind = 'content'`).
+  OrdinaryContent,
+  /// Live, unblocked searchable documents (`doc_kind IN ('content', 'database_row')`).
+  SearchableContent,
+  /// Live, unblocked workspace or folder overview documents (`doc_kind = 'overview'`).
+  OverviewIntro,
+  /// Live, unblocked reusable template sources (`doc_kind = 'template'`).
+  TemplateCatalog,
+  /// Live, unblocked read-only guide introductions (`doc_kind = 'guide'`).
+  GuideCatalog,
+  /// Live, unblocked non-system documents projected into `documentMetadataIndex`.
+  MetadataIndex,
+  /// Live, unblocked documents registered in root `meta.pages` (`doc_kind <> 'system'`).
+  PageProjection,
+  /// Soft-deleted documents eligible for user Trash and Empty Trash (`doc_kind IN ('content', 'template')`).
+  UserTrash,
+}
+
 /// A collaborative document within a workspace or user's personal space.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Doc {
@@ -298,6 +416,9 @@ pub struct Doc {
   pub blocked: bool,
   /// Marks the synthetic root document of a workspace (one per workspace).
   pub is_workspace_root: bool,
+  /// Technical/structural classification persisted on `docs.doc_kind`.
+  #[serde(default)]
+  pub doc_kind: DocKind,
   /// Sharing visibility mode: `None` (private), `"public"`, `"edge"`, etc.
   pub public_mode: Option<String>,
   pub default_role: DocDefaultRole,
@@ -2021,6 +2142,8 @@ pub struct DocumentMetadataIndexRow {
   pub responsible_user_id: Option<uuid::Uuid>,
   pub doc_id: uuid::Uuid,
   pub external_id: String,
+  #[serde(default)]
+  pub doc_kind: DocKind,
   pub created_by: Option<uuid::Uuid>,
   pub updated_by: Option<uuid::Uuid>,
   pub journal_date: Option<chrono::NaiveDate>,
@@ -2218,6 +2341,8 @@ pub struct DocumentMetadataIntegration {
 pub struct DocumentMetadataProjection {
   pub doc_id: uuid::Uuid,
   pub workspace_id: uuid::Uuid,
+  #[serde(default)]
+  pub doc_kind: DocKind,
   #[serde(default)]
   pub projection_version: String,
   pub metadata_revision: i64,
@@ -2809,4 +2934,44 @@ pub struct PdfIccProfile {
   /// (e.g. bundled sRGB/CMYK profiles inserted at first server startup).
   pub uploaded_by: Option<uuid::Uuid>,
   pub uploaded_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[cfg(test)]
+mod doc_kind_tests {
+  use super::DocKind;
+
+  #[test]
+  fn doc_kind_round_trips_all_canonical_variants_and_defaults_safely() {
+    for kind in [
+      DocKind::Content,
+      DocKind::Overview,
+      DocKind::DatabaseRow,
+      DocKind::Template,
+      DocKind::Guide,
+      DocKind::System,
+      DocKind::Internal,
+    ] {
+      assert_eq!(DocKind::parse(kind.as_str()), Some(kind));
+      assert_eq!(DocKind::from_storage(kind.as_str()), kind);
+    }
+    assert_eq!(DocKind::parse("unknown_future_kind"), None);
+    assert_eq!(DocKind::from_storage("unknown_future_kind"), DocKind::Internal);
+
+    assert!(DocKind::Content.materializes_business_metadata_defaults());
+    assert!(DocKind::Template.materializes_business_metadata_defaults());
+    assert!(!DocKind::Overview.materializes_business_metadata_defaults());
+    assert!(!DocKind::DatabaseRow.materializes_business_metadata_defaults());
+    assert!(!DocKind::Guide.materializes_business_metadata_defaults());
+    assert!(!DocKind::System.materializes_business_metadata_defaults());
+    assert!(!DocKind::Internal.materializes_business_metadata_defaults());
+
+    assert_eq!(DocKind::Content.root_projection_kind(), None);
+    assert_eq!(DocKind::System.root_projection_kind(), None);
+    assert!(!DocKind::System.enters_root_meta_pages());
+    assert_eq!(DocKind::Overview.root_projection_kind(), Some("overview"));
+    assert_eq!(DocKind::DatabaseRow.root_projection_kind(), Some("database_row"));
+    assert_eq!(DocKind::Template.root_projection_kind(), Some("template"));
+    assert_eq!(DocKind::Guide.root_projection_kind(), Some("guide"));
+    assert_eq!(DocKind::Internal.root_projection_kind(), Some("internal"));
+  }
 }

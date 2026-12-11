@@ -169,12 +169,38 @@ impl PageLifecycleService {
     source_purpose: Option<crate::template_registry::bundle::TemplatePurpose>,
     committed_at: chrono::DateTime<Utc>,
   ) -> AuthResult<PageLifecycleCommit> {
+    self
+      .create_from_snapshot_with_id(
+        workspace_id,
+        Uuid::new_v4(),
+        actor_user_id,
+        title,
+        source_snapshot,
+        source_purpose,
+        committed_at,
+      )
+      .await
+  }
+
+  /// Create a discoverable page with a caller-preallocated document UUID from
+  /// one complete, server-owned Yjs snapshot.
+  #[instrument(skip(self, source_snapshot, title), fields(%workspace_id, %doc_id, %actor_user_id, operation = "create_from_snapshot"))]
+  #[allow(clippy::too_many_arguments)]
+  pub async fn create_from_snapshot_with_id(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor_user_id: Uuid,
+    title: Option<String>,
+    source_snapshot: Vec<u8>,
+    source_purpose: Option<crate::template_registry::bundle::TemplatePurpose>,
+    committed_at: chrono::DateTime<Utc>,
+  ) -> AuthResult<PageLifecycleCommit> {
     let title = normalize_title(title.as_deref().unwrap_or("Untitled"))?;
     let title_delta = yjs::update_document_title(&source_snapshot, &title)
       .map_err(|error| AuthError::Storage(format!("source page Yjs state is invalid: {error}")))?;
     let initial_leaf_update = yjs::merge_updates(vec![source_snapshot, title_delta])
       .map_err(|error| AuthError::Storage(format!("source page Yjs state could not be materialized: {error}")))?;
-    let doc_id = Uuid::new_v4();
     self
       .commit(PageLifecycleCommand::Create {
         workspace_id,

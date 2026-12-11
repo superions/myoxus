@@ -3439,13 +3439,21 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
     .await
     .map_err(Self::map_db_err)?;
     if purpose == myoxus_application::template_registry::bundle::TemplatePurpose::Guide {
-      // Trusted delivery records the selected language; ordinary metadata
-      // patches cannot edit or remove an introduction's native classification.
+      // Trusted delivery records the selected language and authoritative
+      // `doc_kind = 'guide'` classification under the transaction-local guard.
+      // Guides never carry a `document_template_state` row.
       let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
-      sqlx::query("UPDATE docs SET language_id=COALESCE($2,language_id),language_source=CASE WHEN $2 IS NULL THEN language_source ELSE 'document' END,metadata_updated_by=$3 WHERE id=$1")
+      sqlx::query("SELECT set_config('myoxus.guide_classification_write', 'on', true)")
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+      sqlx::query("DELETE FROM document_template_state WHERE doc_id = $1")
+        .bind(doc_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+      sqlx::query("UPDATE docs SET doc_kind='guide',language_id=COALESCE($2,language_id),language_source=CASE WHEN $2 IS NULL THEN language_source ELSE 'document' END,metadata_updated_by=$3 WHERE id=$1")
         .bind(doc_id).bind(language_id).bind(actor_id).execute(&mut *tx).await.map_err(Self::map_db_err)?;
-      sqlx::query("INSERT INTO document_template_state(doc_id,state,source) VALUES($1,'guide','workspace') ON CONFLICT(doc_id) DO UPDATE SET state='guide'")
-        .bind(doc_id).execute(&mut *tx).await.map_err(Self::map_db_err)?;
       tx.commit().await.map_err(Self::map_db_err)?;
       return Ok(());
     }

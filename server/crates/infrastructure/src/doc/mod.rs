@@ -1032,6 +1032,8 @@ impl SqlxDocStore {
       _ => myoxus_domain::entities::DocDefaultRole::Viewer,
     };
 
+    let doc_kind = myoxus_domain::entities::DocKind::from_storage(row.get::<String, _>("doc_kind").as_str());
+
     DocModel {
       id: row.get("id"),
       external_id: row.get("external_id"),
@@ -1041,6 +1043,7 @@ impl SqlxDocStore {
       meta: row.get("meta"),
       blocked: row.get("blocked"),
       is_workspace_root: row.get("is_workspace_root"),
+      doc_kind,
       public_mode: row.get("public_mode"),
       default_role,
       created_by: row.get("created_by"),
@@ -1231,10 +1234,31 @@ impl SqlxDocStore {
     doc_id: Uuid,
     delta: Vec<u8>,
   ) -> Result<PageLifecycleDelta, MutationWriteError> {
-    // Workspace root documents never carry a `document_template_state` guide
-    // marker; skipping the check avoids 2–6 redundant SQL round-trips during
-    // page registration and title projection under the root advisory lock.
-    if doc_id != workspace_id {
+    Self::append_lifecycle_delta_inner(tx, workspace_id, doc_id, delta, false).await
+  }
+
+  /// Append the initial leaf delta inside `PageLifecycleCommand::Create`, where
+  /// a newly inserted `doc_kind = 'guide'` row does not yet have content.
+  async fn append_initial_lifecycle_delta(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    delta: Vec<u8>,
+  ) -> Result<PageLifecycleDelta, MutationWriteError> {
+    Self::append_lifecycle_delta_inner(tx, workspace_id, doc_id, delta, true).await
+  }
+
+  async fn append_lifecycle_delta_inner(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    delta: Vec<u8>,
+    allow_initial_guide: bool,
+  ) -> Result<PageLifecycleDelta, MutationWriteError> {
+    // Workspace root documents are `doc_kind = 'system'` and never `guide`;
+    // skipping the check avoids redundant SQL round-trips during page
+    // registration and title projection under the root advisory lock.
+    if doc_id != workspace_id && !allow_initial_guide {
       crate::document_metadata::reject_guide_content_write(tx, doc_id).await?;
     }
     if delta.is_empty() {

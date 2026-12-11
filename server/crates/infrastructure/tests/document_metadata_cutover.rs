@@ -1425,13 +1425,20 @@ async fn inv_wlp08_document_list_revision_tracks_projected_facts_without_body_ch
     assert_eq!(version_rows[0].current_version_id, Some(version_id));
     assert!(version_rows[0].dirty_since_current_version);
 
+    let mut tx = pool.begin().await.expect("begin template state tx");
+    sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+      .bind(doc_id)
+      .execute(&mut *tx)
+      .await
+      .expect("set template doc_kind");
     sqlx::query(
       "INSERT INTO document_template_state (doc_id, state, metadata) VALUES ($1, 'managed', '{\"origin\":\"custom\"}')",
     )
     .bind(doc_id)
-    .execute(&pool)
+    .execute(&mut *tx)
     .await
     .expect("insert projected template state");
+    tx.commit().await.expect("commit template state tx");
     sqlx::query("INSERT INTO document_integration_state (doc_id, integration_type) VALUES ($1, 'readwise')")
       .bind(doc_id)
       .execute(&pool)

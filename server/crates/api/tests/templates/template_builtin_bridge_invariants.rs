@@ -223,14 +223,36 @@ async fn create_test_doc_with_original_id(pool: &PgPool, workspace_id: Uuid, use
 }
 
 async fn mark_test_doc_as_template(pool: &PgPool, doc_id: Uuid, user_id: Uuid) {
+  let mut tx = pool.begin().await.expect("begin template fixture tx");
+  sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+    .bind(doc_id)
+    .execute(&mut *tx)
+    .await
+    .expect("set template doc_kind");
   sqlx::query(
     "INSERT INTO document_template_state (doc_id, state, source, updated_by)\n     VALUES ($1, 'managed', 'document', $2)",
   )
   .bind(doc_id)
   .bind(user_id)
-  .execute(pool)
+  .execute(&mut *tx)
   .await
   .expect("attribute template doc");
+  tx.commit().await.expect("commit template fixture tx");
+}
+
+async fn clear_test_doc_template(pool: &PgPool, doc_id: Uuid) {
+  let mut tx = pool.begin().await.expect("begin clear template tx");
+  sqlx::query("DELETE FROM document_template_state WHERE doc_id = $1")
+    .bind(doc_id)
+    .execute(&mut *tx)
+    .await
+    .expect("remove document_template_state");
+  sqlx::query("UPDATE docs SET doc_kind = 'content' WHERE id = $1")
+    .bind(doc_id)
+    .execute(&mut *tx)
+    .await
+    .expect("reset doc_kind to content");
+  tx.commit().await.expect("commit clear template tx");
 }
 
 // ── INV-TPL-01 ───────────────────────────────────────────────────────────────
@@ -1339,11 +1361,7 @@ async fn inv_tpl_23_builtin_instance_rejects_unattributed_document(pool: PgPool)
   seed_policy_for_workspace(&store, entry.id, workspace_id).await;
   let doc_key = format!("Unattributed{}", Uuid::new_v4().simple());
   let doc_id = create_test_doc_with_original_id(&pool, workspace_id, user_id, &doc_key).await;
-  sqlx::query("DELETE FROM document_template_state WHERE doc_id = $1")
-    .bind(doc_id)
-    .execute(&pool)
-    .await
-    .expect("remove attribution for negative fixture");
+  clear_test_doc_template(&pool, doc_id).await;
 
   let expected_hash = compute_builtin_expected_hash(&slug, 1, "en");
   let result = store
@@ -1374,11 +1392,7 @@ async fn inv_tpl_23a_builtin_onboarding_accepts_ordinary_document(pool: PgPool) 
   seed_policy_for_workspace(&store, entry.id, workspace_id).await;
   let doc_key = format!("Onboarding{}", Uuid::new_v4().simple());
   let doc_id = create_test_doc_with_original_id(&pool, workspace_id, user_id, &doc_key).await;
-  sqlx::query("DELETE FROM document_template_state WHERE doc_id = $1")
-    .bind(doc_id)
-    .execute(&pool)
-    .await
-    .expect("leave onboarding fixture as ordinary content");
+  clear_test_doc_template(&pool, doc_id).await;
 
   let expected_hash = compute_builtin_expected_hash(&slug, 1, "en");
   store
