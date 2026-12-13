@@ -2,6 +2,7 @@
 
 //! Headless XLSX package handling. Only the adapter works with GridCraft models.
 mod adapter;
+pub use adapter::{Function, Language};
 mod command;
 mod mutation;
 pub use command::{Block, CellCommand, CellInput, WorkbookEdit};

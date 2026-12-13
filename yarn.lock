@@ -1628,6 +1628,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@myoxus-test/electron@workspace:tests/client/desktop/electron":
+  version: 0.0.0-use.local
+  resolution: "@myoxus-test/electron@workspace:tests/client/desktop/electron"
+  dependencies:
+    "@electron/asar": "npm:^4.0.1"
+    "@myoxus/desktop-api-contract": "workspace:*"
+    "@playwright/test": "npm:=1.65.0"
+    playwright: "npm:=1.65.0"
+    yjs: "patch:yjs@npm%3A13.6.33#~/.yarn/patches/yjs-npm-13.6.33-uint53.patch"
+  languageName: unknown
+  linkType: soft
+
 "@myoxus-test/kit@workspace:*, @myoxus-test/kit@workspace:tests/client/shared/kit":
   version: 0.0.0-use.local
   resolution: "@myoxus-test/kit@workspace:tests/client/shared/kit"

@@ -8,7 +8,20 @@ password="${E2E_USER_PASSWORD:?}"
 unset E2E_USER_EMAIL E2E_USER_PASSWORD
 test "$(node -p 'process.versions.node.split(".")[0]')" = 26
 root="$(mktemp -d /tmp/myoxus-flow-XXXXXXXX)"
-trap 'rm -rf -- "$root"' EXIT
+cleanup() {
+  # dbus-run-session returns before the document portal releases its FUSE
+  # mount. Never traverse portal files, even if the session fails to exit.
+  local deadline=$((SECONDS+10))
+  while grep -Fq " $root/" /proc/self/mountinfo; do
+    if (( SECONDS >= deadline )); then
+      echo "Mount still active below $root after D-Bus shutdown" >&2
+      return 1
+    fi
+    sleep 0.1
+  done
+  rm -rf --one-file-system -- "$root"
+}
+trap cleanup EXIT
 export XDG_RUNTIME_DIR="$root/run"
 mkdir "$XDG_RUNTIME_DIR"
 export MYOXUS_RELEASE_ARCH=x64 MYOXUS_RELEASE_PLATFORM=linux

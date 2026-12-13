@@ -7845,6 +7845,18 @@ A validation error/warning from bundle import.
 | `visibleToolIds`<br>\[[WorkbenchToolId](./enums.md#workbenchtoolid)!\]! |  |
 | `workspaceId`<br>`ID`! |  |
 
+## WorkbookAssistance
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `argument`<br>`Int`! |  |
+| `canPick`<br>`Boolean`! |  |
+| `function`<br>`String` |  |
+| `prefix`<br>`String` |  |
+| `proposal`<br>`String` |  |
+| `references`<br>\[[WorkbookReference](./objects.md#workbookreference)!\]! |  |
+
 ## WorkbookBorder
 
 <!-- prettier-ignore -->
@@ -7863,6 +7875,7 @@ A validation error/warning from bundle import.
 | `boolean`<br>`Boolean` |  |
 | `column`<br>`Int`! |  |
 | `display`<br>`String`! |  |
+| `entry`<br>`String` |  |
 | `error`<br>`String` |  |
 | `hasFormula`<br>`Boolean`! |  |
 | `kind`<br>[WorkbookValueKind](./enums.md#workbookvaluekind)! |  |
@@ -7893,6 +7906,15 @@ A validation error/warning from bundle import.
 | `underline`<br>`Boolean`! |  |
 | `vertical`<br>[WorkbookVertical](./enums.md#workbookvertical)! |  |
 | `wrap`<br>`Boolean`! |  |
+
+## WorkbookClipboardCell
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `cell`<br>[WorkbookCell](./objects.md#workbookcell)! |  |
+| `date`<br>`Boolean`! |  |
+| `formula`<br>`String` |  |
 
 ## WorkbookCommandResult
 
@@ -7939,6 +7961,15 @@ A validation error/warning from bundle import.
 | `revisionId`<br>`String`! |  |
 | `sheetId`<br>`String`! |  |
 
+## WorkbookFunction
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `arguments`<br>`String`! |  |
+| `canonical`<br>`String`! |  |
+| `name`<br>`String`! |  |
+
 ## WorkbookInfo
 
 <!-- prettier-ignore -->
@@ -7947,11 +7978,20 @@ A validation error/warning from bundle import.
 | `actions`<br>\[[WorkbookAction](./enums.md#workbookaction)!\]! |  |
 | `calculation`<br>[WorkbookCalculation](./enums.md#workbookcalculation)! |  |
 | `headId`<br>`String`! |  |
+| `language`<br>[WorkbookLanguage](./objects.md#workbooklanguage)! | `locale`: `String`! |
 | `revisionId`<br>`String`! |  |
 | `sheets`<br>\[[WorkbookSheet](./objects.md#workbooksheet)!\]! |  |
 | `signed`<br>`Boolean`! |  |
 | `unsupportedFeatures`<br>`Boolean`! |  |
 | `uses1904Dates`<br>`Boolean`! |  |
+
+## WorkbookLanguage
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `functions`<br>\[[WorkbookFunction](./objects.md#workbookfunction)!\]! |  |
+| `separator`<br>`String`! |  |
 
 ## WorkbookLine
 
@@ -7971,6 +8011,18 @@ A validation error/warning from bundle import.
 | `columns`<br>`Int`! |  |
 | `row`<br>`Int`! |  |
 | `rows`<br>`Int`! |  |
+
+## WorkbookReference
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `column`<br>`Int`! |  |
+| `columns`<br>`Int`! |  |
+| `label`<br>`String`! |  |
+| `row`<br>`Int`! |  |
+| `rows`<br>`Int`! |  |
+| `sheetId`<br>`String`! |  |
 
 ## WorkbookSheet
 
@@ -8293,6 +8345,8 @@ Cloud page metadata: author and timestamp information.
 | `title`<br>`String` |  |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime) |  |
 | `workbook`<br>[WorkbookInfo](./objects.md#workbookinfo)! | `historyId`: `String`<br><br>Workbook metadata only. Omit historyId for the active revision. |
+| `workbookAssistance`<br>[WorkbookAssistance](./objects.md#workbookassistance)! | `caret`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`sumRows`: `Int`<br>`text`: `String`!<br><br>Lex an unfinished draft or propose a total below a numeric selection. |
+| `workbookClipboard`<br>\[[WorkbookClipboardCell](./objects.md#workbookclipboardcell)!\]! | `columns`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`rows`: `Int`!<br><br>One revision-bound copy snapshot, in row-major order. |
 | `workbookFormula`<br>[WorkbookFormula](./objects.md#workbookformula)! | `position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br><br>Single-cell formula source and cached result, fenced by revisionId. |
 | `workbookRange`<br>[WorkbookTile](./objects.md#workbooktile)! | `columns`: `Int`!<br>`position`: [WorkbookPositionInput](./inputs.md#workbookpositioninput)!<br>`rows`: `Int`!<br><br>Zero-based viewport of at most 256 rows, 128 columns and 4096 cells. |
 | `workspaceId`<br>`String`! |  |

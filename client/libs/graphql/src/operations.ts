@@ -10028,6 +10028,7 @@ export type GetWorkbookQueryVariables = Exact<{
   workspaceId: string;
   docId: string;
   historyId?: string | null | undefined;
+  locale: string;
 }>;
 
 export interface GetWorkbookQuery {
@@ -10041,6 +10042,14 @@ export interface GetWorkbookQuery {
         calculation: Types.WorkbookCalculation;
         actions: Array<Types.WorkbookAction>;
         unsupportedFeatures: boolean;
+        language: {
+          separator: string;
+          functions: Array<{
+            canonical: string;
+            name: string;
+            arguments: string;
+          }>;
+        };
         sheets: Array<{
           id: string;
           name: string;
@@ -10075,6 +10084,7 @@ export type WorkbookCellFieldsFragment = {
   boolean: boolean | null;
   error: string | null;
   display: string;
+  entry: string | null;
   styleId: number;
   hasFormula: boolean;
   result: Types.WorkbookResultOrigin;
@@ -10134,6 +10144,57 @@ export interface GetWorkbookRangeQuery {
           dy: number;
           width: number;
           height: number;
+        }>;
+      };
+    } | null;
+  } | null;
+}
+
+export type GetWorkbookClipboardQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  position: Types.WorkbookPositionInput;
+  rows: number;
+  columns: number;
+}>;
+
+export interface GetWorkbookClipboardQuery {
+  workspace: {
+    doc: {
+      workbookClipboard: Array<{
+        formula: string | null;
+        date: boolean;
+        cell: WorkbookCellFieldsFragment;
+      }>;
+    } | null;
+  } | null;
+}
+
+export type GetWorkbookAssistanceQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  position: Types.WorkbookPositionInput;
+  text: string;
+  caret: number;
+  sumRows?: number | null | undefined;
+}>;
+
+export interface GetWorkbookAssistanceQuery {
+  workspace: {
+    doc: {
+      workbookAssistance: {
+        prefix: string | null;
+        function: string | null;
+        argument: number;
+        canPick: boolean;
+        proposal: string | null;
+        references: Array<{
+          sheetId: string;
+          label: string;
+          row: number;
+          column: number;
+          rows: number;
+          columns: number;
         }>;
       };
     } | null;

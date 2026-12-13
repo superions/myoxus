@@ -163,9 +163,24 @@ async fn embedding_queue_execution_projects_productive_index_and_failures() {
 
     // The workspace queue must ignore CRDT system state, finish empty pages
     // without sending empty input, and keep healthy sources usable independently.
-    let empty=helpers::create_doc(&pool,workspace,user).await;
-    for (id, external) in [(empty,empty.to_string()),(helpers::create_doc(&pool,workspace,user).await,"db$folders".into()),(helpers::create_doc(&pool,workspace,user).await,"userdata$fixture".into())] {
-      sqlx::query("UPDATE docs SET external_id=$2 WHERE id=$1").bind(id).bind(&external).execute(&pool).await.unwrap();
+    let empty = Uuid::new_v4();
+    for (id, external, kind) in [
+      (empty, empty.to_string(), "content"),
+      (Uuid::new_v4(), "db$folders".into(), "system"),
+      (Uuid::new_v4(), "userdata$fixture".into(), "system"),
+    ] {
+      sqlx::query(
+        "INSERT INTO docs (id,workspace_id,external_id,doc_kind,title,default_role,is_workspace_root,created_by,updated_by)
+         VALUES ($1,$2,$3,$4,'Empty source','viewer',FALSE,$5,$5)",
+      )
+      .bind(id)
+      .bind(workspace)
+      .bind(&external)
+      .bind(kind)
+      .bind(user)
+      .execute(&pool)
+      .await
+      .expect("insert content or reserved system document");
       let source=myoxus_application::markdown::markdown_to_yjs("Empty source", "").unwrap();
       sqlx::query("INSERT INTO doc_snapshots(workspace_id,doc_id,payload,last_sequence) VALUES($1,$2,$3,0)").bind(workspace).bind(id).bind(source).execute(&pool).await.unwrap();
       if id!=empty {

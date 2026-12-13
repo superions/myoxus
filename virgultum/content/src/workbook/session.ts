@@ -55,13 +55,13 @@ export class WorkbookSession {
   constructor(private readonly host: WorkbookHost) {
     this.edit = new WorkbookEditor(
       this,
-      host.writer,
+      host,
       this.lifetime.signal,
       () => this.notify(),
-      async () => {
+      async (returnTo) => {
         do {
           this.invalidated = false;
-          await this.refresh();
+          await this.refresh(undefined, returnTo);
         } while (this.invalidated && !this.lifetime.signal.aborted);
       },
     );
@@ -76,9 +76,45 @@ export class WorkbookSession {
       columns: Math.abs(a.column - b.column) + 1,
     };
   }
+  /** Grow the virtual surface in tile increments, never the workbook. */
+  extendViewport(right: boolean, down: boolean) {
+    const view = this.view;
+    if (!view || this.info?.preview) return;
+    const rows = Math.min(1048576, view.rows.count + (down ? ROWS : 0));
+    const columns = Math.min(16384, view.columns.count + (right ? COLUMNS : 0));
+    if (view.rows.count === rows && view.columns.count === columns) return;
+    view.rows.count = rows;
+    view.columns.count = columns;
+    this.paint();
+  }
+  selectRange(area: Rectangle) {
+    const v = this.view!;
+    const last = {
+      row: area.row + area.rows - 1,
+      column: area.column + area.columns - 1,
+    };
+    v.rows.count = Math.max(v.rows.count, last.row + 1);
+    v.columns.count = Math.max(v.columns.count, last.column + 1);
+    // Keep the active corner in view after an autoscrolled fill.
+    const bottom = v.rows.offset(area.row) < v.top;
+    const right = v.columns.offset(area.column) < v.left;
+    this.select(
+      {
+        row: bottom ? last.row : area.row,
+        column: right ? last.column : area.column,
+      },
+      false,
+    );
+    this.extent = {
+      row: bottom ? area.row : last.row,
+      column: right ? area.column : last.column,
+    };
+    this.paint();
+  }
   extend(at: Address) {
     if (!this.view || this.edit.pending) return;
     if (this.extent?.row === at.row && this.extent.column === at.column) return;
+    this.edit.resetSelection();
     this.extent = { row: at.row, column: at.column };
     this.notify();
   }
@@ -129,7 +165,10 @@ export class WorkbookSession {
     await this.refresh(target);
   }
 
-  private async refresh(target?: Parameters<WorkbookSession["open"]>[0]) {
+  private async refresh(
+    target?: Parameters<WorkbookSession["open"]>[0],
+    returnTo?: string,
+  ) {
     if (this.lifetime.signal.aborted) return;
     this.refreshing?.abort();
     const { signal } = (this.refreshing = new AbortController());
@@ -142,8 +181,10 @@ export class WorkbookSession {
         info.revisionId === this.info?.revisionId &&
         info.headId === this.info.headId &&
         info.actions.join() === this.info.actions.join()
-      )
+      ) {
+        if (returnTo) this.showSheet(returnTo);
         return;
+      }
       if (
         this.edit.draft ||
         this.edit.problem === "uncertain" ||
@@ -154,7 +195,7 @@ export class WorkbookSession {
       }
       const previous = this.view;
       const selected = previous
-        ? sheets.find((s) => s.id === previous.sheet.id)
+        ? sheets.find((s) => s.id === (returnTo ?? previous.sheet.id))
         : target?.revisionId === info.revisionId
           ? sheets.find((s) => s.id === target.sheetId)
           : undefined;
@@ -198,7 +239,11 @@ export class WorkbookSession {
     }
   }
   switchSheet(id: string) {
-    if (this.edit.pending) return this.edit.refuse();
+    if (this.edit.pending) {
+      if (!this.edit.formula.interactive) return this.edit.refuse();
+      this.edit.draft!.field = "formula";
+      this.edit.formula.focusVersion++;
+    }
     this.showSheet(id);
   }
   private showSheet(id: string) {
@@ -222,9 +267,38 @@ export class WorkbookSession {
     this.views.set(id, this.view);
     this.paint();
   }
+  /** Keep completion overlays on the opposite side of the visible grid. */
+  get activeOnRight() {
+    const v = this.view;
+    if (!v) return false;
+    const column = v.active.column;
+    const x =
+      v.columns.offset(column) - (column < v.sheet.frozenColumns ? 0 : v.left);
+    return x + v.columns.sizeAt(column) / 2 > this.width / 2;
+  }
   layout(left: number, top: number, width: number, height: number) {
     const v = this.view;
     if (!v || this.error || this.lifetime.signal.aborted) return;
+    // A hint row or expanded formula bar can cover the bottom of the
+    // old viewport. Preserve a visible origin without chasing the caret
+    // when the user has deliberately scrolled to other cells.
+    const origin = this.edit.draft?.origin;
+    if (
+      origin?.sheetId === v.sheet.id &&
+      height > 0 &&
+      height < this.height &&
+      top === v.top
+    ) {
+      const bottom = v.rows.offset(origin.row + 1) - top;
+      if (
+        bottom <= this.height &&
+        bottom > height &&
+        origin.row >= v.sheet.frozenRows
+      ) {
+        top = v.rows.reveal(origin.row, top, height, v.sheet.frozenRows);
+        this.revealVersion++;
+      }
+    }
     this.width = width;
     this.height = height;
     if (v.left !== left || v.top !== top) this.jumping?.abort();
@@ -387,8 +461,12 @@ export class WorkbookSession {
     }
   }
 
-  private reveal(at: Address, merge?: Rectangle) {
+  reveal(at: Address, merge?: Rectangle) {
     const v = this.view!;
+    if (!this.info?.preview) {
+      v.rows.count = Math.max(v.rows.count, at.row + 1);
+      v.columns.count = Math.max(v.columns.count, at.column + 1);
+    }
     v.top = v.rows.reveal(
       at.row,
       v.top,

@@ -1498,6 +1498,13 @@ export function MenuItem({
   const domOptions = {
     ...filterDomOptions(buttonOptions),
     ref: buttonOptions.ref,
+    // Creation menus use middle-click to open a separate tab. A context
+    // click must never activate the command.
+    onAuxClick:
+      buttonOptions.onAuxClick &&
+      ((event: ReactMouseEvent<HTMLButtonElement>) => {
+        if (event.button === 1 && !disabled) buttonOptions.onAuxClick?.(event);
+      }),
     onFocus: buttonOptions.onFocus,
     onBlur: buttonOptions.onBlur,
     onMouseEnter: buttonOptions.onMouseEnter,

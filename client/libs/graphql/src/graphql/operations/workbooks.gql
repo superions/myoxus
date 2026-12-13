@@ -9,7 +9,7 @@ query getDocumentEditorKind($workspaceId: String!, $docId: String!) {
   }
 }
 
-query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String) {
+query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $locale: String!) {
   workspace(id: $workspaceId) {
     doc(docId: $docId) {
       workbook(historyId: $historyId) {
@@ -20,6 +20,10 @@ query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String) {
         calculation
         actions
         unsupportedFeatures
+        language(locale: $locale) {
+          separator
+          functions { canonical name arguments }
+        }
         sheets {
           id
           name
@@ -54,6 +58,7 @@ fragment WorkbookCellFields on WorkbookCell {
   boolean
   error
   display
+  entry
   styleId
   hasFormula
   result
@@ -122,6 +127,46 @@ query getWorkbookRange(
           width
           height
         }
+      }
+    }
+  }
+}
+
+query getWorkbookClipboard(
+  $workspaceId: String!
+  $docId: String!
+  $position: WorkbookPositionInput!
+  $rows: Int!
+  $columns: Int!
+) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      workbookClipboard(position: $position, rows: $rows, columns: $columns) {
+        formula
+        date
+        cell { ...WorkbookCellFields }
+      }
+    }
+  }
+}
+
+query getWorkbookAssistance(
+  $workspaceId: String!
+  $docId: String!
+  $position: WorkbookPositionInput!
+  $text: String!
+  $caret: Int!
+  $sumRows: Int
+) {
+  workspace(id: $workspaceId) {
+    doc(docId: $docId) {
+      workbookAssistance(position: $position, text: $text, caret: $caret, sumRows: $sumRows) {
+        prefix
+        function
+        argument
+        canPick
+        proposal
+        references { sheetId label row column rows columns }
       }
     }
   }

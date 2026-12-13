@@ -15,22 +15,31 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[3]
 CHRONO_GIT = "https://github.com/superions/chrono.git"
-CHRONO_REV = "7cdf2da2e4804e1063bac979eaec6b9c7ddc0804"
-CHRONO_FORK_VERSION = "0.4.47"
+CHRONO_REV = "28d12d185ae64cc04739494e9b6feaf7f814e057"
+CHRONO_FORK_VERSION = "0.5.0-alpha.1"
+CHRONO_BRIDGE_VERSION = "0.4.47+bridge.1"
 # Source advisories apply to the published ancestor, even after fork-only releases.
 CHRONO_UPSTREAM_VERSION = "0.4.46"
 CHRONO_SOURCE = f"git+{CHRONO_GIT}?rev={CHRONO_REV}#{CHRONO_REV}"
 
 
 def verify_chrono(manifest, lock):
-    """Keep both workspace patches tied to the same reviewed source, including dev edges."""
+    """Both Cargo identities must lead to the same reviewed implementation."""
+    pin = {"git": CHRONO_GIT, "rev": CHRONO_REV}
+    direct = manifest.get("workspace", {}).get("dependencies", {}).get("chrono")
     patch = manifest.get("patch", {}).get("crates-io", {}).get("chrono")
-    if patch != {"git": CHRONO_GIT, "rev": CHRONO_REV}:
-        raise ValueError(f"expected [patch.crates-io] chrono from {CHRONO_GIT} at {CHRONO_REV}")
+    if (not isinstance(direct, dict)
+            or {k: v for k, v in direct.items() if k != "features"} != dict(pin, version=f"={CHRONO_FORK_VERSION}")
+            or patch != dict(pin, version="=" + CHRONO_BRIDGE_VERSION.split("+")[0])):
+        raise ValueError(f"expected Chrono core and bridge from {CHRONO_GIT} at {CHRONO_REV}")
     packages = lock["package"]
-    selected = [(p["version"], p.get("source")) for p in packages if p["name"] == "chrono"]
-    if selected != [(CHRONO_FORK_VERSION, CHRONO_SOURCE)]:
-        raise ValueError(f"expected one chrono {CHRONO_FORK_VERSION} from {CHRONO_SOURCE}, got {selected}")
+    chrono = [p for p in packages if p["name"] == "chrono"]
+    if (len(chrono) != 2 or {p["version"] for p in chrono} != {CHRONO_FORK_VERSION, CHRONO_BRIDGE_VERSION}
+            or any(p.get("source") != CHRONO_SOURCE for p in chrono)):
+        raise ValueError("expected only the pinned Chrono implementation and its type bridge")
+    bridge = next(p for p in chrono if p["version"] == CHRONO_BRIDGE_VERSION)
+    if bridge.get("dependencies") != [f"chrono {CHRONO_FORK_VERSION}"]:
+        raise ValueError("Chrono bridge must depend only on the pinned core")
     if any(p["name"] == "rkyv" for p in packages):
         raise ValueError("rkyv returned to the lock. Review archive support before enabling it.")
 
@@ -114,7 +123,8 @@ def verify_security_targets(manifests, advisories):
             if package["id"] not in reachable or package["name"] not in names:
                 continue
             if package["name"] == "chrono":
-                if (package["version"], package.get("source")) != (CHRONO_FORK_VERSION, CHRONO_SOURCE):
+                if (package["version"] not in {CHRONO_FORK_VERSION, CHRONO_BRIDGE_VERSION}
+                        or package.get("source") != CHRONO_SOURCE):
                     raise ValueError("unexpected resolved Chrono source or version")
                 # OSV keys crates.io advisories by the published version, not a local fork release.
                 packages.add(("chrono", CHRONO_UPSTREAM_VERSION))

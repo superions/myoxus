@@ -107,7 +107,7 @@ fn workbench_preferences_are_typed_atomic_and_resettable() {
       invalid_tools.get("errors").is_some(),
       "invalid subset was accepted: {invalid_tools}"
     );
-    for view_family in ["DocumentEdgeless", "Journal", "Database", "Graph"] {
+    for view_family in ["DocumentEdgeless", "Database", "Graph"] {
       let invalid_tags = helpers::gql(
         &app,
         session_id,

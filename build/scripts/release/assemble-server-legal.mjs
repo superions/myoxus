@@ -182,9 +182,21 @@ await writeFile(
   await readFile(path.join(path.dirname(yrs.manifest_path), "LICENSE")),
 );
 
-const chrono = metadata.packages.find((pkg) => pkg.name === "chrono");
-if (!chrono || chrono.license !== "MIT OR Apache-2.0") {
-  throw new Error("Missing Chrono dual-license declaration");
+// Both packages come from one checkout. Only the implementation at
+// the repository root contains the license shared with its type bridge.
+const chronoPackages = metadata.packages.filter((pkg) => pkg.name === "chrono");
+const chrono = chronoPackages.find((pkg) => pkg.version.startsWith("0.5."));
+if (
+  !chrono?.source?.startsWith("git+https://github.com/superions/chrono.git?") ||
+  chronoPackages.length !== 2 ||
+  !chronoPackages.every(
+    (pkg) =>
+      pkg.source === chrono.source && pkg.license === "MIT OR Apache-2.0",
+  )
+) {
+  throw new Error(
+    "Expected one dual-licensed Chrono checkout for the core and bridge",
+  );
 }
 await mkdir(path.join(output, "licenses/chrono"), { recursive: true });
 await writeFile(

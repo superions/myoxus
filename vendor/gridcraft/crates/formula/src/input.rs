@@ -9,6 +9,9 @@ pub enum FormulaLocale {
     #[default]
     En,
     Es,
+    /// Host-defined aliases for decimal-comma input. The parser and printer
+    /// share the same table, including scoped name and binding resolution.
+    Localized(&'static [(&'static str, &'static str)]),
 }
 
 const SPANISH: &[(&str, &str)] = &[
@@ -31,28 +34,27 @@ const SPANISH: &[(&str, &str)] = &[
 ];
 
 impl FormulaLocale {
+    fn aliases(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::En => &[],
+            Self::Es => SPANISH,
+            Self::Localized(aliases) => aliases,
+        }
+    }
     pub fn list_separator(self) -> char {
-        if self == Self::Es { ';' } else { ',' }
+        if self == Self::En { ',' } else { ';' }
     }
     pub fn decimal_separator(self) -> char {
-        if self == Self::Es { ',' } else { '.' }
+        if self == Self::En { '.' } else { ',' }
     }
     pub fn array_column_separator(self) -> char {
-        if self == Self::Es { '\\' } else { ',' }
+        if self == Self::En { ',' } else { '\\' }
     }
     pub fn function_name(self, canonical: &str) -> &str {
-        if self == Self::Es {
-            SPANISH.iter().find(|(en, _)| en.eq_ignore_ascii_case(canonical)).map(|(_, es)| *es).unwrap_or(canonical)
-        } else {
-            canonical
-        }
+        self.aliases().iter().find(|(en, _)| en.eq_ignore_ascii_case(canonical)).map(|(_, local)| *local).unwrap_or(canonical)
     }
     pub fn canonical_name(self, localized: &str) -> &str {
-        if self == Self::Es {
-            SPANISH.iter().find(|(_, es)| es.eq_ignore_ascii_case(localized)).map(|(en, _)| *en).unwrap_or(localized)
-        } else {
-            localized
-        }
+        self.aliases().iter().find(|(_, local)| crate::same_name(local, localized)).map(|(en, _)| *en).unwrap_or(localized)
     }
 }
 
@@ -60,8 +62,8 @@ impl FormulaLocale {
 /// LET/LAMBDA bindings take precedence over aliases. File and API syntax uses [`crate::parse`].
 pub fn parse_input(src: &str, locale: FormulaLocale, known_name: impl Fn(&str) -> bool) -> Result<Expr, ParseError> {
     let mut expr = parser::parse_syntax(src, locale)?;
-    if locale == FormulaLocale::Es {
-        normalize(&mut expr, &known_name, &mut Bindings::default(), 0, false)?;
+    if locale != FormulaLocale::En {
+        normalize(&mut expr, &known_name, &mut Bindings { locale, ..Default::default() }, 0, false)?;
     }
     Ok(expr)
 }
@@ -96,7 +98,7 @@ pub fn print_input(expr: &Expr, locale: FormulaLocale, known_name: impl Fn(&str)
         return Ok(crate::print(expr));
     }
     let mut expr = expr.clone();
-    normalize(&mut expr, &known_name, &mut Bindings::default(), 0, true)?;
+    normalize(&mut expr, &known_name, &mut Bindings { locale, ..Default::default() }, 0, true)?;
     let canonical = crate::print(&expr);
     let tokens = crate::lexer::tokenize(&canonical).map_err(|e| ParseError { msg: e.msg, pos: e.pos })?;
     let mut out = String::new();
@@ -121,10 +123,10 @@ pub fn print_input(expr: &Expr, locale: FormulaLocale, known_name: impl Fn(&str)
     Ok(out)
 }
 
-pub(crate) fn boolean_alias(name: &str) -> Option<bool> {
-    if name.eq_ignore_ascii_case("VERDADERO") {
+pub(crate) fn boolean_alias(locale: FormulaLocale, name: &str) -> Option<bool> {
+    if name.eq_ignore_ascii_case(locale.function_name("TRUE")) {
         Some(true)
-    } else if name.eq_ignore_ascii_case("FALSO") {
+    } else if name.eq_ignore_ascii_case(locale.function_name("FALSE")) {
         Some(false)
     } else {
         None
@@ -135,6 +137,7 @@ pub(crate) fn boolean_alias(name: &str) -> Option<bool> {
 /// instead of a scan of every binding for each call.
 #[derive(Default)]
 struct Bindings {
+    locale: FormulaLocale,
     stack: Vec<String>,
     counts: std::collections::HashMap<String, usize>,
 }
@@ -174,13 +177,13 @@ fn normalize(expr: &mut Expr, known_name: &impl Fn(&str) -> bool, bindings: &mut
     let bound = |name: &str, bindings: &Bindings| bindings.contains(name) || known_name(name);
     match expr {
         Expr::Bool(value) if display => {
-            let alias = if *value { "VERDADERO" } else { "FALSO" };
+            let alias = bindings.locale.function_name(if *value { "TRUE" } else { "FALSE" });
             if !bound(alias, bindings) {
                 *expr = Expr::Name(alias.into());
             }
         }
         Expr::Name(name) if !display && !bound(name, bindings) => {
-            if let Some(value) = boolean_alias(name) {
+            if let Some(value) = boolean_alias(bindings.locale, name) {
                 *expr = Expr::Bool(value);
             }
         }
@@ -213,7 +216,7 @@ fn normalize(expr: &mut Expr, known_name: &impl Fn(&str) -> bool, bindings: &mut
             bindings.truncate(saved);
         }
         Expr::Call(name, args) => {
-            let alias = if display { FormulaLocale::Es.function_name(name) } else { FormulaLocale::Es.canonical_name(name) };
+            let alias = if display { bindings.locale.function_name(name) } else { bindings.locale.canonical_name(name) };
             if !bound(name, bindings) && (!display || !bound(alias, bindings)) {
                 *name = alias.to_string();
             }

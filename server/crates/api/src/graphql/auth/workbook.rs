@@ -4,7 +4,7 @@ use async_graphql::{Context, Enum, Error, ErrorExtensions, InputObject, Result, 
 use myoxus_application::{
   auth::AuthError,
   permission::DocResource,
-  xlsx::{SheetVisibility, WorkbookService, view as v},
+  xlsx::{Language, SheetVisibility, WorkbookService, view as v},
 };
 use myoxus_domain::workbook::CellRange;
 use std::sync::Arc;
@@ -95,6 +95,7 @@ projection_enum!(
 );
 
 #[derive(SimpleObject)]
+#[graphql(complex)]
 pub struct WorkbookInfo {
   head_id: String,
   revision_id: String,
@@ -104,6 +105,35 @@ pub struct WorkbookInfo {
   calculation: WorkbookCalculation,
   actions: Vec<WorkbookAction>,
   unsupported_features: bool,
+}
+#[derive(SimpleObject)]
+struct WorkbookFunction {
+  canonical: String,
+  name: String,
+  arguments: String,
+}
+#[derive(SimpleObject)]
+struct WorkbookLanguage {
+  separator: String,
+  functions: Vec<WorkbookFunction>,
+}
+#[async_graphql::ComplexObject]
+impl WorkbookInfo {
+  async fn language(&self, locale: String) -> WorkbookLanguage {
+    let l = Language::from_tag(Some(&locale));
+    WorkbookLanguage {
+      separator: l.separator().to_string(),
+      functions: l
+        .functions()
+        .into_iter()
+        .map(|f| WorkbookFunction {
+          canonical: f.canonical.into(),
+          name: f.name.into(),
+          arguments: f.arguments.into(),
+        })
+        .collect(),
+    }
+  }
 }
 projection_enum!(
   WorkbookFindingKind,
@@ -142,6 +172,7 @@ struct WorkbookSheet {
 
 #[derive(InputObject)]
 pub struct WorkbookPositionInput {
+  locale: Option<String>,
   revision_id: String,
   history_id: Option<String>,
   sheet_id: String,
@@ -193,6 +224,7 @@ struct WorkbookCell {
   boolean: Option<bool>,
   error: Option<String>,
   display: String,
+  entry: Option<String>,
   style_id: u32,
   has_formula: bool,
   result: WorkbookResultOrigin,
@@ -253,6 +285,7 @@ impl From<v::Cell> for WorkbookCell {
       boolean,
       error,
       display: c.display,
+      entry: c.entry,
       style_id: c.style_id,
       has_formula: c.has_formula,
       result: c.result.into(),
@@ -356,12 +389,39 @@ impl WorkbookPositionInput {
   fn target(&self) -> Result<(v::ViewRevision, Uuid)> {
     Ok((
       v::ViewRevision {
+        language: Language::from_tag(self.locale.as_deref()),
         history_id: history(self.history_id.clone())?,
         revision_id: uuid(&self.revision_id)?,
       },
       uuid(&self.sheet_id)?,
     ))
   }
+}
+
+#[derive(SimpleObject)]
+struct WorkbookReference {
+  sheet_id: String,
+  label: String,
+  row: u32,
+  column: u32,
+  rows: u32,
+  columns: u32,
+}
+#[derive(SimpleObject)]
+pub struct WorkbookAssistance {
+  references: Vec<WorkbookReference>,
+  prefix: Option<String>,
+  function: Option<String>,
+  argument: u32,
+  can_pick: bool,
+  proposal: Option<String>,
+}
+
+#[derive(SimpleObject)]
+pub struct WorkbookClipboardCell {
+  cell: WorkbookCell,
+  formula: Option<String>,
+  date: bool,
 }
 
 pub struct Read {
@@ -470,6 +530,83 @@ impl Read {
       .map_err(projection_error)
   }
 
+  pub async fn clipboard(
+    &self,
+    input: WorkbookPositionInput,
+    rows: u32,
+    columns: u32,
+  ) -> Result<Vec<WorkbookClipboardCell>> {
+    let (revision, sheet_id) = input.target()?;
+    let service = WorkbookService {
+      documents: self.state.doc(),
+      permission: &self.state.permission_service(),
+    };
+    let range = CellRange {
+      sheet_id,
+      row: input.row,
+      column: input.column,
+      rows,
+      columns,
+    };
+    let cells = service
+      .clipboard(&self.source, revision, range)
+      .await
+      .map_err(projection_error)?;
+    Ok(
+      cells
+        .into_iter()
+        .map(|c| WorkbookClipboardCell {
+          cell: c.cell.into(),
+          formula: c.formula,
+          date: c.date,
+        })
+        .collect(),
+    )
+  }
+
+  pub async fn assist(
+    &self,
+    input: WorkbookPositionInput,
+    text: String,
+    caret: u32,
+    sum_rows: Option<u32>,
+  ) -> Result<WorkbookAssistance> {
+    let (revision, sheet_id) = input.target()?;
+    let service = WorkbookService {
+      documents: self.state.doc(),
+      permission: &self.state.permission_service(),
+    };
+    let target = CellRange {
+      sheet_id,
+      row: input.row,
+      column: input.column,
+      rows: sum_rows.unwrap_or_default(),
+      columns: 1,
+    };
+    let help = service
+      .assist(&self.source, revision, target, text, caret)
+      .await
+      .map_err(projection_error)?;
+    Ok(WorkbookAssistance {
+      references: help
+        .references
+        .into_iter()
+        .map(|r| WorkbookReference {
+          sheet_id: r.area.sheet_id.to_string(),
+          label: r.label,
+          row: r.area.row,
+          column: r.area.column,
+          rows: r.area.rows,
+          columns: r.area.columns,
+        })
+        .collect(),
+      prefix: help.prefix,
+      function: help.function,
+      argument: help.argument,
+      can_pick: help.can_pick,
+      proposal: help.proposal,
+    })
+  }
   pub async fn formula(&self, input: WorkbookPositionInput) -> Result<WorkbookFormula> {
     let (revision, sheet_id) = input.target()?;
     let service = WorkbookService {

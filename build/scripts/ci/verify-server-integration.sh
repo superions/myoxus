@@ -37,7 +37,10 @@ echo "==> DB-backed CLI binary tests"
 cargo test -p myoxus-cli --bin myoxus-cli -- --nocapture
 
 echo "==> Redis-backed worker library tests"
-cargo test -p myoxus-worker --lib -- --nocapture
+# Match server.worker.redis. The Linux reaping tests inspect the test process's
+# compiler children and must not observe another test's running compiler.
+cargo build -p myoxus-pdf-export --bin myoxus-pdf-compiler
+cargo test -p myoxus-worker --lib -- --nocapture --test-threads=1
 
 if [ -n "${MINIO_ENDPOINT:-}" ]; then
   echo "==> MinIO/S3 storage integration"

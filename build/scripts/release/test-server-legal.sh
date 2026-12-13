@@ -52,10 +52,17 @@ const inventory = fs.readFileSync(path.join(output, "THIRD_PARTY_NOTICES.md"), "
 const sbom = JSON.parse(fs.readFileSync(path.join(output, "sbom/server.cdx.json"), "utf8"));
 // Fork manifests can still name upstream. Consumers need the checked-out
 // revision and its complete license, including after a pin update.
-const chrono = packages.find((pkg) => pkg.name === "chrono");
+const chronoPackages = packages.filter((pkg) => pkg.name === "chrono");
+assert.equal(chronoPackages.length, 2);
+const chrono = chronoPackages.find((pkg) => pkg.version.startsWith("0.5."));
 const revision = chrono.source.split("#")[1];
 assert.match(revision, /^[a-f0-9]{40}$/);
-assert(inventory.includes(`| chrono | ${chrono.version} | MIT OR Apache-2.0 | [upstream](https://github.com/superions/chrono/tree/${revision}) |`));
+for (const pkg of chronoPackages) {
+  assert.equal(pkg.source, chrono.source);
+  assert(inventory.includes(`| chrono | ${pkg.version} | MIT OR Apache-2.0 | [upstream](https://github.com/superions/chrono/tree/${revision}) |`));
+  assert(sbom.components.some((c) => c.name === pkg.name && c.version === pkg.version),
+    `Missing chrono ${pkg.version} in SBOM`);
+}
 assert.deepEqual(
   fs.readFileSync(path.join(output, "licenses", "chrono", "LICENSE.txt")),
   fs.readFileSync(path.join(path.dirname(chrono.manifest_path), "LICENSE.txt")),

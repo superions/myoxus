@@ -128,7 +128,7 @@ const _f_TaskPreparationSourceFragment = `fragment TaskPreparationSourceFragment
 const _f_TaskRecurrenceFields = `fragment TaskRecurrenceFields on TaskRecurrence { id workspaceId actorId currentMemberId revision generation lifecycle rule { ...RecurrenceRuleFields } recipe { databaseId title description { plainText document } assignees priority } pausedAt blockedReason next { ...RecurrenceOccurrenceFields } pending { ...RecurrenceOccurrenceFields } preservedNext { ...TaskRecurrenceMemberFields } effectiveAfter { ...TaskRecurrenceMemberFields } members { ...TaskRecurrenceMemberFields } }`;
 const _f_TaskRecurrenceMemberFields = `fragment TaskRecurrenceMemberFields on TaskRecurrenceMember { id occurrenceId rowId capturedDatabaseId slot { ...RecurrenceOccurrenceFields } advancedAt advanceKind successorOccurrenceId }`;
 const _f_TemplateSuggestionItemFields = `fragment TemplateSuggestionItemFields on TemplateSuggestionItem { templateId templateDocId slug title description source updatedAt category titlePolicy sourceRevisionId tags score reasons instanceState available protectedSource }`;
-const _f_WorkbookCellFields = `fragment WorkbookCellFields on WorkbookCell { row column kind number text boolean error display styleId hasFormula result preservedOnly spill }`;
+const _f_WorkbookCellFields = `fragment WorkbookCellFields on WorkbookCell { row column kind number text boolean error display entry styleId hasFormula result preservedOnly spill }`;
 const _f_WorkspaceAutomation = `fragment WorkspaceAutomation on WorkspaceAutomationType { id workspaceId name description status trigger { ...WorkspaceAutomationTrigger } actions { ...WorkspaceAutomationAction } createdAt updatedAt }`;
 const _f_WorkspaceAutomationAction = `fragment WorkspaceAutomationAction on WorkspaceAutomationActionType { position actionType config }`;
 const _f_WorkspaceAutomationRun = `fragment WorkspaceAutomationRun on WorkspaceAutomationRunType { id automationId origin requestId workspaceId triggerType triggerEvent idempotencyKey status attemptCount errorCode errorMessage deadLetter queuedAt startedAt finishedAt }`;
@@ -5975,7 +5975,7 @@ export const getWorkbookQuery: GraphQLQuery<
   id: "getWorkbookQuery",
   op: "getWorkbook",
   kind: "query",
-  query: `query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String) { workspace(id: $workspaceId) { doc(docId: $docId) { workbook(historyId: $historyId) { headId revisionId signed uses1904Dates calculation actions unsupportedFeatures sheets { id name visibility active rowCount columnCount defaultRowHeight defaultColumnWidth frozenRows frozenColumns gridlines protected objectCount findings { kind count address } } } } } }`,
+  query: `query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $locale: String!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbook(historyId: $historyId) { headId revisionId signed uses1904Dates calculation actions unsupportedFeatures language(locale: $locale) { separator functions { canonical name arguments } } sheets { id name visibility active rowCount columnCount defaultRowHeight defaultColumnWidth frozenRows frozenColumns gridlines protected objectCount findings { kind count address } } } } } }`,
 };
 
 export const getWorkbookRangeQuery: GraphQLQuery<
@@ -5987,6 +5987,27 @@ export const getWorkbookRangeQuery: GraphQLQuery<
   kind: "query",
   query: `query getWorkbookRange($workspaceId: String!, $docId: String!, $position: WorkbookPositionInput!, $rows: Int!, $columns: Int!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbookRange(position: $position, rows: $rows, columns: $columns) { revisionId sheetId rows { index offset size } columns { index offset size } cells { ...WorkbookCellFields } styles { id font fontSize foreground background bold italic underline strike wrap horizontal vertical format borders { edge width color pattern } } merges { row column rows columns } objects { kind row column dx dy width height } } } } }
 ${_f_WorkbookCellFields}`,
+};
+
+export const getWorkbookClipboardQuery: GraphQLQuery<
+  Ops.GetWorkbookClipboardQuery,
+  Ops.GetWorkbookClipboardQueryVariables
+> = {
+  id: "getWorkbookClipboardQuery",
+  op: "getWorkbookClipboard",
+  kind: "query",
+  query: `query getWorkbookClipboard($workspaceId: String!, $docId: String!, $position: WorkbookPositionInput!, $rows: Int!, $columns: Int!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbookClipboard(position: $position, rows: $rows, columns: $columns) { formula date cell { ...WorkbookCellFields } } } } }
+${_f_WorkbookCellFields}`,
+};
+
+export const getWorkbookAssistanceQuery: GraphQLQuery<
+  Ops.GetWorkbookAssistanceQuery,
+  Ops.GetWorkbookAssistanceQueryVariables
+> = {
+  id: "getWorkbookAssistanceQuery",
+  op: "getWorkbookAssistance",
+  kind: "query",
+  query: `query getWorkbookAssistance($workspaceId: String!, $docId: String!, $position: WorkbookPositionInput!, $text: String!, $caret: Int!, $sumRows: Int) { workspace(id: $workspaceId) { doc(docId: $docId) { workbookAssistance( position: $position text: $text caret: $caret sumRows: $sumRows ) { prefix function argument canPick proposal references { sheetId label row column rows columns } } } } }`,
 };
 
 export const getWorkbookFormulaQuery: GraphQLQuery<

@@ -117,7 +117,14 @@ def classify(report, status, packages, config, today, baseline=None):
         if is_baseline:
             item["upstream_baseline_for"] = SOURCE["CHRONO_SOURCE"]
             item["fork_version"] = SOURCE["CHRONO_FORK_VERSION"]
-        item["parents"] = direct_parents(packages, name, item.get("fork_version", version))
+            item["bridge_version"] = SOURCE["CHRONO_BRIDGE_VERSION"]
+            # Treat the type bridge as an internal edge. Its external consumers
+            # still count toward the upstream review and cannot disappear.
+            consumers = set(direct_parents(packages, name, item["fork_version"]))
+            consumers.update(direct_parents(packages, name, item["bridge_version"]))
+            item["parents"] = sorted(consumers - {name})
+        else:
+            item["parents"] = direct_parents(packages, name, version)
         scanned = [CHRONO_BASELINE] if is_baseline else packages
         review = pending.pop(key, None)
         if not review:

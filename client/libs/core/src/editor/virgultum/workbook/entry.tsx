@@ -2,6 +2,8 @@
 import { useI18n } from "@myoxus/i18n";
 import {
   CheckIcon,
+  CopyIcon,
+  PasteIcon,
   CloseIcon,
   EraserIcon,
   RedoIcon,
@@ -9,13 +11,19 @@ import {
 } from "@myoxus/icons/react";
 import {
   Button,
+  Badge,
+  CommandCombobox,
+  useCommandCombobox,
   Group,
   IconButton,
+  Menu,
+  MenuItem,
   MyoxusText,
   MyoxusTextarea,
 } from "@myoxus/ui-facade";
 import { addressName, type WorkbookSession } from "@virgultum/content/workbook";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { readCells, writeCells } from "./clipboard";
 
 type Props = { session: WorkbookSession };
 
@@ -24,14 +32,26 @@ type Props = { session: WorkbookSession };
 export function EntryField({
   session,
   field,
+  height,
   expanded = false,
-}: Props & { field: "formula" | "cell"; expanded?: boolean }) {
+}: Props & { field: "formula" | "cell"; height?: number; expanded?: boolean }) {
   const t = useI18n();
   const ref = useRef<HTMLTextAreaElement>(null);
   const { edit, info, detail, selectedCell } = session;
   const { draft } = edit;
   const inline = field === "cell";
-  const active = draft?.field === field;
+  // Scrolling can unmount the virtualized cell. Continue typing in the
+  // formula field at the same caret without changing the scroll anchor.
+  const at = session.view!.active;
+  const fallback =
+    !inline &&
+    draft?.field === "cell" &&
+    !session.viewport?.cells.some(
+      (c) => c.row === at.row && c.column === at.column,
+    );
+  const active = draft?.field === field || fallback;
+  const focusVersion = edit.formula.focusVersion;
+  const refocus = edit.problem === "invalid" || edit.problem === "blocked";
   const handover = () => {
     if (!draft || draft.composing || !ref.current) return;
     draft.field = field;
@@ -40,10 +60,11 @@ export function EntryField({
   };
   useLayoutEffect(() => {
     if (active && draft && ref.current) {
+      if (fallback) draft.field = "formula";
       ref.current.focus({ preventScroll: true });
       ref.current.setSelectionRange(draft.start, draft.end);
     }
-  }, [active, draft]);
+  }, [active, draft, fallback, refocus, focusVersion]);
   const value = detail?.hidden
     ? t["com.myoxus.workbook.formula-hidden"]()
     : edit.enabled
@@ -52,7 +73,7 @@ export function EntryField({
         ? "=" + detail.formula.replace(/^=/, "")
         : (selectedCell?.display ?? "");
   const readonly =
-    !edit.available ||
+    (!draft && !edit.available) ||
     edit.locked ||
     (!draft &&
       ((!!selectedCell?.hasFormula && !detail) || session.viewport?.pending));
@@ -70,6 +91,17 @@ export function EntryField({
       value={draft?.text ?? value}
       wrap={expanded ? "soft" : "off"}
       rows={expanded ? 5 : 1}
+      inputStyle={
+        inline
+          ? {
+              height,
+              minHeight: "calc(1.2em + 2px)",
+              lineHeight: 1.2,
+              paddingBlock: 0,
+              paddingInline: "0.15em",
+            }
+          : undefined
+      }
       flex={inline ? undefined : "1 1 0"}
       miw={0}
       autoComplete="off"
@@ -86,13 +118,19 @@ export function EntryField({
       onFocus={() => {
         if (draft && draft.field !== field) handover();
       }}
-      onClick={() => {
-        if (!readonly && !draft) edit.begin(field);
+      onClick={(event) => {
+        if (!readonly && !draft) {
+          const { selectionStart, selectionEnd } = event.currentTarget;
+          edit.begin(field);
+          edit.formula.caret(selectionStart, selectionEnd);
+        }
       }}
       onSelect={(event) => {
         if (draft?.field === field) {
-          draft.start = event.currentTarget.selectionStart;
-          draft.end = event.currentTarget.selectionEnd;
+          edit.formula.caret(
+            event.currentTarget.selectionStart,
+            event.currentTarget.selectionEnd,
+          );
         }
       }}
       onChange={(text) => {
@@ -105,7 +143,10 @@ export function EntryField({
         if (edit.draft) edit.draft.composing = true;
       }}
       onCompositionEnd={() => {
-        if (edit.draft) edit.draft.composing = false;
+        if (edit.draft) {
+          edit.draft.composing = false;
+          edit.formula.update();
+        }
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
@@ -116,6 +157,10 @@ export function EntryField({
         )
           return;
         if (!draft) return;
+        if (edit.formula.key(event.key)) {
+          event.preventDefault();
+          return;
+        }
         if (event.key === "Escape") {
           event.preventDefault();
           edit.cancel();
@@ -165,11 +210,18 @@ export function EditActions({ session }: Props) {
         </IconButton>
       </>
     );
+  const sum = t["com.myoxus.workbook.sum"]();
   const undo = t["Undo"](),
     redo = t["com.myoxus.workbook.redo"](),
     clear = t["com.myoxus.workbook.clear"]();
   return (
     <>
+      {edit.clipboard.enabled && <ClipboardActions session={session} />}
+      {info?.language?.functions.some((f) => f.canonical === "SUM") && (
+        <Button variant="plain" onClick={() => void edit.formula.sum()}>
+          {sum}
+        </Button>
+      )}
       <IconButton
         variant="plain"
         tooltip={undo}
@@ -199,6 +251,49 @@ export function EditActions({ session }: Props) {
     </>
   );
 }
+function ClipboardActions({ session: { edit } }: Props) {
+  const t = useI18n();
+  const [opened, setOpened] = useState(false);
+  const copy = t["Copy"](),
+    paste = t["com.myoxus.context-menu.paste"]();
+  const { clipboard } = edit;
+  return (
+    <>
+      <IconButton
+        variant="plain"
+        tooltip={copy}
+        aria-label={copy}
+        disabled={clipboard.busy}
+        onClick={() => void clipboard.copy(writeCells)}
+      >
+        <CopyIcon />
+      </IconButton>
+      <Menu
+        rootOptions={{ onOpenChange: setOpened }}
+        items={
+          <>
+            <MenuItem onSelect={() => void clipboard.paste(readCells)}>
+              {paste}
+            </MenuItem>
+            <MenuItem onSelect={() => void clipboard.paste(readCells, true)}>
+              {t["com.myoxus.workbook.paste-values"]()}
+            </MenuItem>
+          </>
+        }
+      >
+        <IconButton
+          variant="plain"
+          aria-label={paste}
+          tooltip={paste}
+          tooltipOptions={{ opened: opened ? false : undefined }}
+          disabled={clipboard.busy}
+        >
+          <PasteIcon />
+        </IconButton>
+      </Menu>
+    </>
+  );
+}
 export function EditProblem({ session }: Props) {
   const { edit } = session;
   const t = useI18n();
@@ -218,5 +313,87 @@ export function EditProblem({ session }: Props) {
         <Button onClick={() => edit.cancel()}>{t["Cancel"]()}</Button>
       )}
     </Group>
+  );
+}
+
+/** Keep suggestions out of the grid's hit area. Retain the textarea caret
+ * on mouse selection and render the current argument as text as well. */
+export function FormulaHelp({ session }: Props) {
+  const t = useI18n();
+  const { formula, draft } = session.edit;
+  const store = useCommandCombobox({
+    opened: formula.suggestions.length > 0,
+    onDropdownClose: () => formula.key("Escape"),
+  });
+  if (!draft || !formula.active) return null;
+  const { hint, help, suggestions } = formula;
+  const separator = session.info?.language?.separator ?? ",";
+  const args = hint?.arguments.split(separator) ?? [];
+  const origin = session.info?.sheets.find(
+    (sheet) => sheet.id === draft.origin.sheetId,
+  );
+  return (
+    <CommandCombobox
+      store={store}
+      width={300}
+      position={session.activeOnRight ? "bottom-start" : "bottom-end"}
+      onOptionSubmit={(value) => formula.choose(Number(value))}
+    >
+      <CommandCombobox.DropdownTarget>
+        <Group
+          gap="xs"
+          px="sm"
+          h="2.5rem"
+          wrap="nowrap"
+          style={{ overflowX: "auto", whiteSpace: "nowrap" }}
+          role="status"
+        >
+          <Badge>
+            {origin?.name}
+            {"!"}
+            {addressName(draft.origin)}
+          </Badge>
+          {hint && (
+            <MyoxusText>
+              {hint.name}(
+              {args.map((label, i) => (
+                <span key={i}>
+                  {i > 0 ? separator : ""}
+                  {Math.min(help!.argument, args.length - 1) === i ? (
+                    <strong>{label}</strong>
+                  ) : (
+                    label
+                  )}
+                </span>
+              ))}
+              )
+            </MyoxusText>
+          )}
+          {help?.references.map((ref, i) => (
+            <Badge key={i}>{ref.label}</Badge>
+          ))}
+          {help?.canPick && !hint && (
+            <MyoxusText tone="secondary">
+              {t["com.myoxus.workbook.pick"]()}
+            </MyoxusText>
+          )}
+        </Group>
+      </CommandCombobox.DropdownTarget>
+      <CommandCombobox.Dropdown onMouseDown={(event) => event.preventDefault()}>
+        <CommandCombobox.Options
+          aria-label={t["com.myoxus.workbook.formula"]()}
+        >
+          {suggestions.map((item, index) => (
+            <CommandCombobox.Option
+              key={item.canonical}
+              value={String(index)}
+              selected={index === formula.selected}
+            >
+              <strong>{item.name}</strong>({item.arguments})
+            </CommandCombobox.Option>
+          ))}
+        </CommandCombobox.Options>
+      </CommandCombobox.Dropdown>
+    </CommandCombobox>
   );
 }

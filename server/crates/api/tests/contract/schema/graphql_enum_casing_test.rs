@@ -1,20 +1,32 @@
 //! Generic GraphQL enum casing enforcement (P-ENUM-ENFORCE-A).
 //!
-//! Invariant: no GraphQL enum variant may serialize as SCREAMING_SNAKE_CASE
-//! unless explicitly allowlisted below. async-graphql's default serialization
-//! is SCREAMING_SNAKE_CASE, so forgetting `#[graphql(rename_items = "PascalCase")]`
-//! on a new enum introduces silent drift vs. the TypeScript client.
-//!
-//! PascalCase is the canonical GraphQL enum wire format (LRN-20260409-DT1).
-//!
-//! The test introspects the live schema and flags any enum value that either
-//! (a) contains `_` (SCREAMING_SNAKE_CASE), or
-//! (b) is >=5 chars and fully uppercase (e.g. READER / FAILED),
-//! unless the enum type is on the allowlist with a documented reason.
+//! GraphQL uses PascalCase by default (LRN-20260409-DT1). Introspection
+//! catches accidental async-graphql uppercase defaults while allowing short
+//! acronyms. Existing uppercase client contracts require the reverse check.
 
 use crate::helpers;
 
 use serde_json::{Value, json};
+
+// Generated clients send and compare uppercase tokens for these fields.
+// Check their casing as well, including short tokens such as REDO and UNDO.
+const UPPERCASE_WIRE_ENUMS: &[&str] = &[
+  "AdminOidcDirectoryEntryState",
+  "DocumentEditorKind",
+  "DocumentFieldPresentationState",
+  "DocumentKind",
+  "WorkbookAction",
+  "WorkbookCalculation",
+  "WorkbookCommandAction",
+  "WorkbookDrawingKind",
+  "WorkbookEditBlock",
+  "WorkbookFindingKind",
+  "WorkbookHorizontal",
+  "WorkbookResultOrigin",
+  "WorkbookValueKind",
+  "WorkbookVertical",
+  "WorkbookVisibility",
+];
 
 /// Enums whose values are intentionally NOT PascalCase on the wire.
 /// Adding to this list requires a rationale comment.
@@ -72,20 +84,11 @@ fn is_exempt(type_name: &str) -> bool {
   CASING_EXEMPT_ENUMS.iter().any(|(n, _)| *n == type_name)
 }
 
-fn is_screaming_snake_variant(name: &str) -> bool {
-  if name.is_empty() {
-    return false;
-  }
-  let all_upper_or_digit_or_underscore = name
-    .chars()
-    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
-  if !all_upper_or_digit_or_underscore {
-    return false;
-  }
-  // Flag: (a) contains underscore, or (b) length >= 5 all uppercase — catches
-  // `READER`, `FAILED`, `PENDING`, `MANAGER`, etc.; allows acronyms up to 4 chars
-  // (`AI`, `EA`, `OIDC`, `HTTP`).
-  name.contains('_') || name.len() >= 5
+fn is_uppercase_token(name: &str) -> bool {
+  !name.is_empty()
+    && name
+      .bytes()
+      .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
 }
 
 async fn introspect(app: &axum::Router, session: uuid::Uuid) -> Value {
@@ -139,7 +142,11 @@ async fn all_graphql_enums_use_canonical_casing() {
       let Some(name) = v["name"].as_str() else {
         continue;
       };
-      if is_screaming_snake_variant(name) {
+      if UPPERCASE_WIRE_ENUMS.contains(&type_name) {
+        if !is_uppercase_token(name) {
+          violations.push(format!("  {type_name}.{name} — expected an uppercase client token"));
+        }
+      } else if is_uppercase_token(name) && (name.contains('_') || name.len() >= 5) {
         violations.push(format!(
           "  {type_name}.{name} — add #[graphql(rename_items = \"PascalCase\")] \
            on the Rust enum, or allowlist the type in CASING_EXEMPT_ENUMS with a rationale"

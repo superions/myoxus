@@ -3471,6 +3471,7 @@ Input for the \`updateWorkspace\` mutation.
 | `baseRevision` | `String`! |  |  |
 | `command` | [WorkbookOperationInput](./inputs.md#workbookoperationinput)! |  |  |
 | `docId` | `String`! |  |  |
+| `locale` | `String` |  |  |
 | `operationId` | `String`! |  |  |
 | `workspaceId` | `String`! |  |  |
 
@@ -3519,6 +3520,7 @@ Input for the \`updateWorkspace\` mutation.
 | --- | --- | --- | --- |
 | `column` | `Int`! |  |  |
 | `historyId` | `String` |  |  |
+| `locale` | `String` |  |  |
 | `revisionId` | `String`! |  |  |
 | `row` | `Int`! |  |  |
 | `sheetId` | `String`! |  |  |

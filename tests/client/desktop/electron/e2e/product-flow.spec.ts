@@ -284,7 +284,11 @@ test.describe("D-ER-C-03/04/05 packaged server product flow", () => {
               second!.events.slice(offlineEventStart),
               environment.apiUrl,
               serverId!,
-            ).expectedOffline.some((event) => event.source === "requestfailed"),
+            ).expectedOffline.some(
+              (event) =>
+                event.source === "requestfailed" &&
+                event.text !== "net::ERR_ABORTED",
+            ),
           {
             message:
               "The offline persistence proof must include a failed standalone-server request",
@@ -293,6 +297,25 @@ test.describe("D-ER-C-03/04/05 packaged server product flow", () => {
         )
         .toBe(true);
 
+      await expect
+        .poll(
+          () =>
+            second!.page.evaluate(
+              () =>
+                document.documentElement.dataset.myoxusThemeSource ===
+                  "electron-fallback" &&
+                document.getElementById("myoxus-branding-css")?.textContent ===
+                  "" &&
+                !!getComputedStyle(document.documentElement)
+                  .getPropertyValue("--myoxus-theme-slug")
+                  .trim(),
+            ),
+          {
+            message:
+              "Offline restart must render the bundled theme without stale server CSS",
+          },
+        )
+        .toBe(true);
       const secondOnlineClassification = classifyOnlineRuntimeEvents(
         second.events.slice(0, offlineEventStart),
         serverId,
@@ -301,6 +324,7 @@ test.describe("D-ER-C-03/04/05 packaged server product flow", () => {
         second.events.slice(offlineEventStart),
         environment.apiUrl,
         serverId!,
+        workspaceId,
       );
       expect(
         secondOnlineClassification.unexpected,

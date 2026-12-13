@@ -299,11 +299,14 @@ async fn copilot_unsplash_photos_returns_empty_payload_when_not_configured() {
 async fn copilot_chat_stream_route_returns_sse_error_event_contract() {
   let app = build_router(test_state());
   let session_id = uuid::Uuid::new_v4();
+  let message_id = uuid::Uuid::new_v4();
   let response = app
     .oneshot(
       Request::builder()
         .method("GET")
-        .uri(format!("/api/copilot/chat/{session_id}/stream-object?messageId=test"))
+        .uri(format!(
+          "/api/copilot/chat/{session_id}/stream-object?messageId={message_id}"
+        ))
         .body(Body::empty())
         .expect("HTTP request failed"),
     )

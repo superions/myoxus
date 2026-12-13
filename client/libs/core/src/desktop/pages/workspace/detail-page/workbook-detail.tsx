@@ -69,9 +69,12 @@ function Reader({
 }) {
   const docs = useService(DocsService);
   const t = useI18n();
+  // Keep the draft and its input syntax together until commit or cancel.
+  const [draftLanguage, pinLanguage] = useState<string>();
+  const locale = draftLanguage ?? t.language;
   const reader = useMemo(
-    () => docs.workbookReader(pageId, historyId),
-    [docs, pageId, historyId],
+    () => docs.workbookReader(pageId, historyId, locale),
+    [docs, pageId, historyId, locale],
   );
   const view = useService(ViewService).view;
   const guard = useCallback(
@@ -90,6 +93,7 @@ function Reader({
   }, [search, historyId]);
   const onInfo = useCallback(
     (info?: WorkbookInfo, pending = false) => {
+      pinLanguage(pending ? locale : undefined);
       setTarget(
         info?.actions.includes("DOWNLOAD")
           ? {
@@ -102,7 +106,7 @@ function Reader({
           : undefined,
       );
     },
-    [setTarget, pageId, historyId],
+    [setTarget, pageId, historyId, locale],
   );
   if (!reader)
     return (

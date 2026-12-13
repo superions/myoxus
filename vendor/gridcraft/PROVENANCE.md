@@ -56,6 +56,9 @@ benchmarks, standalone test targets and packaging are excluded.
   Propagate a failed sheet read instead of synthesizing an empty sheet.
   Charge pending output parts before retaining their buffers and reject
   oversized candidates before compression.
+- In `crates/formula/src/{input,parser}.rs` allow the host to supply the
+  function aliases for decimal-comma locales. Keep GridCraft’s tokenizer,
+  scoped LET/LAMBDA binding rules, array separators and printer in one path.
 - Trim `crates/engine` file and print registrations, PDF equation drawing,
   chart SVG, paper layout, CSV and JSON file conversion. Retain the header
   and footer code conversions from `cmd/print/header_footer.rs`. Keep

@@ -18,7 +18,7 @@ resolver = "3"
   anyhow = "=1.0.105"
   base64-simd = "0.8"
   block2 = "0.6"
-  chrono = "0.4"
+  chrono = { version = "=0.5.0-alpha.1", git = "https://github.com/superions/chrono.git", rev = "28d12d185ae64cc04739494e9b6feaf7f814e057" }
   client_storage = { path = "./client/libs/local-store/storage" }
   core-foundation = "0.10"
   coreaudio-rs = "0.12"
@@ -87,8 +87,8 @@ resolver = "3"
 # builds are explicit diagnostics and must opt in with a Cargo profile override;
 # ordinary local, matrix and CI work must share this cache-compatible baseline.
 [patch.crates-io]
-# Keep all direct and transitive consumers on the same reviewed Chrono source.
-chrono = { git = "https://github.com/superions/chrono.git", rev = "7cdf2da2e4804e1063bac979eaec6b9c7ddc0804" }
+# Legacy dependencies re-export the same 0.5 types via the fork’s 0.4 bridge.
+chrono = { version = "=0.4.47", git = "https://github.com/superions/chrono.git", rev = "28d12d185ae64cc04739494e9b6feaf7f814e057" }
 
 [profile.dev]
 debug = 0

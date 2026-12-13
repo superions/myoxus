@@ -747,7 +747,10 @@ function validateEvidence(evidence, evidenceFile, cellInfo, expectedVersion) {
     { nonempty: true },
   );
   if (
-    !expectedOfflineEvents.some((event) => event.source === "requestfailed")
+    !expectedOfflineEvents.some(
+      (event) =>
+        event.source === "requestfailed" && event.text !== "net::ERR_ABORTED",
+    )
   ) {
     fail(`${evidenceFile} restartPersistence lacks an offline request failure`);
   }

@@ -363,11 +363,11 @@ export class DocsService extends Service {
   }
 
   /** Resolve the native editor before opening a Page store. Local documents have no server reader. */
-  workbookReader(docId: string, historyId?: string) {
+  workbookReader(docId: string, historyId?: string, locale?: string) {
     const server = this.framework.get(WorkspaceServerService).server;
     if (!server) return null;
     const { id, engine } = this.framework.get(WorkspaceService).workspace;
-    return new WorkbookReader(server, id, docId, engine.doc, historyId);
+    return new WorkbookReader(server, id, docId, engine.doc, historyId, locale);
   }
 
   resolveDocKind(id: string) {

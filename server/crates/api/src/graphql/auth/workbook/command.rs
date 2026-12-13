@@ -8,7 +8,8 @@ use myoxus_application::{
   auth::AuthError,
   permission::DocResource,
   xlsx::{
-    Block, CellCommand, CellInput, WorkbookEdit, WorkbookMutation, WorkbookOutcome, WorkbookRequest, WorkbookService,
+    Block, CellCommand, CellInput, Language, WorkbookEdit, WorkbookMutation, WorkbookOutcome, WorkbookRequest,
+    WorkbookService,
   },
 };
 use myoxus_domain::workbook::CellRange;
@@ -20,6 +21,7 @@ pub struct WorkbookCommandInput {
   operation_id: String,
   base_revision: String,
   command: WorkbookOperationInput,
+  locale: Option<String>,
   #[graphql(default)]
   accept_excel_calculation: bool,
 }
@@ -71,9 +73,9 @@ enum WorkbookCellInput {
   Clear(bool),
 }
 impl WorkbookCellInput {
-  fn cell(self) -> Result<CellInput> {
+  fn cell(self, language: Language) -> Result<CellInput> {
     Ok(match self {
-      Self::Entry(text) => CellInput::from_entry(text),
+      Self::Entry(text) => language.entry(text),
       Self::Text(text) => CellInput::Text(text),
       Self::Formula(formula) => CellInput::Formula(formula),
       Self::Number(n) => CellInput::Number(n),
@@ -111,7 +113,7 @@ struct WorkbookFillInput {
 }
 
 impl WorkbookOperationInput {
-  fn mutation(self) -> Result<WorkbookMutation> {
+  fn mutation(self, language: Language) -> Result<WorkbookMutation> {
     let (target, command) = match self {
       Self::Action(action) => {
         return Ok(match action {
@@ -120,7 +122,7 @@ impl WorkbookOperationInput {
           WorkbookCommandAction::Redo => WorkbookMutation::Redo,
         });
       }
-      Self::Set(input) => (input.target, CellCommand::Set(input.value.cell()?)),
+      Self::Set(input) => (input.target, CellCommand::Set(input.value.cell(language)?)),
       Self::Clear(target) => (target, CellCommand::Clear),
       Self::Paste(input) => (
         input.target,
@@ -128,7 +130,7 @@ impl WorkbookOperationInput {
           cells: input
             .cells
             .into_iter()
-            .map(WorkbookCellInput::cell)
+            .map(|c| c.cell(language))
             .collect::<Result<_>>()?,
           origin: input.origin.map(|p| (p.row, p.column)),
         },
@@ -187,7 +189,7 @@ pub async fn execute(ctx: &Context<'_>, input: WorkbookCommandInput) -> Result<W
   let request = WorkbookRequest {
     operation_id: uuid(&input.operation_id)?,
     base_revision: uuid(&input.base_revision)?,
-    command: input.command.mutation()?,
+    command: input.command.mutation(Language::from_tag(input.locale.as_deref()))?,
     accept_excel_calculation: input.accept_excel_calculation,
   };
   Ok(

@@ -44,7 +44,7 @@ parents = [
   "sqlx-postgres",
   "sqlx-sqlite",
 ]
-reason = "The 0.4.47 fork retains the timestamp contracts of its unmaintained 0.4.46 ancestor for SQLx, GraphQL and cron. Both locks exclude rkyv."
+reason = "The 0.5 alpha and its 0.4 bridge share the types used by SQLx, GraphQL and cron. Monitor the unmaintained 0.4.46 ancestor. Both locks exclude rkyv."
 reviewed = 2026-12-13
 version = "0.4.46"
 

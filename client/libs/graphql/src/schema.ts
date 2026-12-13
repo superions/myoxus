@@ -4594,6 +4594,7 @@ export interface WorkbookCommandInput {
   baseRevision: Scalars["String"]["input"];
   command: WorkbookOperationInput;
   docId: Scalars["String"]["input"];
+  locale?: InputMaybe<Scalars["String"]["input"]>;
   operationId: Scalars["String"]["input"];
   workspaceId: Scalars["String"]["input"];
 }
@@ -4693,6 +4694,7 @@ export interface WorkbookPasteOriginInput {
 export interface WorkbookPositionInput {
   column: Scalars["Int"]["input"];
   historyId?: InputMaybe<Scalars["String"]["input"]>;
+  locale?: InputMaybe<Scalars["String"]["input"]>;
   revisionId: Scalars["String"]["input"];
   row: Scalars["Int"]["input"];
   sheetId: Scalars["String"]["input"];

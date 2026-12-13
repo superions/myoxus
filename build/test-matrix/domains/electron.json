@@ -131,7 +131,7 @@
       "id": "desktop.electron.runtime",
       "tier": "browser-manual",
       "owner_domain": "electron",
-      "command": "case \"${MYOXUS_ELECTRON_RUNTIME_FLOW:-core}\" in core) runtime_grep='D-ER-C-03/04/05 packaged server product flow|packaged Electron normal quit lifecycle|P-ELECTRON-BUILD-12 packaged release runtime|packaged Electron 44 window lifecycle'; runtime_filter=(--grep-invert 'DESK-MTG-04:');; recording) runtime_grep='DESK-MTG-04: real Settings capture, both destinations, playback, German transcript and service retry'; runtime_filter=();; *) printf 'Unknown MYOXUS_ELECTRON_RUNTIME_FLOW: %s\\n' \"$MYOXUS_ELECTRON_RUNTIME_FLOW\" >&2; exit 2;; esac; yarn playwright test tests/client/desktop/electron/e2e/product-flow.spec.ts tests/client/desktop/electron/e2e/quit-lifecycle.spec.ts tests/client/desktop/electron/e2e/release-smoke.spec.ts tests/client/desktop/electron/e2e/window-lifecycle.spec.ts --config tests/client/desktop/electron/playwright.config.ts --grep \"$runtime_grep\" \"${runtime_filter[@]}\" --reporter=list",
+      "command": "case \"${MYOXUS_ELECTRON_RUNTIME_FLOW:-core}\" in core) runtime_grep='D-ER-C-03/04/05 packaged server product flow|packaged Electron normal quit lifecycle|P-ELECTRON-BUILD-12 packaged release runtime|packaged Electron 44 window lifecycle'; runtime_filter=(--grep-invert 'DESK-MTG-04:');; recording) runtime_grep='DESK-MTG-04: real Settings capture, both destinations, playback, German transcript and service retry'; runtime_filter=();; *) printf 'Unknown MYOXUS_ELECTRON_RUNTIME_FLOW: %s\\n' \"$MYOXUS_ELECTRON_RUNTIME_FLOW\" >&2; exit 2;; esac; node node_modules/playwright/cli.js test tests/client/desktop/electron/e2e/product-flow.spec.ts tests/client/desktop/electron/e2e/quit-lifecycle.spec.ts tests/client/desktop/electron/e2e/release-smoke.spec.ts tests/client/desktop/electron/e2e/window-lifecycle.spec.ts --config tests/client/desktop/electron/playwright.config.ts --grep \"$runtime_grep\" \"${runtime_filter[@]}\" --reporter=list",
       "cwd": ".",
       "current_workflows": [
         "release-desktop.yml target package matrix",
@@ -151,6 +151,7 @@
         "client/libs/core/src/desktop/pages/workspace/detail-page/detail-page-wrapper.tsx",
         "build/server/docker-compose.desktop-test.yml",
         "build/scripts/ci/*desktop-product*",
+        "build/scripts/ci/prepare-linux-desktop-tests.sh",
         "build/scripts/ci/verify-desktop-stack.mjs",
         "build/scripts/ci/desktop-run-contract.mjs",
         "tests/client/desktop/electron/**"
@@ -363,6 +364,7 @@
         "client/libs/core/src/desktop/pages/workspace/detail-page/detail-page-wrapper.tsx",
         "build/server/docker-compose.desktop-test.yml",
         "build/scripts/ci/*desktop-product*",
+        "build/scripts/ci/prepare-linux-desktop-tests.sh",
         "build/scripts/ci/verify-desktop-stack.mjs",
         "build/scripts/ci/desktop-run-contract.mjs"
       ],

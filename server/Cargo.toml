@@ -40,7 +40,9 @@ resolver = "2"
   axum = { version = "0.8", features = ["macros", "ws", "multipart"] }
   base64 = "0.22"
   bytes = "1"
-  chrono = { version = "0.4", features = ["serde"] }
+  chrono = { version = "=0.5.0-alpha.1", git = "https://github.com/superions/chrono.git", rev = "28d12d185ae64cc04739494e9b6feaf7f814e057", features = [
+    "serde",
+  ] }
   clap = { version = "4", features = ["derive", "env"] }
   # Startup consumes normalized JSON; YAML remains required by configuration tests.
   config = { version = "0.15.27", default-features = false, features = [
@@ -269,8 +271,8 @@ resolver = "2"
   undocumented_unsafe_blocks = "warn"
 
 [patch.crates-io]
-# Keep all direct and transitive consumers on the same reviewed Chrono source.
-chrono = { git = "https://github.com/superions/chrono.git", rev = "7cdf2da2e4804e1063bac979eaec6b9c7ddc0804" }
+# Legacy dependencies re-export the same 0.5 types via the fork’s 0.4 bridge.
+chrono = { version = "=0.4.47", git = "https://github.com/superions/chrono.git", rev = "28d12d185ae64cc04739494e9b6feaf7f814e057" }
 
 # Published sources with only their retired macro dependency replaced by pastey.
 # All incoming edges are patched; renderer, bibliography and SIMD APIs are unchanged.

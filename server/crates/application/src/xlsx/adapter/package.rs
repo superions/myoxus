@@ -32,6 +32,7 @@ pub(super) struct Inspection {
   pub sheets: Vec<String>,
   pub worksheets: Vec<String>,
   pub strings: Option<String>,
+  pub styles: Option<String>,
   pub metadata: Option<String>,
   pub chain: Option<(String, String)>,
   pub signed: bool,
@@ -444,6 +445,10 @@ impl Graph {
         }
         self.inspection.chain = Some((id.clone(), path.to_owned()));
       }
+      self.inspection.styles = links
+        .values()
+        .find(|l| l.kind == "styles")
+        .and_then(|l| l.target.clone());
       self.inspection.metadata = links
         .values()
         .find(|l| l.kind == "sheetMetadata")

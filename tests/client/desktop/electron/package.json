@@ -1,0 +1,11 @@
+{
+  "name": "@myoxus-test/electron",
+  "private": true,
+  "devDependencies": {
+    "@electron/asar": "^4.0.1",
+    "@myoxus/desktop-api-contract": "workspace:*",
+    "@playwright/test": "=1.65.0",
+    "playwright": "=1.65.0",
+    "yjs": "patch:yjs@npm%3A13.6.33#~/.yarn/patches/yjs-npm-13.6.33-uint53.patch"
+  }
+}

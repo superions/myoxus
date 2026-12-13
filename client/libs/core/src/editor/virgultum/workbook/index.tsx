@@ -32,7 +32,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { EntryField, EditActions, EditProblem } from "./entry";
+import { EntryField, EditActions, EditProblem, FormulaHelp } from "./entry";
 import { WorkbookGrid } from "./grid";
 
 type WorkbookObserver = {
@@ -174,6 +174,7 @@ function Reader({
           {expanded ? <ChevronUpIcon /> : <ChevronDownIcon />}
         </IconButton>
       </ToolbarSurface>
+      <FormulaHelp session={session} />
       <EditProblem session={session} />
       {session.addressError && (
         <MyoxusText role="alert" tone="danger">
@@ -194,7 +195,7 @@ function AddressField({ session }: { session: WorkbookSession }) {
   return (
     <MyoxusTextInput
       aria-label={t["com.myoxus.workbook.address"]()}
-      value={text}
+      value={session.edit.draft ? addressName(session.edit.draft.origin) : text}
       disabled={session.edit.pending}
       onChange={(value) => {
         session.clearAddressError();
@@ -227,6 +228,24 @@ function AddressField({ session }: { session: WorkbookSession }) {
 }
 function Results({ session }: { session: WorkbookSession }) {
   const t = useI18n();
+  const { clipboard, fill } = session.edit;
+  if (fill.target) {
+    const { row, column, rows, columns } = fill.target;
+    const first = addressName(fill.target);
+    const last = addressName({
+      row: row + rows - 1,
+      column: column + columns - 1,
+    });
+    return (
+      <Badge role="status">{first === last ? first : first + ":" + last}</Badge>
+    );
+  }
+  if (clipboard.busy || clipboard.copied)
+    return (
+      <Badge role="status">
+        {clipboard.busy ? t["Loading"]() : t["com.myoxus.workbook.copied"]()}
+      </Badge>
+    );
   if (session.edit.pending)
     return (
       <Badge role="status">
@@ -255,7 +274,11 @@ function Results({ session }: { session: WorkbookSession }) {
           REQUIRES_EXCEL: t["com.myoxus.workbook.requires-excel"](),
           MISSING: t["com.myoxus.workbook.missing"](),
           UPDATED: t["com.myoxus.workbook.updated"](),
-          IMPORTED: t["com.myoxus.workbook.imported"](),
+          IMPORTED: session.info?.sheets.every(
+            (sheet) => !sheet.rowCount && !sheet.columnCount,
+          )
+            ? t["com.myoxus.workbook.saved"]()
+            : t["com.myoxus.workbook.imported"](),
         }[status];
   return (
     <Badge title={limited ? t["com.myoxus.workbook.limited"]() : label}>

@@ -72,7 +72,7 @@ count_matches() {
   if ! jq -er '
       def subject:
         "\(.package)@\(.version)" +
-        (if .fork_version then " (upstream baseline for fork \(.fork_version))" else "" end);
+        (if .fork_version then " (upstream baseline for fork \(.fork_version) via \(.bridge_version))" else "" end);
       "- Blocked: \(.blocked | length), monitored: \(.monitored | length), retired: \(.retired | length)",
       (.blocked[] | "- BLOCK \(.id // .category) \(subject) — \(.error)"),
       (.monitored[] | "- Review \(.id) \(subject) before \(.expires) UTC (\(.owner))")

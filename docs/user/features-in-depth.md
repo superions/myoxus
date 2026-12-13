@@ -250,13 +250,37 @@ separately using their data export.
 
 ### Create and edit a workbook
 
-In **All content**, open the arrow beside **New Page** and choose **New workbook**.
+In **All content**, open the arrow beside **New doc** and choose **New workbook**.
 Start typing in A1. Click to select a cell, drag to select a rectangle, or
 double-click to edit an existing value. Type `=A1*$B$1` to enter a formula
 or start with an apostrophe to keep an entry as text.
 
-Use the check mark to save or the cross to cancel. Enter saves and moves down,
-Tab saves and moves right, and Escape discards the draft. Outside editing, Tab
+For a calculation such as quantity times price, enter `=A2*B2` in C2.
+Select C2 and drag its bottom-right handle down the column. Hold it near
+the edge to scroll. Check the highlighted destination and release to fill,
+or press Escape to cancel. A dollar sign fixes the following column or row.
+
+Use **Copy** and **Paste** in the grid to adjust references within this
+workbook. **Paste as values** inserts the results. For text from another
+application, separate columns with tabs and dates with hyphens as in
+`2026-12-13`. Select a starting cell or a rectangle of the same size.
+One undo reverses the entire paste or fill.
+
+To total a column, drag over the numbers and choose **Sum**. Check the
+highlighted range and the formula proposed in the empty cell below it.
+Confirm to save. If that cell is occupied, choose a different range or enter
+a formula in a free cell.
+
+Start with `=` and choose a function. Click or drag over cells to insert a
+reference at the caret. You can switch sheets while picking. The label above
+the grid identifies the cell you are editing. Follow the argument hint for
+your interface language, for example `=SUM(A1:A5,1.5)` in English or
+`=SUMME(A1:A5;1,5)` in German.
+
+Use the check mark to save or the cross to cancel. With suggestions open,
+use the arrow keys and Enter to choose one or Escape to dismiss the list.
+Otherwise Enter saves and moves down, Tab saves and moves right, and
+Escape discards the draft. Outside editing, Tab
 leaves the grid. **Clear contents** affects the whole selection. Undo and redo
 apply to saved workbook changes. Resolve an outstanding edit before navigating
 or downloading. If a save is unconfirmed, retry it to check the original request.

@@ -6,6 +6,8 @@ import {
   executeWorkbookCommandMutation,
   getDocumentEditorKindQuery,
   getWorkbookFormulaQuery,
+  getWorkbookClipboardQuery,
+  getWorkbookAssistanceQuery,
   getWorkbookQuery,
   getWorkbookRangeQuery,
   type RecursiveMaybeFields,
@@ -16,7 +18,7 @@ import {
 import type { Server } from "../server/entities/server";
 import type { WorkspaceEngine } from "../workspace/entities/engine";
 
-type Position = Omit<WorkbookPositionInput, "historyId">;
+type Position = Omit<WorkbookPositionInput, "historyId" | "locale">;
 
 /** One authorized document selection. This binding owns no grid, drafts or shared cell cache. */
 export class WorkbookReader {
@@ -26,6 +28,7 @@ export class WorkbookReader {
     private readonly docId: string,
     private readonly sync: WorkspaceEngine["doc"],
     private readonly historyId?: string,
+    private readonly locale = "en",
   ) {}
 
   /** A signal can be lost while disconnected. Neither the signal nor the
@@ -66,6 +69,7 @@ export class WorkbookReader {
       const variables: ExecuteWorkbookCommandMutationVariables = {
         input: {
           ...operation,
+          locale: this.locale,
           workspaceId,
           docId,
           command:
@@ -101,7 +105,7 @@ export class WorkbookReader {
     const { workspaceId, docId, historyId } = this;
     const { workspace } = await this.server.gql({
       query: getWorkbookQuery,
-      variables: { workspaceId, docId, historyId },
+      variables: { workspaceId, docId, historyId, locale: this.locale },
       context: { signal },
     });
     signal.throwIfAborted();
@@ -121,7 +125,7 @@ export class WorkbookReader {
       variables: {
         workspaceId,
         docId,
-        position: { ...position, historyId },
+        position: { ...position, historyId, locale: this.locale },
         rows,
         columns,
       },
@@ -130,11 +134,62 @@ export class WorkbookReader {
     return selected(workspace?.doc?.workbookRange, position, signal);
   }
 
+  async clipboard(
+    position: Position,
+    rows: number,
+    columns: number,
+    signal: AbortSignal,
+  ) {
+    const { workspaceId, docId, historyId, locale } = this;
+    const { workspace } = await this.server.gql({
+      query: getWorkbookClipboardQuery,
+      variables: {
+        workspaceId,
+        docId,
+        position: { ...position, historyId, locale },
+        rows,
+        columns,
+      },
+      context: { signal },
+    });
+    signal.throwIfAborted();
+    if (!workspace?.doc) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+    return workspace.doc.workbookClipboard;
+  }
+  async assist(
+    position: Position,
+    text: string,
+    caret: number,
+    sumRows: number | undefined,
+    signal: AbortSignal,
+  ) {
+    const { workspaceId, docId, historyId } = this;
+    const { workspace } = await this.server.gql({
+      query: getWorkbookAssistanceQuery,
+      variables: {
+        workspaceId,
+        docId,
+        position: { ...position, historyId, locale: this.locale },
+        text,
+        caret,
+        sumRows,
+      },
+      context: { signal },
+    });
+    signal.throwIfAborted();
+    if (!workspace?.doc) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+    return workspace.doc.workbookAssistance;
+  }
+
   async formula(position: Position, signal: AbortSignal) {
     const { workspaceId, docId, historyId } = this;
     const { workspace } = await this.server.gql({
       query: getWorkbookFormulaQuery,
-      variables: { workspaceId, docId, position: { ...position, historyId } },
+      variables: {
+        workspaceId,
+        docId,
+        position: { ...position, historyId, locale: this.locale },
+      },
       context: { signal },
     });
     return selected(workspace?.doc?.workbookFormula, position, signal);

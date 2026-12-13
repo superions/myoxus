@@ -224,7 +224,8 @@ pub(in crate::xlsx) fn prepare_change(
       ));
     }
     let target = worksheet(&mut archive, &revision.opened.inspection, index)?;
-    let plan = cells::plan(before, index, &target, edit, metadata.dynamic)?;
+    let styles = revision.opened.inspection.styles.as_ref().map(|_| &mut model.styles);
+    let plan = cells::plan(before, index, &target, edit, metadata.dynamic, styles)?;
     if plan.is_empty() {
       return Ok(None);
     }
@@ -266,6 +267,7 @@ fn save(
   super::check_candidate(&model)?;
   let mut changes = HashMap::new();
   let mut detached = false;
+  let mut date_xf = None;
   for i in 0..model.sheets.len() {
     let positions = delta(before, &model, i)?;
     if positions.is_empty() {
@@ -278,10 +280,25 @@ fn save(
     };
     let mut patches = BTreeMap::new();
     for at in positions {
-      let node = match xml.cell(at)? {
+      let mut node = match xml.cell(at)? {
         Some(n) => n,
         None => xml.new_cell(at)?,
       };
+      if model.sheets[i].cell(at).is_some_and(|c| {
+        c.style != before.sheets[i].cell(at).map(|p| p.style).unwrap_or_default()
+          && model.styles.get(c.style).num_fmt.as_str() == "m/d/yyyy"
+      }) {
+        let xf = match date_xf {
+          Some(id) => id,
+          None => {
+            let path = revision.opened.inspection.styles.as_ref().ok_or(InvalidOutput)?;
+            let id = metadata::date_xf(&mut archive, &mut changes, path)?;
+            date_xf = Some(id);
+            id
+          }
+        };
+        node.set_attr("s", xf);
+      }
       detached |= node.attr("t") == Some("s");
       let formula = cells::formula_patch(before, &mut model, i, at, || {
         metadata.ensure_dynamic(&revision, &mut archive, &mut changes)

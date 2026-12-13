@@ -172,3 +172,62 @@ pub(super) fn remove_chain(
   }
   Ok(())
 }
+
+/// Derive a calendar format from Normal without renumbering existing xfs.
+/// Model style IDs are interned and cannot be used as package indices.
+pub(super) fn date_xf(
+  archive: &mut craft_zip::Archive<'_>,
+  changes: &mut HashMap<String, Vec<u8>>,
+  path: &str,
+) -> Result<usize, EditError> {
+  let mut bytes = part(archive, path)?;
+  let mut events = xml_options().events(&bytes);
+  let mut depth = 0;
+  let mut group = None;
+  let mut close = None;
+  while let Some(event) = events.next().map_err(|_| InvalidPackage)? {
+    match event {
+      Event::Start { name, attrs } => {
+        depth += 1;
+        if depth == 2 && name.rsplit(':').next() == Some("cellXfs") {
+          group = Some((
+            events.span(),
+            El {
+              name,
+              attrs,
+              ..Default::default()
+            },
+          ));
+        }
+      }
+      Event::End { .. } => {
+        if depth == 2 && group.is_some() {
+          close = Some(events.span().start);
+          break;
+        }
+        depth -= 1;
+      }
+      _ => (),
+    }
+  }
+  let (start, mut header) = group.ok_or(InvalidPackage)?;
+  let end = close.ok_or(InvalidPackage)?;
+  let root = xml_options().parse(&bytes).map_err(|_| InvalidPackage)?;
+  let xfs = root.child(Local("cellXfs")).ok_or(InvalidPackage)?;
+  let mut format = xfs.child(Local("xf")).ok_or(InvalidPackage)?.clone();
+  format.set_attr("numFmtId", 14);
+  format.set_attr("applyNumberFormat", 1);
+  if let Some(id) = xfs.children(Local("xf")).position(|e| *e == format) {
+    return Ok(id);
+  }
+  let count = xfs.children(Local("xf")).count();
+  if count >= 65490 {
+    return Err(super::LimitExceeded.into());
+  }
+  header.set_attr("count", count + 1);
+
+  bytes.splice(end..end, format.to_xml().bytes());
+  bytes.splice(start, super::opening(&header)?);
+  changes.insert(path.to_owned(), bytes);
+  Ok(count)
+}

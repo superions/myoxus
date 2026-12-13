@@ -4562,6 +4562,8 @@ path = [
   "libs/core/src/editor/attachment-viewer/office/presentation-preview.tsx",
   "libs/core/src/editor/attachment-viewer/office/workbook-preview.tsx",
   "libs/core/src/editor/virgultum/doc-editor/office-block-insert.ts",
+  "libs/core/src/editor/virgultum/workbook/clipboard.ts",
+  "libs/core/src/editor/virgultum/workbook/range-drag.ts",
   "libs/core/src/editor/virgultum/workbook/entry.tsx",
   "libs/core/src/editor/virgultum/workbook/grid.css",
   "libs/core/src/editor/virgultum/workbook/grid.tsx",

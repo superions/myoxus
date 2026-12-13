@@ -14909,6 +14909,15 @@ enum WorkbookAction {
   UNDO
 }
 
+type WorkbookAssistance {
+  argument: Int!
+  canPick: Boolean!
+  function: String
+  prefix: String
+  proposal: String
+  references: [WorkbookReference!]!
+}
+
 type WorkbookBorder {
   color: String
   edge: String!
@@ -14927,6 +14936,7 @@ type WorkbookCell {
   boolean: Boolean
   column: Int!
   display: String!
+  entry: String
   error: String
   hasFormula: Boolean!
   kind: WorkbookValueKind!
@@ -14965,6 +14975,12 @@ type WorkbookCellStyle {
   wrap: Boolean!
 }
 
+type WorkbookClipboardCell {
+  cell: WorkbookCell!
+  date: Boolean!
+  formula: String
+}
+
 enum WorkbookCommandAction {
   RECALCULATE
   REDO
@@ -14976,6 +14992,7 @@ input WorkbookCommandInput {
   baseRevision: String!
   command: WorkbookOperationInput!
   docId: String!
+  locale: String
   operationId: String!
   workspaceId: String!
 }
@@ -15050,6 +15067,12 @@ type WorkbookFormula {
   sheetId: String!
 }
 
+type WorkbookFunction {
+  arguments: String!
+  canonical: String!
+  name: String!
+}
+
 enum WorkbookHorizontal {
   CENTER
   CENTER_ACROSS
@@ -15065,11 +15088,17 @@ type WorkbookInfo {
   actions: [WorkbookAction!]!
   calculation: WorkbookCalculation!
   headId: String!
+  language(locale: String!): WorkbookLanguage!
   revisionId: String!
   sheets: [WorkbookSheet!]!
   signed: Boolean!
   unsupportedFeatures: Boolean!
   uses1904Dates: Boolean!
+}
+
+type WorkbookLanguage {
+  functions: [WorkbookFunction!]!
+  separator: String!
 }
 
 type WorkbookLine {
@@ -15107,6 +15136,7 @@ input WorkbookPasteOriginInput {
 input WorkbookPositionInput {
   column: Int!
   historyId: String
+  locale: String
   revisionId: String!
   row: Int!
   sheetId: String!
@@ -15115,6 +15145,15 @@ input WorkbookPositionInput {
 input WorkbookRangeInput {
   column: Int!
   columns: Int!
+  row: Int!
+  rows: Int!
+  sheetId: String!
+}
+
+type WorkbookReference {
+  column: Int!
+  columns: Int!
+  label: String!
   row: Int!
   rows: Int!
   sheetId: String!
@@ -15868,6 +15907,23 @@ type WorkspaceDocType {
   Workbook metadata only. Omit historyId for the active revision.
   """
   workbook(historyId: String): WorkbookInfo!
+  """
+  Lex an unfinished draft or propose a total below a numeric selection.
+  """
+  workbookAssistance(
+    caret: Int!
+    position: WorkbookPositionInput!
+    sumRows: Int
+    text: String!
+  ): WorkbookAssistance!
+  """
+  One revision-bound copy snapshot, in row-major order.
+  """
+  workbookClipboard(
+    columns: Int!
+    position: WorkbookPositionInput!
+    rows: Int!
+  ): [WorkbookClipboardCell!]!
   """
   Single-cell formula source and cached result, fenced by revisionId.
   """

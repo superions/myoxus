@@ -4,9 +4,11 @@ use gridcraft_engine::{calc::is_known_function, io::XLSX_FUNCTIONS, model::Workb
 use gridcraft_xlsx::{IoError, ReadOptions, ReadReport, XlsxKind, read_xlsx_with, write_xlsx_named_with};
 
 use super::{PreparedWorkbook, WorkbookError};
+mod language;
 mod package;
 mod preview;
 mod revision;
+pub use language::{Function, Language};
 pub(super) mod view;
 
 pub(super) enum Preparation {
@@ -322,6 +324,29 @@ mod tests {
     let cell = saved.sheet(0).unwrap().cell(a1).unwrap();
     assert_eq!(cell.formula.as_ref().unwrap().text, "SUM('Unit prices'!A1:A2)+1");
     assert_eq!(cell.value, Value::Number(38.0));
+
+    // Only the entry and display boundaries use translated syntax. Look
+    // inside the actual output part so inverse parser bugs cannot cancel out.
+    let localized = [
+      (Language::En, "SUM('Unit prices'!$B1:C$1,1.5)"),
+      (Language::De, "SUMME('Unit prices'!$B1:C$1;1,5)"),
+      (Language::Fr, "SOMME('Unit prices'!$B1:C$1;1,5)"),
+      (Language::Es, "SUMA('Unit prices'!$B1:C$1;1,5)"),
+    ];
+    for (language, text) in localized {
+      let output = apply(&second, 0, c1, language.entry(format!("={text}")));
+      let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&output)).unwrap();
+      let xml = std::io::read_to_string(archive.by_name("xl/worksheets/sheet1.xml").unwrap()).unwrap();
+      assert!(xml.replace("&apos;", "'").contains(localized[0].1), "{xml}");
+      let reopened = read(&output).unwrap().book;
+      let computed = reopened.sheets[0].cell(c1).unwrap();
+      assert_eq!(computed.value, Value::Number(8.5));
+      let preserved = reopened.sheets[1].cell(a1).unwrap().formula.as_ref().unwrap();
+      for (other, expected) in localized {
+        assert_eq!(other.print(computed.formula.as_ref().unwrap(), &reopened, 0), expected);
+        assert_eq!(other.print(preserved, &reopened, 1), preserved.text);
+      }
+    }
 
     let affected = candidate(&second, 1, d1, crate::xlsx::CellInput::Number(6.));
     assert_eq!(affected.warnings, 2);

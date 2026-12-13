@@ -2,18 +2,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type {
   Address,
+  Position,
+  Rectangle,
   WorkbookHost,
   WorkbookOperation,
   WorkbookWrite,
 } from "./contract";
 import type { WorkbookSession } from "./session";
 
+import { WorkbookClipboard } from "./clipboard";
+import { FillGesture } from "./fill";
+import { FormulaTools } from "./formula-tools";
 type Field = "cell" | "formula";
-type Next = Address | "down" | "across";
+type Next = { area: Rectangle } | Address | "down" | "across";
 type Problem =
-  "invalid" | "blocked" | "conflict" | "uncertain" | "confirm-excel" | "finish";
+  | "invalid"
+  | "blocked"
+  | "conflict"
+  | "uncertain"
+  | "confirm-excel"
+  | "finish"
+  | "sum-unavailable"
+  | "assist-error"
+  | "clipboard-shape"
+  | "clipboard-error"
+  | "clipboard-values-only"
+  | "clipboard-missing";
 interface Draft {
-  original: string;
+  origin: Position;
+  original?: string;
   text: string;
   field: Field;
   start: number;
@@ -30,13 +47,25 @@ export class WorkbookEditor {
   private request?: WorkbookWrite;
   private waiting?: Field;
   private next?: Next;
+  readonly clipboard: WorkbookClipboard;
+  readonly fill: FillGesture;
+  readonly formula: FormulaTools;
+  private readonly writer: WorkbookHost["writer"];
   constructor(
     private readonly session: WorkbookSession,
-    private readonly writer: WorkbookHost["writer"],
+    host: WorkbookHost,
     private readonly signal: AbortSignal,
     private readonly notify: () => void,
-    private readonly reload: () => Promise<void>,
-  ) {}
+    private readonly reload: (returnTo?: string) => Promise<void>,
+  ) {
+    this.writer = host.writer;
+    this.clipboard = new WorkbookClipboard(session, this, host, notify);
+    this.fill = new FillGesture(session, this, notify);
+    signal.addEventListener("abort", () => this.resetSelection(), {
+      once: true,
+    });
+    this.formula = new FormulaTools(this, session, host, signal, notify);
+  }
 
   get enabled() {
     return !!this.writer && !!this.session.info?.actions.includes("EDIT");
@@ -51,6 +80,7 @@ export class WorkbookEditor {
     const { detail, selectedCell: c } = this.session;
     if (detail?.formula) return "=" + detail.formula.replace(/^=/, "");
     if (c?.hasFormula) return "";
+    if (c?.entry != null) return c.entry;
     if (c?.number != null) return String(c.number);
     if (c?.boolean != null) return c.boolean ? "TRUE" : "FALSE";
     return c?.text ?? c?.display ?? "";
@@ -60,8 +90,13 @@ export class WorkbookEditor {
     return this.enabled && !detail?.hidden && !selectedCell?.spill;
   }
   resetSelection() {
+    this.clipboard.cancel();
+    this.fill.reset();
     this.waiting = undefined;
-    if (!this.pending) this.problem = undefined;
+    if (!this.pending) {
+      this.problem = undefined;
+      this.formula.reset();
+    }
   }
   inspected() {
     if (this.waiting && !this.session.viewport?.pending)
@@ -84,10 +119,21 @@ export class WorkbookEditor {
       return;
     }
     this.waiting = undefined;
-    const original = this.source;
-    const text = replace ?? original;
+    this.clipboard.cancel();
+    this.fill.reset();
+    const original =
+      (selectedCell?.hasFormula && !detail) ||
+      (viewport?.pending && !selectedCell)
+        ? undefined
+        : this.source;
+    const text = replace ?? original ?? "";
     this.problem = undefined;
     this.draft = {
+      origin: {
+        ...view.active,
+        sheetId: view.sheet.id,
+        revisionId: this.session.info!.revisionId,
+      },
       field,
       original,
       text,
@@ -95,12 +141,14 @@ export class WorkbookEditor {
       end: text.length,
       composing: false,
     };
+    this.formula.update();
     this.notify();
   }
   change(text: string, start: number, end: number) {
     const draft = this.draft;
     if (!draft || this.locked) return;
     Object.assign(draft, { text, start, end });
+    this.formula.update();
     this.request = undefined;
     if (this.problem !== "conflict") this.problem = undefined;
     this.notify();
@@ -116,24 +164,30 @@ export class WorkbookEditor {
     this.notify();
   }
   private reset() {
+    const origin = this.draft?.origin;
+    this.formula.reset();
     this.draft = undefined;
     this.problem = undefined;
     this.request = undefined;
     this.next = undefined;
     this.waiting = undefined;
+    return origin?.sheetId;
   }
   cancel() {
     if (this.saving || this.draft?.composing) return;
     const stale = this.problem === "conflict" || this.problem === "uncertain";
-    this.reset();
+    const origin = this.reset();
     this.session.revealVersion++;
-    if (stale) void this.sync();
-    else this.notify();
+    if (stale) void this.sync(origin);
+    else {
+      if (origin) this.session.switchSheet(origin);
+      this.notify();
+    }
   }
-  private async sync() {
+  private async sync(origin?: string) {
     this.saving = true;
     this.notify();
-    await this.reload();
+    await this.reload(origin);
     this.saving = false;
     this.notify();
   }
@@ -145,17 +199,34 @@ export class WorkbookEditor {
       this.refuse();
       return;
     }
-    if (
-      draft.text === draft.original &&
-      (!this.session.selectedCell?.hasFormula || this.session.detail?.formula)
-    ) {
-      this.reset();
+    if (draft.origin.revisionId !== this.session.info?.revisionId)
+      return this.conflict();
+    if (draft.text === draft.original) {
+      const origin = this.reset();
+      if (origin) this.session.switchSheet(origin);
       this.advance(next);
       return;
     }
-    const { active, sheet } = this.session.view!;
-    const target = { ...active, sheetId: sheet.id, rows: 1, columns: 1 };
+    const { row, column, sheetId } = draft.origin;
+    const target = { row, column, sheetId, rows: 1, columns: 1 };
     this.start({ set: { target, value: { entry: draft.text } } }, next);
+  }
+  applyRange(
+    command: Extract<WorkbookOperation, { paste: unknown } | { fill: unknown }>,
+    area?: Rectangle,
+  ) {
+    if (!this.enabled || this.pending) return;
+    const target =
+      "paste" in command ? command.paste.target : command.fill.target;
+    if (
+      target.sheetId !== this.session.view?.sheet.id ||
+      target.rows * target.columns > 16384
+    ) {
+      this.problem = "clipboard-shape";
+      this.notify();
+      return;
+    }
+    this.start(command, { area: area ?? target });
   }
   clear() {
     if (!this.enabled || this.pending) return;
@@ -175,6 +246,8 @@ export class WorkbookEditor {
     this.start({ action });
   }
   private start(command: WorkbookOperation, next?: Next) {
+    this.clipboard.cancel();
+    this.fill.reset();
     this.next = next;
     this.request = {
       command,
@@ -198,11 +271,13 @@ export class WorkbookEditor {
   private advance(next?: Next) {
     if (next === "down") this.session.move(1, 0);
     else if (next === "across") this.session.move(0, 1);
+    else if (next && "area" in next) this.session.selectRange(next.area);
     else if (next) this.session.select(next);
     this.session.revealVersion++;
     this.notify();
   }
   private async submit() {
+    this.formula.reset();
     this.saving = true;
     this.problem = undefined;
     this.notify();
@@ -219,8 +294,10 @@ export class WorkbookEditor {
         this.problem = "confirm-excel";
       } else if (reply.revisionId) {
         const next = this.next;
-        this.reset();
-        await this.reload();
+        // Reading the origin before metadata refresh would query a head
+        // we already know was superseded by this very command.
+        const origin = this.reset();
+        await this.reload(origin);
         if (!this.signal.aborted && !this.session.error) this.advance(next);
       } else this.problem = "uncertain";
     } catch (error) {
@@ -237,6 +314,7 @@ export class WorkbookEditor {
       } else this.problem = "uncertain";
     } finally {
       this.saving = false;
+      if (this.draft && this.problem !== "confirm-excel") this.formula.update();
       this.notify();
     }
   }

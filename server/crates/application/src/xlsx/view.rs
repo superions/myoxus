@@ -124,6 +124,7 @@ pub struct Cell {
   pub column: u32,
   pub value: CellValue,
   pub display: String,
+  pub entry: Option<String>,
   pub style_id: u32,
   pub has_formula: bool,
   pub result: ResultOrigin,
@@ -187,6 +188,27 @@ pub enum Vertical {
   Distributed,
 }
 
+#[derive(Default)]
+pub struct Assistance {
+  pub references: Vec<FormulaReference>,
+  pub prefix: Option<String>,
+  pub function: Option<String>,
+  pub argument: u32,
+  pub can_pick: bool,
+  pub proposal: Option<String>,
+}
+pub struct FormulaReference {
+  pub area: CellRange,
+  pub label: String,
+}
+
+/// Row-major copy snapshot. A withheld or unsupported formula has no
+/// executable source. Explicit paste-as-values can still use a known result.
+pub struct ClipboardCell {
+  pub cell: Cell,
+  pub formula: Option<String>,
+  pub date: bool,
+}
 pub struct FormulaDetail {
   pub revision_id: Uuid,
   pub sheet_id: Uuid,
@@ -198,6 +220,7 @@ pub struct FormulaDetail {
 
 #[derive(Clone, Copy)]
 pub struct ViewRevision {
+  pub language: super::Language,
   pub history_id: Option<i64>,
   pub revision_id: Uuid,
 }
@@ -313,7 +336,56 @@ impl WorkbookService<'_> {
         source,
         revision.history_id,
         Some(revision.revision_id),
-        move |model, pointer| model.tile(pointer.revision_id, range),
+        move |model, pointer| model.tile(pointer.revision_id, range, revision.language),
+      )
+      .await
+  }
+
+  #[tracing::instrument(skip_all)]
+  pub async fn clipboard(
+    &self,
+    source: &DocResource,
+    revision: ViewRevision,
+    range: CellRange,
+  ) -> AuthResult<Vec<ClipboardCell>> {
+    if !range.is_valid() || range.rows.saturating_mul(range.columns) > 16384 {
+      return Err(invalid_range());
+    }
+    self
+      .project(
+        source,
+        revision.history_id,
+        Some(revision.revision_id),
+        move |model, _| model.clipboard(range, revision.language),
+      )
+      .await
+  }
+
+  #[tracing::instrument(skip_all)]
+  pub async fn assist(
+    &self,
+    source: &DocResource,
+    revision: ViewRevision,
+    target: CellRange,
+    text: String,
+    caret: u32,
+  ) -> AuthResult<Assistance> {
+    if target.rows > 16384
+      || target.row.saturating_add(target.rows) >= CellRange::MAX_ROWS
+      || target.column >= CellRange::MAX_COLUMNS
+      || target.columns != 1
+      || text.len() > 32772
+      || text.encode_utf16().count() > 8193
+      || caret > 8193
+    {
+      return Err(invalid_range());
+    }
+    self
+      .project(
+        source,
+        revision.history_id,
+        Some(revision.revision_id),
+        move |model, _| model.assist(revision.language, target, text, caret),
       )
       .await
   }
@@ -335,7 +407,7 @@ impl WorkbookService<'_> {
         source,
         revision.history_id,
         Some(revision.revision_id),
-        move |model, pointer| model.formula(pointer.revision_id, sheet_id, row, column),
+        move |model, pointer| model.formula(pointer.revision_id, sheet_id, row, column, revision.language),
       )
       .await
   }

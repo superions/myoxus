@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Read the immutable GridCraft model without executing formulas or external links.
+mod help;
 use std::{
   collections::{BTreeMap, BTreeSet},
   sync::OnceLock,
@@ -172,7 +173,12 @@ impl Decoded {
     Ok((index, sheet, layout))
   }
 
-  pub(in crate::xlsx) fn tile(&self, revision_id: Uuid, target: CellRange) -> AuthResult<Tile> {
+  pub(in crate::xlsx) fn tile(
+    &self,
+    revision_id: Uuid,
+    target: CellRange,
+    language: super::Language,
+  ) -> AuthResult<Tile> {
     let sheet_id = target.sheet_id;
     let (index, sheet, layout) = self.sheet(sheet_id)?;
     let range = RangeRef::new(
@@ -222,8 +228,9 @@ impl Decoded {
         text_bytes += style.format.len() + style.font.as_ref().map_or(0, String::len);
         tile.styles.push(style);
       }
-      let cell = cell(&self.book, sheet, pos, &self.calculation, index)?;
+      let cell = cell(&self.book, sheet, pos, &self.calculation, index, language)?;
       text_bytes += cell.display.len()
+        + cell.entry.as_ref().map_or(0, String::len)
         + match &cell.value {
           CellValue::Text(t) => t.len(),
           _ => 0,
@@ -283,12 +290,67 @@ impl Decoded {
     Ok(tile)
   }
 
+  /// Copy one immutable rectangle. Hidden lines must never be smuggled
+  /// into the system clipboard by a selection spanning visible endpoints.
+  pub(in crate::xlsx) fn clipboard(
+    &self,
+    target: CellRange,
+    language: super::Language,
+  ) -> AuthResult<Vec<ClipboardCell>> {
+    let (index, sheet, _) = self.sheet(target.sheet_id)?;
+    let mut budget = craft_zip::Budget::new("clipboard", 1 << 20);
+    let mut result = Vec::new();
+    let mut date_styles = BTreeMap::new();
+    for row in target.row..target.row + target.rows {
+      for col in target.column..target.column + target.columns {
+        if sheet.row_height(row) <= 0. || sheet.col_width(col) <= 0. {
+          return Err(invalid_range());
+        }
+        let at = CellRef::new(row, col);
+        if sheet.cell_pictures.contains_key(&at) || sheet.cell(at).is_some_and(|cell| cell.py.is_some()) {
+          return Err(invalid_range());
+        }
+        let mut c = cell(&self.book, sheet, at, &self.calculation, index, language)?;
+        let style = self.book.styles.get(sheet.style_id(at));
+        let date = matches!(c.value, CellValue::Number(_))
+          && *date_styles
+            .entry(c.style_id)
+            .or_insert_with(|| gridcraft_engine::numfmt::NumberFormat::parse(style.num_fmt.as_str()).is_date());
+        if date
+          && let CellValue::Number(n) = c.value
+          && n.fract() == 0.
+          && let Some(day) = gridcraft_engine::core::date::datetime_from_serial(self.book.date_system, n)
+          && day.day != 0
+        {
+          c.entry = Some(format!("{:04}-{:02}-{:02}", day.year, day.month, day.day));
+        }
+        let formula = sheet
+          .cell(at)
+          .and_then(|cell| cell.formula.as_deref())
+          .filter(|f| {
+            !(sheet.is_protected() && style.protection.hidden) && !c.preserved_only && !f.dynamic && f.array.is_none()
+          })
+          .map(|f| f.text.clone());
+        let bytes = c.display.len()
+          + formula.as_ref().map_or(0, String::len)
+          + match &c.value {
+            CellValue::Text(t) => t.len(),
+            _ => 0,
+          };
+        budget.charge(bytes as u64).map_err(|_| view_limit())?;
+        result.push(ClipboardCell { cell: c, formula, date });
+      }
+    }
+    Ok(result)
+  }
+
   pub(in crate::xlsx) fn formula(
     &self,
     revision_id: Uuid,
     sheet_id: Uuid,
     row: u32,
     column: u32,
+    language: super::Language,
   ) -> AuthResult<FormulaDetail> {
     let (index, sheet, _) = self.sheet(sheet_id)?;
     let pos = CellRef::new(row, column);
@@ -303,12 +365,15 @@ impl Decoded {
     let formula = if hidden {
       None
     } else {
-      sheet.cell(at).and_then(|c| c.formula.as_ref()).map(|f| f.text.clone())
+      sheet
+        .cell(at)
+        .and_then(|c| c.formula.as_ref())
+        .map(|f| language.print(f, &self.book, index))
     };
     Ok(FormulaDetail {
       revision_id,
       sheet_id,
-      cell: cell(&self.book, sheet, pos, &self.calculation, index)?,
+      cell: cell(&self.book, sheet, pos, &self.calculation, index, language)?,
       formula,
       hidden,
       anchor: anchor.map(|c| c.a1()),
@@ -403,6 +468,7 @@ fn cell(
   pos: CellRef,
   calculation: &CalculationState,
   index: usize,
+  language: super::Language,
 ) -> AuthResult<Cell> {
   let formula = sheet.cell(pos).and_then(|c| c.formula.as_deref());
   let spill = sheet.spill.contains_key(&pos);
@@ -443,7 +509,8 @@ fn cell(
   } else {
     value_text(book, sheet, pos)
   };
-  Ok(Cell {
+  let mut result = Cell {
+    entry: None,
     row: pos.row,
     column: pos.col,
     value,
@@ -453,7 +520,17 @@ fn cell(
     result,
     preserved_only: formula.is_some_and(preserved_only),
     spill,
-  })
+  };
+  language.present(
+    &mut result,
+    book
+      .styles
+      .get(sheet.style_id(pos))
+      .num_fmt
+      .as_str()
+      .eq_ignore_ascii_case("General"),
+  );
+  Ok(result)
 }
 
 fn style(book: &Workbook, id: StyleId) -> CellStyle {

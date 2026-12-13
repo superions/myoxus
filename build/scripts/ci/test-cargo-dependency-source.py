@@ -15,22 +15,31 @@ spec.loader.exec_module(policy)
 
 class SourcePolicyTests(unittest.TestCase):
     def test_chrono_pin_rejects_source_drift_and_archive_support(self):
-        manifest = {"patch": {"crates-io": {"chrono": {"git": policy.CHRONO_GIT, "rev": policy.CHRONO_REV}}}}
-        chrono = {"name": "chrono", "version": policy.CHRONO_FORK_VERSION, "source": policy.CHRONO_SOURCE}
-        registry = dict(chrono, source="registry+https://github.com/rust-lang/crates.io-index")
-        policy.verify_chrono(manifest, {"package": [chrono]})
-        for packages in ([], [registry], [chrono, registry], [dict(chrono, version="0.4.45")],
-                         [dict(chrono, source=policy.CHRONO_SOURCE.split("#")[0] + "#" + "a" * 40)],
-                         [chrono, {"name": "rkyv"}]):
+        pin = {"git": policy.CHRONO_GIT, "rev": policy.CHRONO_REV}
+        legacy = dict(pin, version="=" + policy.CHRONO_BRIDGE_VERSION.split("+")[0])
+        direct = dict(pin, version="=" + policy.CHRONO_FORK_VERSION)
+        manifest = {"workspace": {"dependencies": {"chrono": direct}}, "patch": {"crates-io": {"chrono": legacy}}}
+        core = {"name": "chrono", "version": policy.CHRONO_FORK_VERSION, "source": policy.CHRONO_SOURCE}
+        bridge = dict(core, version=policy.CHRONO_BRIDGE_VERSION, dependencies=["chrono " + core["version"]])
+        registry = dict(core, source="registry+https://github.com/rust-lang/crates.io-index")
+        pair = [core, bridge]
+        policy.verify_chrono(manifest, {"package": pair})
+        for packages in ([core], [bridge], [registry, bridge], [*pair, registry],
+                         [core, dict(bridge, dependencies=[])], [core, dict(bridge, source="git+elsewhere")],
+                         [core, dict(bridge, dependencies=[*bridge["dependencies"], "other"])],
+                         [*pair, {"name": "rkyv"}]):
             with self.subTest(packages=packages), self.assertRaises(ValueError):
                 policy.verify_chrono(manifest, {"package": packages})
-        manifest["patch"]["crates-io"]["chrono"] = {"git": policy.CHRONO_GIT, "branch": "main"}
-        with self.assertRaises(ValueError):
-            policy.verify_chrono(manifest, {"package": [chrono]})
+        for spec in (direct, legacy):
+            with self.subTest(version=spec["version"]), self.assertRaises(ValueError):
+                with patch.dict(spec, {"rev": "a" * 40}):
+                    policy.verify_chrono(manifest, {"package": pair})
 
     def test_osv_uses_registry_ancestor_for_a_reachable_chrono_fork(self):
         graph = {"resolve": {"nodes": [{"id": "fork"}]}, "packages": [
             {"id": "fork", "name": "chrono", "version": policy.CHRONO_FORK_VERSION, "source": policy.CHRONO_SOURCE}]}
+        graph["packages"].append(dict(graph["packages"][0], id="bridge", version=policy.CHRONO_BRIDGE_VERSION))
+        graph["resolve"]["nodes"].append({"id": "bridge"})
         advisory = {"id": "GHSA-test-test-test", "affected": [
             {"package": {"name": "chrono", "ecosystem": "crates.io"}}]}
         with patch.object(policy, "metadata", return_value=graph), patch.object(policy, "osv") as osv:

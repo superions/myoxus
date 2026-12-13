@@ -174,11 +174,15 @@ async function exerciseTabStrip(runtime: PackagedElectronRuntime) {
         Math.abs(icon.left + icon.right - hit.left - hit.right) > 1
       )
         throw new Error("Pinned icon outside its centered target");
-      const x = icon.right - 1,
+      // Probe the last complete physical pixel inside the target. At a
+      // fractional scale one CSS pixel can round onto the adjacent scroll bar.
+      const lastPixel = (edge: number) =>
+        (Math.floor(edge * devicePixelRatio) - 1) / devicePixelRatio;
+      const x = lastPixel(icon.right),
         y = icon.top + icon.height / 2;
       if (
         !button.contains(document.elementFromPoint(x, y)) ||
-        !button.contains(document.elementFromPoint(x, hit.bottom - 1))
+        !button.contains(document.elementFromPoint(x, lastPixel(hit.bottom)))
       )
         throw new Error("Pinned tab hit intercepted");
       return { x, y };
@@ -300,10 +304,6 @@ async function setTheme(
 }
 
 async function stabilizeRenderer(page: PackagedRenderer): Promise<void> {
-  // A headless macOS child view can remain hidden until the compositor
-  // is first asked for its surface. Hidden documents suspend animation frames.
-  if (await page.evaluate(() => document.hidden))
-    await page.captureScreenshot();
   await page.evaluate(async () => {
     const style = document.createElement("style");
     style.dataset.releaseSmoke = "stability";
@@ -311,10 +311,12 @@ async function stabilizeRenderer(page: PackagedRenderer): Promise<void> {
       "*,*::before,*::after{animation-delay:0s!important;animation-duration:0s!important;caret-color:transparent!important;transition:none!important}";
     document.head.append(style);
     await document.fonts.ready;
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
+    // A hidden macOS WebContents may suspend requestAnimationFrame even
+    // after a capture. Flush layout and synchronize against actual compositor
+    // frames instead. The repeated PNGs below still have to match exactly.
+    document.documentElement.getBoundingClientRect();
   });
+  await page.captureScreenshot();
 }
 
 async function captureWindow(
@@ -470,7 +472,10 @@ test.describe("packaged Electron 44 window lifecycle", () => {
           const stateProfile = `${profile}-${state}`;
           await mkdir(stateProfile, { recursive: true });
           await seedMainWindowState(stateProfile, state);
-          runtime = await launchPackagedElectron(stateProfile);
+          console.log("Launching packaged window", theme, state);
+          runtime = await launchPackagedElectron(stateProfile, {
+            windowLifecycle: true,
+          });
           await assertPackagedElectronClassification(runtime);
           const effectiveTheme = await setTheme(runtime.page, theme);
           launches.push({
@@ -479,9 +484,11 @@ test.describe("packaged Electron 44 window lifecycle", () => {
             shell: runtime.shell,
             state,
           });
+          console.log("Checking compositor", theme, state);
           captures.push(
             await captureWindow(runtime, theme, effectiveTheme, state),
           );
+          console.log("Checking tab strip", theme, state);
           await exerciseTabStrip(runtime);
           events.push(...runtime.events);
           stderr.push(...runtime.stderr);

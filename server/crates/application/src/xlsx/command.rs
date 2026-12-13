@@ -8,29 +8,19 @@ use myoxus_domain::workbook::CellRange;
 pub enum CellInput {
   Clear,
   Number(f64),
+  /// An unambiguous date is resolved only after opening the target calendar.
+  Calendar(String),
   Boolean(bool),
   Text(String),
   Formula(String),
+  LocalizedFormula(String, super::Language),
 }
 
 impl CellInput {
-  /// Direct keyboard input uses one server-owned interpretation on both surfaces.
-  /// Preserve leading zeroes, significant whitespace and long numeric identifiers.
-  pub fn from_entry(text: String) -> Self {
+  /// Keep leading zeroes, significant whitespace and long identifiers literal.
+  pub(super) fn scalar(text: String) -> Self {
     if text.is_empty() {
       return Self::Clear;
-    }
-    if let Some(literal) = text.strip_prefix('\'') {
-      return Self::Text(literal.to_string());
-    }
-    if text.starts_with('=') {
-      return Self::Formula(text);
-    }
-    if text.eq_ignore_ascii_case("true") {
-      return Self::Boolean(true);
-    }
-    if text.eq_ignore_ascii_case("false") {
-      return Self::Boolean(false);
     }
     let digits = text.trim_start_matches(['+', '-']);
     let leading_zero = digits.starts_with('0') && digits.as_bytes().get(1).is_some_and(u8::is_ascii_digit);

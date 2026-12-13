@@ -16,7 +16,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 687 |
+| [Objects](./objects.md) | 692 |
 | [Input objects](./inputs.md) | 342 |
 | [Enums](./enums.md) | 229 |
 | [Unions](./unions.md) | 3 |
@@ -1130,11 +1130,13 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkbenchToolLayoutType](./objects.md#workbenchtoollayouttype) | Objects |
 | [WorkbenchViewFamily](./enums.md#workbenchviewfamily) | Enums |
 | [WorkbookAction](./enums.md#workbookaction) | Enums |
+| [WorkbookAssistance](./objects.md#workbookassistance) | Objects |
 | [WorkbookBorder](./objects.md#workbookborder) | Objects |
 | [WorkbookCalculation](./enums.md#workbookcalculation) | Enums |
 | [WorkbookCell](./objects.md#workbookcell) | Objects |
 | [WorkbookCellInput](./inputs.md#workbookcellinput) | Input objects |
 | [WorkbookCellStyle](./objects.md#workbookcellstyle) | Objects |
+| [WorkbookClipboardCell](./objects.md#workbookclipboardcell) | Objects |
 | [WorkbookCommandAction](./enums.md#workbookcommandaction) | Enums |
 | [WorkbookCommandInput](./inputs.md#workbookcommandinput) | Input objects |
 | [WorkbookCommandResult](./objects.md#workbookcommandresult) | Objects |
@@ -1145,8 +1147,10 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkbookFinding](./objects.md#workbookfinding) | Objects |
 | [WorkbookFindingKind](./enums.md#workbookfindingkind) | Enums |
 | [WorkbookFormula](./objects.md#workbookformula) | Objects |
+| [WorkbookFunction](./objects.md#workbookfunction) | Objects |
 | [WorkbookHorizontal](./enums.md#workbookhorizontal) | Enums |
 | [WorkbookInfo](./objects.md#workbookinfo) | Objects |
+| [WorkbookLanguage](./objects.md#workbooklanguage) | Objects |
 | [WorkbookLine](./objects.md#workbookline) | Objects |
 | [WorkbookMerge](./objects.md#workbookmerge) | Objects |
 | [WorkbookOperationInput](./inputs.md#workbookoperationinput) | Input objects |
@@ -1154,6 +1158,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkbookPasteOriginInput](./inputs.md#workbookpasteorigininput) | Input objects |
 | [WorkbookPositionInput](./inputs.md#workbookpositioninput) | Input objects |
 | [WorkbookRangeInput](./inputs.md#workbookrangeinput) | Input objects |
+| [WorkbookReference](./objects.md#workbookreference) | Objects |
 | [WorkbookResultOrigin](./enums.md#workbookresultorigin) | Enums |
 | [WorkbookSetInput](./inputs.md#workbooksetinput) | Input objects |
 | [WorkbookSheet](./objects.md#workbooksheet) | Objects |

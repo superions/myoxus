@@ -23,7 +23,21 @@ export interface Sheet {
   protected: boolean;
   objectCount: number;
 }
+export interface WorkbookFunction {
+  canonical: string;
+  name: string;
+  arguments: string;
+}
+export interface Assistance {
+  prefix: string | null;
+  function: string | null;
+  canPick: boolean;
+  argument: number;
+  references: readonly (Rectangle & { sheetId: string; label: string })[];
+  proposal: string | null;
+}
 export interface WorkbookInfo {
+  language?: { separator: string; functions: readonly WorkbookFunction[] };
   /** A display-only attachment projection ends at its published dimensions. */
   preview?: boolean;
   revisionId: string;
@@ -45,6 +59,7 @@ export interface Cell extends Address {
   /** Re-encoded server thumbnail. Never a URL supplied by the file. */
   thumbnailWebp?: string;
   display: string;
+  entry?: string | null;
   styleId: number;
   hasFormula: boolean;
   spill: boolean;
@@ -120,10 +135,25 @@ export interface Detail {
   hidden: boolean;
   anchor: string | null;
 }
-type Target = Rectangle & { sheetId: string };
+export type PasteCell =
+  | { entry: string }
+  | { text: string }
+  | { number: number }
+  | { boolean: boolean }
+  | { formula: string }
+  | { clear: true };
+export interface ClipboardCell {
+  cell: Cell;
+  /** Canonical formula, available only when the server permits translation. */
+  formula: string | null;
+  date: boolean;
+}
+export type Target = Rectangle & { sheetId: string };
 export type WorkbookOperation =
   | { set: { target: Target; value: { entry: string } } }
   | { clear: Target }
+  | { paste: { target: Target; cells: PasteCell[]; origin?: Address } }
+  | { fill: { target: Target; source: Target } }
   | { action: "UNDO" | "REDO" };
 export interface WorkbookWrite {
   baseRevision: string;
@@ -153,5 +183,18 @@ export interface WorkbookHost {
     columns: number,
     signal: AbortSignal,
   ): Promise<Tile>;
+  clipboard?(
+    position: Position,
+    rows: number,
+    columns: number,
+    signal: AbortSignal,
+  ): Promise<readonly ClipboardCell[]>;
+  assist?(
+    position: Position,
+    text: string,
+    caret: number,
+    sumRows: number | undefined,
+    signal: AbortSignal,
+  ): Promise<Assistance>;
   formula?(position: Position, signal: AbortSignal): Promise<Detail>;
 }

@@ -1718,7 +1718,9 @@ if (
   !linuxPublishRuns.includes("--require-publishable") ||
   !linuxPublishRuns.includes("publish-electron-release.mjs") ||
   /yarn/.test(regularInstallRuns + linuxPublishRuns) ||
-  !installRuns.includes("yarn install --immutable --mode=skip-build") ||
+  !installRuns.includes("prepare-linux-desktop-tests.sh") ||
+  !packagingWorkflow.jobs["product-flow"].steps.some(s=>s.run?.includes("prepare-linux-desktop-tests.sh")) ||
+  !readFileSync("build/scripts/ci/prepare-linux-desktop-tests.sh","utf8").includes("yarn workspaces focus @myoxus-test/electron") ||
   /release\.linux\.packages|run-release-linux-packages|make-linux/.test(installRuns + linuxPublishRuns)
 ) throw new Error("Linux release must build once, install on both dedicated runners and gate publication/aggregation");
 if (String(linuxInstall.if) !== String(linuxJob.if) ||

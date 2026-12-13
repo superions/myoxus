@@ -108,6 +108,7 @@ export type RendererIdentity = {
 export type RendererKeyModifier = "Alt" | "Control" | "Meta" | "Shift";
 
 export type PackagedElectronLaunchOptions = {
+  windowLifecycle?: boolean;
   networkMode?: "offline" | "online";
 };
 
@@ -814,6 +815,22 @@ function descendantPids(
   return result;
 }
 
+// Flatpak's /app only exists inside the process mount namespace. stat follows
+// procfs magic links there, whereas realpath tries to reopen /app on the host.
+async function assertLinuxExecutable(pid: number, candidate: string) {
+  const [running, packaged] = await Promise.all([
+    stat(`/proc/${pid}/exe`, { bigint: true }),
+    stat(candidate, { bigint: true }),
+  ]);
+  if (
+    !running.isFile() ||
+    running.dev !== packaged.dev ||
+    running.ino !== packaged.ino
+  ) {
+    throw new Error(`Packaged executable does not match process ${pid}`);
+  }
+}
+
 async function linuxPackagedProcess(
   wrapperPid: number,
 ): Promise<LinuxPackagedProcess> {
@@ -846,6 +863,7 @@ async function linuxPackagedProcess(
             );
             const resourcesPath = packageResourcesPath(rootedExecutable);
             await Promise.all([
+              assertLinuxExecutable(pid, rootedExecutable),
               access(rootedExecutable, constants.X_OK),
               access(path.join(resourcesPath, "app.asar"), constants.R_OK),
             ]);
@@ -905,11 +923,10 @@ async function mainProcessAttestation(
     appName: packageJson.name,
     appVersion: packageJson.version,
     configuredExecutable: launch.command,
-    executableRealPath: await realpath(
+    executableRealPath:
       process.platform === "linux"
-        ? `/proc/${packagedProcess.pid}/exe`
-        : packagedProcess.executablePath,
-    ),
+        ? packagedProcess.executablePath
+        : await realpath(packagedProcess.executablePath),
     nativeFiles,
     packageResourcesPath: resourcesPath,
     pid: packagedProcess.pid,
@@ -1036,6 +1053,12 @@ export async function launchPackagedElectron(
   const managed = startProcess({
     args: [
       ...packagedLaunchArguments(),
+      // The Windows service desktop is 1024 physical pixels wide. Request a
+      // 1280-DIP work area only for this process. Keep native maximization
+      // and the measured window, compositor and hit-test checks unchanged.
+      ...(options.windowLifecycle && process.platform === "win32"
+        ? ["--force-device-scale-factor=0.8"]
+        : []),
       ...productTrustArguments(),
       "--host-resolver-rules=MAP unconfigured.example.invalid ~NOTFOUND",
       "--remote-debugging-port=0",
@@ -1197,9 +1220,14 @@ export async function assertPackagedElectronClassification(evidence: {
     access(main.configuredExecutable, constants.X_OK),
     access(main.packageResourcesPath, constants.R_OK),
   ]);
-  expect(await realpath(main.processExecutablePath)).toBe(
-    main.executableRealPath,
-  );
+  if (process.platform === "linux") {
+    expect(main.processExecutablePath).toBe(`/proc/${main.pid}/exe`);
+    await assertLinuxExecutable(main.pid, main.executableRealPath);
+  } else {
+    expect(await realpath(main.processExecutablePath)).toBe(
+      main.executableRealPath,
+    );
+  }
 
   expect(renderer.url).toMatch(/^assets:\/\/[.]\//);
   expect(renderer.appInfo).toMatchObject({

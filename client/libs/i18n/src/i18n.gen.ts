@@ -22557,6 +22557,28 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.redo"](): string;
   /** Clear contents */
   ["com.myoxus.workbook.clear"](): string;
+  /** Sum */
+  ["com.myoxus.workbook.sum"](): string;
+  /** Select numbers in one column and leave the cell directly below empty. */
+  ["com.myoxus.workbook.sum-unavailable"](): string;
+  /** Formula help is unavailable. You can still type the formula. */
+  ["com.myoxus.workbook.assist-error"](): string;
+  /** Drag across cells to insert a reference. */
+  ["com.myoxus.workbook.pick"](): string;
+  /** Paste as values */
+  ["com.myoxus.workbook.paste-values"](): string;
+  /** Copied */
+  ["com.myoxus.workbook.copied"](): string;
+  /** Select a matching rectangle or a single starting cell. Maximum 16,384 cells. */
+  ["com.myoxus.workbook.clipboard-shape"](): string;
+  /** Clipboard unavailable. Check the contents and browser permission. */
+  ["com.myoxus.workbook.clipboard-error"](): string;
+  /** Formulas cannot be transferred here. Use Paste as values. */
+  ["com.myoxus.workbook.clipboard-values-only"](): string;
+  /** At least one cell has no available value. */
+  ["com.myoxus.workbook.clipboard-missing"](): string;
+  /** Drag to fill. Press Esc to cancel. */
+  ["com.myoxus.workbook.fill"](): string;
   /** Editing */
   ["com.myoxus.workbook.editing"](): string;
   /** Saving… */
@@ -22589,7 +22611,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.download-current"](): string;
   /** Could not download the workbook. Check your connection and try again. */
   ["com.myoxus.workbook.download-error"](): string;
-  /** Imported original */
+  /** Original XLSX */
   ["com.myoxus.workbook.download-original"](): string;
   /** Update the desktop app to save XLSX files. */
   ["com.myoxus.workbook.download-update"](): string;

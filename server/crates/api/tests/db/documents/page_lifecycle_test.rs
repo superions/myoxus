@@ -2423,6 +2423,7 @@ async fn workbook_paste_commits_once_with_its_signal_and_undo_pin() {
     .formula(
       &owner,
       ViewRevision {
+        language: Default::default(),
         revision_id: head,
         history_id: None,
       },

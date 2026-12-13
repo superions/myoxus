@@ -113,3 +113,19 @@
   border-left: 0.4em solid transparent;
   pointer-events: none;
 }
+
+.workbook-grid [data-workbook-fill] {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 12px;
+  height: 12px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.workbook-grid [data-workbook-fill]::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  background: var(--mantine-primary-color-filled);
+  border: 1px solid var(--mantine-color-body);
+}

@@ -5,7 +5,7 @@ use gridcraft_engine::{
   core::{CellRef, RangeRef, Value},
   formula::{self, adjust::shift_relative},
   io::XLSX_FUNCTIONS,
-  model::{Cell, Formula, Sheet, Workbook},
+  model::{Cell, Formula, NumFmt, Sheet, StyleId, StyleTable, Workbook},
 };
 use myoxus_domain::workbook::CellRange;
 use std::collections::BTreeMap;
@@ -50,13 +50,22 @@ fn translate(f: &Formula, source: CellRef, destination: CellRef) -> Result<Formu
   Ok(Formula::from_expr(shifted))
 }
 
-fn input(value: &CellInput, origin: Option<CellRef>, at: CellRef) -> Result<Cell> {
+fn input(book: &Workbook, index: usize, value: &CellInput, origin: Option<CellRef>, at: CellRef) -> Result<Cell> {
   Ok(match value {
     CellInput::Clear => Cell::default(),
     CellInput::Number(n) if n.is_finite() => Cell::value(Value::Number(*n)),
+    CellInput::Calendar(iso) => {
+      // GridCraft validates real dates against the target calendar, including
+      // Excel's serial 60. Never route a date through a browser time zone.
+      let parsed = gridcraft_engine::core::parse::parse_input(iso, book.date_system);
+      if !matches!(parsed.value, Value::Number(_)) || parsed.format.is_none() {
+        return Err(EditError::Invalid);
+      }
+      Cell::value(parsed.value)
+    }
     CellInput::Boolean(b) => Cell::value(Value::Bool(*b)),
     CellInput::Text(s) if s.encode_utf16().count() <= 32767 => Cell::value(Value::text(s.as_str())),
-    CellInput::Formula(text) => {
+    CellInput::Formula(text) | CellInput::LocalizedFormula(text, _) => {
       let body = text.strip_prefix('=').ok_or(EditError::Invalid)?;
       if body.starts_with('=')
         || body.encode_utf16().count() > formula::MAX_FORMULA_LEN
@@ -64,7 +73,14 @@ fn input(value: &CellInput, origin: Option<CellRef>, at: CellRef) -> Result<Cell
       {
         return Err(EditError::Invalid);
       }
-      let f = Formula::from_expr(formula::parse(body).map_err(|_| EditError::Invalid)?);
+      let expr = match value {
+        CellInput::LocalizedFormula(_, language) => {
+          formula::parse_input(body, language.syntax(), |n| book.name(n, index).is_some())
+        }
+        _ => formula::parse(body),
+      }
+      .map_err(|_| EditError::Invalid)?;
+      let f = Formula::from_expr(expr);
       Cell::formula(match origin {
         Some(from) => translate(&f, from, at)?,
         None => f,
@@ -188,6 +204,7 @@ pub(super) fn plan(
   xml: &Worksheet,
   edit: &WorkbookEdit,
   dynamic: Option<u32>,
+  mut styles: Option<&mut StyleTable>,
 ) -> Result<BTreeMap<CellRef, Cell>> {
   let sh = book.sheet(index).ok_or(EditError::Invalid)?;
   let area = rectangle(edit.target)?;
@@ -204,10 +221,16 @@ pub(super) fn plan(
     None
   };
   let mut budget = craft_zip::Budget::new("input bytes", 1 << 20);
+  let mut dates = BTreeMap::new();
   let mut result = BTreeMap::new();
   for (i, pos) in area.iter().enumerate() {
+    let mut calendar = match &edit.command {
+      CellCommand::Set(v) => matches!(v, CellInput::Calendar(_)),
+      CellCommand::Paste { cells, .. } => matches!(cells.get(i), Some(CellInput::Calendar(_))),
+      _ => false,
+    };
     let mut next = match &edit.command {
-      CellCommand::Set(v) if area.is_single() => input(v, None, pos)?,
+      CellCommand::Set(v) if area.is_single() => input(book, index, v, None, pos)?,
       CellCommand::Clear => Cell::default(),
       CellCommand::Paste { cells, origin } if cells.len() as u64 == area.count() => {
         let from = if let Some((r, c)) = origin {
@@ -220,14 +243,29 @@ pub(super) fn plan(
         } else {
           None
         };
-        input(&cells[i], from, pos)?
+        input(book, index, &cells[i], from, pos)?
       }
       CellCommand::Fill { .. } => {
         let origin = source.ok_or(EditError::Invalid)?;
+        // An incomplete repetition above or to the left starts with the
+        // tail of the pattern. Anchor adjacent fills at the shared edge.
+        let offset = |index: u32, first: u32, last: u32, start: u32, period: u32| {
+          let phase = if last + 1 == start {
+            period - (last - first + 1) % period
+          } else {
+            0
+          };
+          start + (index - first + phase) % period
+        };
         let from = CellRef::new(
-          origin.start.row + (pos.row - base.row) % origin.height(),
-          origin.start.col + (pos.col - base.col) % origin.width(),
+          offset(pos.row, base.row, area.end.row, origin.start.row, origin.height()),
+          offset(pos.col, base.col, area.end.col, origin.start.col, origin.width()),
         );
+        let style = sh.style_id(from);
+        calendar = matches!(sh.value(from),Value::Number(n) if n.fract()==0.)
+          && *dates.entry(style.0).or_insert_with(|| {
+            gridcraft_engine::numfmt::NumberFormat::parse(book.styles.get(style).num_fmt.as_str()).is_date()
+          });
         let cell = sh.cell(from);
         if sh.spill.contains_key(&from) {
           return Err(blocked(sh, from, Block::Unsupported));
@@ -241,6 +279,26 @@ pub(super) fn plan(
       _ => return Err(EditError::Invalid),
     };
     next.style = sh.cell(pos).map(|c| c.style).unwrap_or_default();
+    // Give dates a reusable Excel format only on ordinary, unformatted
+    // destinations. Explicit cell, row and column styles retain precedence.
+    if calendar
+      && sh.style_id(pos) == StyleId::DEFAULT
+      && let Some(table) = styles.as_deref_mut()
+      && book
+        .styles
+        .get(StyleId::DEFAULT)
+        .num_fmt
+        .as_str()
+        .eq_ignore_ascii_case("General")
+      && xml
+        .cell(pos)?
+        .as_ref()
+        .is_none_or(|c| c.attr("s").unwrap_or("0") == "0")
+    {
+      let mut date = book.styles.get(StyleId::DEFAULT).clone();
+      date.num_fmt = NumFmt::new("m/d/yyyy");
+      next.style = table.intern(date);
+    }
     let bytes = next
       .formula
       .as_ref()

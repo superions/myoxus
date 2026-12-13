@@ -53,17 +53,20 @@ class ServerAuditTests(unittest.TestCase):
         source = policy["SOURCE"]
         git = {"name": "chrono", "version": source["CHRONO_FORK_VERSION"], "source": source["CHRONO_SOURCE"]}
         self.assertEqual(baseline["version"], source["CHRONO_UPSTREAM_VERSION"])
-        packages = [git, {"name": "reader", "dependencies": [f"chrono {git['version']} ({git['source']})"]}]
-        review = dict(self.review, package="chrono", version=baseline["version"])
+        bridge = dict(git, version=source["CHRONO_BRIDGE_VERSION"], dependencies=["chrono " + git["version"]])
+        packages = [git, bridge, {"name": "reader", "dependencies": [f"chrono {git['version']} ({git['source']})"]},
+                    {"name": "legacy", "dependencies": ["chrono " + bridge["version"]]}]
+        review = dict(self.review, package="chrono", version=baseline["version"], parents=["legacy", "reader"])
         entry = dict(self.entry, package=baseline, advisory=dict(self.entry["advisory"], package="chrono"))
-        raw = dict(self.report, warnings={}, lockfile={"dependency-count": 2})
+        raw = dict(self.report, warnings={}, lockfile={"dependency-count": len(packages)})
         upstream = dict(self.report, warnings={"unmaintained": [entry]}, lockfile={"dependency-count": 1})
         result = policy["classify"](raw, 0, packages, {"review": [review]}, date(2026, 12, 2), (upstream, 0))
         self.assertEqual(result["monitored"][0]["upstream_baseline_for"], git["source"])
         self.assertEqual(result["monitored"][0]["version"], baseline["version"])
         self.assertEqual(result["monitored"][0]["fork_version"], git["version"])
         self.assertFalse(result["retired"])
-        self.assertEqual(result["monitored"][0]["parents"], ["reader"])
+        self.assertEqual(result["monitored"][0]["parents"], ["legacy", "reader"])
+        self.assertEqual(result["monitored"][0]["bridge_version"], bridge["version"])
         vulnerability = {"package": baseline, "advisory": dict(entry["advisory"], informational=None)}
         upstream["vulnerabilities"] = {"found": True, "count": 1, "list": [vulnerability]}
         result = policy["classify"](raw, 0, packages, {"review": [review]}, date(2026, 12, 2), (upstream, 1))

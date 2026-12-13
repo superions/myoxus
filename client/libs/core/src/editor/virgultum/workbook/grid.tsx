@@ -8,6 +8,8 @@ import {
   type PaintedCell,
 } from "@virgultum/content/workbook";
 import { type CSSProperties, useId, useLayoutEffect, useRef } from "react";
+import { readCells, writeCells } from "./clipboard";
+import { useRangeDrag } from "./range-drag";
 import { EntryField } from "./entry";
 import "./grid.css";
 
@@ -97,7 +99,7 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
     SHAPE: t["com.myoxus.workbook.shape"](),
   };
   const { edit, selection } = session;
-  const dragging = useRef(false);
+  const drag = useRangeDrag(session);
   const grid = useRef<HTMLDivElement>(null);
   const corner = useRef<HTMLDivElement>(null);
   const prefix = useId();
@@ -129,7 +131,8 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
     };
   }, [session, view]);
   useLayoutEffect(() => {
-    if (session.edit.enabled) grid.current?.focus({ preventScroll: true });
+    if (session.edit.enabled && !session.edit.draft)
+      grid.current?.focus({ preventScroll: true });
   }, [session]);
   const reveal = session.revealVersion;
   const previous = useRef(reveal);
@@ -138,7 +141,7 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
     previous.current = reveal;
     const node = grid.current!;
     align(node, corner.current!, session);
-    node.focus({ preventScroll: true });
+    if (!session.edit.draft) node.focus({ preventScroll: true });
   }, [reveal, view, session]);
   const frozenTop = view.rows.offset(sheet.frozenRows);
   const frozenLeft = view.columns.offset(sheet.frozenColumns);
@@ -175,6 +178,45 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
     if (!rows.has(c.row)) rows.set(c.row, []);
     rows.get(c.row)!.push(c);
   }
+  // Paint a single outline across the projected cells, including frozen
+  // panes. Virtualization can remove either endpoint during a drag.
+  const ranges = edit.fill.target
+    ? [edit.fill.target]
+    : edit.formula.help?.references.filter((r) => r.sheetId === sheet.id);
+  function rangeStyle(c: PaintedCell): CSSProperties {
+    const hit = ranges?.find(
+      (r) =>
+        c.row >= r.row &&
+        c.row < r.row + r.rows &&
+        c.column >= r.column &&
+        c.column < r.column + r.columns,
+    );
+    if (!hit) return {};
+    const edges = [
+      c.row === hit.row && "0 2px",
+      c.row === hit.row + hit.rows - 1 && "0 -2px",
+      c.column === hit.column && "2px 0",
+      c.column === hit.column + hit.columns - 1 && "-2px 0",
+    ]
+      .filter(Boolean)
+      .map((side) => "inset " + side + " var(--mantine-primary-color-filled)");
+    return {
+      boxShadow: [
+        ...edges,
+        "inset 0 0 0 100vmax var(--mantine-primary-color-light)",
+      ].join(","),
+    };
+  }
+  const handle =
+    edit.available &&
+    !edit.pending &&
+    !edit.fill.active &&
+    viewport.cells.find(
+      (c) =>
+        c.row === selection.row + selection.rows - 1 &&
+        c.column === selection.column + selection.columns - 1 &&
+        !c.merge,
+    );
   const selected = viewport.cells.find(
     (c) => c.row === active.row && c.column === active.column,
   );
@@ -194,8 +236,62 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
       }
       aria-busy={viewport.pending}
       data-gridlines={sheet.gridlines}
+      {...drag.handlers}
+      onCopy={(event) => {
+        if (
+          event.currentTarget !== event.target ||
+          edit.pending ||
+          !edit.clipboard.enabled
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        void edit.clipboard.copy(writeCells);
+      }}
+      onPaste={(event) => {
+        if (
+          event.currentTarget !== event.target ||
+          edit.pending ||
+          !edit.enabled
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        const text = event.clipboardData.getData("text/plain"),
+          html = event.clipboardData.getData("text/html");
+        void edit.clipboard.paste(async () => ({ text, html }));
+      }}
       onKeyDown={(event) => {
         if (event.currentTarget !== event.target || edit.pending) return;
+        if (edit.fill.active) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === "Escape") drag.cancel();
+          return;
+        }
+        if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+          const key = event.key.toLowerCase();
+          if (key === "c" || (key === "v" && !event.shiftKey)) {
+            event.stopPropagation();
+            return;
+          }
+          if (!edit.enabled) return;
+          if (
+            key === "z" ||
+            key === "y" ||
+            key === "v" ||
+            (key === "d" && selection.rows > 1) ||
+            (key === "r" && selection.columns > 1)
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (key === "v") void edit.clipboard.paste(readCells, true);
+            else if (key === "z" || key === "y")
+              edit.history(key === "y" || event.shiftKey ? "REDO" : "UNDO");
+            else edit.fill.shortcut(key === "d");
+            return;
+          }
+        }
         if (
           (event.ctrlKey || event.metaKey || event.altKey) &&
           !event.getModifierState("AltGraph")
@@ -234,46 +330,16 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
         event.preventDefault();
         session.move(delta[0], delta[1], event.shiftKey);
       }}
-      onMouseMove={(event) => {
-        if (!dragging.current || event.buttons !== 1) {
-          dragging.current = false;
-          return;
-        }
-        const node = (event.target as Element).closest<HTMLElement>(
-          '[role="gridcell"]',
-        );
-        if (node)
-          session.extend({
-            row: Number(node.dataset.row),
-            column: Number(node.dataset.column),
-          });
-      }}
-      onMouseUp={() => {
-        dragging.current = false;
-      }}
       onDoubleClick={(event) => {
-        if ((event.target as Element).closest('[role="gridcell"]'))
-          edit.begin("cell");
-      }}
-      onMouseDown={(event) => {
-        if (event.button !== 0) return;
-        const target = (event.target as Element).closest<HTMLElement>(
-          '[role="gridcell"]',
+        const node = event.currentTarget.ownerDocument.elementFromPoint(
+          event.clientX,
+          event.clientY,
         );
-        if (!target) return;
-        event.preventDefault();
-        const at = {
-          row: Number(target.dataset.row),
-          column: Number(target.dataset.column),
-        };
-        if (edit.pending) {
-          if (edit.draft) edit.commit(at);
-          return;
-        }
-        event.currentTarget.focus({ preventScroll: true });
-        dragging.current = true;
-        if (event.shiftKey) session.extend(at);
-        else session.select(at);
+        if (
+          node?.closest('[role="gridcell"]') &&
+          event.currentTarget.contains(node)
+        )
+          edit.begin("cell");
       }}
     >
       <div
@@ -360,7 +426,7 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
                       }
                       data-row={c.row}
                       data-column={c.column}
-                      style={{ ...place(c), ...paint(c) }}
+                      style={{ ...place(c), ...paint(c), ...rangeStyle(c) }}
                     >
                       {c.cell?.thumbnailWebp ? (
                         <img
@@ -388,26 +454,51 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
                 </div>
               );
             })}
-          {edit.draft && selected && (
+          {handle && (
             <div
-              className="workbook-cell-entry"
+              data-workbook-fill=""
+              aria-hidden="true"
+              title={t["com.myoxus.workbook.fill"]()}
               style={{
-                ...place(selected),
-                zIndex: 6,
-                width: Math.max(
-                  selected.width,
-                  Math.min(
-                    240,
-                    (grid.current?.clientWidth ?? 0) -
-                      (corner.current?.offsetWidth ?? 0) -
-                      x(selected.column, selected.left),
-                  ),
-                ),
+                ...place(handle),
+                left: x(handle.column, handle.left) + handle.width,
+                top: y(handle.row, handle.top) + handle.height,
+                zIndex: 5,
               }}
-            >
-              <EntryField session={session} field="cell" />
-            </div>
+            />
           )}
+          {edit.draft &&
+            selected &&
+            (!edit.formula.active ||
+              (edit.draft.field === "cell" &&
+                edit.draft.origin.sheetId === sheet.id)) && (
+              <div
+                className="workbook-cell-entry"
+                style={{
+                  ...place(selected),
+                  zIndex: 6,
+                  width:
+                    "clamp(" +
+                    selected.width +
+                    "px, calc(" +
+                    Math.min(40, edit.draft.text.length + 1) +
+                    "ch + 0.5em), " +
+                    Math.max(
+                      0,
+                      (grid.current?.clientWidth ?? 0) -
+                        (corner.current?.offsetWidth ?? 0) -
+                        x(selected.column, selected.left),
+                    ) +
+                    "px)",
+                }}
+              >
+                <EntryField
+                  session={session}
+                  field="cell"
+                  height={selected.height}
+                />
+              </div>
+            )}
           {viewport.objects.map((object, i) => {
             const left = view.columns.offset(object.column) + object.dx;
             const top = view.rows.offset(object.row) + object.dy;

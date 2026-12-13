@@ -45,9 +45,7 @@ export type PageListNewPageButtonProps = DivBase & {
   templateSuggestionSurface?: TemplateMenuProps["suggestionSurface"];
 };
 
-const ICON_SIZE = "calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))";
-
-/** Split button for creating blank pages, whiteboards, or template-based documents. */
+/** Split button for creating blank pages, whiteboards, workbooks or template-based documents. */
 export function PageListNewPageButton(
   props: PropsWithChildren<PageListNewPageButtonProps>,
 ) {
@@ -132,15 +130,22 @@ export function PageListNewPageButton(
       menuItems={
         <UI.MenuPanel data-testid="new-page-menu">
           {modes.map(([mode, title, desc, Icon, run, testId]) => (
-            <UI.BlockCard
+            <UI.MenuItem
               key={mode}
               data-testid={testId}
-              desc={i18n[desc]()}
+              disabled={workbook.pending}
+              closeMenuOnClick={false}
               onAuxClick={run}
               onClick={run}
-              right={<Icon height={ICON_SIZE} width={ICON_SIZE} />}
-              title={i18n[title]()}
-            />
+              suffixIcon={<Icon />}
+            >
+              <UI.Stack gap="2xs">
+                <UI.MyoxusText component="span">{i18n[title]()}</UI.MyoxusText>
+                <UI.MyoxusText component="span" tone="secondary">
+                  {i18n[desc]()}
+                </UI.MyoxusText>
+              </UI.Stack>
+            </UI.MenuItem>
           ))}
           {onCreateFromTemplate && suggestionSurface ? (
             <>

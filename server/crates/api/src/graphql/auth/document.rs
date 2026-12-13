@@ -125,6 +125,37 @@ impl WorkspaceDocType {
       .await
   }
 
+  /// One revision-bound copy snapshot, in row-major order.
+  #[graphql(complexity = 600)]
+  async fn workbook_clipboard(
+    &self,
+    ctx: &Context<'_>,
+    position: workbook::WorkbookPositionInput,
+    rows: u32,
+    columns: u32,
+  ) -> Result<Vec<workbook::WorkbookClipboardCell>> {
+    workbook::Read::new(ctx, self)
+      .await?
+      .clipboard(position, rows, columns)
+      .await
+  }
+
+  /// Lex an unfinished draft or propose a total below a numeric selection.
+  #[graphql(complexity = 300)]
+  async fn workbook_assistance(
+    &self,
+    ctx: &Context<'_>,
+    position: workbook::WorkbookPositionInput,
+    text: String,
+    caret: u32,
+    sum_rows: Option<u32>,
+  ) -> Result<workbook::WorkbookAssistance> {
+    workbook::Read::new(ctx, self)
+      .await?
+      .assist(position, text, caret, sum_rows)
+      .await
+  }
+
   /// Single-cell formula source and cached result, fenced by revisionId.
   #[graphql(complexity = 300)]
   async fn workbook_formula(

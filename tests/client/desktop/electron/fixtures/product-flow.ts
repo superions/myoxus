@@ -1200,6 +1200,7 @@ export function classifyOfflineRuntimeEvents(
   events: readonly RuntimeEvent[],
   apiUrl: string,
   serverId: string,
+  fallbackWorkspaceId?: string,
 ): RuntimeEventClassification {
   const packagedBootstrap = classifyOnlineRuntimeEvents(events, serverId);
   const expectedRequests = events.filter(
@@ -1221,7 +1222,22 @@ export function classifyOfflineRuntimeEvents(
         event.text,
       ),
   );
+  // The theme controller aborts the superseded GET before refreshing.
+  // Admit it only after the actual offline fallback was verified, for this
+  // server and workspace and alongside an independent transport failure.
+  const themeAborts =
+    fallbackWorkspaceId && expectedRequests.length
+      ? events.filter(
+          (event) =>
+            event.source === "requestfailed" &&
+            event.method === "GET" &&
+            event.text === "net::ERR_ABORTED" &&
+            event.url ===
+              `assets://./_server/${encodeURIComponent(serverId)}/api/branding/theme.css?workspaceId=${encodeURIComponent(fallbackWorkspaceId)}`,
+        )
+      : [];
   const expected = new Set([
+    ...themeAborts,
     ...packagedBootstrap.expectedOffline,
     ...packagedBootstrap.expectedQueryAborts,
     ...expectedRequests,
