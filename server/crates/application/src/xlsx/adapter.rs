@@ -13,13 +13,14 @@ pub(super) mod view;
 
 pub(super) enum Preparation {
   Unchanged,
+  Confirm(super::StructureImpact),
   Blocked(super::Block),
   Verified(super::VerifiedRevision, usize),
 }
 
 pub(super) fn prepare_revision(
-  current: super::WorkbookRevision,
-  edit: Option<super::WorkbookEdit>,
+  mut current: super::WorkbookRevision,
+  command: super::WorkbookMutation,
 ) -> crate::auth::AuthResult<Preparation> {
   use crate::auth::AuthError;
   use myoxus_domain::workbook::CalculationState;
@@ -27,17 +28,35 @@ pub(super) fn prepare_revision(
     CalculationState::Imported => Default::default(),
     CalculationState::Calculated { results } => results,
   };
-  let target = if let Some(edit) = &edit {
-    let index = current
-      .sheets
-      .iter()
-      .position(|s| s.id == edit.target.sheet_id)
-      .ok_or_else(|| AuthError::NotFound("worksheet".into()))?;
-    Some((index, edit))
-  } else {
-    None
+  use super::WorkbookMutation;
+  let prepared = match command {
+    WorkbookMutation::Structure { change, confirmation } => revision::structure::prepare(
+      &current.package,
+      &previous,
+      &mut current.sheets,
+      current.revision_id,
+      change,
+      confirmation.as_deref(),
+    ),
+    WorkbookMutation::Resize {
+      sheet_id,
+      axis,
+      at,
+      pixels,
+    } => revision::structure::resize(&current.package, &previous, &current.sheets, sheet_id, axis, at, pixels),
+    WorkbookMutation::Recalculate => revision::prepare_change(&current.package, &previous, &current.sheets, None),
+    WorkbookMutation::Edit(edit) => {
+      let index = current
+        .sheets
+        .iter()
+        .position(|s| s.id == edit.target.sheet_id)
+        .ok_or_else(|| AuthError::NotFound("worksheet".into()))?;
+      revision::prepare_change(&current.package, &previous, &current.sheets, Some((index, &edit)))
+    }
+    WorkbookMutation::Undo | WorkbookMutation::Redo => Err(revision::EditError::Invalid),
   };
-  match revision::prepare_change(&current.package, &previous, &current.sheets, target) {
+  match prepared {
+    Err(revision::EditError::Confirm(impact)) => Ok(Preparation::Confirm(*impact)),
     Ok(None) => Ok(Preparation::Unchanged),
     Ok(Some(candidate)) => Ok(Preparation::Verified(
       super::VerifiedRevision {
@@ -195,25 +214,30 @@ mod tests {
     model::{Cell, Formula, Sheet},
   };
 
-  fn candidate(bytes: &[u8], sheet: usize, at: CellRef, input: crate::xlsx::CellInput) -> revision::Candidate {
-    let target = myoxus_domain::workbook::CellRange {
-      sheet_id: uuid::Uuid::nil(),
-      row: at.row,
-      column: at.col,
-      rows: 1,
-      columns: 1,
-    };
-    let sheets = read(bytes)
+  fn identities(bytes: &[u8]) -> Vec<myoxus_domain::workbook::SheetIdentity> {
+    read(bytes)
       .unwrap()
       .book
       .sheets
       .iter()
       .map(|s| myoxus_domain::workbook::SheetIdentity {
-        id: uuid::Uuid::nil(),
+        id: uuid::Uuid::new_v4(),
         name: s.name.clone(),
         file_id: s.file_id,
+        anchors: Vec::new(),
       })
-      .collect::<Vec<_>>();
+      .collect()
+  }
+
+  fn candidate(bytes: &[u8], sheet: usize, at: CellRef, input: crate::xlsx::CellInput) -> revision::Candidate {
+    let sheets = identities(bytes);
+    let target = myoxus_domain::workbook::CellRange {
+      sheet_id: sheets[sheet].id,
+      row: at.row,
+      column: at.col,
+      rows: 1,
+      columns: 1,
+    };
     revision::prepare_change(
       bytes,
       &Default::default(),
@@ -300,6 +324,105 @@ mod tests {
 
     let initial = write(&source, "Prices.xlsx").unwrap();
     assert!(read(&initial).unwrap().report.warnings.is_empty());
+    // A cached total can survive even if the reference silently retargets.
+    // Check both the saved address and the value after independent cold reads.
+    use myoxus_domain::workbook::{CellRange, LineAction, LineAxis, LineEdit, RangeAnchor};
+    let mut ids = identities(&initial);
+    let sheet_id = ids[1].id;
+    let area = CellRange {
+      sheet_id,
+      row: 0,
+      column: 0,
+      rows: 2,
+      columns: 1,
+    };
+    ids[1].anchors.push(RangeAnchor {
+      id: uuid::Uuid::new_v4(),
+      area: Some(area),
+    });
+    let change = |action, count| {
+      crate::xlsx::StructureCommand::Lines(LineEdit {
+        sheet_id,
+        axis: LineAxis::Rows,
+        at: 0,
+        action,
+        count,
+      })
+    };
+    let head = uuid::Uuid::new_v4();
+    let previous = Default::default();
+    // Quoted names must follow the same sheet even when its old ordinal
+    // now belongs to the formula host. Verify the link, cache and anchor.
+    use crate::xlsx::{SheetCommand, StructureCommand};
+    let mut moved = ids.clone();
+    let host = moved[0].id;
+    let rename = StructureCommand::Sheet(SheetCommand::Rename {
+      sheet_id,
+      name: "Mary's rates".into(),
+    });
+    let renamed = revision::structure::prepare(&initial, &previous, &mut moved, head, rename, None)
+      .unwrap()
+      .unwrap();
+    let reorder = StructureCommand::Sheet(SheetCommand::Move { sheet_id, to: host });
+    let reordered = revision::structure::prepare(
+      &renamed.package,
+      &renamed.results,
+      &mut moved,
+      uuid::Uuid::new_v4(),
+      reorder,
+      None,
+    )
+    .unwrap()
+    .unwrap();
+    let cold = read(&reordered.package).unwrap().book;
+    assert_eq!(moved[0].id, sheet_id);
+    assert_eq!(moved[0].anchors, ids[1].anchors);
+    assert_eq!(moved[1].id, host);
+    assert_eq!(cold.sheets[0].name, "Mary's rates");
+    assert_eq!(
+      cold.sheets[1].cell(a1).unwrap().formula.as_ref().unwrap().text,
+      "SUM('Mary''s rates'!A1:A2)+1"
+    );
+    assert_eq!(cold.sheets[1].value(a1), Value::Number(38.));
+    let shifted =
+      revision::structure::prepare(&initial, &previous, &mut ids, head, change(LineAction::Insert, 1), None)
+        .unwrap()
+        .unwrap();
+    let mut parts = zip::ZipArchive::new(std::io::Cursor::new(&shifted.package)).unwrap();
+    let text = std::io::read_to_string(parts.by_name("xl/worksheets/sheet1.xml").unwrap()).unwrap();
+    assert!(text.replace("&apos;", "'").contains("SUM('Unit prices'!A2:A3)+1"));
+    assert_eq!(ids[1].anchors[0].area.unwrap().row, 1);
+    let reopened = read(&shifted.package).unwrap().book;
+    assert_eq!(reopened.sheets[0].value(a1), Value::Number(38.));
+    assert_eq!(reopened.sheets[1].value(CellRef::new(1, 0)), Value::Number(37.));
+    let deletion = change(LineAction::Delete, 3);
+    let head = uuid::Uuid::new_v4();
+    let apply_delete = |ids: &mut Vec<myoxus_domain::workbook::SheetIdentity>, confirm: Option<&str>| {
+      revision::structure::prepare(&shifted.package, &shifted.results, ids, head, deletion.clone(), confirm)
+    };
+    let Err(revision::EditError::Confirm(impact)) = apply_delete(&mut ids, None) else {
+      panic!("unconfirmed reference deletion")
+    };
+    assert_eq!((impact.broken, impact.deleted_anchors), (1, 1));
+    assert_eq!(ids[1].anchors[0].area.unwrap().row, 1);
+    let deleted = apply_delete(&mut ids, Some(&impact.confirmation)).unwrap().unwrap();
+    assert_eq!(ids[1].anchors[0].area, None);
+    let reopened = read(&deleted.package).unwrap().book;
+    assert_eq!(
+      reopened.sheets[0].value(a1),
+      Value::Error(gridcraft_engine::core::CellError::Ref)
+    );
+    assert!(
+      reopened.sheets[0]
+        .cell(a1)
+        .unwrap()
+        .formula
+        .as_ref()
+        .unwrap()
+        .text
+        .contains("#REF!")
+    );
+
     // Excel extensions can exist inside a sheet that the engine rewrites.
     let marker = r#"<extLst><ext uri="urn:prices"><p:stamp xmlns:p="urn:private">Q4</p:stamp></ext></extLst>"#;
     let path = "xl/worksheets/sheet2.xml";

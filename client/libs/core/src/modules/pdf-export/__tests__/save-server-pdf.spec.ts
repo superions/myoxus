@@ -180,6 +180,18 @@ test("workbook delivery binds each request to the selected document revision", a
     }),
   );
   expect(mocks.download).not.toHaveBeenCalled();
+  const acknowledgement = Promise.withResolvers<string | undefined>();
+  const pending = runServerXlsxExport({ fetch }, "w", "d", {
+    selection: "current",
+    revisionId: "draft-base",
+    acknowledgement: acknowledgement.promise,
+  });
+  await Promise.resolve();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  acknowledgement.resolve(undefined);
+  await expect(pending).resolves.toMatchObject({ outcome: "cancelled" });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(mocks.download).not.toHaveBeenCalled();
   await runServerXlsxExport({ fetch }, "w", "d", { selection: "original" });
   expect(mocks.download).toHaveBeenCalledWith(
     expect.any(Blob),
@@ -187,6 +199,21 @@ test("workbook delivery binds each request to the selected document revision", a
   );
   expect(await mocks.download.mock.calls[0][0].arrayBuffer()).toEqual(
     bytes.buffer,
+  );
+  await runServerXlsxExport({ fetch }, "w", "d", {
+    selection: "current",
+    revisionId: "draft-base",
+    acknowledgement: Promise.resolve("snapshot"),
+  });
+  expect(fetch).toHaveBeenLastCalledWith(
+    "/api/workspaces/w/docs/d/export/xlsx",
+    expect.objectContaining({
+      body: JSON.stringify({ selection: "current", expectedHead: "snapshot" }),
+    }),
+  );
+  expect(mocks.download).toHaveBeenLastCalledWith(
+    expect.any(Blob),
+    "東京.xlsx",
   );
   BUILD_CONFIG.isElectron = true;
   const history = () =>
@@ -211,6 +238,6 @@ test("workbook delivery binds each request to the selected document revision", a
     "v31 - 東京.xlsx",
     bytes.buffer,
   );
-  expect(mocks.download).toHaveBeenCalledTimes(1);
+  expect(mocks.download).toHaveBeenCalledTimes(2);
   expect(mocks.save).not.toHaveBeenCalled();
 });

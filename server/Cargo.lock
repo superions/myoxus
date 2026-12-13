@@ -119,7 +119,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32096c2c91815f89e0622d1bb478c56afc8c450624afef34cd48ecd98a357843"
 dependencies = [
  "base16ct",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "hmac 0.13.0",
  "rand 0.10.2",
  "serde",
@@ -336,7 +336,7 @@ dependencies = [
  "asynk-strim",
  "base64 0.22.1",
  "bytes",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "fnv",
  "futures-util",
  "http",
@@ -994,16 +994,16 @@ checksum = "0d1275808335c5583ea45a4141d631dafcb36b79fa8a5e10b00e356b6af3e08a"
 
 [[package]]
 name = "chrono"
-version = "0.4.47+bridge.1"
-source = "git+https://github.com/superions/chrono.git?rev=28d12d185ae64cc04739494e9b6feaf7f814e057#28d12d185ae64cc04739494e9b6feaf7f814e057"
+version = "0.4.47+bridge.2"
+source = "git+https://github.com/superions/chrono.git?rev=a027435fec4481dfa6642d32dff5556056fae6ba#a027435fec4481dfa6642d32dff5556056fae6ba"
 dependencies = [
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
 ]
 
 [[package]]
 name = "chrono"
-version = "0.5.0-alpha.1"
-source = "git+https://github.com/superions/chrono.git?rev=28d12d185ae64cc04739494e9b6feaf7f814e057#28d12d185ae64cc04739494e9b6feaf7f814e057"
+version = "0.5.0"
+source = "git+https://github.com/superions/chrono.git?rev=a027435fec4481dfa6642d32dff5556056fae6ba#a027435fec4481dfa6642d32dff5556056fae6ba"
 dependencies = [
  "iana-time-zone",
  "js-sys",
@@ -1369,7 +1369,7 @@ version = "0.1.0"
 name = "craft-doc-binary"
 version = "0.1.0"
 dependencies = [
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "craft-cfb",
  "craft-codepage",
  "craft-offcrypto",
@@ -1386,7 +1386,7 @@ name = "craft-docx"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "craft-drawingml",
  "craft-math",
  "craft-offcrypto",
@@ -1405,7 +1405,7 @@ dependencies = [
 name = "craft-drawingml"
 version = "0.1.0"
 dependencies = [
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "craft-xml",
  "kurbo",
  "log",
@@ -1459,7 +1459,7 @@ version = "0.1.0"
 dependencies = [
  "aes 0.9.3",
  "base64 0.23.1",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "craft-flow",
  "craft-math",
  "craft-metafile",
@@ -1641,7 +1641,7 @@ version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a5dcd6f69605c2956916ce24e8af637b754964c9a83f4662d3a2361654cdba09"
 dependencies = [
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "once_cell",
  "phf 0.11.3",
  "winnow 0.7.15",
@@ -1929,7 +1929,7 @@ dependencies = [
 name = "deckcraft-text"
 version = "0.20.0"
 dependencies = [
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "craft-text",
  "deckcraft-color",
  "deckcraft-fonts",
@@ -2871,7 +2871,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6ef78c08799936b0c1dee724ba8ae93115bb54857655e7ed8caad787cd4c490"
 dependencies = [
  "bytes",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "hex",
  "rustc-hash 2.1.3",
  "serde",
@@ -2889,7 +2889,7 @@ checksum = "a874377cb016ff42a51a0ccfb88f9b8419d746aa2ee55b529e93ca8618b4c226"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "glirulus-core",
  "nanoserde",
  "thiserror 2.0.21",
@@ -2903,7 +2903,7 @@ checksum = "3b87bb1913e0ceb9c96f74eb86dd2d7112f3f881e39272b21aabc9fa5a4dec13"
 dependencies = [
  "backon",
  "bytes",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "flume",
  "glirulus-core",
  "glirulus-persistence",
@@ -2923,7 +2923,7 @@ checksum = "2c9bde9859d4efa3078405d0f01d7722c2bf92fff42b17fb5be314e34c30b65d"
 dependencies = [
  "backon",
  "bytes",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "futures",
  "glirulus-core",
  "glirulus-persistence",
@@ -2996,7 +2996,7 @@ dependencies = [
 name = "gridcraft-core"
 version = "0.20.0"
 dependencies = [
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "js-sys",
  "serde",
  "thiserror 2.0.21",
@@ -4598,7 +4598,7 @@ dependencies = [
  "aes 0.8.4",
  "bitflags 2.13.1",
  "cbc",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "ecb",
  "encoding_rs",
  "flate2",
@@ -5119,7 +5119,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "config",
  "craft-doc-binary",
  "craft-odf",
@@ -5203,7 +5203,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "craft-cfb",
  "craft-doc-binary",
  "craft-flow",
@@ -5289,7 +5289,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "clap",
  "hex",
  "libc",
@@ -5371,7 +5371,7 @@ name = "myoxus-domain"
 version = "0.42.19"
 dependencies = [
  "async-trait",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "hex",
  "jiff 1.0.3",
  "serde",
@@ -5393,7 +5393,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "dashmap",
  "flate2",
  "fs2",
@@ -5455,7 +5455,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "futures-util",
  "hex",
  "mime",
@@ -5492,7 +5492,7 @@ dependencies = [
 name = "myoxus-okf"
 version = "0.42.19"
 dependencies = [
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -5506,7 +5506,7 @@ version = "0.42.19"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "ciborium",
  "comemo",
  "image",
@@ -5550,7 +5550,7 @@ name = "myoxus-public-render"
 version = "0.42.19"
 dependencies = [
  "base64 0.22.1",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "hex",
  "image",
  "myoxus-mermaid-render",
@@ -5599,7 +5599,7 @@ name = "myoxus-worker"
 version = "0.42.19"
 dependencies = [
  "async-trait",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "hex",
  "myoxus-application",
  "myoxus-domain",
@@ -5775,7 +5775,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d"
 dependencies = [
  "base64 0.22.1",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "getrandom 0.2.17",
  "http",
  "rand 0.8.7",
@@ -6045,7 +6045,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c136ac668d12ba0b5b8ce159b95c7600fda826dc599a1e1916f8461c0d16a84"
 dependencies = [
  "base64 0.21.7",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "hmac 0.12.1",
  "once_cell",
  "rand 0.8.7",
@@ -6067,7 +6067,7 @@ checksum = "5979faf468f3386b8dc0e60acbaffdbb1ad387d9fd58dd9c71d05514e4a940d1"
 dependencies = [
  "async-trait",
  "base64 0.21.7",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "oxide-auth",
  "url",
 ]
@@ -8132,7 +8132,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "cfg-if",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "crc",
  "crossbeam-queue",
  "either",
@@ -8209,7 +8209,7 @@ dependencies = [
  "bitflags 2.13.1",
  "byteorder",
  "bytes",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "crc",
  "digest 0.11.3",
  "dotenvy",
@@ -8238,7 +8238,7 @@ dependencies = [
  "base64 0.22.1",
  "bitflags 2.13.1",
  "byteorder",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "crc",
  "dotenvy",
  "etcetera",
@@ -8272,7 +8272,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e"
 dependencies = [
  "atoi",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "flume",
  "form_urlencoded",
  "futures-channel",

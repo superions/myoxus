@@ -2,6 +2,7 @@
 import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import type { WorkbookWrite } from "@virgultum/content/workbook";
 import {
+  WorkbookAxis,
   WorkbookCommandAction,
   executeWorkbookCommandMutation,
   getDocumentEditorKindQuery,
@@ -20,6 +21,46 @@ import type { WorkspaceEngine } from "../workspace/entities/engine";
 
 type Position = Omit<WorkbookPositionInput, "historyId" | "locale">;
 
+function encodeOperation(
+  command: WorkbookWrite["command"],
+): ExecuteWorkbookCommandMutationVariables["input"]["command"] {
+  if ("action" in command)
+    return { action: WorkbookCommandAction[command.action] };
+  if ("resize" in command)
+    return {
+      resize: { ...command.resize, axis: WorkbookAxis[command.resize.axis] },
+    };
+  if ("structure" in command) {
+    const { change, confirmation } = command.structure;
+    if ("insert" in change)
+      return {
+        structure: {
+          confirmation,
+          change: {
+            insert: {
+              ...change.insert,
+              axis: WorkbookAxis[change.insert.axis],
+            },
+          },
+        },
+      };
+    if ("delete" in change)
+      return {
+        structure: {
+          confirmation,
+          change: {
+            delete: {
+              ...change.delete,
+              axis: WorkbookAxis[change.delete.axis],
+            },
+          },
+        },
+      };
+    return { structure: { confirmation, change } };
+  }
+  return command;
+}
+
 /** One authorized document selection. This binding owns no grid, drafts or shared cell cache. */
 export class WorkbookReader {
   constructor(
@@ -33,7 +74,7 @@ export class WorkbookReader {
 
   /** A signal can be lost while disconnected. Neither the signal nor the
    * local replica can authoritatively select a package. */
-  watch(invalidate: () => void, signal: AbortSignal) {
+  watch(invalidate: () => void, signal: AbortSignal, offline: () => void) {
     const { sync, docId } = this;
     const updated = sync.storage.subscribeDocUpdate((record) => {
       if (record.docId === docId) invalidate();
@@ -44,7 +85,11 @@ export class WorkbookReader {
       pending = !state.synced || state.syncRetrying;
       if (wasPending && !pending) invalidate();
     });
+    // Connectivity only invalidates a projection. Only a fresh authorized
+    // metadata response can clear the offline notice.
+    window.addEventListener("offline", offline, { signal });
     window.addEventListener("online", invalidate, { signal });
+    if (!navigator.onLine) offline();
     signal.addEventListener(
       "abort",
       () => {
@@ -72,10 +117,7 @@ export class WorkbookReader {
           locale: this.locale,
           workspaceId,
           docId,
-          command:
-            "action" in command
-              ? { action: WorkbookCommandAction[command.action] }
-              : command,
+          command: encodeOperation(command),
         },
       };
       const { executeWorkbookCommand } = await this.server.gql({
@@ -110,7 +152,10 @@ export class WorkbookReader {
     });
     signal.throwIfAborted();
     if (!workspace?.doc) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
-    return workspace.doc.workbook;
+    const book = workspace.doc.workbook;
+    if (this.historyId === undefined && book.revisionId !== book.headId)
+      throw new Error("MIX_WORKBOOK_HEAD_CHANGED");
+    return book;
   }
 
   async range(

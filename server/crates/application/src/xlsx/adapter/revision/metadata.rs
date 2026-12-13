@@ -121,10 +121,9 @@ fn append(bytes: &mut Vec<u8>, mut tag: El) -> Result<(), EditError> {
   Err(InvalidPackage.into())
 }
 
-/// A calculation chain is an optional execution order, never a dependency
-/// graph. Delete only its own references, including in an already amended
-/// relationships part if this edit also introduced array metadata.
-pub(super) fn remove_chain(
+/// Detach the specific workbook relationship and its part override.
+/// Preserve earlier edits in the same revision, e.g. array metadata.
+pub(super) fn remove_relationship(
   archive: &mut craft_zip::Archive<'_>,
   changes: &mut HashMap<String, Vec<u8>>,
   id: &str,

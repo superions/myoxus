@@ -17,8 +17,8 @@ pub use git_tree::{
   observed_output_paths, scan_git_working_tree,
 };
 pub use myoxus::{
-  CaptureProjectionInput, LoadResult, ProjectDocsInput, ProjectionMetrics, ProjectionSelection,
-  ProjectionSelectionInput, admit_referenced_assets, capture_myoxus_docs_in_path_plan,
+  CaptureProjectionInput, CaptureProjectionResult, LoadResult, ProjectDocsInput, ProjectionMetrics,
+  ProjectionSelection, ProjectionSelectionInput, admit_referenced_assets, capture_myoxus_docs_in_path_plan,
   capture_myoxus_docs_with_effective_paths, load_myoxus_docs, load_myoxus_docs_since, load_projection_snapshots,
   project_myoxus_docs_in_path_plan, project_myoxus_docs_with_effective_paths, select_projection_doc_ids,
   select_projection_doc_ids_with_moves,

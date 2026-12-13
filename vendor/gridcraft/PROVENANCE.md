@@ -67,6 +67,13 @@ benchmarks, standalone test targets and packaging are excluded.
   and filter conversions and related imports. Omit upstream app-level
   engine, macro and file-format tests tied to removed paths. Stash tests
   reopen XLSX directly.
+- In `crates/engine/src/{lib,cmd}.rs`, a disposable structural command
+  can defer automatic calculation and control synchronization. The adapter
+  checks the reference changes before invoking the bounded calculation path.
+- Re-export the worksheet writer’s existing pixel conversions for targeted
+  size changes in `crates/xlsx/src/lib.rs`.
+- In `crates/engine/src/cmd/sheet/tabs.rs` check that a visible sheet
+  survives deletion, including when removing a hidden sheet.
 - The Myoxus adapter accepts no raw engine commands. The upstream engine
   includes automation code in its session implementation. Importing an
   XLSX never executes a command or starts a session.

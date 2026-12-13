@@ -22579,15 +22579,93 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.clipboard-missing"](): string;
   /** Drag to fill. Press Esc to cancel. */
   ["com.myoxus.workbook.fill"](): string;
+  /** Your input */
+  ["com.myoxus.workbook.draft"](): string;
+  /** Select the destination cell again in the current sheet. */
+  ["com.myoxus.workbook.reselect"](): string;
+  /** Reapply */
+  ["com.myoxus.workbook.reapply"](): string;
+  /** Discard */
+  ["com.myoxus.workbook.discard"](): string;
+  /** Recalculate */
+  ["com.myoxus.workbook.recalculate"](): string;
+  /** Calculation and results */
+  ["com.myoxus.workbook.results"](): string;
+  /** Last saved value */
+  ["com.myoxus.workbook.last-saved"](): string;
+  /** Saved */
+  ["com.myoxus.workbook.committed"](): string;
+  /** No edit access */
+  ["com.myoxus.workbook.no-edit"](): string;
+  /** Save and download */
+  ["com.myoxus.workbook.save-download"](): string;
+  /** Offline. Displayed values may be out of date. Your input stays here. */
+  ["com.myoxus.workbook.stale"](): string;
+  /** Offline */
+  ["com.myoxus.workbook.offline"](): string;
   /** Editing */
   ["com.myoxus.workbook.editing"](): string;
   /** Saving… */
   ["com.myoxus.workbook.saving"](): string;
+  /** Add sheet */
+  ["com.myoxus.workbook.add-sheet"](): string;
+  /** Rename sheet */
+  ["com.myoxus.workbook.rename-sheet"](): string;
+  /** Delete sheet */
+  ["com.myoxus.workbook.delete-sheet"](): string;
+  /** Sheet name */
+  ["com.myoxus.workbook.sheet-name"](): string;
+  /** Sheet actions */
+  ["com.myoxus.workbook.sheet-menu"](): string;
+  /** Move left */
+  ["com.myoxus.workbook.move-left"](): string;
+  /** Move right */
+  ["com.myoxus.workbook.move-right"](): string;
+  /** Drag a tab or press Alt + Shift + ← / → to move it. */
+  ["com.myoxus.workbook.reorder"](): string;
+  /** Insert rows above */
+  ["com.myoxus.workbook.insert-rows"](): string;
+  /** Insert columns to the left */
+  ["com.myoxus.workbook.insert-columns"](): string;
+  /** Delete rows */
+  ["com.myoxus.workbook.delete-rows"](): string;
+  /** Delete columns */
+  ["com.myoxus.workbook.delete-columns"](): string;
+  /** Drag to change row height */
+  ["com.myoxus.workbook.resize-row"](): string;
+  /** Drag to change column width */
+  ["com.myoxus.workbook.resize-column"](): string;
+  /** This structure is protected. */
+  ["com.myoxus.workbook.protected"](): string;
+  /** Keep at least one visible sheet. */
+  ["com.myoxus.workbook.last-sheet"](): string;
+  /** Review before deleting */
+  ["com.myoxus.workbook.confirm-structure"](): string;
+  /** Affected sheets */
+  ["com.myoxus.workbook.affected-sheets"](): string;
+  /** Cells to delete */
+  ["com.myoxus.workbook.affected-cells"](): string;
+  /** Affected results */
+  ["com.myoxus.workbook.affected-results"](): string;
+  /** Changed formulas */
+  ["com.myoxus.workbook.affected-formulas"](): string;
+  /** Changed names */
+  ["com.myoxus.workbook.affected-names"](): string;
+  /** Unavailable linked ranges */
+  ["com.myoxus.workbook.affected-anchors"](): string;
+  /** References, up to 32 shown */
+  ["com.myoxus.workbook.affected-refs"](): string;
+  /** New #REF! errors */
+  ["com.myoxus.workbook.broken-refs"](): string;
+  /** Check the sheet name or range. Use a unique name of up to 31 characters. */
+  ["com.myoxus.workbook.invalid-sheet"](): string;
+  /** The workbook cannot be changed safely here. No changes were saved. */
+  ["com.myoxus.workbook.unsafe-structure"](): string;
   /** Check the input and formula syntax. */
   ["com.myoxus.workbook.invalid"](): string;
   /** This selection cannot be changed safely. No cells were changed. */
   ["com.myoxus.workbook.blocked"](): string;
-  /** The workbook has changed. Copy your input before cancelling to load the latest version. */
+  /** The workbook changed. Reload to compare your input with the latest version. */
   ["com.myoxus.workbook.conflict"](): string;
   /** Save not confirmed. Retry to check the result. */
   ["com.myoxus.workbook.uncertain"](): string;
@@ -22633,7 +22711,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.current"](): string;
   /** Calculation pending */
   ["com.myoxus.workbook.pending"](): string;
-  /** Calculate in Excel */
+  /** Requires Excel to recalculate */
   ["com.myoxus.workbook.requires-excel"](): string;
   /** Edited workbook */
   ["com.myoxus.workbook.updated"](): string;

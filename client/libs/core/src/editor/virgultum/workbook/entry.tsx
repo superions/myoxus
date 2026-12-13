@@ -179,7 +179,7 @@ export function EntryField({
 export function EditActions({ session }: Props) {
   const { edit, info } = session;
   const t = useI18n();
-  if (!edit.enabled) return null;
+  if (!edit.enabled || edit.retained) return null;
   const confirm = t["Confirm"]();
   const cancel = t["Cancel"]();
   if (edit.pending)
@@ -294,22 +294,74 @@ function ClipboardActions({ session: { edit } }: Props) {
     </>
   );
 }
+/** The confirmed value remains in the formula bar. Local text is kept
+ * separate and copyable until a freshly selected target is confirmed. */
+export function RetainedDraft({ session: { edit } }: Props) {
+  const t = useI18n();
+  const data = edit.retained;
+  if (!data) return null;
+  const target = edit.chosen;
+  return (
+    <Group
+      gap="xs"
+      p="xs"
+      role="group"
+      aria-label={t["com.myoxus.workbook.draft"]()}
+    >
+      <Badge>
+        {t["com.myoxus.workbook.draft"]()} · {data.sheet}!
+        {addressName(data.draft.origin)}
+      </Badge>
+      <MyoxusTextarea
+        readOnly
+        aria-label={t["com.myoxus.workbook.draft"]()}
+        value={data.draft.text}
+        rows={1}
+        flex="1 1 12rem"
+        miw={0}
+      />
+      {!target && (
+        <MyoxusText typographySlot="body-small">
+          {edit.canReapply
+            ? t["com.myoxus.workbook.reselect"]()
+            : t["com.myoxus.workbook.no-edit"]()}
+        </MyoxusText>
+      )}
+      <Button disabled={!target} onClick={() => edit.reapply()}>
+        {t["com.myoxus.workbook.reapply"]()}
+        {target ? " · " + addressName(target) : ""}
+      </Button>
+      <Button
+        variant="plain"
+        disabled={edit.saving}
+        onClick={() => edit.cancel()}
+      >
+        {t["com.myoxus.workbook.discard"]()}
+      </Button>
+    </Group>
+  );
+}
 export function EditProblem({ session }: Props) {
   const { edit } = session;
   const t = useI18n();
-  if (!edit.problem) return null;
+  if (!edit.problem || edit.problem === "confirm-structure") return null;
   const message = t[`com.myoxus.workbook.${edit.problem}`]();
   return (
     <Group gap="xs" px="sm" role="alert">
       <MyoxusText tone={edit.problem === "finish" ? "secondary" : "danger"}>
         {message}
       </MyoxusText>
+      {edit.problem === "conflict" && (
+        <Button disabled={edit.saving} onClick={() => edit.reloadConflict()}>
+          {t["com.myoxus.editor.toolbar.reload"]()}
+        </Button>
+      )}
       {edit.problem === "uncertain" || edit.problem === "confirm-excel" ? (
         <Button onClick={() => edit.retry()}>
           {edit.problem === "uncertain" ? t["Retry"]() : t["Confirm"]()}
         </Button>
       ) : null}
-      {!edit.pending && (
+      {(!edit.pending || (!edit.draft && !edit.saving)) && (
         <Button onClick={() => edit.cancel()}>{t["Cancel"]()}</Button>
       )}
     </Group>

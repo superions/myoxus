@@ -40,7 +40,7 @@ resolver = "2"
   axum = { version = "0.8", features = ["macros", "ws", "multipart"] }
   base64 = "0.22"
   bytes = "1"
-  chrono = { version = "=0.5.0-alpha.1", git = "https://github.com/superions/chrono.git", rev = "28d12d185ae64cc04739494e9b6feaf7f814e057", features = [
+  chrono = { version = "=0.5.0", git = "https://github.com/superions/chrono.git", rev = "a027435fec4481dfa6642d32dff5556056fae6ba", features = [
     "serde",
   ] }
   clap = { version = "4", features = ["derive", "env"] }
@@ -272,7 +272,7 @@ resolver = "2"
 
 [patch.crates-io]
 # Legacy dependencies re-export the same 0.5 types via the fork’s 0.4 bridge.
-chrono = { version = "=0.4.47", git = "https://github.com/superions/chrono.git", rev = "28d12d185ae64cc04739494e9b6feaf7f814e057" }
+chrono = { version = "=0.4.47", git = "https://github.com/superions/chrono.git", rev = "a027435fec4481dfa6642d32dff5556056fae6ba" }
 
 # Published sources with only their retired macro dependency replaced by pastey.
 # All incoming edges are patched; renderer, bibliography and SIMD APIs are unchanged.

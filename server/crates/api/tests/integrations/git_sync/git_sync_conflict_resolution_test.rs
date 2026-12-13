@@ -315,8 +315,8 @@ async fn manual_merge_requires_content_and_primes_next_run_to_push_merge() {
   let baseline_hash: String = row.get("content_hash");
   assert_eq!(
     baseline_hash,
-    content_hash("# Conflict\n\nBase version\n"),
-    "normalized Myoxus baseline must remain unchanged so the merge is pushed"
+    expected_git_body_hash(&fx),
+    "ManualMerge advances baseline_content_hash to git_hash so merging even back to the prior baseline pushes to Git"
   );
   let binding_hash: Option<String> =
     sqlx::query_scalar("SELECT content_hash FROM git_sync_document_bindings WHERE id = $1")
@@ -576,6 +576,7 @@ async fn conflict_commit_cannot_overwrite_protected_documents() {
           payload: &payload,
           primary_mode: None,
         }),
+        trash_document: false,
         blobs: Vec::new(),
         organizer_plan: None,
         binding_patch: None,

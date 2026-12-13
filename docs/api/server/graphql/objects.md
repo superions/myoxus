@@ -7924,6 +7924,7 @@ A validation error/warning from bundle import.
 | `blocked`<br>[WorkbookEditBlock](./enums.md#workbookeditblock) |  |
 | `changed`<br>`Boolean`! |  |
 | `confirmExcel`<br>`Int`! |  |
+| `confirmStructure`<br>[WorkbookStructureImpact](./objects.md#workbookstructureimpact) |  |
 | `replayed`<br>`Boolean`! |  |
 | `revisionId`<br>`String` | Absent for a refused edit or a required confirmation. A retry returns its original receipt, so always refresh the current head after success. |
 
@@ -7982,6 +7983,7 @@ A validation error/warning from bundle import.
 | `revisionId`<br>`String`! |  |
 | `sheets`<br>\[[WorkbookSheet](./objects.md#workbooksheet)!\]! |  |
 | `signed`<br>`Boolean`! |  |
+| `structureProtected`<br>`Boolean`! |  |
 | `unsupportedFeatures`<br>`Boolean`! |  |
 | `uses1904Dates`<br>`Boolean`! |  |
 
@@ -8041,8 +8043,25 @@ A validation error/warning from bundle import.
 | `name`<br>`String`! |  |
 | `objectCount`<br>`Int`! |  |
 | `protected`<br>`Boolean`! |  |
+| `resizeColumns`<br>`Boolean`! |  |
+| `resizeRows`<br>`Boolean`! |  |
 | `rowCount`<br>`Int`! |  |
 | `visibility`<br>[WorkbookVisibility](./enums.md#workbookvisibility)! |  |
+
+## WorkbookStructureImpact
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `affectedResults`<br>`Int`! |  |
+| `broken`<br>`Int`! |  |
+| `confirmation`<br>`String`! |  |
+| `deletedAnchors`<br>`Int`! |  |
+| `deletedCells`<br>`Int`! |  |
+| `formulas`<br>`Int`! |  |
+| `names`<br>`Int`! |  |
+| `references`<br>\[`String`!\]! |  |
+| `sheets`<br>\[`String`!\]! |  |
 
 ## WorkbookTile
 

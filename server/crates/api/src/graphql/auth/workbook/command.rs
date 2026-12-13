@@ -8,11 +8,11 @@ use myoxus_application::{
   auth::AuthError,
   permission::DocResource,
   xlsx::{
-    Block, CellCommand, CellInput, Language, WorkbookEdit, WorkbookMutation, WorkbookOutcome, WorkbookRequest,
-    WorkbookService,
+    Block, CellCommand, CellInput, Language, SheetCommand, StructureCommand, WorkbookEdit, WorkbookMutation,
+    WorkbookOutcome, WorkbookRequest, WorkbookService,
   },
 };
-use myoxus_domain::workbook::CellRange;
+use myoxus_domain::workbook::{CellRange, LineAction, LineAxis, LineEdit};
 
 #[derive(InputObject)]
 pub struct WorkbookCommandInput {
@@ -33,6 +33,8 @@ enum WorkbookOperationInput {
   Paste(WorkbookPasteInput),
   Fill(WorkbookFillInput),
   Action(WorkbookCommandAction),
+  Structure(WorkbookStructureInput),
+  Resize(WorkbookResizeInput),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Enum)]
@@ -40,6 +42,112 @@ enum WorkbookCommandAction {
   Recalculate,
   Undo,
   Redo,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Enum)]
+enum WorkbookAxis {
+  Rows,
+  Columns,
+}
+impl From<WorkbookAxis> for LineAxis {
+  fn from(value: WorkbookAxis) -> Self {
+    match value {
+      WorkbookAxis::Rows => Self::Rows,
+      WorkbookAxis::Columns => Self::Columns,
+    }
+  }
+}
+#[derive(InputObject)]
+struct WorkbookResizeInput {
+  sheet_id: String,
+  axis: WorkbookAxis,
+  at: u32,
+  pixels: u32,
+}
+
+#[derive(InputObject)]
+struct WorkbookStructureInput {
+  change: WorkbookStructureChange,
+  #[graphql(validator(max_length = 64))]
+  confirmation: Option<String>,
+}
+#[derive(OneofObject)]
+enum WorkbookStructureChange {
+  Insert(WorkbookLinesInput),
+  Delete(WorkbookLinesInput),
+  AddSheet(WorkbookSheetNameInput),
+  RenameSheet(WorkbookSheetNameInput),
+  MoveSheet(WorkbookMoveSheetInput),
+  DeleteSheet(String),
+}
+
+#[derive(InputObject)]
+struct WorkbookLinesInput {
+  sheet_id: String,
+  axis: WorkbookAxis,
+  at: u32,
+  count: u32,
+}
+impl WorkbookLinesInput {
+  fn edit(self, action: LineAction) -> Result<StructureCommand> {
+    Ok(StructureCommand::Lines(LineEdit {
+      sheet_id: uuid(&self.sheet_id)?,
+      axis: self.axis.into(),
+      at: self.at,
+      count: self.count,
+      action,
+    }))
+  }
+}
+
+#[derive(InputObject)]
+struct WorkbookSheetNameInput {
+  /// Add inserts after this sheet. Rename addresses the sheet itself.
+  sheet_id: String,
+  #[graphql(validator(max_length = 124))]
+  name: String,
+}
+
+#[derive(InputObject)]
+struct WorkbookMoveSheetInput {
+  sheet_id: String,
+  /// Sheet currently occupying the desired final position.
+  to: String,
+}
+
+impl WorkbookStructureChange {
+  fn change(self) -> Result<StructureCommand> {
+    Ok(StructureCommand::Sheet(match self {
+      Self::Insert(v) => return v.edit(LineAction::Insert),
+      Self::Delete(v) => return v.edit(LineAction::Delete),
+      Self::AddSheet(v) => SheetCommand::Add {
+        after: uuid(&v.sheet_id)?,
+        name: v.name,
+      },
+      Self::RenameSheet(v) => SheetCommand::Rename {
+        sheet_id: uuid(&v.sheet_id)?,
+        name: v.name,
+      },
+      Self::MoveSheet(v) => SheetCommand::Move {
+        sheet_id: uuid(&v.sheet_id)?,
+        to: uuid(&v.to)?,
+      },
+      Self::DeleteSheet(id) => SheetCommand::Delete { sheet_id: uuid(&id)? },
+    }))
+  }
+}
+
+#[derive(SimpleObject)]
+struct WorkbookStructureImpact {
+  confirmation: String,
+  sheets: Vec<String>,
+  references: Vec<String>,
+  formulas: usize,
+  affected_results: usize,
+  names: usize,
+  broken: usize,
+  deleted_cells: usize,
+  deleted_anchors: usize,
 }
 
 #[derive(InputObject)]
@@ -115,6 +223,20 @@ struct WorkbookFillInput {
 impl WorkbookOperationInput {
   fn mutation(self, language: Language) -> Result<WorkbookMutation> {
     let (target, command) = match self {
+      Self::Structure(v) => {
+        return Ok(WorkbookMutation::Structure {
+          change: v.change.change()?,
+          confirmation: v.confirmation,
+        });
+      }
+      Self::Resize(v) => {
+        return Ok(WorkbookMutation::Resize {
+          sheet_id: uuid(&v.sheet_id)?,
+          axis: v.axis.into(),
+          at: v.at,
+          pixels: v.pixels,
+        });
+      }
       Self::Action(action) => {
         return Ok(match action {
           WorkbookCommandAction::Recalculate => WorkbookMutation::Recalculate,
@@ -172,6 +294,7 @@ pub struct WorkbookCommandResult {
   replayed: bool,
   blocked: Option<WorkbookEditBlock>,
   confirm_excel: usize,
+  confirm_structure: Option<WorkbookStructureImpact>,
 }
 
 pub async fn execute(ctx: &Context<'_>, input: WorkbookCommandInput) -> Result<WorkbookCommandResult> {
@@ -198,6 +321,20 @@ pub async fn execute(ctx: &Context<'_>, input: WorkbookCommandInput) -> Result<W
         revision_id: Some(receipt.revision_id.to_string()),
         changed: receipt.changed,
         replayed: receipt.replayed,
+        ..Default::default()
+      },
+      WorkbookOutcome::ConfirmStructure(v) => WorkbookCommandResult {
+        confirm_structure: Some(WorkbookStructureImpact {
+          confirmation: v.confirmation,
+          sheets: v.sheets,
+          references: v.references,
+          formulas: v.formulas,
+          affected_results: v.affected_results,
+          names: v.names,
+          broken: v.broken,
+          deleted_cells: v.deleted_cells,
+          deleted_anchors: v.deleted_anchors,
+        }),
         ..Default::default()
       },
       WorkbookOutcome::ConfirmExcel(count) => WorkbookCommandResult {

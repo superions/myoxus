@@ -16,6 +16,7 @@ query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $l
         headId
         revisionId
         signed
+        structureProtected
         uses1904Dates
         calculation
         actions
@@ -37,6 +38,8 @@ query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $l
           frozenColumns
           gridlines
           protected
+          resizeRows
+          resizeColumns
           objectCount
           findings {
             kind
@@ -196,6 +199,17 @@ mutation executeWorkbookCommand($input: WorkbookCommandInput!) {
     replayed
     blocked
     confirmExcel
+    confirmStructure {
+      confirmation
+      sheets
+      references
+      formulas
+      affectedResults
+      names
+      broken
+      deletedCells
+      deletedAnchors
+    }
   }
 }
 

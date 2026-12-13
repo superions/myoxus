@@ -7,6 +7,7 @@ mod cells;
 mod dependencies;
 mod metadata;
 mod sheet;
+pub(super) mod structure;
 use crate::xlsx::WorkbookEdit;
 use craft_xml::{Event, Local};
 use gridcraft_engine::{core::CellRef, model::Workbook};
@@ -28,7 +29,9 @@ type Parts = HashMap<String, [u8; 32]>;
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub(in crate::xlsx) enum EditError {
-  #[error("invalid cell command")]
+  #[error("structural change requires confirmation")]
+  Confirm(Box<crate::xlsx::StructureImpact>),
+  #[error("invalid workbook command")]
   Invalid,
   #[error(transparent)]
   Package(#[from] WorkbookError),
@@ -64,7 +67,21 @@ impl<'a> Revision<'a> {
 
   /// Copy unmodified entries directly, including opaque objects. Verify both the
   /// exact part set after inflation and the meaning of the candidate after a new read.
-  fn finish(mut self, changes: HashMap<String, Vec<u8>>) -> Result<Vec<u8>, WorkbookError> {
+  fn finish(self, changes: HashMap<String, Vec<u8>>) -> Result<Vec<u8>, WorkbookError> {
+    self.finish_sheet(changes, None, None)
+  }
+
+  fn finish_sheet(
+    mut self,
+    changes: HashMap<String, Vec<u8>>,
+    added: Option<&str>,
+    deleted: Option<&str>,
+  ) -> Result<Vec<u8>, WorkbookError> {
+    if let Some(path) = added
+      && (self.parts.contains_key(path) || !changes.contains_key(path))
+    {
+      return Err(InvalidOutput);
+    }
     if changes.is_empty() {
       return Err(InvalidOutput);
     }
@@ -72,16 +89,20 @@ impl<'a> Revision<'a> {
       if data.len() as u64 > gridcraft_xlsx::MAX_PART {
         return Err(LimitExceeded);
       }
-      if !self.parts.contains_key(name) && name != metadata::PATH {
+      if !self.parts.contains_key(name) && name != metadata::PATH && added != Some(name.as_str()) {
         return Err(InvalidOutput);
       }
       self.parts.insert(name.clone(), Sha256::digest(data).into());
     }
-    let removed = self.opened.inspection.chain.as_ref().map(|(_, path)| path.as_str());
-    if let Some(path) = removed {
+    let chain = self.opened.inspection.chain.as_ref().map(|(_, path)| path.as_str());
+    let removed = [chain, deleted].into_iter().flatten().collect::<Vec<_>>();
+    for &path in &removed {
+      if changes.contains_key(path) {
+        return Err(InvalidOutput);
+      }
       self.parts.remove(path).ok_or(InvalidPackage)?;
     }
-    let bytes = merge(self.source, &changes, removed)?;
+    let bytes = merge(self.source, &changes, &removed)?;
     let saved = Revision::open(&bytes).map_err(|e| if e == LimitExceeded { e } else { InvalidOutput })?;
     if self.parts != saved.parts || self.opened.book != saved.opened.book {
       return Err(InvalidOutput);
@@ -90,7 +111,7 @@ impl<'a> Revision<'a> {
   }
 }
 
-fn merge(source: &[u8], changes: &HashMap<String, Vec<u8>>, removed: Option<&str>) -> Result<Vec<u8>, WorkbookError> {
+fn merge(source: &[u8], changes: &HashMap<String, Vec<u8>>, removed: &[&str]) -> Result<Vec<u8>, WorkbookError> {
   let mut input = ZipArchive::new(Cursor::new(source)).map_err(|_| InvalidPackage)?;
   let mut output = ZipWriter::new(Cursor::new(Vec::new()));
   output
@@ -100,7 +121,7 @@ fn merge(source: &[u8], changes: &HashMap<String, Vec<u8>>, removed: Option<&str
   for i in 0..input.len() {
     let part = input.by_index(i).map_err(|_| InvalidPackage)?;
     let name = part.name().map_err(|_| InvalidPackage)?;
-    if Some(name.as_ref()) == removed {
+    if removed.contains(&name.as_ref()) {
       continue;
     }
     if let Some(data) = changes.get(name.as_ref()) {
@@ -114,12 +135,13 @@ fn merge(source: &[u8], changes: &HashMap<String, Vec<u8>>, removed: Option<&str
       output.raw_copy_file(part).map_err(|_| InvalidOutput)?;
     }
   }
-  if let Some(data) = changes.get(metadata::PATH)
-    && input.index_for_name(metadata::PATH).is_none()
-  {
+  for (path, data) in changes {
+    if input.index_for_name(path).is_some() {
+      continue;
+    }
     budget.charge(data.len() as u64).map_err(|_| LimitExceeded)?;
     output
-      .start_file(metadata::PATH, SimpleFileOptions::default())
+      .start_file(path.as_str(), SimpleFileOptions::default())
       .map_err(|_| InvalidOutput)?;
     output.write_all(data).map_err(|_| InvalidOutput)?;
   }
@@ -181,6 +203,30 @@ pub(in crate::xlsx) struct Candidate {
   pub warnings: usize,
 }
 
+fn archive(source: &[u8]) -> Result<craft_zip::Archive<'_>, WorkbookError> {
+  craft_zip::Archive::open(
+    source,
+    craft_zip::Limits {
+      max_entries: gridcraft_xlsx::MAX_ENTRIES as u64,
+      max_total_bytes: gridcraft_xlsx::MAX_TOTAL,
+    },
+  )
+  .map_err(|_| InvalidPackage)
+}
+
+fn validate_sheets(before: &Workbook, sheets: &[myoxus_domain::workbook::SheetIdentity]) -> Result<(), EditError> {
+  if before.sheets.len() != sheets.len()
+    || before
+      .sheets
+      .iter()
+      .zip(sheets)
+      .any(|(s, id)| s.name != id.name || s.file_id != id.file_id)
+  {
+    return Err(InvalidPackage.into());
+  }
+  Ok(())
+}
+
 /// An explicit recalculation starts from a cold model like any other change.
 /// No session state survives a failure or a rejected warning.
 pub(in crate::xlsx) fn prepare_change(
@@ -191,25 +237,10 @@ pub(in crate::xlsx) fn prepare_change(
 ) -> Result<Option<Candidate>, EditError> {
   let deadline = calculation::deadline();
   let revision = Revision::open(source)?;
-  let mut archive = craft_zip::Archive::open(
-    source,
-    craft_zip::Limits {
-      max_entries: gridcraft_xlsx::MAX_ENTRIES as u64,
-      max_total_bytes: gridcraft_xlsx::MAX_TOTAL,
-    },
-  )
-  .map_err(|_| InvalidPackage)?;
+  let mut archive = archive(source)?;
   let metadata = metadata::Metadata::load(&revision, &mut archive)?;
   let before = &revision.opened.book;
-  if before.sheets.len() != sheets.len()
-    || before
-      .sheets
-      .iter()
-      .zip(sheets)
-      .any(|(s, id)| s.name != id.name || s.file_id != id.file_id)
-  {
-    return Err(InvalidPackage.into());
-  }
+  validate_sheets(before, sheets)?;
   let mut model = before.clone();
   let mut changed = Vec::new();
   let target = if let Some((index, edit)) = edit {
@@ -238,7 +269,45 @@ pub(in crate::xlsx) fn prepare_change(
   } else {
     None
   };
-  let (results, warnings) = calculation::calculate(&mut model, &changed, previous, deadline)?;
+  let change = if edit.is_some() {
+    calculation::Change::Cells(&changed)
+  } else {
+    calculation::Change::Explicit
+  };
+  calculate_and_save(
+    revision,
+    archive,
+    metadata,
+    target,
+    model,
+    Evaluation {
+      change,
+      previous,
+      deadline,
+    },
+  )
+}
+
+struct Evaluation<'a> {
+  change: calculation::Change<'a>,
+  previous: &'a FormulaResults,
+  deadline: std::time::Instant,
+}
+
+fn calculate_and_save(
+  revision: Revision<'_>,
+  archive: craft_zip::Archive<'_>,
+  metadata: metadata::Metadata,
+  target: Option<(usize, sheet::Worksheet)>,
+  mut model: Workbook,
+  Evaluation {
+    change,
+    previous,
+    deadline,
+  }: Evaluation<'_>,
+) -> Result<Option<Candidate>, EditError> {
+  let source = revision.source;
+  let (results, warnings) = calculation::calculate(&mut model, change, previous, deadline)?;
   let package = match save(revision, archive, metadata, target, model)? {
     Some(package) => package,
     None if results != *previous => source.to_vec(),
@@ -319,7 +388,7 @@ fn save(
     return Ok(None);
   }
   if let Some((id, path)) = &revision.opened.inspection.chain {
-    metadata::remove_chain(&mut archive, &mut changes, id, path)?;
+    metadata::remove_relationship(&mut archive, &mut changes, id, path)?;
   }
   revision.opened.book = model;
   Ok(Some(revision.finish(changes)?))

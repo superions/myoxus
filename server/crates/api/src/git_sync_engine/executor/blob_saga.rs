@@ -295,7 +295,7 @@ async fn rollback_blob_promotion(
   }
 }
 
-async fn cleanup_uncommitted_file_objects(
+pub(crate) async fn cleanup_uncommitted_file_objects(
   blob_storage: &dyn BlobStoragePort,
   pulled: &[PulledFile],
   store: Option<&SqlxGitSyncStore>,

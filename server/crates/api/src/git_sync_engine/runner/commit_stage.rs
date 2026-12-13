@@ -243,8 +243,23 @@ pub(super) async fn commit_and_finalize(
       }
     },
     Err(error) => {
-      // The verified remote has moved. Keep the durable promotion ledger and
-      // prepared objects for reconciliation/recovery instead of erasing evidence.
+      if commit_oid.is_none() {
+        // Pure inbound pull: the remote did not move, so immediately clean up
+        // uncommitted promoted/staged blobs rather than leaving them orphaned
+        // until periodic recovery.
+        if let Err(cleanup_error) =
+          executor::cleanup_file_promotions(store, blob_storage, &all_promoted_blobs, false).await
+        {
+          warn!(
+            run_id = %run_id,
+            %cleanup_error,
+            "uncommitted Git-Sync blob promotions remain in durable recovery ledger after non-push rollback"
+          );
+        }
+      }
+      // When `commit_oid.is_some()`, the verified remote has moved: retain the
+      // durable promotion ledger and prepared objects for reconciliation/recovery
+      // instead of erasing evidence.
       let message = format!("post-push database transaction rolled back: {error}");
       let finalization_error = SyncError::permanent(message, profile_id, "finalize_transaction");
       persist_post_push_failure(

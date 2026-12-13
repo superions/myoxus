@@ -704,6 +704,7 @@ fn map_conflict_resolution_error(
     ConflictResolutionError::AlreadyResolved(_) => "GitSyncConflictAlreadyResolved",
     ConflictResolutionError::InvalidResolution(_) => "GitSyncInvalidResolution",
     ConflictResolutionError::Validation(_) => "GitSyncConflictValidation",
+    ConflictResolutionError::Busy(_) => "GitSyncConflictBusy",
     ConflictResolutionError::NotFound(_) => "GitSyncConflictNotFound",
     ConflictResolutionError::Git(_) => "GitSyncGitError",
     ConflictResolutionError::Storage(_) => "GitSyncStorageError",
@@ -745,7 +746,22 @@ pub(super) async fn resolve_git_sync_conflict(
     .await
     .map_err(crate::graphql::utils::map_gql_error)?;
   let resolution = git_sync::map_resolution_to_domain(input.resolution);
-  if matches!(
+  if conflict.conflict_type == myoxus_domain::git_sync::ConflictType::ModifyVsDelete
+    && resolution == myoxus_domain::git_sync::ConflictResolution::GitWins
+  {
+    state
+      .permission_service()
+      .assert(
+        &myoxus_application::permission::DocResource {
+          user_id: snapshot.user.id,
+          workspace_id: profile.workspace_id,
+          doc_id: conflict.doc_id,
+        },
+        myoxus_domain::permission::DocAction::Delete,
+      )
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+  } else if matches!(
     resolution,
     myoxus_domain::git_sync::ConflictResolution::GitWins | myoxus_domain::git_sync::ConflictResolution::ManualMerge
   ) {
@@ -773,6 +789,8 @@ pub(super) async fn resolve_git_sync_conflict(
     blob_storage: Some(state.storage().as_ref()),
     config: Some(&state.config),
     policy: Some(&policy),
+    locks: Some(state.git_sync_locks()),
+    lock_redis: Some(state.lock_redis()),
   };
   Box::pin(crate::git_sync_engine::conflicts::resolve_document_conflict(
     &resolution_ctx,
@@ -838,6 +856,8 @@ pub(super) async fn resolve_git_sync_file_conflict(
     blob_storage: Some(state.storage().as_ref()),
     config: Some(&state.config),
     policy: Some(&policy),
+    locks: Some(state.git_sync_locks()),
+    lock_redis: Some(state.lock_redis()),
   };
   Box::pin(crate::git_sync_engine::conflicts::resolve_file_conflict(
     &resolution_ctx,

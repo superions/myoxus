@@ -7,7 +7,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::SqlxGitSyncStore;
-use super::types::{GitSyncDocumentProjection, GitSyncResult};
+use super::types::{GitSyncDocumentProjection, GitSyncResult, WorkspaceMarkdownBlobUsage};
 
 impl SqlxGitSyncStore {
   /// Load active ordinary-content document metadata (`DocumentInventoryScope::OrdinaryContent`)
@@ -88,6 +88,25 @@ impl SqlxGitSyncStore {
       .await
       .map_err(Self::map_db_err)?;
     Ok(ids.into_iter().collect())
+  }
+
+  /// Return `docs.external_id` for a workspace document regardless of
+  /// `deleted_at`, `blocked`, or `doc_kind` so `DeleteVsModify` conflict
+  /// restore and Organizer placement resolve the real Dual-ID `external_id`
+  /// instead of falling back to `doc_id.to_string()`.
+  pub async fn get_document_external_id_any_state(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+  ) -> GitSyncResult<Option<String>> {
+    let external_id: Option<Option<String>> =
+      sqlx::query_scalar("SELECT external_id FROM docs WHERE workspace_id = $1 AND id = $2")
+        .bind(workspace_id)
+        .bind(doc_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(Self::map_db_err)?;
+    Ok(external_id.flatten())
   }
 
   /// Return the subset of `doc_ids` that currently exist in `workspace_id`
@@ -271,5 +290,60 @@ impl SqlxGitSyncStore {
     .await
     .map_err(Self::map_db_err)?;
     Ok(row.and_then(|(title,)| title))
+  }
+
+  /// Inspect persisted `document_blob_usage` rows for `doc_ids` in
+  /// `workspace_id` regardless of incremental sync watermarks.
+  ///
+  /// Returns unqualified blob keys (stripping any `<workspace_id>/` prefix to
+  /// match `git_sync_file_bindings.blob_key`) from clean (`dirty = false`)
+  /// rows, together with any `doc_ids` whose usage row is missing or still
+  /// marked `dirty = true` so callers can inspect those documents via bounded
+  /// live reads before allowing legacy file-binding promotions.
+  pub async fn list_markdown_referenced_blob_keys_for_workspace_docs(
+    &self,
+    workspace_id: Uuid,
+    doc_ids: &[Uuid],
+  ) -> GitSyncResult<WorkspaceMarkdownBlobUsage> {
+    if doc_ids.is_empty() {
+      return Ok(WorkspaceMarkdownBlobUsage::default());
+    }
+    let rows: Vec<(Uuid, Vec<String>, bool)> = sqlx::query_as(
+      "SELECT doc_id, keys, dirty
+         FROM document_blob_usage
+        WHERE workspace_id = $1 AND doc_id = ANY($2)",
+    )
+    .bind(workspace_id)
+    .bind(doc_ids)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    let prefix = format!("{workspace_id}/");
+    let mut referenced_blob_keys = HashSet::new();
+    let mut clean_doc_ids = HashSet::with_capacity(rows.len());
+    for (doc_id, keys, dirty) in rows {
+      if !dirty {
+        clean_doc_ids.insert(doc_id);
+        for key in keys {
+          let normalized = key.strip_prefix(&prefix).unwrap_or(&key);
+          if !normalized.is_empty() {
+            referenced_blob_keys.insert(normalized.to_string());
+          }
+        }
+      }
+    }
+
+    let mut seen_requested = HashSet::with_capacity(doc_ids.len());
+    let mut unindexed_doc_ids = Vec::new();
+    for &doc_id in doc_ids {
+      if seen_requested.insert(doc_id) && !clean_doc_ids.contains(&doc_id) {
+        unindexed_doc_ids.push(doc_id);
+      }
+    }
+    Ok(WorkspaceMarkdownBlobUsage {
+      referenced_blob_keys,
+      unindexed_doc_ids,
+    })
   }
 }

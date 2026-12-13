@@ -8,6 +8,10 @@ use uuid::Uuid;
 pub struct SheetIdentity {
   pub id: Uuid,
   pub file_id: u32,
+  /// Rectangles live in the same immutable revision as their sheet. A
+  /// deletion keeps a tombstone so a later occupant cannot inherit a link.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub anchors: Vec<RangeAnchor>,
   pub name: String,
 }
 
@@ -22,7 +26,7 @@ pub enum CalculationState {
 
 /// Zero-based rectangle in one XLSX sheet. Validate before allocating,
 /// resolving package bytes or enumerating any part of a client selection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CellRange {
   pub sheet_id: Uuid,
   pub row: u32,
@@ -97,3 +101,85 @@ impl FormulaResults {
     self.0.values().any(|v| *v == state)
   }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RangeAnchor {
+  pub id: Uuid,
+  pub area: Option<CellRange>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum LineAxis {
+  Rows,
+  Columns,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum LineAction {
+  Insert,
+  Delete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LineEdit {
+  pub sheet_id: Uuid,
+  pub axis: LineAxis,
+  pub action: LineAction,
+  /// Zero-based first line. An insertion takes place before it.
+  pub at: u32,
+  pub count: u32,
+}
+
+impl LineEdit {
+  pub fn limit(self) -> u32 {
+    match self.axis {
+      LineAxis::Rows => CellRange::MAX_ROWS,
+      LineAxis::Columns => CellRange::MAX_COLUMNS,
+    }
+  }
+
+  pub fn is_valid(self) -> bool {
+    self.count > 0 && self.at.checked_add(self.count).is_some_and(|end| end <= self.limit())
+  }
+
+  /// Map a half-open interval. Only full deletion returns Ok(None).
+  /// Never clamp an overflow onto an unrelated cell at the grid edge.
+  pub fn interval(self, start: u32, end: u32) -> Result<Option<(u32, u32)>, InvalidSpan> {
+    if !self.is_valid() || start >= end || end > self.limit() {
+      return Err(InvalidSpan);
+    }
+    let (a, b) = match self.action {
+      LineAction::Insert => (
+        if start >= self.at { start + self.count } else { start },
+        if end > self.at { end + self.count } else { end },
+      ),
+      LineAction::Delete => {
+        let map = |v: u32| v - v.saturating_sub(self.at).min(self.count);
+        (map(start), map(end))
+      }
+    };
+    if b > self.limit() {
+      return Err(InvalidSpan);
+    }
+    Ok((a < b).then_some((a, b)))
+  }
+
+  pub fn map(self, mut area: CellRange) -> Result<Option<CellRange>, InvalidSpan> {
+    if !area.is_valid() || area.sheet_id != self.sheet_id {
+      return Err(InvalidSpan);
+    }
+    let (first, size) = match self.axis {
+      LineAxis::Rows => (&mut area.row, &mut area.rows),
+      LineAxis::Columns => (&mut area.column, &mut area.columns),
+    };
+    let Some((a, b)) = self.interval(*first, *first + *size)? else {
+      return Ok(None);
+    };
+    *first = a;
+    *size = b - a;
+    Ok(Some(area))
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidSpan;

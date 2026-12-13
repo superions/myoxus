@@ -88,6 +88,17 @@ pub struct PendingGitSyncDispatch {
   pub run: GitSyncRun,
 }
 
+/// Persisted `document_blob_usage` coverage for a set of workspace documents.
+#[derive(Debug, Clone, Default)]
+pub struct WorkspaceMarkdownBlobUsage {
+  /// Unqualified blob keys (stripping any `<workspace_id>/` prefix) referenced
+  /// by clean (`dirty = false`) `document_blob_usage` rows.
+  pub referenced_blob_keys: std::collections::HashSet<String>,
+  /// Document IDs whose `document_blob_usage` row is missing or `dirty = true`,
+  /// requiring a bounded live snapshot read to collect authoritative asset refs.
+  pub unindexed_doc_ids: Vec<Uuid>,
+}
+
 #[derive(Debug, Clone)]
 pub struct GitSyncCronAdmission {
   pub profile_id: Uuid,

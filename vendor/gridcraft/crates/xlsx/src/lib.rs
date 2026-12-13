@@ -40,6 +40,7 @@ pub use passthrough::rebase_links;
 
 // Myoxus: narrow output boundary for merging a cell into an existing package.
 pub use craft_xlsx::encode_xstring;
+pub use tables::{px_to_col_width, px_to_pt};
 pub use write::METADATA as DYNAMIC_METADATA;
 
 /// The same spelling and legacy intersection policy as the worksheet writer.

@@ -14918,6 +14918,11 @@ type WorkbookAssistance {
   references: [WorkbookReference!]!
 }
 
+enum WorkbookAxis {
+  COLUMNS
+  ROWS
+}
+
 type WorkbookBorder {
   color: String
   edge: String!
@@ -15001,6 +15006,7 @@ type WorkbookCommandResult {
   blocked: WorkbookEditBlock
   changed: Boolean!
   confirmExcel: Int!
+  confirmStructure: WorkbookStructureImpact
   replayed: Boolean!
   """
   Absent for a refused edit or a required confirmation. A retry returns
@@ -15092,6 +15098,7 @@ type WorkbookInfo {
   revisionId: String!
   sheets: [WorkbookSheet!]!
   signed: Boolean!
+  structureProtected: Boolean!
   unsupportedFeatures: Boolean!
   uses1904Dates: Boolean!
 }
@@ -15107,6 +15114,13 @@ type WorkbookLine {
   size: Float!
 }
 
+input WorkbookLinesInput {
+  at: Int!
+  axis: WorkbookAxis!
+  count: Int!
+  sheetId: String!
+}
+
 type WorkbookMerge {
   column: Int!
   columns: Int!
@@ -15114,12 +15128,22 @@ type WorkbookMerge {
   rows: Int!
 }
 
+input WorkbookMoveSheetInput {
+  sheetId: String!
+  """
+  Sheet currently occupying the desired final position.
+  """
+  to: String!
+}
+
 input WorkbookOperationInput @oneOf {
   action: WorkbookCommandAction
   clear: WorkbookRangeInput
   fill: WorkbookFillInput
   paste: WorkbookPasteInput
+  resize: WorkbookResizeInput
   set: WorkbookSetInput
+  structure: WorkbookStructureInput
 }
 
 input WorkbookPasteInput {
@@ -15159,6 +15183,13 @@ type WorkbookReference {
   sheetId: String!
 }
 
+input WorkbookResizeInput {
+  at: Int!
+  axis: WorkbookAxis!
+  pixels: Int!
+  sheetId: String!
+}
+
 enum WorkbookResultOrigin {
   CURRENT
   IMPORTED
@@ -15186,8 +15217,44 @@ type WorkbookSheet {
   name: String!
   objectCount: Int!
   protected: Boolean!
+  resizeColumns: Boolean!
+  resizeRows: Boolean!
   rowCount: Int!
   visibility: WorkbookVisibility!
+}
+
+input WorkbookSheetNameInput {
+  name: String!
+  """
+  Add inserts after this sheet. Rename addresses the sheet itself.
+  """
+  sheetId: String!
+}
+
+input WorkbookStructureChange @oneOf {
+  addSheet: WorkbookSheetNameInput
+  delete: WorkbookLinesInput
+  deleteSheet: String
+  insert: WorkbookLinesInput
+  moveSheet: WorkbookMoveSheetInput
+  renameSheet: WorkbookSheetNameInput
+}
+
+type WorkbookStructureImpact {
+  affectedResults: Int!
+  broken: Int!
+  confirmation: String!
+  deletedAnchors: Int!
+  deletedCells: Int!
+  formulas: Int!
+  names: Int!
+  references: [String!]!
+  sheets: [String!]!
+}
+
+input WorkbookStructureInput {
+  change: WorkbookStructureChange!
+  confirmation: String
 }
 
 type WorkbookTile {

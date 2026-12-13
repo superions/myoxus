@@ -42,6 +42,11 @@ pub struct LoadResult {
   /// Complete set of `docs.id` rows in this workspace across all `doc_kind`,
   /// `deleted_at`, and `blocked` states for R2 conflict/quarantine checks.
   pub all_workspace_doc_ids: HashSet<Uuid>,
+  /// Active workspace/folder overview introduction document IDs
+  /// (`DocumentInventoryScope::OverviewIntro`, including any with
+  /// `external_id = NULL`) so legacy file-binding promotion checks also
+  /// protect assets referenced from rendered `README.md` overviews.
+  pub overview_doc_ids: Vec<Uuid>,
   /// Workspace documents visible to the profile owner, without body payloads.
   pub reference_documents: Vec<AuthorizedMarkdownDocument>,
   /// Internal-to-external key map for preserving identity on bound updates.
@@ -95,6 +100,7 @@ pub async fn load_myoxus_docs_since(
     .await
     .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "load_document_inventory"))?;
 
+  let overview_doc_ids: Vec<Uuid> = overview_rows.iter().map(|row| row.id).collect();
   let total_docs = meta_rows.len() as i64;
   let workspace_watermark = meta_rows.iter().map(|row| row.effective_updated_at).max();
 
@@ -222,6 +228,7 @@ pub async fn load_myoxus_docs_since(
   Ok(LoadResult {
     docs,
     all_workspace_doc_ids,
+    overview_doc_ids,
     reference_documents,
     reference_external_ids,
     effective_updated_at,
@@ -426,7 +433,29 @@ pub struct CaptureProjectionInput<'a> {
   pub authorized_documents: &'a [AuthorizedMarkdownDocument],
   pub external_ids: &'a HashMap<Uuid, String>,
   pub projection_doc_ids: &'a HashSet<Uuid>,
+  /// Document IDs bound to non-Markdown codecs (`Docx`, `Odt`, `Pptx`,
+  /// `BinaryDocument`). These may still enter `prepare_export_snapshots` as
+  /// reference targets when they carry an `external_id`, but must never be
+  /// added to the returned Markdown projection `selected` set or retained in
+  /// `capture.snapshots` (which feeds Markdown `admit_referenced_assets`).
+  pub non_markdown_doc_ids: &'a HashSet<Uuid>,
+  /// Unchanged Markdown documents that moved on Git only (`git_moved &&
+  /// !myoxus_moved`). Kept out of `selected` during `needs_native_targets`
+  /// expansion unless `prepare_export_snapshots` actually injected a new
+  /// portable export anchor (`^myoxus-...`) into their snapshot.
+  pub unchanged_git_only_moved_doc_ids: &'a HashSet<Uuid>,
   pub effective_paths: &'a HashMap<Uuid, String>,
+}
+
+/// Result of capturing Markdown projection snapshots and native reference targets.
+pub struct CaptureProjectionResult {
+  pub capture: myoxus_application::markdown::PreparedMarkdownBatchExport,
+  pub selected: HashSet<Uuid>,
+  /// Document IDs whose export snapshot bytes were mutated by
+  /// `prepare_export_snapshots` (e.g. injected `^myoxus-...` block anchors)
+  /// and therefore must NOT have their projected hash overwritten back to the
+  /// old baseline.
+  pub anchor_mutated_doc_ids: HashSet<Uuid>,
 }
 
 /// Capture native bodies and reference targets once before file/path publication.
@@ -440,7 +469,9 @@ pub async fn capture_myoxus_docs_in_path_plan(
   projection_doc_ids: &HashSet<Uuid>,
 ) -> Result<(myoxus_application::markdown::PreparedMarkdownBatchExport, HashSet<Uuid>), SyncError> {
   let empty_effective = HashMap::new();
-  capture_myoxus_docs_with_effective_paths(
+  let empty_non_markdown = HashSet::new();
+  let empty_git_moved = HashSet::new();
+  let result = capture_myoxus_docs_with_effective_paths(
     pool,
     CaptureProjectionInput {
       workspace_id,
@@ -449,10 +480,13 @@ pub async fn capture_myoxus_docs_in_path_plan(
       authorized_documents,
       external_ids,
       projection_doc_ids,
+      non_markdown_doc_ids: &empty_non_markdown,
+      unchanged_git_only_moved_doc_ids: &empty_git_moved,
       effective_paths: &empty_effective,
     },
   )
-  .await
+  .await?;
+  Ok((result.capture, result.selected))
 }
 
 /// Capture native bodies and reference targets using effective Git repository
@@ -460,7 +494,7 @@ pub async fn capture_myoxus_docs_in_path_plan(
 pub async fn capture_myoxus_docs_with_effective_paths(
   pool: &PgPool,
   input: CaptureProjectionInput<'_>,
-) -> Result<(myoxus_application::markdown::PreparedMarkdownBatchExport, HashSet<Uuid>), SyncError> {
+) -> Result<CaptureProjectionResult, SyncError> {
   let CaptureProjectionInput {
     workspace_id,
     server_origin,
@@ -468,6 +502,8 @@ pub async fn capture_myoxus_docs_with_effective_paths(
     authorized_documents,
     external_ids,
     projection_doc_ids,
+    non_markdown_doc_ids,
+    unchanged_git_only_moved_doc_ids,
     effective_paths,
   } = input;
   let use_effective_only = !effective_paths.is_empty();
@@ -507,7 +543,16 @@ pub async fn capture_myoxus_docs_with_effective_paths(
   .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "document_reference_worker"))?
   .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "document_reference_plan"))?;
   payloads = captured;
-  let mut selected = projection_doc_ids.clone();
+  // Keep `selected` strictly restricted to Markdown-eligible documents so
+  // non-Markdown bindings (`Docx`, `Odt`, `Pptx`, `BinaryDocument`) never get
+  // projected through the Markdown codec or have their canonical `M_L` hash
+  // overwritten when another Markdown document carries a native block reference.
+  let mut selected: HashSet<Uuid> = projection_doc_ids
+    .iter()
+    .copied()
+    .filter(|id| !non_markdown_doc_ids.contains(id))
+    .collect();
+  let mut anchor_mutated_doc_ids = HashSet::new();
   let (reference_inventory, snapshots) = if needs_native_targets {
     let remaining = external_ids
       .keys()
@@ -515,27 +560,78 @@ pub async fn capture_myoxus_docs_with_effective_paths(
       .copied()
       .collect::<HashSet<_>>();
     payloads.extend(load_projection_snapshots(&doc_service, workspace_id, &remaining).await?);
-    selected.extend(docs.iter().map(|doc| doc.doc_id));
-    let snapshots = payloads
-      .into_iter()
-      .map(|(id, payload)| {
-        external_ids
-          .get(&id)
-          .cloned()
-          .map(|external_id| (external_id, payload))
-          .ok_or_else(|| SyncError::permanent("missing external document key", id, "document_reference_plan"))
-      })
-      .collect::<Result<HashMap<_, _>, _>>()?;
-    let prepared = tokio::task::spawn_blocking(move || reference_inventory.prepare_export_snapshots(snapshots))
-      .await
-      .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "document_reference_worker"))?
-      .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "document_reference_plan"))?;
+    let payload_doc_ids: HashSet<Uuid> = payloads.keys().copied().collect();
+    // Partition payloads so only authorized documents with a non-null
+    // `external_id` enter `prepare_export_snapshots` (which rejects unknown
+    // target keys), while documents with `external_id = NULL` stay available
+    // under `doc_id.to_string()` for Markdown projection without aborting sync.
+    let mut target_snapshots = HashMap::with_capacity(payloads.len());
+    let mut unkeyed_snapshots = HashMap::new();
+    for (id, payload) in payloads {
+      if let Some(external_id) = external_ids.get(&id) {
+        target_snapshots.insert(external_id.clone(), payload);
+      } else {
+        unkeyed_snapshots.insert(id.to_string(), payload);
+      }
+    }
+    let (mut prepared, mutated_external_ids) = tokio::task::spawn_blocking(move || {
+      let before_hashes: HashMap<String, [u8; 32]> = target_snapshots
+        .iter()
+        .map(|(key, bytes)| (key.clone(), Sha256::digest(bytes).into()))
+        .collect();
+      let prepared = reference_inventory.prepare_export_snapshots(target_snapshots)?;
+      let mutated: HashSet<String> = prepared
+        .snapshots
+        .iter()
+        .filter(|(key, after)| {
+          let after_hash: [u8; 32] = Sha256::digest(after).into();
+          before_hashes.get(*key).is_some_and(|before| *before != after_hash)
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+      Ok::<_, myoxus_application::markdown::ConversionError>((prepared, mutated))
+    })
+    .await
+    .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "document_reference_worker"))?
+    .map_err(|error| SyncError::permanent(error.to_string(), workspace_id, "document_reference_plan"))?;
+    for doc in docs {
+      if !non_markdown_doc_ids.contains(&doc.doc_id)
+        && external_ids
+          .get(&doc.doc_id)
+          .is_some_and(|ext| mutated_external_ids.contains(ext))
+      {
+        anchor_mutated_doc_ids.insert(doc.doc_id);
+      }
+    }
+    selected.extend(
+      docs
+        .iter()
+        .filter(|doc| {
+          !non_markdown_doc_ids.contains(&doc.doc_id)
+            && payload_doc_ids.contains(&doc.doc_id)
+            && (!unchanged_git_only_moved_doc_ids.contains(&doc.doc_id) || anchor_mutated_doc_ids.contains(&doc.doc_id))
+        })
+        .map(|doc| doc.doc_id),
+    );
+    for (key, payload) in unkeyed_snapshots {
+      prepared.snapshots.entry(key).or_insert(payload);
+    }
+    // Retain ONLY snapshots belonging to selected Markdown documents so
+    // non-Markdown bindings (`BinaryDocument`, `Docx`, `Odt`, `Pptx`) and
+    // overview introductions never leak into Markdown `admit_referenced_assets`
+    // (while `prepared.references` retains all extracted `native_targets`).
+    let retained_keys: HashSet<String> = selected
+      .iter()
+      .map(|doc_id| external_ids.get(doc_id).cloned().unwrap_or_else(|| doc_id.to_string()))
+      .collect();
+    prepared.snapshots.retain(|key, _| retained_keys.contains(key));
     (prepared.references, prepared.snapshots)
   } else {
     (
       reference_inventory,
       payloads
         .into_iter()
+        .filter(|(id, _)| selected.contains(id))
         .map(|(id, payload)| {
           (
             external_ids.get(&id).cloned().unwrap_or_else(|| id.to_string()),
@@ -545,13 +641,14 @@ pub async fn capture_myoxus_docs_with_effective_paths(
         .collect(),
     )
   };
-  Ok((
-    myoxus_application::markdown::PreparedMarkdownBatchExport {
+  Ok(CaptureProjectionResult {
+    capture: myoxus_application::markdown::PreparedMarkdownBatchExport {
       references: reference_inventory,
       snapshots,
     },
     selected,
-  ))
+    anchor_mutated_doc_ids,
+  })
 }
 
 /// Typed input for projecting frozen Myoxus snapshots to Markdown using
@@ -700,8 +797,15 @@ pub async fn project_myoxus_docs_with_effective_paths(
             let references = doc_inventory
               .for_source(&path)
               .map_err(|error| SyncError::permanent(error.to_string(), doc_id, "document_reference_plan"))?;
+            let snapshot = snapshots.get(&external_id).ok_or_else(|| {
+              SyncError::permanent(
+                "missing captured snapshot for projected document",
+                doc_id,
+                "document_projection",
+              )
+            })?;
             project_document_in_batch_with_assets(
-              &snapshots[&external_id],
+              snapshot,
               &title,
               MarkdownProjectionPolicy::default(),
               &references,

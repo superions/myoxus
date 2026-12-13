@@ -1168,8 +1168,14 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
     let binding_id = Uuid::new_v4();
     let conflict_id = Uuid::new_v4();
     let repo_path = "assets/git-wins.png";
-    let blob_key = blob_key_for_repo_path(profile_id, repo_path);
+    let old_blob_key = blob_key_for_repo_path(profile_id, repo_path);
     let git_bytes = b"\x89PNG\r\n\x1a\nresolved-git-bytes".to_vec();
+    let actual_hash = {
+      use sha2::{Digest, Sha256};
+      hex::encode(Sha256::digest(&git_bytes))
+    };
+    let expected_blob_key = blob_key_for_content(profile_id, &actual_hash);
+    let expected_storage_key = format!("{ws_id}/{expected_blob_key}");
 
     sqlx::query(
       "INSERT INTO git_sync_file_bindings
@@ -1179,23 +1185,34 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
     .bind(binding_id)
     .bind(profile_id)
     .bind(ws_id)
-    .bind(&blob_key)
+    .bind(&old_blob_key)
     .bind(repo_path)
     .execute(&pool)
     .await
     .expect("insert file binding");
     sqlx::query(
+      "INSERT INTO git_sync_file_baselines
+       (id, profile_id, blob_key, content_hash, commit_oid, synced_at)
+     VALUES ($1, $2, $3, 'sha256:base', '000000', now())",
+    )
+    .bind(Uuid::new_v4())
+    .bind(profile_id)
+    .bind(&old_blob_key)
+    .execute(&pool)
+    .await
+    .expect("insert old file baseline");
+    sqlx::query(
       "INSERT INTO git_sync_file_conflicts
        (id, profile_id, run_id, binding_id, blob_key, repo_path, conflict_type, resolution,
         git_hash, myoxus_hash, baseline_hash)
      VALUES ($1, $2, $3, $4, $5, $6, 'BothModified', 'Open',
-       'sha256:git', 'sha256:myoxus', 'sha256:base')",
+       'sha256:stale-git-hash', 'sha256:myoxus', 'sha256:base')",
     )
     .bind(conflict_id)
     .bind(profile_id)
     .bind(run_id)
     .bind(binding_id)
-    .bind(&blob_key)
+    .bind(&old_blob_key)
     .bind(repo_path)
     .execute(&pool)
     .await
@@ -1207,7 +1224,7 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
     let git_repo = FileConflictGitRepo {
       files: HashMap::from([(repo_path.to_string(), git_bytes.clone())]),
     };
-    let blob_storage = FileConflictBlobStorage::default();
+    let blob_storage = Arc::new(FileConflictBlobStorage::default());
 
     let mut observed = conflict.clone();
     observed.id = Uuid::new_v4();
@@ -1241,9 +1258,11 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
       store: &store,
       profile: &profile,
       resolved_by: admin_id,
-      blob_storage: Some(&blob_storage),
+      blob_storage: Some(blob_storage.as_ref()),
       config: None,
       policy: None,
+      locks: None,
+      lock_redis: None,
     };
     assert!(
       resolve_file_conflict_with_prepared_git_repo(
@@ -1257,7 +1276,7 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
       .is_err()
     );
     assert!(
-      blob_storage.get(&blob_key).is_none(),
+      blob_storage.get(&expected_storage_key).is_none() && blob_storage.get(&old_blob_key).is_none(),
       "a superseded Open clone must not materialize old Git bytes"
     );
     let conflict = replacement;
@@ -1273,26 +1292,74 @@ async fn file_conflict_git_wins_materializes_git_bytes_into_blob_binding_and_bas
     .expect("resolve file conflict with git bytes");
 
     assert_eq!(
-      blob_storage.get(&blob_key).as_deref(),
+      blob_storage.get(&expected_storage_key).as_deref(),
       Some(git_bytes.as_slice()),
-      "GitWins must write Git bytes into the Myoxus blob store"
+      "GitWins must promote Git bytes under workspace-scoped content-addressed storage key"
     );
-    let row = sqlx::query("SELECT content_hash, file_size, tombstoned FROM git_sync_file_bindings WHERE id = $1")
-      .bind(binding_id)
-      .fetch_one(&pool)
+    assert!(
+      blob_storage.get(&old_blob_key).is_none() && blob_storage.get(&expected_blob_key).is_none(),
+      "GitWins must never write to an unscoped blob key"
+    );
+    // Verify BlobService readback end-to-end against the registered blobs row.
+    let blob_service = myoxus_application::ports::blob_service::BlobService::new(
+      Arc::new(myoxus_infrastructure::blob::SqlxBlobStore::new(pool.clone())),
+      blob_storage.clone(),
+      "test-key".to_string(),
+    );
+    let downloaded = blob_service
+      .get_blob(ws_id, &expected_blob_key)
       .await
-      .expect("fetch updated file binding");
-    assert_eq!(row.get::<String, _>("content_hash"), "sha256:git");
+      .expect("BlobService must read resolved GitWins blob");
+    assert_eq!(downloaded.data.as_ref(), git_bytes.as_slice());
+
+    let blob_row =
+      sqlx::query("SELECT mime, size, checksum, deleted_at FROM blobs WHERE workspace_id = $1 AND key = $2")
+        .bind(ws_id)
+        .bind(&expected_blob_key)
+        .fetch_one(&pool)
+        .await
+        .expect("blobs row must be registered atomically");
+    assert_eq!(blob_row.get::<String, _>("mime"), "image/png");
+    assert_eq!(blob_row.get::<i64, _>("size"), git_bytes.len() as i64);
+    assert_eq!(
+      blob_row.get::<Option<String>, _>("checksum").as_deref(),
+      Some(actual_hash.as_str())
+    );
+    assert!(
+      blob_row
+        .get::<Option<chrono::DateTime<chrono::Utc>>, _>("deleted_at")
+        .is_none()
+    );
+
+    let row =
+      sqlx::query("SELECT blob_key, content_hash, file_size, tombstoned FROM git_sync_file_bindings WHERE id = $1")
+        .bind(binding_id)
+        .fetch_one(&pool)
+        .await
+        .expect("fetch updated file binding");
+    assert_eq!(row.get::<String, _>("blob_key"), expected_blob_key);
+    assert_eq!(row.get::<String, _>("content_hash"), actual_hash);
     assert_eq!(row.get::<i64, _>("file_size"), git_bytes.len() as i64);
     assert!(!row.get::<bool, _>("tombstoned"));
     let baseline_hash: String =
       sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
         .bind(profile_id)
-        .bind(&blob_key)
+        .bind(&expected_blob_key)
         .fetch_one(&pool)
         .await
         .expect("fetch updated file baseline");
-    assert_eq!(baseline_hash, "sha256:git");
+    assert_eq!(baseline_hash, actual_hash);
+    let old_baseline: Option<String> =
+      sqlx::query_scalar("SELECT content_hash FROM git_sync_file_baselines WHERE profile_id = $1 AND blob_key = $2")
+        .bind(profile_id)
+        .bind(&old_blob_key)
+        .fetch_optional(&pool)
+        .await
+        .expect("check obsolete baseline deletion");
+    assert!(
+      old_baseline.is_none(),
+      "obsolete baseline row for replaced blob_key must be deleted"
+    );
     let marker: String = sqlx::query_scalar("SELECT resolution FROM git_sync_file_conflicts WHERE id = $1")
       .bind(conflict.id)
       .fetch_one(&pool)

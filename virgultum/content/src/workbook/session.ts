@@ -9,7 +9,7 @@ import type {
   WorkbookInfo,
 } from "./contract";
 import { WorkbookEditor } from "./edit";
-import { contains, parseAddress } from "./geometry";
+import { addressName, contains, parseAddress } from "./geometry";
 import {
   type Viewport,
   SheetView,
@@ -52,6 +52,7 @@ export class WorkbookSession {
   readonly edit: WorkbookEditor;
   private extent?: Address;
   private invalidated = false;
+  stale = false;
   constructor(private readonly host: WorkbookHost) {
     this.edit = new WorkbookEditor(
       this,
@@ -67,6 +68,11 @@ export class WorkbookSession {
     );
   }
   get selection(): Rectangle {
+    const band = this.edit.structure.band;
+    if (band)
+      return band.axis === "ROWS"
+        ? { row: band.at, column: 0, rows: band.count, columns: 16384 }
+        : { column: band.at, row: 0, columns: band.count, rows: 1048576 };
     const a = this.view!.active,
       b = this.extent ?? a;
     return {
@@ -140,7 +146,7 @@ export class WorkbookSession {
     this.tiles.clear();
   }
   private fail(error: unknown) {
-    if (this.edit.draft || this.edit.problem === "uncertain") {
+    if (this.info && (this.edit.draft || this.edit.problem === "uncertain")) {
       this.edit.conflict();
       return;
     }
@@ -158,10 +164,18 @@ export class WorkbookSession {
     sheetId: string;
     address?: string;
   }) {
-    this.host.watch?.(() => {
-      if (this.edit.saving) this.invalidated = true;
-      else void this.refresh(target);
-    }, this.lifetime.signal);
+    this.host.watch?.(
+      () => {
+        if (this.edit.saving) this.invalidated = true;
+        else void this.refresh(target);
+      },
+      this.lifetime.signal,
+      () => {
+        this.stale = true;
+        this.refreshing?.abort();
+        this.notify();
+      },
+    );
     await this.refresh(target);
   }
 
@@ -175,6 +189,10 @@ export class WorkbookSession {
     try {
       const info = await this.host.info(signal);
       if (signal.aborted) return;
+      const wasStale = this.stale;
+      this.stale = false;
+      if (!info.actions.includes("INSPECT"))
+        throw new Error("MIX_WORKBOOK_UNAVAILABLE");
       const sheets = info.sheets.filter((s) => s.visibility === "VISIBLE");
       if (
         !this.error &&
@@ -183,12 +201,14 @@ export class WorkbookSession {
         info.actions.join() === this.info.actions.join()
       ) {
         if (returnTo) this.showSheet(returnTo);
+        if (wasStale) this.notify();
         return;
       }
       if (
         this.edit.draft ||
         this.edit.problem === "uncertain" ||
-        this.edit.problem === "confirm-excel"
+        this.edit.problem === "confirm-excel" ||
+        this.edit.problem === "confirm-structure"
       ) {
         this.edit.conflict();
         return;
@@ -200,8 +220,7 @@ export class WorkbookSession {
           ? sheets.find((s) => s.id === target.sheetId)
           : undefined;
       const sheet = selected ?? sheets.find((s) => s.active) ?? sheets[0];
-      if (!sheet || !info.actions.includes("INSPECT"))
-        throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+      if (!sheet) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
       // Drop all old cells and geometry, retaining only local cursors and scroll.
       for (const [id, old] of this.views) {
         const updated = sheets.find((s) => s.id === id);
@@ -232,8 +251,14 @@ export class WorkbookSession {
       }
     } catch (error) {
       if (!signal.aborted) {
-        if (!this.edit.pending || (this.edit.saving && !this.edit.draft))
-          this.info = undefined;
+        // A failed authorization refresh invalidates all prior cell data.
+        // Keep only the local text available while access is retried.
+        if (this.edit.draft && !this.edit.saving) this.edit.retain();
+        this.info = undefined;
+        this.view = undefined;
+        this.views.clear();
+        this.tiles.clear();
+        this.edit.formula.reset();
         this.fail(error);
       }
     }
@@ -415,6 +440,18 @@ export class WorkbookSession {
   // the intervening tiles, and never resolve a hidden cell to a visible neighbor.
   async jump(text: string) {
     if (this.edit.pending) return this.edit.refuse();
+    await this.locate(text);
+  }
+  /** An acknowledged structural edit can move either viewport boundary.
+   * Resolve the cursor with current metrics before handing input back. */
+  async revealCommitted(beforeAdd?: readonly string[]) {
+    if (beforeAdd) {
+      const added = this.info?.sheets.find((s) => !beforeAdd.includes(s.id));
+      if (added) this.showSheet(added.id);
+    }
+    if (this.view) await this.locate(addressName(this.view.active));
+  }
+  private async locate(text: string) {
     const v = this.view;
     if (!v || this.error || this.lifetime.signal.aborted) return;
     this.jumping?.abort();
@@ -483,6 +520,7 @@ export class WorkbookSession {
     );
     this.revealVersion++;
     this.select(at, false);
+    this.edit.chooseTarget();
     this.paint();
   }
 

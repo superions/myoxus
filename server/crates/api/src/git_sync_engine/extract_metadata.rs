@@ -128,7 +128,7 @@ impl ExtractGitMetadata {
         locking::acquire(
           &self.locks,
           id,
-          &self.state.redis_port(),
+          self.state.lock_redis(),
           self.state.config.git_sync.lock_ttl_seconds,
         )
         .await

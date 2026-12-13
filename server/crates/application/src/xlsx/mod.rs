@@ -7,8 +7,8 @@ mod command;
 mod mutation;
 pub use command::{Block, CellCommand, CellInput, WorkbookEdit};
 pub use mutation::{
-  Publication, VerifiedRevision, WorkbookCommit, WorkbookMutation, WorkbookOperation, WorkbookOutcome, WorkbookRequest,
-  WorkbookWrite,
+  Publication, SheetCommand, StructureCommand, StructureImpact, VerifiedRevision, WorkbookCommit, WorkbookMutation,
+  WorkbookOperation, WorkbookOutcome, WorkbookRequest, WorkbookWrite,
 };
 mod import;
 mod lifecycle;

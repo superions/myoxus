@@ -101,6 +101,7 @@ pub struct WorkbookInfo {
   revision_id: String,
   sheets: Vec<WorkbookSheet>,
   signed: bool,
+  structure_protected: bool,
   uses_1904_dates: bool,
   calculation: WorkbookCalculation,
   actions: Vec<WorkbookAction>,
@@ -167,6 +168,8 @@ struct WorkbookSheet {
   frozen_columns: u32,
   gridlines: bool,
   protected: bool,
+  resize_rows: bool,
+  resize_columns: bool,
   object_count: usize,
 }
 
@@ -472,6 +475,7 @@ impl Read {
       head_id: info.pointer.head_id.to_string(),
       revision_id: info.pointer.revision_id.to_string(),
       signed: info.signed,
+      structure_protected: info.structure_protected,
       uses_1904_dates: info.uses_1904_dates,
       unsupported_features: info.unsupported_features,
       calculation: info.calculation.into(),
@@ -492,6 +496,8 @@ impl Read {
           frozen_columns: s.frozen_columns,
           gridlines: s.gridlines,
           protected: s.protected,
+          resize_rows: s.resize_rows,
+          resize_columns: s.resize_columns,
           object_count: s.object_count,
           findings: s
             .findings

@@ -36,6 +36,7 @@ pub struct WorkbookInfo {
   pub pointer: WorkbookPointer,
   pub sheets: Vec<SheetInfo>,
   pub signed: bool,
+  pub structure_protected: bool,
   pub uses_1904_dates: bool,
   pub calculation: CalculationSummary,
   pub actions: Vec<WorkbookAction>,
@@ -82,6 +83,8 @@ pub struct SheetInfo {
   pub frozen_columns: u32,
   pub gridlines: bool,
   pub protected: bool,
+  pub resize_rows: bool,
+  pub resize_columns: bool,
   pub object_count: usize,
 }
 

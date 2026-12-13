@@ -16,8 +16,48 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 use uuid::Uuid;
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub enum StructureCommand {
+  Lines(myoxus_domain::workbook::LineEdit),
+  Sheet(SheetCommand),
+}
+
+/// All positions refer to identities in the pinned input revision.
+/// Move takes the destination's original position in the tab strip.
+#[derive(Debug, Clone, serde::Serialize)]
+pub enum SheetCommand {
+  Add { after: Uuid, name: String },
+  Rename { sheet_id: Uuid, name: String },
+  Move { sheet_id: Uuid, to: Uuid },
+  Delete { sheet_id: Uuid },
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct StructureImpact {
+  pub confirmation: String,
+  pub sheets: Vec<String>,
+  /// First affected references in workbook order. Counts always cover the entire revision.
+  pub references: Vec<String>,
+  pub formulas: usize,
+  pub affected_results: usize,
+  pub names: usize,
+  pub broken: usize,
+  pub deleted_cells: usize,
+  pub deleted_anchors: usize,
+}
+
 #[derive(serde::Serialize)]
 pub enum WorkbookMutation {
+  Structure {
+    change: StructureCommand,
+    confirmation: Option<String>,
+  },
+  Resize {
+    sheet_id: Uuid,
+    axis: myoxus_domain::workbook::LineAxis,
+    at: u32,
+    pixels: u32,
+  },
   Edit(WorkbookEdit),
   Recalculate,
   Undo,
@@ -49,6 +89,7 @@ pub struct WorkbookCommit {
 pub enum WorkbookOutcome {
   Committed(WorkbookCommit),
   ConfirmExcel(usize),
+  ConfirmStructure(StructureImpact),
   Blocked(Block),
 }
 
@@ -118,19 +159,15 @@ impl WorkbookService<'_> {
         if current.signed {
           return Err(invalid("MIX_WORKBOOK_SIGNED_READ_ONLY"));
         }
-        let edit = match command {
-          WorkbookMutation::Edit(edit) => Some(edit),
-          WorkbookMutation::Recalculate => None,
-          _ => return Err(invalid("MIX_WORKBOOK_INVALID_COMMAND")),
-        };
         let prepared = run_worker(&WORKERS, Duration::from_secs(12), move || {
-          Ok(adapter::prepare_revision(current, edit))
+          Ok(adapter::prepare_revision(current, command))
         })
         .await
         .map_err(processing)?;
         self.permission.assert(source, DocAction::Update).await?;
         match prepared? {
           adapter::Preparation::Blocked(reason) => return Ok(WorkbookOutcome::Blocked(reason)),
+          adapter::Preparation::Confirm(impact) => return Ok(WorkbookOutcome::ConfirmStructure(impact)),
           adapter::Preparation::Unchanged => Publication::Unchanged,
           adapter::Preparation::Verified(candidate, count) => {
             if count > 0 && !request.accept_excel_calculation {

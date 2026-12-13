@@ -127,6 +127,8 @@ impl Decoded {
           frozen_columns,
           gridlines: sheet.show_gridlines,
           protected: sheet.is_protected(),
+          resize_rows: sheet.protection.as_ref().is_none_or(|p| p.format_rows),
+          resize_columns: sheet.protection.as_ref().is_none_or(|p| p.format_columns),
           object_count: sheet.charts.len()
             + sheet.images.len()
             + sheet.controls.len()
@@ -140,6 +142,7 @@ impl Decoded {
       pointer,
       sheets,
       signed: self.signed,
+      structure_protected: self.book.protected_structure,
       uses_1904_dates: self.book.date_system == DateSystem::D1904,
       calculation: match &self.calculation {
         CalculationState::Imported => CalculationSummary::Imported,

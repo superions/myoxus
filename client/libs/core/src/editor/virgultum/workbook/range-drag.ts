@@ -113,7 +113,10 @@ export function useRangeDrag(session: WorkbookSession) {
       } else {
         node.focus({ preventScroll: true });
         if (event.shiftKey) session.extend(at);
-        else session.select(at);
+        else {
+          session.select(at);
+          edit.chooseTarget();
+        }
       }
     }
     current.current = {

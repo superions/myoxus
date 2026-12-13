@@ -931,6 +931,11 @@ async fn run(
   // Build the LLM provider registry from copilot config.
   let (llm_provider_registry, _default_model) = build_llm_provider_registry(&config);
 
+  // Git-Sync runners, maintenance, extract metadata, and GraphQL conflict
+  // resolution share the same process-local exclusion; Redis (`RedisRole::Lock`)
+  // remains the distributed ownership layer.
+  let git_sync_locks = myoxus_api::git_sync_engine::locking::new_locks();
+
   let state = ApiState::with_services_comment_and_permission(
     config.clone(),
     auth_service,
@@ -952,6 +957,8 @@ async fn run(
   .with_config_overrides_handle(config_overrides)
   .with_config_file_baseline(file_config.clone())
   .with_redis_port(redis_port.clone())
+  .with_lock_redis(lock_redis.clone())
+  .with_git_sync_locks(git_sync_locks.clone())
   .with_telemetry_service({
     // P-Telemetry-B: production ingest service — Postgres repo + Redis
     // dedupe store.  The `redis_port` handle is shared with the cache/lock
@@ -1759,9 +1766,7 @@ async fn run(
     },
   );
 
-  // Git-Sync runners and maintenance share the same process-local exclusion;
-  // Redis remains the first, distributed ownership layer.
-  let git_sync_locks = myoxus_api::git_sync_engine::locking::new_locks();
+  // Reuse the shared `git_sync_locks` map already wired onto `ApiState`.
 
   // Nightly cleanup queue.
   redis_worker_runtime.register(

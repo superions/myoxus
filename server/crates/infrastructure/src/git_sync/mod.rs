@@ -31,6 +31,6 @@ pub use store::{
   GitSyncMismatchedDocumentBinding, GitSyncMismatchedFileBinding, GitSyncRepairedBindingSummary, GitSyncResult,
   GitSyncStoreError, NewScopeExclusion, PendingGitSyncDispatch, ResolvedDocumentBindingPatch,
   ResolvedDocumentBlobWrite, ResolvedDocumentConflictCommit, ResolvedDocumentSnapshotWrite, ResolvedFileConflictCommit,
-  SqlxGitSyncStore,
+  SqlxGitSyncStore, WorkspaceMarkdownBlobUsage,
 };
 pub use token_rotation::GitSyncTokenCredentialCodec;

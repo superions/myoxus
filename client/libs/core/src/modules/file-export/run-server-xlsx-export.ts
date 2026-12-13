@@ -9,7 +9,11 @@ import {
 } from "./deliver-file";
 
 export type WorkbookDownload =
-  | { selection: "current"; revisionId: string }
+  | {
+      selection: "current";
+      revisionId: string;
+      acknowledgement?: Promise<string | undefined>;
+    }
   | { selection: "original" }
   | { selection: "history"; historyId: string; revisionId: string };
 
@@ -24,6 +28,16 @@ export async function runServerXlsxExport(
   source: WorkbookDownload,
 ) {
   const { selection } = source;
+  // The intent is captured synchronously in the editor. A rejected or
+  // unresolved draft never authorizes a fallback to any other revision.
+  const expected =
+    source.selection === "current" && source.acknowledgement
+      ? await source.acknowledgement
+      : source.selection === "original"
+        ? undefined
+        : source.revisionId;
+  if (selection === "current" && !expected)
+    return { outcome: "cancelled" as const, filename: "" };
   const { response, blob } = await fetchExportBlob(
     server,
     `/api/workspaces/${encodeURIComponent(workspaceId)}/docs/${encodeURIComponent(docId)}/export/xlsx`,
@@ -32,7 +46,7 @@ export async function runServerXlsxExport(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         selection,
-        expectedHead: selection === "current" ? source.revisionId : undefined,
+        expectedHead: selection === "current" ? expected : undefined,
         historyId: selection === "history" ? source.historyId : undefined,
       }),
       throwOnHttpError: false,
@@ -43,7 +57,7 @@ export async function runServerXlsxExport(
   // Cross-origin servers may expose only the standard attachment headers.
   // The server still enforces the selection and expected head in the request.
   if (!revision && response.type !== "cors") throw new ExportDownloadError(502);
-  if (revision && selection !== "original" && revision !== source.revisionId)
+  if (revision && selection !== "original" && revision !== expected)
     throw new ExportDownloadError(409, "head_changed");
   const encoded = response.headers
     .get("content-disposition")

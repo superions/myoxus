@@ -129,3 +129,39 @@
   background: var(--mantine-primary-color-filled);
   border: 1px solid var(--mantine-color-body);
 }
+
+.workbook-grid [data-line] {
+  cursor: pointer;
+  touch-action: none;
+}
+.workbook-grid [data-resize] {
+  position: absolute;
+  touch-action: none;
+}
+.workbook-grid [data-resize="ROWS"] {
+  inset: auto 0 0;
+  height: 6px;
+  cursor: row-resize;
+}
+.workbook-grid [data-resize="COLUMNS"] {
+  inset: 0 0 0 auto;
+  width: 6px;
+  cursor: col-resize;
+}
+.workbook-grid [data-resize][data-disabled="true"] {
+  cursor: not-allowed;
+}
+.workbook-grid [data-size-guide] {
+  position: absolute;
+  z-index: 9;
+  pointer-events: none;
+  background: var(--mantine-primary-color-filled);
+}
+.workbook-grid [data-size-guide="ROWS"] {
+  left: calc(-1 * var(--row-gutter));
+  height: 2px;
+}
+.workbook-grid [data-size-guide="COLUMNS"] {
+  top: calc(-1 * var(--column-gutter));
+  width: 2px;
+}

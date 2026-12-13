@@ -49,6 +49,13 @@ pub struct ResolvedDocumentBindingPatch {
   pub source_blob_key: Option<String>,
   pub baseline_content_hash: Option<String>,
   pub baseline_commit_oid: Option<String>,
+  /// Clear `baseline_content_hash`, `baseline_commit_oid`,
+  /// `baseline_myoxus_updated_at`, and `baseline_captured_at` to `NULL` so the
+  /// next sync reconciles the active side as a clean `CreateInGit`.
+  pub clear_baseline: bool,
+  /// Persist `tombstone = true` when resolving `ModifyVsDelete` with `GitWins`,
+  /// or `tombstone = false` when keeping/restoring the binding.
+  pub tombstone_binding: bool,
 }
 
 /// Complete single-transaction payload for committing a resolved document
@@ -61,6 +68,10 @@ pub struct ResolvedDocumentConflictCommit<'a> {
   pub resolution: ConflictResolution,
   pub resolved_by: Uuid,
   pub snapshot: Option<ResolvedDocumentSnapshotWrite<'a>>,
+  /// Soft-delete (`deleted_at = now()`) the content document inside the same
+  /// transaction (`ModifyVsDelete` + `GitWins`), mutually exclusive with
+  /// `snapshot.is_some()`.
+  pub trash_document: bool,
   pub blobs: Vec<ResolvedDocumentBlobWrite<'a>>,
   pub organizer_plan: Option<&'a PreparedOrganizerPlan>,
   pub binding_patch: Option<ResolvedDocumentBindingPatch>,
@@ -347,6 +358,22 @@ impl SqlxGitSyncStore {
         "Open is not a valid conflict resolution".to_string(),
       ));
     }
+    if commit.trash_document && commit.snapshot.is_some() {
+      return Err(GitSyncStoreError::Validation(
+        "conflict resolution cannot simultaneously write a snapshot and trash the document".to_string(),
+      ));
+    }
+    if commit.binding_patch.as_ref().is_some_and(|patch| {
+      patch.clear_baseline
+        && patch
+          .baseline_content_hash
+          .as_deref()
+          .is_some_and(|hash| !hash.is_empty())
+    }) {
+      return Err(GitSyncStoreError::Validation(
+        "conflict resolution binding patch cannot both clear and set baseline_content_hash".to_string(),
+      ));
+    }
     let organizer_plan = commit.organizer_plan.filter(|plan| !plan.is_empty());
     if let Some(plan) = organizer_plan {
       plan.validate().map_err(GitSyncStoreError::Validation)?;
@@ -379,7 +406,7 @@ impl SqlxGitSyncStore {
     };
     let organizer_doc_id = organizer_lock.map(|(id, _)| id);
 
-    if commit.snapshot.is_some() || organizer_doc_id.is_some() {
+    if commit.snapshot.is_some() || organizer_doc_id.is_some() || commit.trash_document {
       let mut lock_ids = BTreeSet::from([commit.workspace_id, commit.doc_id]);
       if let Some(org_id) = organizer_doc_id {
         lock_ids.insert(org_id);
@@ -443,8 +470,44 @@ impl SqlxGitSyncStore {
     }
 
     let observed_at = chrono::Utc::now();
+    if commit.trash_document {
+      let target: Option<(String, bool, bool)> = sqlx::query_as(
+        "SELECT doc_kind, is_workspace_root, blocked
+           FROM docs
+          WHERE id = $1 AND workspace_id = $2
+          FOR UPDATE",
+      )
+      .bind(commit.doc_id)
+      .bind(commit.workspace_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+      let Some((doc_kind, is_workspace_root, blocked)) = target else {
+        return Err(GitSyncStoreError::Validation(
+          "document for conflict no longer exists in this workspace".to_string(),
+        ));
+      };
+      if is_workspace_root || blocked || doc_kind != "content" {
+        return Err(GitSyncStoreError::Validation(format!(
+          "git-sync conflict resolution cannot trash protected or non-content document ({doc_kind})"
+        )));
+      }
+      crate::document_metadata::reject_guide_content_write(&mut tx, commit.doc_id)
+        .await
+        .map_err(|error| GitSyncStoreError::Validation(error.to_string()))?;
+
+      SqlxDocStore::trash_workspace_document_in_tx(
+        &mut tx,
+        commit.workspace_id,
+        commit.doc_id,
+        Some(commit.resolved_by),
+        observed_at,
+      )
+      .await
+      .map_err(|error| GitSyncStoreError::Validation(error.to_string()))?;
+    }
     if let Some(snap) = commit.snapshot {
-      let target: Option<(String, bool, bool, bool, String)> = sqlx::query_as(
+      let target: Option<(String, bool, bool, bool, Option<String>)> = sqlx::query_as(
         "SELECT doc_kind, is_workspace_root, blocked, deleted_at IS NOT NULL, external_id
            FROM docs
           WHERE id = $1 AND workspace_id = $2
@@ -505,11 +568,12 @@ impl SqlxGitSyncStore {
       .map_err(|error| GitSyncStoreError::Validation(error.to_string()))?;
 
       if was_trashed {
+        let root_external_id = external_id.unwrap_or_else(|| commit.doc_id.to_string());
         SqlxDocStore::sync_root_page_trash_if_present_in_tx(
           &mut tx,
           commit.workspace_id,
           commit.doc_id,
-          &external_id,
+          &root_external_id,
           false,
           Some(commit.resolved_by),
           observed_at,
@@ -565,7 +629,7 @@ impl SqlxGitSyncStore {
                 content_hash = $8,
                 structure_hash = $9,
                 source_blob_key = $10,
-                tombstone = false,
+                tombstone = $11,
                 updated_at = now()
           WHERE id = $1 AND profile_id = $2 AND workspace_id = $3 AND doc_id = $4",
       )
@@ -579,6 +643,7 @@ impl SqlxGitSyncStore {
       .bind(&patch.content_hash)
       .bind(&patch.structure_hash)
       .bind(&patch.source_blob_key)
+      .bind(patch.tombstone_binding)
       .execute(&mut *tx)
       .await
       .map_err(Self::map_db_err)?;
@@ -588,7 +653,21 @@ impl SqlxGitSyncStore {
           patch.binding_id, commit.profile_id, commit.doc_id
         )));
       }
-      if let Some(base_hash) = patch.baseline_content_hash.filter(|h| !h.is_empty()) {
+      if patch.clear_baseline {
+        sqlx::query(
+          "UPDATE git_sync_document_bindings
+              SET baseline_content_hash = NULL,
+                  baseline_commit_oid = NULL,
+                  baseline_myoxus_updated_at = NULL,
+                  baseline_captured_at = NULL
+            WHERE id = $1 AND profile_id = $2",
+        )
+        .bind(patch.binding_id)
+        .bind(commit.profile_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+      } else if let Some(base_hash) = patch.baseline_content_hash.filter(|h| !h.is_empty()) {
         sqlx::query(
           "UPDATE git_sync_document_bindings
               SET (baseline_content_hash, baseline_commit_oid, baseline_myoxus_updated_at, baseline_captured_at)
@@ -681,6 +760,17 @@ impl SqlxGitSyncStore {
     }
 
     if let Some(binding) = &commit.binding {
+      let previous_blob_key: Option<String> = sqlx::query_scalar(
+        "SELECT blob_key FROM git_sync_file_bindings
+          WHERE profile_id = $1 AND repo_path = $2 AND workspace_id = $3",
+      )
+      .bind(binding.profile_id)
+      .bind(&binding.repo_path)
+      .bind(binding.workspace_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+
       if commit.register_blob_metadata {
         let size = usize::try_from(binding.file_size)
           .map_err(|_| GitSyncStoreError::Validation("resolved file size out of range".into()))?;
@@ -730,6 +820,23 @@ impl SqlxGitSyncStore {
           "resolved file binding {} conflicts with existing workspace ownership",
           binding.id
         )));
+      }
+      if let Some(old_blob_key) = previous_blob_key
+        && old_blob_key != binding.blob_key
+      {
+        sqlx::query(
+          "DELETE FROM git_sync_file_baselines
+            WHERE profile_id = $1 AND blob_key = $2
+              AND NOT EXISTS (
+                SELECT 1 FROM git_sync_file_bindings
+                 WHERE profile_id = $1 AND blob_key = $2 AND tombstoned = false
+              )",
+        )
+        .bind(binding.profile_id)
+        .bind(&old_blob_key)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
       }
     }
 

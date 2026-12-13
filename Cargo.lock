@@ -421,16 +421,16 @@ dependencies = [
 
 [[package]]
 name = "chrono"
-version = "0.4.47+bridge.1"
-source = "git+https://github.com/superions/chrono.git?rev=28d12d185ae64cc04739494e9b6feaf7f814e057#28d12d185ae64cc04739494e9b6feaf7f814e057"
+version = "0.4.47+bridge.2"
+source = "git+https://github.com/superions/chrono.git?rev=a027435fec4481dfa6642d32dff5556056fae6ba#a027435fec4481dfa6642d32dff5556056fae6ba"
 dependencies = [
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
 ]
 
 [[package]]
 name = "chrono"
-version = "0.5.0-alpha.1"
-source = "git+https://github.com/superions/chrono.git?rev=28d12d185ae64cc04739494e9b6feaf7f814e057#28d12d185ae64cc04739494e9b6feaf7f814e057"
+version = "0.5.0"
+source = "git+https://github.com/superions/chrono.git?rev=a027435fec4481dfa6642d32dff5556056fae6ba#a027435fec4481dfa6642d32dff5556056fae6ba"
 dependencies = [
  "iana-time-zone",
  "js-sys",
@@ -528,7 +528,7 @@ name = "client_storage"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "client_schema",
  "dotenvy",
  "memory-indexer",
@@ -1974,7 +1974,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "base64-simd",
- "chrono 0.5.0-alpha.1",
+ "chrono 0.5.0",
  "client_storage",
  "lru",
  "myoxus-crypto",
@@ -1994,7 +1994,7 @@ checksum = "3638796ff28754eaeca96cda32e0c4e2e30b83d0e53f32a4537d6a8bcf15f532"
 dependencies = [
  "anyhow",
  "bitflags 2.13.1",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "ctor",
  "futures",
  "libc",
@@ -2812,7 +2812,7 @@ dependencies = [
  "base64",
  "bytes",
  "cfg-if",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "crc",
  "crossbeam-queue",
  "either",
@@ -2886,7 +2886,7 @@ dependencies = [
  "bitflags 2.13.1",
  "byteorder",
  "bytes",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "crc",
  "digest 0.11.3",
  "dotenvy",
@@ -2914,7 +2914,7 @@ dependencies = [
  "base64",
  "bitflags 2.13.1",
  "byteorder",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "crc",
  "dotenvy",
  "etcetera",
@@ -2947,7 +2947,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e"
 dependencies = [
  "atoi",
- "chrono 0.4.47+bridge.1",
+ "chrono 0.4.47+bridge.2",
  "flume",
  "form_urlencoded",
  "futures-channel",

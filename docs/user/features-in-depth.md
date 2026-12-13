@@ -282,8 +282,23 @@ use the arrow keys and Enter to choose one or Escape to dismiss the list.
 Otherwise Enter saves and moves down, Tab saves and moves right, and
 Escape discards the draft. Outside editing, Tab
 leaves the grid. **Clear contents** affects the whole selection. Undo and redo
-apply to saved workbook changes. Resolve an outstanding edit before navigating
-or downloading. If a save is unconfirmed, retry it to check the original request.
+apply to saved workbook changes. Resolve an outstanding edit before navigating.
+
+Open **Calculation and results** beside the sheet tabs. Pick a category
+to jump to an example and inspect its formula and last saved value. A saved
+value may be out of date. **Recalculate** updates supported results, including
+manual calculations. **Requires Excel to recalculate** means Myoxus preserves
+the formula and cannot verify its result. An unavailable value is not zero.
+
+If the workbook changed elsewhere, choose **Reload**. Your input stays
+separate while the grid shows the latest saved data. Check the sheet and
+select the destination cell again, even if its address looks familiar.
+Choose **Reapply** to save there or **Discard** to keep the other change.
+If saving is unconfirmed, **Retry** checks the original request.
+
+**Save and download** finishes the current edit before requesting the
+confirmed revision. If another change arrives first, review it and choose
+the download again. **Original XLSX** always refers to the imported file.
 
 ### Obsidian-compatible vault interchange
 

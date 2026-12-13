@@ -110,6 +110,11 @@ pub async fn prepare_myoxus_document_actions_with_placements(
 
 /// Resolve the exact repository path to write for an outbound `CreateInGit` or
 /// `PushToGit` action.
+///
+/// For `CreateInGit` on an existing binding where Myoxus did not move the
+/// document (e.g. re-creating a Git-deleted file after resolving
+/// `ModifyVsDelete` with `MyoxusWins` or `ManualMerge`), prefer the existing
+/// `binding.repo_path` so original mixed-case filenames are restored verbatim.
 pub fn target_write_repo_path<'a>(
   action: &'a SyncAction,
   doc: &'a MyoxusDocState,
@@ -121,6 +126,11 @@ pub fn target_write_repo_path<'a>(
       .as_deref()
       .or_else(|| binding_map.get(&action.binding_id).map(|b| b.repo_path.as_str()))
       .or(doc.planned_repo_path.as_deref())
+  } else if matches!(action.action, ReconcileAction::CreateInGit)
+    && !action.myoxus_moved
+    && let Some(binding) = binding_map.get(&action.binding_id)
+  {
+    Some(binding.repo_path.as_str())
   } else {
     doc.planned_repo_path.as_deref().or(action.repo_path.as_deref())
   }

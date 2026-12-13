@@ -69,13 +69,23 @@ fn descendants(calc: &Calc, book: &Workbook, seeds: &[Key]) -> BTreeSet<Key> {
     .collect()
 }
 
+pub(super) enum Change<'a> {
+  Explicit,
+  Cells(&'a [Key]),
+  Structure(&'a [Key], &'a mut crate::xlsx::StructureImpact),
+}
+
 pub(super) fn calculate(
   model: &mut Workbook,
-  changed: &[Key],
+  change: Change<'_>,
   previous: &FormulaResults,
   deadline: Instant,
 ) -> Result<(FormulaResults, usize)> {
-  let explicit = changed.is_empty();
+  let explicit = matches!(change, Change::Explicit);
+  let changed = match &change {
+    Change::Explicit => &[] as &[Key],
+    Change::Cells(cells) | Change::Structure(cells, _) => *cells,
+  };
   let manual = !explicit && model.calc.mode == CalcMode::Manual;
   let mut calc = Calc::new();
   calc.fixed_now = Some(gridcraft_engine::calc::now_serial());
@@ -133,10 +143,17 @@ pub(super) fn calculate(
   if Instant::now() >= deadline {
     return Err(LimitExceeded.into());
   }
-  if explicit {
-    calc.recalculate(model, all.into_iter().filter(|k| !unverified.contains(k)).collect());
-  } else {
-    calc.cells_changed(model, changed);
+  match change {
+    Change::Explicit => calc.recalculate(model, all.into_iter().filter(|k| !unverified.contains(k)).collect()),
+    Change::Cells(keys) => calc.cells_changed(model, keys),
+    // A structural dependency is not a newly entered formula. Manual
+    // mode leaves the whole affected closure pending until requested.
+    Change::Structure(_, impact) => {
+      impact.include_dependents(model, &dirty);
+      if !manual {
+        calc.recalculate(model, dirty.difference(&unverified).copied().collect());
+      }
+    }
   }
   let budget = calc.budget.take().ok_or(InvalidOutput)?;
   if budget.exhausted() {

@@ -21,7 +21,7 @@ const LIMITS: ArchiveLimits = ArchiveLimits {
 const MAIN: &str = "xl/workbook.xml";
 const TYPES: &str = "[Content_Types].xml";
 const WORKBOOK_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
-const SHEET_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+pub(super) const SHEET_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
 pub(super) const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 pub(super) const STRICT_NS: &str = "http://purl.oclc.org/ooxml/spreadsheetml/main";
 
@@ -30,6 +30,8 @@ type Result<T> = std::result::Result<T, WorkbookError>;
 #[derive(Default)]
 pub(super) struct Inspection {
   pub sheets: Vec<String>,
+  /// Keep validated relationship ownership only for revision writers.
+  pub links: HashMap<String, HashMap<String, Link>>,
   pub worksheets: Vec<String>,
   pub strings: Option<String>,
   pub styles: Option<String>,
@@ -43,9 +45,9 @@ pub(super) struct Inspection {
   pub omit_previews: HashSet<String>,
 }
 
-struct Link {
-  kind: String,
-  target: Option<String>,
+pub(super) struct Link {
+  pub kind: String,
+  pub target: Option<String>,
 }
 
 #[derive(Default)]
@@ -123,7 +125,7 @@ fn required<'a>(el: &'a El, key: &str) -> Result<&'a str> {
   el.attr(key).filter(|s| !s.is_empty()).ok_or(InvalidPackage)
 }
 
-fn namespace(root: &El) -> Option<&str> {
+pub(super) fn namespace(root: &El) -> Option<&str> {
   match root.name.split_once(':') {
     Some((prefix, _)) => root.attr(&format!("xmlns:{prefix}")),
     None => root.attr("xmlns"),
@@ -475,6 +477,9 @@ impl Graph {
     }
     if self.inspection.sheets.is_empty() {
       return Err(InvalidPackage);
+    }
+    if self.indices.is_some() {
+      self.inspection.links = self.links;
     }
     Ok(self.inspection)
   }

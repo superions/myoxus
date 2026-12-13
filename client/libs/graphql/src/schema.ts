@@ -4526,6 +4526,11 @@ export enum WorkbookAction {
   UNDO = "UNDO",
 }
 
+export enum WorkbookAxis {
+  COLUMNS = "COLUMNS",
+  ROWS = "ROWS",
+}
+
 export enum WorkbookCalculation {
   IMPORTED = "IMPORTED",
   PENDING = "PENDING",
@@ -4643,41 +4648,81 @@ export enum WorkbookHorizontal {
   RIGHT = "RIGHT",
 }
 
+export interface WorkbookLinesInput {
+  at: Scalars["Int"]["input"];
+  axis: WorkbookAxis;
+  count: Scalars["Int"]["input"];
+  sheetId: Scalars["String"]["input"];
+}
+
+export interface WorkbookMoveSheetInput {
+  sheetId: Scalars["String"]["input"];
+  to: Scalars["String"]["input"];
+}
+
 export type WorkbookOperationInput =
   | {
       action: WorkbookCommandAction;
       clear?: never;
       fill?: never;
       paste?: never;
+      resize?: never;
       set?: never;
+      structure?: never;
     }
   | {
       action?: never;
       clear: WorkbookRangeInput;
       fill?: never;
       paste?: never;
+      resize?: never;
       set?: never;
+      structure?: never;
     }
   | {
       action?: never;
       clear?: never;
       fill: WorkbookFillInput;
       paste?: never;
+      resize?: never;
       set?: never;
+      structure?: never;
     }
   | {
       action?: never;
       clear?: never;
       fill?: never;
       paste: WorkbookPasteInput;
+      resize?: never;
       set?: never;
+      structure?: never;
     }
   | {
       action?: never;
       clear?: never;
       fill?: never;
       paste?: never;
+      resize: WorkbookResizeInput;
+      set?: never;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      clear?: never;
+      fill?: never;
+      paste?: never;
+      resize?: never;
       set: WorkbookSetInput;
+      structure?: never;
+    }
+  | {
+      action?: never;
+      clear?: never;
+      fill?: never;
+      paste?: never;
+      resize?: never;
+      set?: never;
+      structure: WorkbookStructureInput;
     };
 
 export interface WorkbookPasteInput {
@@ -4708,6 +4753,13 @@ export interface WorkbookRangeInput {
   sheetId: Scalars["String"]["input"];
 }
 
+export interface WorkbookResizeInput {
+  at: Scalars["Int"]["input"];
+  axis: WorkbookAxis;
+  pixels: Scalars["Int"]["input"];
+  sheetId: Scalars["String"]["input"];
+}
+
 export enum WorkbookResultOrigin {
   CURRENT = "CURRENT",
   IMPORTED = "IMPORTED",
@@ -4720,6 +4772,66 @@ export enum WorkbookResultOrigin {
 export interface WorkbookSetInput {
   target: WorkbookRangeInput;
   value: WorkbookCellInput;
+}
+
+export interface WorkbookSheetNameInput {
+  name: Scalars["String"]["input"];
+  sheetId: Scalars["String"]["input"];
+}
+
+export type WorkbookStructureChange =
+  | {
+      addSheet: WorkbookSheetNameInput;
+      delete?: never;
+      deleteSheet?: never;
+      insert?: never;
+      moveSheet?: never;
+      renameSheet?: never;
+    }
+  | {
+      addSheet?: never;
+      delete: WorkbookLinesInput;
+      deleteSheet?: never;
+      insert?: never;
+      moveSheet?: never;
+      renameSheet?: never;
+    }
+  | {
+      addSheet?: never;
+      delete?: never;
+      deleteSheet: Scalars["String"]["input"];
+      insert?: never;
+      moveSheet?: never;
+      renameSheet?: never;
+    }
+  | {
+      addSheet?: never;
+      delete?: never;
+      deleteSheet?: never;
+      insert: WorkbookLinesInput;
+      moveSheet?: never;
+      renameSheet?: never;
+    }
+  | {
+      addSheet?: never;
+      delete?: never;
+      deleteSheet?: never;
+      insert?: never;
+      moveSheet: WorkbookMoveSheetInput;
+      renameSheet?: never;
+    }
+  | {
+      addSheet?: never;
+      delete?: never;
+      deleteSheet?: never;
+      insert?: never;
+      moveSheet?: never;
+      renameSheet: WorkbookSheetNameInput;
+    };
+
+export interface WorkbookStructureInput {
+  change: WorkbookStructureChange;
+  confirmation?: InputMaybe<Scalars["String"]["input"]>;
 }
 
 export enum WorkbookValueKind {

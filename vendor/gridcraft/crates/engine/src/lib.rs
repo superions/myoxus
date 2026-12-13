@@ -187,6 +187,7 @@ pub enum Mode {
 pub struct DocState {
     pub wb: Arc<Workbook>,
     pub calc: Calc,
+    defer_structure: bool,
     pub selection: Selection,
     pub undo: Vec<HistoryEntry>,
     pub redo: Vec<HistoryEntry>,
@@ -338,6 +339,13 @@ impl DocState {
         calc.rebuild(&wb);
         Self::with_calc(wb, calc, path, title, trust)
     }
+    /// One structural command on a disposable snapshot. The host validates
+    /// the package delta and runs its own bounded GridCraft calculation pass.
+    pub fn for_structure(wb: Workbook) -> DocState {
+        let mut d = Self::with_calc(wb, Calc::new(), None, String::new(), Trust::FromFile);
+        d.defer_structure = true;
+        d
+    }
     fn with_calc(mut wb: Workbook, calc: Calc, path: Option<String>, title: String, trust: Trust) -> DocState {
         // Equations arrive without a layout (files never store one); painting reads only the cache.
         wb.refresh_equations();
@@ -352,6 +360,7 @@ impl DocState {
             saved: wb.clone(),
             wb,
             calc,
+            defer_structure: false,
             selection: sel,
             undo: vec![],
             redo: vec![],

@@ -5975,7 +5975,7 @@ export const getWorkbookQuery: GraphQLQuery<
   id: "getWorkbookQuery",
   op: "getWorkbook",
   kind: "query",
-  query: `query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $locale: String!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbook(historyId: $historyId) { headId revisionId signed uses1904Dates calculation actions unsupportedFeatures language(locale: $locale) { separator functions { canonical name arguments } } sheets { id name visibility active rowCount columnCount defaultRowHeight defaultColumnWidth frozenRows frozenColumns gridlines protected objectCount findings { kind count address } } } } } }`,
+  query: `query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String, $locale: String!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbook(historyId: $historyId) { headId revisionId signed structureProtected uses1904Dates calculation actions unsupportedFeatures language(locale: $locale) { separator functions { canonical name arguments } } sheets { id name visibility active rowCount columnCount defaultRowHeight defaultColumnWidth frozenRows frozenColumns gridlines protected resizeRows resizeColumns objectCount findings { kind count address } } } } } }`,
 };
 
 export const getWorkbookRangeQuery: GraphQLQuery<
@@ -6028,7 +6028,7 @@ export const executeWorkbookCommandMutation: GraphQLQuery<
   id: "executeWorkbookCommandMutation",
   op: "executeWorkbookCommand",
   kind: "mutation",
-  query: `mutation executeWorkbookCommand($input: WorkbookCommandInput!) { executeWorkbookCommand(input: $input) { revisionId changed replayed blocked confirmExcel } }`,
+  query: `mutation executeWorkbookCommand($input: WorkbookCommandInput!) { executeWorkbookCommand(input: $input) { revisionId changed replayed blocked confirmExcel confirmStructure { confirmation sheets references formulas affectedResults names broken deletedCells deletedAnchors } } }`,
 };
 
 export const createWorkbookMutation: GraphQLQuery<

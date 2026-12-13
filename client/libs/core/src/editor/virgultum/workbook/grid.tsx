@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useI18n } from "@myoxus/i18n";
-import { Badge } from "@myoxus/ui-facade";
+import { Badge, ContextMenu } from "@myoxus/ui-facade";
 import {
   addressName,
   columnName,
   type WorkbookSession,
+  type SheetAxis,
+  type Line,
   type PaintedCell,
 } from "@virgultum/content/workbook";
-import { type CSSProperties, useId, useLayoutEffect, useRef } from "react";
+import {
+  type CSSProperties,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { readCells, writeCells } from "./clipboard";
 import { useRangeDrag } from "./range-drag";
+import { LineItems } from "./structure";
 import { EntryField } from "./entry";
 import "./grid.css";
 
@@ -100,9 +109,17 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
   };
   const { edit, selection } = session;
   const drag = useRangeDrag(session);
+  const structure = edit.structure;
+  const [contextAxis, setContextAxis] = useState<SheetAxis>();
+  useLayoutEffect(() => {
+    const cancel = () => structure.end(false);
+    window.addEventListener("blur", cancel);
+    return () => window.removeEventListener("blur", cancel);
+  }, [structure]);
   const grid = useRef<HTMLDivElement>(null);
   const corner = useRef<HTMLDivElement>(null);
   const prefix = useId();
+  const menuId = useId();
   const view = session.view!;
   const viewport = session.viewport!;
   const { active, sheet } = view;
@@ -220,310 +237,479 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
   const selected = viewport.cells.find(
     (c) => c.row === active.row && c.column === active.column,
   );
+  function grip(axis: SheetAxis, line: Line) {
+    if (!edit.enabled || edit.pending) return null;
+    const rows = axis === "ROWS";
+    const enabled = structure.canSize(axis);
+    const title = enabled
+      ? rows
+        ? t["com.myoxus.workbook.resize-row"]()
+        : t["com.myoxus.workbook.resize-column"]()
+      : t["com.myoxus.workbook.protected"]();
+    return (
+      <span
+        aria-hidden="true"
+        data-resize={axis}
+        data-disabled={!enabled}
+        title={title}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!enabled) return;
+          grid.current?.focus({ preventScroll: true });
+          e.currentTarget.setPointerCapture(e.pointerId);
+          structure.begin(
+            axis,
+            line.index,
+            rows ? e.clientY : e.clientX,
+            line.size,
+          );
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId))
+            structure.move(rows ? e.clientY : e.clientX);
+        }}
+        onPointerUp={(e) => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          structure.move(rows ? e.clientY : e.clientX);
+          structure.end(true);
+        }}
+        onLostPointerCapture={() => structure.end(false)}
+        onPointerCancel={() => structure.end(false)}
+      />
+    );
+  }
+  const sizing = structure.drag;
   return (
-    <div
-      ref={grid}
-      role="grid"
-      tabIndex={0}
-      className="workbook-grid"
-      aria-readonly={!edit.enabled}
-      aria-multiselectable
-      aria-label={sheet.name + " " + addressName(active)}
-      aria-rowcount={view.rows.count + 1}
-      aria-colcount={view.columns.count + 1}
-      aria-activedescendant={
-        selected ? prefix + addressName(active) : undefined
-      }
-      aria-busy={viewport.pending}
-      data-gridlines={sheet.gridlines}
-      {...drag.handlers}
-      onCopy={(event) => {
+    <ContextMenu
+      asChild
+      disabled={!structure.enabled}
+      key={structure.revision}
+      contentProps={{ id: menuId }}
+      onOpenChange={(open) => {
         if (
-          event.currentTarget !== event.target ||
-          edit.pending ||
-          !edit.clipboard.enabled
+          !open &&
+          document.getElementById(menuId)?.contains(document.activeElement)
         )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        void edit.clipboard.copy(writeCells);
+          grid.current?.focus({ preventScroll: true });
       }}
-      onPaste={(event) => {
-        if (
-          event.currentTarget !== event.target ||
-          edit.pending ||
-          !edit.enabled
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        const text = event.clipboardData.getData("text/plain"),
-          html = event.clipboardData.getData("text/html");
-        void edit.clipboard.paste(async () => ({ text, html }));
-      }}
-      onKeyDown={(event) => {
-        if (event.currentTarget !== event.target || edit.pending) return;
-        if (edit.fill.active) {
-          event.preventDefault();
-          event.stopPropagation();
-          if (event.key === "Escape") drag.cancel();
-          return;
-        }
-        if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-          const key = event.key.toLowerCase();
-          if (key === "c" || (key === "v" && !event.shiftKey)) {
-            event.stopPropagation();
+      items={<LineItems session={session} axis={contextAxis} />}
+    >
+      <div
+        onContextMenu={(e) => {
+          if (!structure.enabled) return;
+          const el = (e.target as Element).closest<HTMLElement>(
+            "[data-line],[role=gridcell]",
+          );
+          if (!el) {
+            e.preventDefault();
             return;
           }
-          if (!edit.enabled) return;
+          e.currentTarget.focus({ preventScroll: true });
+          const axis = el.dataset.line as SheetAxis | undefined;
+          if (axis) structure.header(axis, Number(el.dataset.index), true);
+          else
+            structure.context({
+              row: Number(el.dataset.row),
+              column: Number(el.dataset.column),
+            });
+          setContextAxis(axis ?? structure.band?.axis);
+        }}
+        ref={grid}
+        role="grid"
+        tabIndex={0}
+        className="workbook-grid"
+        aria-readonly={!edit.enabled}
+        aria-multiselectable
+        aria-label={sheet.name + " " + addressName(active)}
+        aria-rowcount={view.rows.count + 1}
+        aria-colcount={view.columns.count + 1}
+        aria-activedescendant={
+          selected ? prefix + addressName(active) : undefined
+        }
+        aria-busy={viewport.pending}
+        data-gridlines={sheet.gridlines}
+        {...drag.handlers}
+        onCopy={(event) => {
           if (
-            key === "z" ||
-            key === "y" ||
-            key === "v" ||
-            (key === "d" && selection.rows > 1) ||
-            (key === "r" && selection.columns > 1)
+            event.currentTarget !== event.target ||
+            edit.pending ||
+            !edit.clipboard.enabled
+          )
+            return;
+          event.preventDefault();
+          event.stopPropagation();
+          void edit.clipboard.copy(writeCells);
+        }}
+        onPaste={(event) => {
+          if (
+            event.currentTarget !== event.target ||
+            edit.pending ||
+            !edit.enabled
+          )
+            return;
+          event.preventDefault();
+          event.stopPropagation();
+          const text = event.clipboardData.getData("text/plain"),
+            html = event.clipboardData.getData("text/html");
+          void edit.clipboard.paste(async () => ({ text, html }));
+        }}
+        onKeyDown={(event) => {
+          if (event.currentTarget !== event.target || edit.pending) return;
+          if (structure.drag) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === "Escape") structure.end(false);
+            return;
+          }
+          if (edit.fill.active) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === "Escape") drag.cancel();
+            return;
+          }
+          if (
+            structure.enabled &&
+            (event.key === "ContextMenu" ||
+              (event.shiftKey && event.key === "F10"))
           ) {
             event.preventDefault();
             event.stopPropagation();
-            if (key === "v") void edit.clipboard.paste(readCells, true);
-            else if (key === "z" || key === "y")
-              edit.history(key === "y" || event.shiftKey ? "REDO" : "UNDO");
-            else edit.fill.shortcut(key === "d");
+            // The grid owns keyboard focus. Anchor the shared pointer menu
+            // to its active descendant, preserving both selection corners.
+            const cell = event.currentTarget.querySelector<HTMLElement>(
+              '[data-origin="true"]',
+            );
+            if (cell) {
+              const box = cell.getBoundingClientRect();
+              cell.dispatchEvent(
+                new MouseEvent("contextmenu", {
+                  bubbles: true,
+                  cancelable: true,
+                  clientX: box.left + 4,
+                  clientY: box.bottom,
+                }),
+              );
+            }
             return;
           }
-        }
-        if (
-          (event.ctrlKey || event.metaKey || event.altKey) &&
-          !event.getModifierState("AltGraph")
-        )
-          return;
-        if (edit.enabled) {
-          if (event.key === "Delete" || event.key === "Backspace") {
-            event.preventDefault();
-            edit.clear();
-            return;
+          if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+            const key = event.key.toLowerCase();
+            if (key === "c" || (key === "v" && !event.shiftKey)) {
+              event.stopPropagation();
+              return;
+            }
+            if (!edit.enabled) return;
+            if (
+              key === "z" ||
+              key === "y" ||
+              key === "v" ||
+              (key === "d" && selection.rows > 1) ||
+              (key === "r" && selection.columns > 1)
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (key === "v") void edit.clipboard.paste(readCells, true);
+              else if (key === "z" || key === "y")
+                edit.history(key === "y" || event.shiftKey ? "REDO" : "UNDO");
+              else edit.fill.shortcut(key === "d");
+              return;
+            }
           }
-          if (event.key === "F2" || event.key === "Enter") {
-            event.preventDefault();
+          if (
+            (event.ctrlKey || event.metaKey || event.altKey) &&
+            !event.getModifierState("AltGraph")
+          )
+            return;
+          if (edit.enabled) {
+            if (event.key === "Delete" || event.key === "Backspace") {
+              event.preventDefault();
+              edit.clear();
+              return;
+            }
+            if (event.key === "F2" || event.key === "Enter") {
+              event.preventDefault();
+              edit.begin("cell");
+              return;
+            }
+            if (event.key === "Process" || event.keyCode === 229) {
+              edit.begin("cell", "");
+              return;
+            }
+            if ([...event.key].length === 1) {
+              event.preventDefault();
+              edit.begin("cell", event.key);
+              return;
+            }
+          }
+          const delta = (
+            {
+              ArrowLeft: [0, -1],
+              ArrowRight: [0, 1],
+              ArrowUp: [-1, 0],
+              ArrowDown: [1, 0],
+            } as Record<string, number[]>
+          )[event.key];
+          if (!delta) return;
+          event.preventDefault();
+          session.move(delta[0], delta[1], event.shiftKey);
+        }}
+        onDoubleClick={(event) => {
+          const node = event.currentTarget.ownerDocument.elementFromPoint(
+            event.clientX,
+            event.clientY,
+          );
+          if (
+            node?.closest('[role="gridcell"]') &&
+            event.currentTarget.contains(node)
+          )
             edit.begin("cell");
-            return;
-          }
-          if (event.key === "Process" || event.keyCode === 229) {
-            edit.begin("cell", "");
-            return;
-          }
-          if ([...event.key].length === 1) {
-            event.preventDefault();
-            edit.begin("cell", event.key);
-            return;
-          }
-        }
-        const delta = (
-          {
-            ArrowLeft: [0, -1],
-            ArrowRight: [0, 1],
-            ArrowUp: [-1, 0],
-            ArrowDown: [1, 0],
-          } as Record<string, number[]>
-        )[event.key];
-        if (!delta) return;
-        event.preventDefault();
-        session.move(delta[0], delta[1], event.shiftKey);
-      }}
-      onDoubleClick={(event) => {
-        const node = event.currentTarget.ownerDocument.elementFromPoint(
-          event.clientX,
-          event.clientY,
-        );
-        if (
-          node?.closest('[role="gridcell"]') &&
-          event.currentTarget.contains(node)
-        )
-          edit.begin("cell");
-      }}
-    >
-      <div
-        style={{
-          width: span(view.columns.length),
-          height: span(view.rows.length),
         }}
       >
-        <div className="workbook-plane">
-          <div role="row" aria-rowindex={1}>
-            <div
-              ref={corner}
-              className="workbook-corner"
-              role="columnheader"
-              aria-colindex={1}
-            />
-            {viewport.columns.map((c) => (
+        <div
+          style={{
+            width: span(view.columns.length),
+            height: span(view.rows.length),
+          }}
+        >
+          <div className="workbook-plane">
+            <div role="row" aria-rowindex={1}>
               <div
+                ref={corner}
+                className="workbook-corner"
                 role="columnheader"
-                aria-colindex={c.index + 2}
-                key={c.index}
-                data-active={active.column === c.index}
+                aria-colindex={1}
+              />
+              {viewport.columns.map((c) => (
+                <div
+                  role="columnheader"
+                  aria-colindex={c.index + 2}
+                  key={c.index}
+                  data-line="COLUMNS"
+                  data-index={c.index}
+                  onPointerDown={(e) => {
+                    if (e.button === 0 && !edit.pending) {
+                      e.preventDefault();
+                      grid.current?.focus({ preventScroll: true });
+                      structure.header("COLUMNS", c.index, false, e.shiftKey);
+                    }
+                  }}
+                  data-active={
+                    structure.band?.axis === "COLUMNS"
+                      ? c.index >= selection.column &&
+                        c.index < selection.column + selection.columns
+                      : active.column === c.index
+                  }
+                  style={{
+                    left: x(c.index, c.offset),
+                    zIndex: c.index < sheet.frozenColumns ? 7 : 6,
+                    width: c.size,
+                  }}
+                >
+                  {columnName(c.index)}
+                  {grip("COLUMNS", c)}
+                </div>
+              ))}
+            </div>
+            {Array.from(
+              new Set([...rows.keys(), ...viewport.rows.map((r) => r.index)]),
+            )
+              .sort((a, b) => a - b)
+              .map((index) => {
+                const r = viewport.rows.find((item) => item.index === index);
+                return (
+                  <div key={index} role="row" aria-rowindex={index + 2}>
+                    {r && (
+                      <div
+                        role="rowheader"
+                        aria-colindex={1}
+                        data-line="ROWS"
+                        data-index={r.index}
+                        onPointerDown={(e) => {
+                          if (e.button === 0 && !edit.pending) {
+                            e.preventDefault();
+                            grid.current?.focus({ preventScroll: true });
+                            structure.header(
+                              "ROWS",
+                              r.index,
+                              false,
+                              e.shiftKey,
+                            );
+                          }
+                        }}
+                        data-active={
+                          structure.band?.axis === "ROWS"
+                            ? r.index >= selection.row &&
+                              r.index < selection.row + selection.rows
+                            : active.row === r.index
+                        }
+                        style={{
+                          top: y(r.index, r.offset),
+                          zIndex: r.index < sheet.frozenRows ? 7 : 6,
+                          height: r.size,
+                          fontSize:
+                            "min(var(--mantine-font-size-sm), " +
+                            r.size * 0.75 +
+                            "px)",
+                          lineHeight: 1,
+                        }}
+                      >
+                        {r.index + 1}
+                        {grip("ROWS", r)}
+                      </div>
+                    )}
+                    {rows.get(index)?.map((c) => (
+                      <div
+                        key={c.column}
+                        id={prefix + addressName(c)}
+                        role="gridcell"
+                        aria-colindex={c.column + 2}
+                        aria-colspan={c.merge?.columns}
+                        aria-rowspan={c.merge?.rows}
+                        aria-selected={
+                          c.row >= selection.row &&
+                          c.row < selection.row + selection.rows &&
+                          c.column >= selection.column &&
+                          c.column < selection.column + selection.columns
+                        }
+                        data-origin={selected === c}
+                        aria-label={
+                          addressName(c) + " " + (c.cell?.display ?? "")
+                        }
+                        data-overflow={!!c.textWidth}
+                        data-preserved={c.cell?.preservedOnly}
+                        title={
+                          c.cell?.preservedOnly
+                            ? t["com.myoxus.workbook.preserved"]()
+                            : undefined
+                        }
+                        data-row={c.row}
+                        data-column={c.column}
+                        style={{ ...place(c), ...paint(c), ...rangeStyle(c) }}
+                      >
+                        {c.cell?.thumbnailWebp ? (
+                          <img
+                            src={
+                              "data:image/webp;base64," + c.cell.thumbnailWebp
+                            }
+                            alt={c.cell.display}
+                            draggable={false}
+                            style={{
+                              width: "100%",
+                              height: "100%",
+                              objectFit: "contain",
+                            }}
+                          />
+                        ) : c.textWidth ? (
+                          <span
+                            className="workbook-overflow"
+                            style={{ width: c.textWidth }}
+                          >
+                            {c.cell?.display}
+                          </span>
+                        ) : (
+                          c.cell?.display
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            {sizing && (
+              <div
+                aria-hidden="true"
+                data-size-guide={sizing.axis}
+                style={
+                  sizing.axis === "ROWS"
+                    ? {
+                        top:
+                          y(sizing.at, view.rows.offset(sizing.at)) +
+                          sizing.pixels,
+                        width: grid.current?.clientWidth,
+                      }
+                    : {
+                        left:
+                          x(sizing.at, view.columns.offset(sizing.at)) +
+                          sizing.pixels,
+                        height: grid.current?.clientHeight,
+                      }
+                }
+              />
+            )}
+            {handle && (
+              <div
+                data-workbook-fill=""
+                aria-hidden="true"
+                title={t["com.myoxus.workbook.fill"]()}
                 style={{
-                  left: x(c.index, c.offset),
-                  zIndex: c.index < sheet.frozenColumns ? 7 : 6,
-                  width: c.size,
+                  ...place(handle),
+                  left: x(handle.column, handle.left) + handle.width,
+                  top: y(handle.row, handle.top) + handle.height,
+                  zIndex: 5,
                 }}
-              >
-                {columnName(c.index)}
-              </div>
-            ))}
-          </div>
-          {Array.from(
-            new Set([...rows.keys(), ...viewport.rows.map((r) => r.index)]),
-          )
-            .sort((a, b) => a - b)
-            .map((index) => {
-              const r = viewport.rows.find((item) => item.index === index);
+              />
+            )}
+            {edit.draft &&
+              selected &&
+              (!edit.formula.active ||
+                (edit.draft.field === "cell" &&
+                  edit.draft.origin.sheetId === sheet.id)) && (
+                <div
+                  className="workbook-cell-entry"
+                  style={{
+                    ...place(selected),
+                    zIndex: 6,
+                    width:
+                      "clamp(" +
+                      selected.width +
+                      "px, calc(" +
+                      Math.min(40, edit.draft.text.length + 1) +
+                      "ch + 0.5em), " +
+                      Math.max(
+                        0,
+                        (grid.current?.clientWidth ?? 0) -
+                          (corner.current?.offsetWidth ?? 0) -
+                          x(selected.column, selected.left),
+                      ) +
+                      "px)",
+                  }}
+                >
+                  <EntryField
+                    session={session}
+                    field="cell"
+                    height={selected.height}
+                  />
+                </div>
+              )}
+            {viewport.objects.map((object, i) => {
+              const left = view.columns.offset(object.column) + object.dx;
+              const top = view.rows.offset(object.row) + object.dy;
+              if (
+                (object.row >= sheet.frozenRows &&
+                  top < view.top + frozenTop) ||
+                (object.column >= sheet.frozenColumns &&
+                  left < view.left + frozenLeft) ||
+                left >= view.columns.length ||
+                top >= view.rows.length
+              )
+                return null;
               return (
-                <div key={index} role="row" aria-rowindex={index + 2}>
-                  {r && (
-                    <div
-                      role="rowheader"
-                      aria-colindex={1}
-                      data-active={active.row === r.index}
-                      style={{
-                        top: y(r.index, r.offset),
-                        zIndex: r.index < sheet.frozenRows ? 7 : 6,
-                        height: r.size,
-                        fontSize:
-                          "min(var(--mantine-font-size-sm), " +
-                          r.size * 0.75 +
-                          "px)",
-                        lineHeight: 1,
-                      }}
-                    >
-                      {r.index + 1}
-                    </div>
-                  )}
-                  {rows.get(index)?.map((c) => (
-                    <div
-                      key={c.column}
-                      id={prefix + addressName(c)}
-                      role="gridcell"
-                      aria-colindex={c.column + 2}
-                      aria-colspan={c.merge?.columns}
-                      aria-rowspan={c.merge?.rows}
-                      aria-selected={
-                        c.row >= selection.row &&
-                        c.row < selection.row + selection.rows &&
-                        c.column >= selection.column &&
-                        c.column < selection.column + selection.columns
-                      }
-                      data-origin={selected === c}
-                      aria-label={
-                        addressName(c) + " " + (c.cell?.display ?? "")
-                      }
-                      data-overflow={!!c.textWidth}
-                      data-preserved={c.cell?.preservedOnly}
-                      title={
-                        c.cell?.preservedOnly
-                          ? t["com.myoxus.workbook.preserved"]()
-                          : undefined
-                      }
-                      data-row={c.row}
-                      data-column={c.column}
-                      style={{ ...place(c), ...paint(c), ...rangeStyle(c) }}
-                    >
-                      {c.cell?.thumbnailWebp ? (
-                        <img
-                          src={"data:image/webp;base64," + c.cell.thumbnailWebp}
-                          alt={c.cell.display}
-                          draggable={false}
-                          style={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "contain",
-                          }}
-                        />
-                      ) : c.textWidth ? (
-                        <span
-                          className="workbook-overflow"
-                          style={{ width: c.textWidth }}
-                        >
-                          {c.cell?.display}
-                        </span>
-                      ) : (
-                        c.cell?.display
-                      )}
-                    </div>
-                  ))}
+                <div
+                  key={i}
+                  className="workbook-object"
+                  style={{ ...place({ ...object, left, top }) }}
+                >
+                  <Badge title={t["com.myoxus.workbook.limited"]()}>
+                    {labels[object.kind]} ·{" "}
+                    {t["com.myoxus.workbook.preserved"]()}
+                  </Badge>
                 </div>
               );
             })}
-          {handle && (
-            <div
-              data-workbook-fill=""
-              aria-hidden="true"
-              title={t["com.myoxus.workbook.fill"]()}
-              style={{
-                ...place(handle),
-                left: x(handle.column, handle.left) + handle.width,
-                top: y(handle.row, handle.top) + handle.height,
-                zIndex: 5,
-              }}
-            />
-          )}
-          {edit.draft &&
-            selected &&
-            (!edit.formula.active ||
-              (edit.draft.field === "cell" &&
-                edit.draft.origin.sheetId === sheet.id)) && (
-              <div
-                className="workbook-cell-entry"
-                style={{
-                  ...place(selected),
-                  zIndex: 6,
-                  width:
-                    "clamp(" +
-                    selected.width +
-                    "px, calc(" +
-                    Math.min(40, edit.draft.text.length + 1) +
-                    "ch + 0.5em), " +
-                    Math.max(
-                      0,
-                      (grid.current?.clientWidth ?? 0) -
-                        (corner.current?.offsetWidth ?? 0) -
-                        x(selected.column, selected.left),
-                    ) +
-                    "px)",
-                }}
-              >
-                <EntryField
-                  session={session}
-                  field="cell"
-                  height={selected.height}
-                />
-              </div>
-            )}
-          {viewport.objects.map((object, i) => {
-            const left = view.columns.offset(object.column) + object.dx;
-            const top = view.rows.offset(object.row) + object.dy;
-            if (
-              (object.row >= sheet.frozenRows && top < view.top + frozenTop) ||
-              (object.column >= sheet.frozenColumns &&
-                left < view.left + frozenLeft) ||
-              left >= view.columns.length ||
-              top >= view.rows.length
-            )
-              return null;
-            return (
-              <div
-                key={i}
-                className="workbook-object"
-                style={{ ...place({ ...object, left, top }) }}
-              >
-                <Badge title={t["com.myoxus.workbook.limited"]()}>
-                  {labels[object.kind]} · {t["com.myoxus.workbook.preserved"]()}
-                </Badge>
-              </div>
-            );
-          })}
+          </div>
         </div>
       </div>
-    </div>
+    </ContextMenu>
   );
 }

@@ -10038,6 +10038,7 @@ export interface GetWorkbookQuery {
         headId: string;
         revisionId: string;
         signed: boolean;
+        structureProtected: boolean;
         uses1904Dates: boolean;
         calculation: Types.WorkbookCalculation;
         actions: Array<Types.WorkbookAction>;
@@ -10063,6 +10064,8 @@ export interface GetWorkbookQuery {
           frozenColumns: number;
           gridlines: boolean;
           protected: boolean;
+          resizeRows: boolean;
+          resizeColumns: boolean;
           objectCount: number;
           findings: Array<{
             kind: Types.WorkbookFindingKind;
@@ -10233,6 +10236,17 @@ export interface ExecuteWorkbookCommandMutation {
     replayed: boolean;
     blocked: Types.WorkbookEditBlock | null;
     confirmExcel: number;
+    confirmStructure: {
+      confirmation: string;
+      sheets: Array<string>;
+      references: Array<string>;
+      formulas: number;
+      affectedResults: number;
+      names: number;
+      broken: number;
+      deletedCells: number;
+      deletedAnchors: number;
+    } | null;
   };
 }
 

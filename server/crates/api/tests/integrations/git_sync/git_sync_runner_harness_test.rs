@@ -3218,6 +3218,8 @@ async fn runner_creates_document_conflict_for_bidirectional_changes() {
       blob_storage: None,
       config: None,
       policy: None,
+      locks: None,
+      lock_redis: None,
     };
     assert!(
       myoxus_api::git_sync_engine::conflicts::resolve_document_conflict(
@@ -6686,6 +6688,8 @@ async fn gsb08_structural_conflicts_rename_vs_rename_and_rename_vs_modify_conver
     blob_storage: Some(&blob_storage),
     config: None,
     policy: None,
+    locks: None,
+    lock_redis: None,
   };
 
   // ManualMerge must be rejected on pure RenameVsRename.
@@ -7681,6 +7685,8 @@ async fn runner_syncs_docx_and_odt_bidirectionally_in_nested_folders_with_confli
     blob_storage: Some(&blob_storage),
     config: None,
     policy: None,
+    locks: None,
+    lock_redis: None,
   };
   let manual_err = resolve_document_conflict_with_prepared_git_repo(
     &res_ctx,
@@ -8453,6 +8459,8 @@ async fn runner_syncs_binary_document_attachment_pages_search_companion_notes_an
     blob_storage: Some(&blob_storage),
     config: None,
     policy: None,
+    locks: None,
+    lock_redis: None,
   };
   let manual_err = resolve_document_conflict_with_prepared_git_repo(
     &res_ctx,

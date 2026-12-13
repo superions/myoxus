@@ -6,15 +6,13 @@ import {
 } from "@myoxus/icons/react";
 import { useI18n } from "@myoxus/i18n";
 import {
-  Badge,
   Button,
   IconButton,
   Center,
   Loading,
   MyoxusText,
   MyoxusTextInput,
-  OverflowTabsList,
-  Tabs,
+  MyoxusTextarea,
   Stack,
   ToolbarSurface,
 } from "@myoxus/ui-facade";
@@ -32,11 +30,23 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { EntryField, EditActions, EditProblem, FormulaHelp } from "./entry";
+import {
+  EntryField,
+  EditActions,
+  EditProblem,
+  FormulaHelp,
+  RetainedDraft,
+} from "./entry";
+import { Sheets, StructureDialog } from "./structure";
+import { SavedResult } from "./results";
 import { WorkbookGrid } from "./grid";
 
 type WorkbookObserver = {
-  onInfo?: (info?: WorkbookInfo, pending?: boolean) => void;
+  onInfo?: (
+    info?: WorkbookInfo,
+    pending?: boolean,
+    settle?: () => Promise<string | undefined>,
+  ) => void;
   guard?: (check: () => boolean) => () => void;
 };
 export function WorkbookView({
@@ -95,21 +105,21 @@ function Reader({
   const t = useI18n();
   const [expanded, setExpanded] = useState(false);
   const { info, view, edit, error } = session;
-  const pending = edit.pending;
+  const pending = edit.guarded;
   useLayoutEffect(() => {
     if (!pending) return;
     const controller = new AbortController();
     window.addEventListener(
       "beforeunload",
       (event) => {
-        if (!edit.pending) return;
+        if (!edit.guarded) return;
         event.preventDefault();
         event.returnValue = true;
       },
       { signal: controller.signal },
     );
     const release = guard?.(() => {
-      if (!edit.pending) return true;
+      if (!edit.guarded) return true;
       edit.refuse();
       return false;
     });
@@ -120,10 +130,32 @@ function Reader({
   }, [guard, pending, edit]);
   // Clear the previous selection before the host paints another revision.
   useLayoutEffect(() => {
-    if (!info || error || !onInfo) return;
-    onInfo(info, pending);
+    if (!onInfo) return;
+    const canSettle =
+      info &&
+      !error &&
+      !session.stale &&
+      !edit.retained &&
+      edit.problem !== "conflict" &&
+      edit.problem !== "uncertain" &&
+      edit.problem !== "confirm-excel" &&
+      edit.problem !== "confirm-structure";
+    onInfo(
+      error ? undefined : info,
+      pending,
+      canSettle ? () => edit.settle(info.revisionId) : undefined,
+    );
     return () => onInfo();
-  }, [info, error, onInfo, pending]);
+  }, [
+    info,
+    error,
+    onInfo,
+    pending,
+    edit,
+    edit.problem,
+    edit.retained,
+    session.stale,
+  ]);
   if (error) {
     const message = error instanceof Error ? error.message : "";
     return (
@@ -136,7 +168,29 @@ function Reader({
                 ? t["com.myoxus.workbook.layout-unsupported"]()
                 : t["com.myoxus.workbook.unavailable"]()}
           </MyoxusText>
-          <Button onClick={retry}>{t["Retry"]()}</Button>
+          <RetainedDraft session={session} />
+          {edit.pending && !edit.retained ? (
+            <>
+              {edit.draft && (
+                <MyoxusTextarea
+                  aria-label={t["com.myoxus.workbook.draft"]()}
+                  readOnly
+                  value={edit.draft.text}
+                />
+              )}
+              <EditProblem session={session} />
+              <Button disabled={edit.saving} onClick={() => edit.cancel()}>
+                {t["Cancel"]()}
+              </Button>
+            </>
+          ) : (
+            <Button
+              disabled={edit.saving}
+              onClick={edit.retained ? () => edit.reloadConflict() : retry}
+            >
+              {t["Retry"]()}
+            </Button>
+          )}
           {info && info.sheets.length > 1 && <Sheets session={session} />}
         </Stack>
       </Center>
@@ -164,6 +218,7 @@ function Reader({
         />
         <EditActions session={session} />
         <EntryField session={session} field="formula" expanded={expanded} />
+        <SavedResult session={session} />
         <IconButton
           variant="plain"
           aria-label={expandLabel}
@@ -175,7 +230,13 @@ function Reader({
         </IconButton>
       </ToolbarSurface>
       <FormulaHelp session={session} />
+      {session.stale && (
+        <MyoxusText role="status" tone="secondary" px="sm">
+          {t["com.myoxus.workbook.stale"]()}
+        </MyoxusText>
+      )}
       <EditProblem session={session} />
+      <RetainedDraft session={session} />
       {session.addressError && (
         <MyoxusText role="alert" tone="danger">
           {session.addressError === "stale"
@@ -183,6 +244,7 @@ function Reader({
             : t["com.myoxus.workbook.address-invalid"]()}
         </MyoxusText>
       )}
+      <StructureDialog session={session} />
       <WorkbookGrid key={view.sheet.id} session={session} />
       <Sheets session={session} />
     </Stack>
@@ -224,91 +286,5 @@ function AddressField({ session }: { session: WorkbookSession }) {
       }
       rightSectionPointerEvents="all"
     />
-  );
-}
-function Results({ session }: { session: WorkbookSession }) {
-  const t = useI18n();
-  const { clipboard, fill } = session.edit;
-  if (fill.target) {
-    const { row, column, rows, columns } = fill.target;
-    const first = addressName(fill.target);
-    const last = addressName({
-      row: row + rows - 1,
-      column: column + columns - 1,
-    });
-    return (
-      <Badge role="status">{first === last ? first : first + ":" + last}</Badge>
-    );
-  }
-  if (clipboard.busy || clipboard.copied)
-    return (
-      <Badge role="status">
-        {clipboard.busy ? t["Loading"]() : t["com.myoxus.workbook.copied"]()}
-      </Badge>
-    );
-  if (session.edit.pending)
-    return (
-      <Badge role="status">
-        {session.edit.saving
-          ? t["com.myoxus.workbook.saving"]()
-          : t["com.myoxus.workbook.editing"]()}
-      </Badge>
-    );
-  if (session.info?.preview)
-    return <Badge>{t["com.myoxus.workbook.preview"]()}</Badge>;
-  const cell = session.selectedCell;
-  const limited =
-    session.info?.unsupportedFeatures ||
-    session.view!.sheet.objectCount > 0 ||
-    session.viewport?.cells.some((c) => c.cell?.preservedOnly);
-  const status =
-    cell?.result && cell.result !== "LITERAL"
-      ? cell.result
-      : session.info?.calculation;
-  const label =
-    session.viewport?.pending || !status
-      ? t["Loading"]()
-      : {
-          CURRENT: t["com.myoxus.workbook.current"](),
-          PENDING: t["com.myoxus.workbook.pending"](),
-          REQUIRES_EXCEL: t["com.myoxus.workbook.requires-excel"](),
-          MISSING: t["com.myoxus.workbook.missing"](),
-          UPDATED: t["com.myoxus.workbook.updated"](),
-          IMPORTED: session.info?.sheets.every(
-            (sheet) => !sheet.rowCount && !sheet.columnCount,
-          )
-            ? t["com.myoxus.workbook.saved"]()
-            : t["com.myoxus.workbook.imported"](),
-        }[status];
-  return (
-    <Badge title={limited ? t["com.myoxus.workbook.limited"]() : label}>
-      {label}
-      {cell?.preservedOnly
-        ? " · " + t["com.myoxus.workbook.preserved"]()
-        : limited
-          ? " · " + t["com.myoxus.workbook.preview"]()
-          : ""}
-    </Badge>
-  );
-}
-function Sheets({ session }: { session: WorkbookSession }) {
-  const t = useI18n();
-  return (
-    <Tabs
-      value={session.view!.sheet.id}
-      onValueChange={(id) => session.switchSheet(id)}
-    >
-      <OverflowTabsList
-        activeValue={session.view!.sheet.id}
-        endControl={<Results session={session} />}
-        items={session.info!.sheets.map((sheet) => ({
-          value: sheet.id,
-          label: sheet.name,
-          textLabel: sheet.name,
-        }))}
-        moreLabel={t["com.myoxus.workbook.more-sheets"]()}
-        onValueChange={(id) => session.switchSheet(id)}
-      />
-    </Tabs>
   );
 }

@@ -596,28 +596,23 @@ async fn build_effective_path_coordinates(
       .entry(repo_path.clone())
       .or_insert_with(|| "cutover-excluded-binding".to_string());
   }
-  let mut stored_folder_repo_dirs = hierarchy::folder_repo_dir_map_from_manifest(raw.previous_manifest.as_ref());
+  let manifest_folder_repo_dirs = hierarchy::folder_repo_dir_map_from_manifest(raw.previous_manifest.as_ref());
+  let mut doc_ids_by_external: HashMap<String, Uuid> = raw
+    .load_result
+    .reference_external_ids
+    .iter()
+    .map(|(doc_id, external_id)| (external_id.clone(), *doc_id))
+    .collect();
   for doc in &raw.myoxus_docs {
-    let Some(binding) = binding_by_doc.get(&doc.doc_id).filter(|b| !b.tombstone) else {
-      continue;
-    };
-    let dir_segments = hierarchy::relative_parent_dir_segments(&raw.ctx.profile.root_path, &binding.repo_path);
-    if dir_segments.len() == doc.organizer_folder_ids.len()
-      && dir_segments.len() == doc.folder_path.len()
-      && dir_segments
-        .iter()
-        .zip(doc.folder_path.iter())
-        .all(|(seg, name)| export::title_to_slug(seg) == export::title_to_slug(name))
-    {
-      let mut prefix = Vec::with_capacity(dir_segments.len());
-      for (folder_id, seg) in doc.organizer_folder_ids.iter().zip(dir_segments.iter()) {
-        prefix.push(seg.clone());
-        stored_folder_repo_dirs
-          .entry(folder_id.clone())
-          .or_insert_with(|| prefix.join("/"));
-      }
-    }
+    doc_ids_by_external.entry(doc.doc_id.to_string()).or_insert(doc.doc_id);
   }
+  let stored_folder_repo_dirs = hierarchy::derive_folder_repo_dirs_from_bindings(
+    &raw.ctx.profile.root_path,
+    &raw.load_result.organizer_snapshot,
+    &doc_ids_by_external,
+    &raw.bindings,
+    &manifest_folder_repo_dirs,
+  );
   let git_moved_paths = detect_git_moved_doc_paths(
     raw.ctx.profile.workspace_id,
     &raw.bindings,
@@ -980,7 +975,11 @@ async fn select_and_project_documents(
     persist_attempt_error(store, &mut ctx.run, &ctx.queue_job_id, &error, 0).await?;
     return Err(error);
   }
-  let (projection_capture, projection_ids) = match loader::capture_myoxus_docs_with_effective_paths(
+  let loader::CaptureProjectionResult {
+    capture: projection_capture,
+    selected: projection_ids,
+    anchor_mutated_doc_ids,
+  } = match loader::capture_myoxus_docs_with_effective_paths(
     pool,
     loader::CaptureProjectionInput {
       workspace_id: ctx.profile.workspace_id,
@@ -989,6 +988,8 @@ async fn select_and_project_documents(
       authorized_documents: &load_result.reference_documents,
       external_ids: &load_result.reference_external_ids,
       projection_doc_ids: &markdown_projection_doc_ids,
+      non_markdown_doc_ids: &non_markdown_bound_doc_ids,
+      unchanged_git_only_moved_doc_ids: &unchanged_git_only_moved_ids,
       effective_paths: &effective_link_paths,
     },
   )
@@ -1018,20 +1019,117 @@ async fn select_and_project_documents(
     }
   }
 
-  if !superseded_file_binding_ids.is_empty() && !projection_capture.snapshots.is_empty() {
-    let mut myoxus_referenced_blob_keys = HashSet::new();
-    for payload in projection_capture.snapshots.values() {
-      if let Ok(refs) = yjs::extract_portable_asset_references(payload) {
-        myoxus_referenced_blob_keys.extend(refs.into_iter().map(|asset| asset.source_key));
+  if !superseded_file_binding_ids.is_empty() {
+    let mut markdown_workspace_doc_ids: Vec<Uuid> = myoxus_docs
+      .iter()
+      .filter(|doc| !non_markdown_bound_doc_ids.contains(&doc.doc_id))
+      .map(|doc| doc.doc_id)
+      .collect();
+    // Include active workspace/folder overview introductions (`README.md`) so
+    // legacy non-`assets/` file bindings referenced only from overview intros
+    // are never broken by promotion.
+    markdown_workspace_doc_ids.extend(load_result.overview_doc_ids.iter().copied());
+    let blob_usage = match store
+      .list_markdown_referenced_blob_keys_for_workspace_docs(ctx.profile.workspace_id, &markdown_workspace_doc_ids)
+      .await
+    {
+      Ok(usage) => usage,
+      Err(error) => {
+        let error = SyncError::database(
+          format!("failed to load workspace Markdown blob usage: {error}"),
+          "legacy_file_promotion_guard",
+        )
+        .with_profile_id(profile_id);
+        persist_attempt_error(store, &mut ctx.run, &ctx.queue_job_id, &error, 0).await?;
+        return Err(error);
+      }
+    };
+    let mut myoxus_referenced_blob_keys = blob_usage.referenced_blob_keys;
+    let mut block_all_superseded_promotions = false;
+    let workspace_key_prefix = format!("{}/", ctx.profile.workspace_id);
+    for (snapshot_key, payload) in &projection_capture.snapshots {
+      match yjs::extract_portable_asset_references(payload) {
+        Ok(refs) => {
+          myoxus_referenced_blob_keys.extend(refs.into_iter().map(|asset| {
+            asset
+              .source_key
+              .strip_prefix(&workspace_key_prefix)
+              .unwrap_or(&asset.source_key)
+              .to_string()
+          }));
+        }
+        Err(error) => {
+          warn!(
+            profile_id = %profile_id,
+            snapshot_key = %snapshot_key,
+            error = %error,
+            "failed to extract portable asset references from projected Markdown snapshot; blocking legacy file-binding promotions conservatively"
+          );
+          block_all_superseded_promotions = true;
+        }
       }
     }
-    let blocked_promotions: HashSet<Uuid> = file_bindings
-      .iter()
-      .filter(|binding| {
-        superseded_file_binding_ids.contains(&binding.id) && myoxus_referenced_blob_keys.contains(&binding.blob_key)
+    let unprojected_dirty_doc_ids: HashSet<Uuid> = blob_usage
+      .unindexed_doc_ids
+      .into_iter()
+      .filter(|doc_id| {
+        let snapshot_key = load_result
+          .reference_external_ids
+          .get(doc_id)
+          .cloned()
+          .unwrap_or_else(|| doc_id.to_string());
+        !projection_capture.snapshots.contains_key(&snapshot_key)
       })
-      .map(|binding| binding.id)
       .collect();
+    if !block_all_superseded_promotions && !unprojected_dirty_doc_ids.is_empty() {
+      let doc_service = myoxus_application::doc::DocService::new(std::sync::Arc::new(
+        myoxus_infrastructure::doc::SqlxDocStore::new(pool.clone()),
+      ));
+      let dirty_snapshots =
+        match loader::load_projection_snapshots(&doc_service, ctx.profile.workspace_id, &unprojected_dirty_doc_ids)
+          .await
+        {
+          Ok(snapshots) => snapshots,
+          Err(error) => {
+            let error = error.with_profile_id(profile_id);
+            persist_attempt_error(store, &mut ctx.run, &ctx.queue_job_id, &error, 0).await?;
+            return Err(error);
+          }
+        };
+      for (doc_id, payload) in &dirty_snapshots {
+        match yjs::extract_portable_asset_references(payload) {
+          Ok(refs) => {
+            myoxus_referenced_blob_keys.extend(refs.into_iter().map(|asset| {
+              asset
+                .source_key
+                .strip_prefix(&workspace_key_prefix)
+                .unwrap_or(&asset.source_key)
+                .to_string()
+            }));
+          }
+          Err(error) => {
+            warn!(
+              profile_id = %profile_id,
+              doc_id = %doc_id,
+              error = %error,
+              "failed to extract portable asset references from unindexed Markdown snapshot; blocking legacy file-binding promotions conservatively"
+            );
+            block_all_superseded_promotions = true;
+          }
+        }
+      }
+    }
+    let blocked_promotions: HashSet<Uuid> = if block_all_superseded_promotions {
+      superseded_file_binding_ids.clone()
+    } else {
+      file_bindings
+        .iter()
+        .filter(|binding| {
+          superseded_file_binding_ids.contains(&binding.id) && myoxus_referenced_blob_keys.contains(&binding.blob_key)
+        })
+        .map(|binding| binding.id)
+        .collect()
+    };
     if !blocked_promotions.is_empty() {
       superseded_file_binding_ids.retain(|id| !blocked_promotions.contains(id));
       let mut kept_non_md = Vec::with_capacity(non_markdown_docs.len());
@@ -1245,7 +1343,9 @@ async fn select_and_project_documents(
     if quarantined_non_markdown_doc_ids.contains(&doc.doc_id) {
       continue;
     }
-    if ((doc.markdown.is_none() && doc.content_hash.is_none()) || unchanged_git_only_moved_ids.contains(&doc.doc_id))
+    let unchanged_git_move_without_anchor_update =
+      unchanged_git_only_moved_ids.contains(&doc.doc_id) && !anchor_mutated_doc_ids.contains(&doc.doc_id);
+    if ((doc.markdown.is_none() && doc.content_hash.is_none()) || unchanged_git_move_without_anchor_update)
       && let Some(hash) = baseline_hash_by_doc.get(&doc.doc_id)
     {
       doc.content_hash = Some(hash.clone());
@@ -2330,7 +2430,9 @@ fn compute_post_run_planned_paths(input: PostRunPathPlanInput<'_>) -> Result<Has
         ReconcileAction::MoveInMyoxus | ReconcileAction::PullAndMoveInMyoxus | ReconcileAction::PullToMyoxus => {
           action.repo_path.clone()
         }
-        ReconcileAction::PushToGit if action.myoxus_moved => doc.planned_repo_path.clone(),
+        ReconcileAction::PushToGit | ReconcileAction::CreateInGit if action.myoxus_moved => {
+          doc.planned_repo_path.clone()
+        }
         ReconcileAction::PushToGit => action.repo_path.clone(),
         _ => None,
       })

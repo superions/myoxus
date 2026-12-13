@@ -21,7 +21,19 @@ export interface Sheet {
   frozenColumns: number;
   gridlines: boolean;
   protected: boolean;
+  resizeRows?: boolean;
+  resizeColumns?: boolean;
   objectCount: number;
+  findings?: readonly {
+    kind:
+      | "PRESERVED_MISSING"
+      | "PRESERVED_CACHED"
+      | "CACHED"
+      | "MISSING"
+      | "DRAWING";
+    count: number;
+    address: string;
+  }[];
 }
 export interface WorkbookFunction {
   canonical: string;
@@ -43,6 +55,7 @@ export interface WorkbookInfo {
   revisionId: string;
   headId: string;
   signed: boolean;
+  structureProtected?: boolean;
   sheets: readonly Sheet[];
   actions: readonly (
     "INSPECT" | "INSPECT_FORMULA" | "DOWNLOAD" | "EDIT" | "UNDO" | "REDO"
@@ -149,12 +162,42 @@ export interface ClipboardCell {
   date: boolean;
 }
 export type Target = Rectangle & { sheetId: string };
+export type SheetAxis = "ROWS" | "COLUMNS";
+export interface LineTarget {
+  sheetId: string;
+  axis: SheetAxis;
+  at: number;
+}
+type Lines = LineTarget & { count: number };
+type NamedSheet = { sheetId: string; name: string };
+export type StructureChange =
+  | { insert: Lines }
+  | { delete: Lines }
+  | { addSheet: NamedSheet }
+  | { renameSheet: NamedSheet }
+  | { moveSheet: { sheetId: string; to: string } }
+  | { deleteSheet: string };
+export interface StructureImpact {
+  confirmation: string;
+  sheets: readonly string[];
+  references: readonly string[];
+  formulas: number;
+  affectedResults: number;
+  names: number;
+  broken: number;
+  deletedCells: number;
+  deletedAnchors: number;
+}
+export type LayoutOperation =
+  | { structure: { change: StructureChange; confirmation?: string } }
+  | { resize: LineTarget & { pixels: number } };
 export type WorkbookOperation =
+  | LayoutOperation
   | { set: { target: Target; value: { entry: string } } }
   | { clear: Target }
   | { paste: { target: Target; cells: PasteCell[]; origin?: Address } }
   | { fill: { target: Target; source: Target } }
-  | { action: "UNDO" | "REDO" };
+  | { action: "UNDO" | "REDO" | "RECALCULATE" };
 export interface WorkbookWrite {
   baseRevision: string;
   operationId: string;
@@ -165,6 +208,7 @@ export interface WorkbookReply {
   revisionId: string | null;
   blocked: string | null;
   confirmExcel: number;
+  confirmStructure?: StructureImpact | null;
 }
 /** Hosts supply live authorization and committed projections. No local evaluation or Page store. */
 export interface WorkbookHost {
@@ -175,7 +219,11 @@ export interface WorkbookHost {
       signal: AbortSignal,
     ): Promise<WorkbookReply>;
   };
-  watch?(invalidate: () => void, signal: AbortSignal): void;
+  watch?(
+    invalidate: () => void,
+    signal: AbortSignal,
+    offline: () => void,
+  ): void;
   info(signal: AbortSignal): Promise<WorkbookInfo>;
   range(
     position: Position,

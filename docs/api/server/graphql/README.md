@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 692 |
-| [Input objects](./inputs.md) | 342 |
-| [Enums](./enums.md) | 229 |
+| [Objects](./objects.md) | 693 |
+| [Input objects](./inputs.md) | 348 |
+| [Enums](./enums.md) | 230 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -1131,6 +1131,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkbenchViewFamily](./enums.md#workbenchviewfamily) | Enums |
 | [WorkbookAction](./enums.md#workbookaction) | Enums |
 | [WorkbookAssistance](./objects.md#workbookassistance) | Objects |
+| [WorkbookAxis](./enums.md#workbookaxis) | Enums |
 | [WorkbookBorder](./objects.md#workbookborder) | Objects |
 | [WorkbookCalculation](./enums.md#workbookcalculation) | Enums |
 | [WorkbookCell](./objects.md#workbookcell) | Objects |
@@ -1152,16 +1153,23 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkbookInfo](./objects.md#workbookinfo) | Objects |
 | [WorkbookLanguage](./objects.md#workbooklanguage) | Objects |
 | [WorkbookLine](./objects.md#workbookline) | Objects |
+| [WorkbookLinesInput](./inputs.md#workbooklinesinput) | Input objects |
 | [WorkbookMerge](./objects.md#workbookmerge) | Objects |
+| [WorkbookMoveSheetInput](./inputs.md#workbookmovesheetinput) | Input objects |
 | [WorkbookOperationInput](./inputs.md#workbookoperationinput) | Input objects |
 | [WorkbookPasteInput](./inputs.md#workbookpasteinput) | Input objects |
 | [WorkbookPasteOriginInput](./inputs.md#workbookpasteorigininput) | Input objects |
 | [WorkbookPositionInput](./inputs.md#workbookpositioninput) | Input objects |
 | [WorkbookRangeInput](./inputs.md#workbookrangeinput) | Input objects |
 | [WorkbookReference](./objects.md#workbookreference) | Objects |
+| [WorkbookResizeInput](./inputs.md#workbookresizeinput) | Input objects |
 | [WorkbookResultOrigin](./enums.md#workbookresultorigin) | Enums |
 | [WorkbookSetInput](./inputs.md#workbooksetinput) | Input objects |
 | [WorkbookSheet](./objects.md#workbooksheet) | Objects |
+| [WorkbookSheetNameInput](./inputs.md#workbooksheetnameinput) | Input objects |
+| [WorkbookStructureChange](./inputs.md#workbookstructurechange) | Input objects |
+| [WorkbookStructureImpact](./objects.md#workbookstructureimpact) | Objects |
+| [WorkbookStructureInput](./inputs.md#workbookstructureinput) | Input objects |
 | [WorkbookTile](./objects.md#workbooktile) | Objects |
 | [WorkbookValueKind](./enums.md#workbookvaluekind) | Enums |
 | [WorkbookVertical](./enums.md#workbookvertical) | Enums |

@@ -2340,6 +2340,14 @@ Stable Workbench route families accepted by the preference API.
 | `REDO` |  |
 | `UNDO` |  |
 
+## WorkbookAxis
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `COLUMNS` |  |
+| `ROWS` |  |
+
 ## WorkbookCalculation
 
 <!-- prettier-ignore -->

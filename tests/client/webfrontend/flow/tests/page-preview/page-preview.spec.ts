@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { createHash } from "node:crypto";
-
 import { expect, test, type Locator } from "@playwright/test";
 
 import { injectSessionCookies } from "../../../../adminfrontend/e2e/fixtures/auth";
@@ -30,41 +28,12 @@ let workspaceId: string;
 let docId: string | undefined;
 let originalLocale: string | null | undefined;
 
-async function displayedSvg(card: Locator) {
-  let svg = "";
-  await expect
-    .poll(async () => {
-      const preview = card.locator("[data-page-preview]");
-      if ((await preview.getAttribute("data-page-preview")) !== "ready") {
-        return false;
-      }
-      const img = card.locator('[data-page-preview="ready"] img');
-      if ((await img.count()) === 0) return false;
-      let src: string | null;
-      try {
-        src = await img.getAttribute("src");
-      } catch {
-        // ServerPagePreview may detach the img while refreshing mid-poll.
-        return false;
-      }
-      if (!src) return false;
-      expect(src.startsWith("blob:")).toBe(true);
-      try {
-        svg = await img.evaluate(async (image: HTMLImageElement) => {
-          await image.decode();
-          if (!image.src.startsWith("blob:"))
-            throw new Error("Expected private image blob");
-          return (await fetch(image.src)).text();
-        });
-        return true;
-      } catch {
-        // ServerPagePreview revokes its blob URL when a concurrent edit or
-        // post-reload doc sync refreshes the card mid-read; retry cleanly.
-        return false;
-      }
-    })
-    .toBe(true);
-  return svg;
+async function displayedExcerpt(card: Locator, text: string) {
+  const excerpt = card.locator(
+    '[data-page-preview="ready"] [data-myoxus-ui-role="document-excerpt-preview"]',
+  );
+  await expect(excerpt).toBeVisible();
+  await expect(excerpt).toHaveText(text);
 }
 
 test.beforeAll(async ({ request }) => {
@@ -89,7 +58,7 @@ test.afterAll(async ({ request }) => {
   }
 });
 
-test("Page cards consume fresh private SVGs without preview writes", async ({
+test("Page cards consume fresh excerpts and private SVG reads preserve the revision", async ({
   page,
   context,
 }, testInfo) => {
@@ -99,7 +68,9 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
   const listing = `${frontend}/workspace/${workspaceId}/all`;
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const hash = (svg: string) => createHash("sha256").update(svg).digest("hex");
+  const amber = "Amber river: the first persisted preview sentence.";
+  const cobalt =
+    "Cobalt meadow: replacement content must change the visible image.";
   await page.goto(listing);
   await waitForWorkspaceReady(page, { allDocs: true });
   await page.getByTestId("sidebar-new-page-button").click();
@@ -110,9 +81,7 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
     .locator("[data-page-body][contenteditable=true] [data-page-text]")
     .first();
   await body.click();
-  await page.keyboard.insertText(
-    "Amber river: the first persisted preview sentence.",
-  );
+  await page.keyboard.insertText(amber);
   await page.getByTestId("all-docs-sidebar-filter-all").click();
   await page
     .getByRole("radio", { name: "Grid", exact: true })
@@ -120,21 +89,6 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
     .click();
   const card = page.locator(`a[href$="/${docId}"]`);
   await expect(card).toContainText(title);
-  const before = await displayedSvg(card);
-  expect(before).toContain("<svg");
-  expect(before).not.toMatch(/<text\b|<foreignObject\b/);
-
-  await card.click();
-  await body.click();
-  await page.keyboard.press("ControlOrMeta+a");
-  await page.keyboard.insertText(
-    "Cobalt meadow: replacement content must change the visible image.",
-  );
-  await page.getByTestId("all-docs-sidebar-filter-all").click();
-  await expect
-    .poll(async () => hash(await displayedSvg(card)))
-    .not.toBe(hash(before));
-  const edited = await displayedSvg(card);
   const previewUrl = `/api/workspaces/${workspaceId}/docs/${docId}/preview`;
   const read = () =>
     page.evaluate(async (url) => {
@@ -145,20 +99,41 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
         svg: await response.text(),
       };
     }, previewUrl);
+  await displayedExcerpt(card, amber);
+  const before = await read();
+  expect(before.svg).toContain("<svg");
+  expect(before.svg).not.toMatch(/<text\b|<foreignObject\b/);
+
+  await card.click();
+  await body.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(cobalt);
+  await page.getByTestId("all-docs-sidebar-filter-all").click();
+  await displayedExcerpt(card, cobalt);
   const stable = await read();
-  expect(stable.svg).toBe(edited);
+  expect(stable.svg).not.toBe(before.svg);
+  expect(stable.revision).not.toBe(before.revision);
   expect(stable.revision).not.toBeNull();
   await page.reload();
   await waitForWorkspaceReady(page, { allDocs: true });
   await waitForWorkspaceDocSync(page, docId);
   const syncedAt = Date.now();
-  expect(await displayedSvg(card)).toBe(edited);
-  expect((await read()).revision).toBe(stable.revision);
+  await displayedExcerpt(card, cobalt);
+  expect(await read()).toEqual(stable);
 
   // Observe native networking before any routing: Playwright interception
   // disables the browser HTTP cache and cannot prove body reuse after a 304.
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
+  const batchPath = `/api/workspaces/${workspaceId}/docs/preview-excerpts`;
+  let excerptReads = 0;
+  page.on("request", (request) => {
+    if (
+      request.url().endsWith(batchPath) &&
+      request.postDataJSON()?.docIds.includes(docId)
+    )
+      excerptReads++;
+  });
   const network = new Map<
     string,
     { status?: number; encodedBodyBytes: number }
@@ -175,7 +150,7 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
     const entry = network.get(requestId);
     if (entry) entry.encodedBodyBytes += encodedDataLength;
   });
-  await displayedSvg(card);
+  await displayedExcerpt(card, cobalt);
   const mountedCard = await card.elementHandle();
   if (!mountedCard) throw new Error("Expected mounted preview card");
   const scrollOwner = await card.evaluateHandle((element) => {
@@ -215,11 +190,13 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
       );
     })
     .toBe(true);
-  await displayedSvg(card);
+  await displayedExcerpt(card, cobalt);
   network.clear();
-  const mountedSrc = await card
-    .locator('[data-page-preview="ready"] img')
-    .getAttribute("src");
+  excerptReads = 0;
+  const mountedPreview = await card
+    .locator('[data-page-preview="ready"]')
+    .elementHandle();
+  if (!mountedPreview) throw new Error("Missing mounted excerpt");
   await scrollOwner.evaluate(
     (parent, delta) => parent.scrollBy(0, delta),
     scroll.delta,
@@ -237,16 +214,17 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
     scroll.delta,
   );
   await expect(card).toBeInViewport();
+  expect(await mountedPreview.evaluate((element) => element.isConnected)).toBe(
+    true,
+  );
+  await displayedExcerpt(card, cobalt);
   expect(
-    await card.locator('[data-page-preview="ready"] img').getAttribute("src"),
-  ).toBe(mountedSrc);
-  expect(
-    network.size,
+    excerptReads,
     "mounted ready cards must not refetch on visibility changes",
   ).toBe(0);
   await scrollOwner.dispose();
 
-  // Switching list/grid destroys the card and proves real remount revalidation.
+  // Remounts reuse authorized excerpts. The separate SVG endpoint revalidates via HTTP.
   await page
     .getByRole("radio", { name: "List", exact: true })
     .locator("..")
@@ -258,7 +236,9 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
     .getByRole("radio", { name: "Grid", exact: true })
     .locator("..")
     .click();
-  expect(await displayedSvg(card)).toBe(edited);
+  await displayedExcerpt(card, cobalt);
+  expect(excerptReads).toBe(0);
+  expect(await read()).toEqual(stable);
   await expect
     .poll(
       () =>
@@ -276,33 +256,32 @@ test("Page cards consume fresh private SVGs without preview writes", async ({
   });
   await cdp.detach();
 
-  // Only inject a failure, never a substitute image. Recovery consumes the
-  // real authenticated server response and must not navigate away.
-  const pattern = `**/docs/${docId}/preview*`;
+  // A fresh context in the page drops the in-memory cache. Only fail
+  // batches for this document. Retry uses the real authenticated response.
+  const pattern = `**${batchPath}`;
   await page.route(pattern, (route) =>
-    route.fulfill({ status: 500, body: "Synthetic failure" }),
+    route.request().postDataJSON().docIds.includes(docId)
+      ? route.fulfill({ status: 500, body: "Synthetic failure" })
+      : route.continue(),
   );
-  await card.click();
-  await page.getByTestId("all-docs-sidebar-filter-all").click();
+  await page.reload();
+  await waitForWorkspaceReady(page, { allDocs: true });
   await expect(
     card.getByRole("button", { name: "Retry", exact: true }),
   ).toBeVisible();
   await card.click();
-  await expect(body).toHaveText(
-    "Cobalt meadow: replacement content must change the visible image.",
-  );
+  await expect(body).toHaveText(cobalt);
   await page.getByTestId("all-docs-sidebar-filter-all").click();
   await expect(
     card.getByRole("button", { name: "Retry", exact: true }),
   ).toBeVisible();
   await page.unroute(pattern);
   await card.getByRole("button", { name: "Retry", exact: true }).click();
-  await displayedSvg(card);
+  await displayedExcerpt(card, cobalt);
   expect(page.url()).toBe(listing);
+  expect(await read()).toEqual(stable);
   await card.click();
-  await expect(body).toHaveText(
-    "Cobalt meadow: replacement content must change the visible image.",
-  );
+  await expect(body).toHaveText(cobalt);
   expect(errors).toEqual([]);
 });
 

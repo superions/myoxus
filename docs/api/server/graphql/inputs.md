@@ -3483,6 +3483,24 @@ Input for the \`updateWorkspace\` mutation.
 | `source` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
 | `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
 
+## WorkbookLinesInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `at` | `Int`! |  |  |
+| `axis` | [WorkbookAxis](./enums.md#workbookaxis)! |  |  |
+| `count` | `Int`! |  |  |
+| `sheetId` | `String`! |  |  |
+
+## WorkbookMoveSheetInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `sheetId` | `String`! |  |  |
+| `to` | `String`! |  | Sheet currently occupying the desired final position. |
+
 ## WorkbookOperationInput
 
 **OneOf input:** supply exactly one field with a non-null value.
@@ -3494,7 +3512,9 @@ Input for the \`updateWorkspace\` mutation.
 | `clear` | [WorkbookRangeInput](./inputs.md#workbookrangeinput) |  |  |
 | `fill` | [WorkbookFillInput](./inputs.md#workbookfillinput) |  |  |
 | `paste` | [WorkbookPasteInput](./inputs.md#workbookpasteinput) |  |  |
+| `resize` | [WorkbookResizeInput](./inputs.md#workbookresizeinput) |  |  |
 | `set` | [WorkbookSetInput](./inputs.md#workbooksetinput) |  |  |
+| `structure` | [WorkbookStructureInput](./inputs.md#workbookstructureinput) |  |  |
 
 ## WorkbookPasteInput
 
@@ -3536,6 +3556,16 @@ Input for the \`updateWorkspace\` mutation.
 | `rows` | `Int`! |  |  |
 | `sheetId` | `String`! |  |  |
 
+## WorkbookResizeInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `at` | `Int`! |  |  |
+| `axis` | [WorkbookAxis](./enums.md#workbookaxis)! |  |  |
+| `pixels` | `Int`! |  |  |
+| `sheetId` | `String`! |  |  |
+
 ## WorkbookSetInput
 
 <!-- prettier-ignore -->
@@ -3543,6 +3573,36 @@ Input for the \`updateWorkspace\` mutation.
 | --- | --- | --- | --- |
 | `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
 | `value` | [WorkbookCellInput](./inputs.md#workbookcellinput)! |  |  |
+
+## WorkbookSheetNameInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` | `String`! |  |  |
+| `sheetId` | `String`! |  | Add inserts after this sheet. Rename addresses the sheet itself. |
+
+## WorkbookStructureChange
+
+**OneOf input:** supply exactly one field with a non-null value.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `addSheet` | [WorkbookSheetNameInput](./inputs.md#workbooksheetnameinput) |  |  |
+| `delete` | [WorkbookLinesInput](./inputs.md#workbooklinesinput) |  |  |
+| `deleteSheet` | `String` |  |  |
+| `insert` | [WorkbookLinesInput](./inputs.md#workbooklinesinput) |  |  |
+| `moveSheet` | [WorkbookMoveSheetInput](./inputs.md#workbookmovesheetinput) |  |  |
+| `renameSheet` | [WorkbookSheetNameInput](./inputs.md#workbooksheetnameinput) |  |  |
+
+## WorkbookStructureInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `change` | [WorkbookStructureChange](./inputs.md#workbookstructurechange)! |  |  |
+| `confirmation` | `String` |  |  |
 
 ## WorkspaceAssistanceOverrideInput
 

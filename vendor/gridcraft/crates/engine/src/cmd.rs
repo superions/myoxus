@@ -441,6 +441,11 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
     if let Some(t0) = t0 {
         eprintln!("commit: edit {:?}, {} changed", since(t0), changed.len());
     }
+    if structural && d.defer_structure {
+        d.wb = std::sync::Arc::new(wb);
+        d.selection = sel;
+        return Ok(r);
+    }
     if structural || recalc_all {
         d.calc.recalc_all(&mut wb);
     } else if !changed.is_empty() {

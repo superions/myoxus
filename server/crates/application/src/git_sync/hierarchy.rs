@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use uuid::Uuid;
 
-use myoxus_domain::git_sync::{GitSyncFileDiagnostic, GitSyncFileDiagnosticKind};
+use myoxus_domain::git_sync::{GitSyncBinding, GitSyncFileDiagnostic, GitSyncFileDiagnosticKind};
 
 use crate::organizer::{OrganizerLinkType, OrganizerSnapshot, OrganizerSnapshotNode};
 
@@ -120,6 +120,86 @@ pub fn folder_repo_dir_map_from_manifest(manifest: Option<&GitSyncManifest>) -> 
         .map(|dir| (folder.organizer_id.clone(), dir.to_string()))
     })
     .collect()
+}
+
+/// Derive a `folder_id -> repo_dir` map preserving original Git directory
+/// casing from `existing_manifest_dirs` plus active non-tombstoned `bindings`
+/// aligned against `organizer_snapshot`.
+///
+/// Matches directory segments prefix-by-prefix from the Organizer root down to
+/// the first slug mismatch (recording each matched ancestor folder's original
+/// Git spelling instead of discarding the whole ancestor chain when a deeper
+/// subfolder was renamed or moved), keeping both `GitToMyoxus` pull-only runs
+/// and conflict resolution folder casing stable without a prior manifest.
+pub fn derive_folder_repo_dirs_from_bindings(
+  root_path: &str,
+  organizer_snapshot: &OrganizerSnapshot,
+  document_ids_by_external_key: &HashMap<String, Uuid>,
+  bindings: &[GitSyncBinding],
+  existing_manifest_dirs: &HashMap<String, String>,
+) -> HashMap<String, String> {
+  let mut lookup = document_ids_by_external_key.clone();
+  let mut active_bindings: Vec<&GitSyncBinding> = bindings.iter().filter(|binding| !binding.tombstone).collect();
+  active_bindings.sort_by(|left, right| {
+    left
+      .repo_path
+      .cmp(&right.repo_path)
+      .then_with(|| left.id.cmp(&right.id))
+  });
+  for binding in &active_bindings {
+    lookup.entry(binding.doc_id.to_string()).or_insert(binding.doc_id);
+  }
+  let org_proj = super::projection::project_organizer(organizer_snapshot, &lookup);
+  let folder_names_by_id: HashMap<&str, &str> = org_proj
+    .folders
+    .iter()
+    .filter_map(|folder| {
+      folder
+        .path
+        .last()
+        .map(|name| (folder.organizer_id.as_str(), name.as_str()))
+    })
+    .collect();
+
+  // Keep only manifest spellings whose final directory segment still matches
+  // the folder's current Organizer name slug so a stale manifest entry (e.g.
+  // after a pull-only rename) cannot shadow a valid active-binding spelling.
+  // Preserve entries whose `folder_id` is not yet present in `organizer_snapshot`
+  // (e.g. newly planned folders passed via `extra_folder_repo_dirs` during
+  // conflict resolution).
+  let mut folder_repo_dirs: HashMap<String, String> = existing_manifest_dirs
+    .iter()
+    .filter(|(folder_id, dir)| match folder_names_by_id.get(folder_id.as_str()) {
+      Some(name) => dir
+        .rsplit('/')
+        .next()
+        .is_some_and(|last| !last.is_empty() && title_to_slug(last) == title_to_slug(name)),
+      None => true,
+    })
+    .map(|(folder_id, dir)| (folder_id.clone(), dir.clone()))
+    .collect();
+  for binding in active_bindings {
+    let Some(placement) = org_proj.documents.get(&binding.doc_id) else {
+      continue;
+    };
+    let dir_segments = relative_parent_dir_segments(root_path, &binding.repo_path);
+    let mut prefix = Vec::with_capacity(dir_segments.len());
+    for ((folder_id, folder_name), seg) in placement
+      .folder_ids
+      .iter()
+      .zip(placement.folder_names.iter())
+      .zip(dir_segments.iter())
+    {
+      if title_to_slug(seg) != title_to_slug(folder_name) {
+        break;
+      }
+      prefix.push(seg.clone());
+      folder_repo_dirs
+        .entry(folder_id.clone())
+        .or_insert_with(|| prefix.join("/"));
+    }
+  }
+  folder_repo_dirs
 }
 
 /// Shared canonical folder-directory resolver used by outbound path planning
@@ -1335,5 +1415,88 @@ mod tests {
       }]
     );
     assert_eq!(full_out.plan.folders_synced, 1);
+  }
+
+  #[test]
+  fn derive_folder_repo_dirs_preserves_matched_ancestor_prefix_on_deeper_rename() {
+    let ws = Uuid::new_v4();
+    let doc_id = Uuid::new_v4();
+    let now = chrono::Utc::now();
+    // Organizer has `Team` (id=f-team) -> `Platform` (id=f-renamed), while the
+    // active binding still references `content/Team/Backend/Runbook.md`.
+    let snapshot = OrganizerSnapshot {
+      workspace_id: ws,
+      revision: "rev-prefix".into(),
+      roots: vec![folder_node(
+        "f-team",
+        None,
+        "Team",
+        vec![folder_node(
+          "f-renamed",
+          Some("f-team"),
+          "Platform",
+          vec![doc_node("e-doc", "f-renamed", "ext-runbook", ws)],
+        )],
+      )],
+    };
+    let binding = GitSyncBinding {
+      id: Uuid::new_v4(),
+      profile_id: Uuid::new_v4(),
+      workspace_id: ws,
+      doc_id,
+      sync_id: Uuid::new_v4(),
+      repo_path: "content/Team/Backend/Runbook.md".into(),
+      baseline_repo_path: Some("content/Team/Backend/Runbook.md".into()),
+      baseline_myoxus_path: None,
+      source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+      source_blob_key: None,
+      content_hash: None,
+      structure_hash: None,
+      last_commit_oid: None,
+      tombstone: false,
+      created_at: now,
+      updated_at: now,
+    };
+    let ext_map = HashMap::from([("ext-runbook".to_string(), doc_id)]);
+
+    let derived = derive_folder_repo_dirs_from_bindings("content", &snapshot, &ext_map, &[binding], &HashMap::new());
+    assert_eq!(derived.get("f-team").map(String::as_str), Some("Team"));
+    assert!(
+      !derived.contains_key("f-renamed"),
+      "renamed child folder must not inherit stale Git directory name"
+    );
+
+    // A stale slug-mismatched manifest entry must not shadow a valid active
+    // binding's mixed-case folder spelling.
+    let stale_manifest = HashMap::from([("f-team".to_string(), "LegacyOldName".to_string())]);
+    let derived_with_stale = derive_folder_repo_dirs_from_bindings(
+      "content",
+      &snapshot,
+      &ext_map,
+      &[GitSyncBinding {
+        id: Uuid::new_v4(),
+        profile_id: Uuid::new_v4(),
+        workspace_id: ws,
+        doc_id,
+        sync_id: Uuid::new_v4(),
+        repo_path: "content/Team/Platform/Runbook.md".into(),
+        baseline_repo_path: Some("content/Team/Platform/Runbook.md".into()),
+        baseline_myoxus_path: None,
+        source_format: myoxus_domain::git_sync::GitSyncSourceFormat::Markdown,
+        source_blob_key: None,
+        content_hash: None,
+        structure_hash: None,
+        last_commit_oid: None,
+        tombstone: false,
+        created_at: now,
+        updated_at: now,
+      }],
+      &stale_manifest,
+    );
+    assert_eq!(derived_with_stale.get("f-team").map(String::as_str), Some("Team"));
+    assert_eq!(
+      derived_with_stale.get("f-renamed").map(String::as_str),
+      Some("Team/Platform")
+    );
   }
 }

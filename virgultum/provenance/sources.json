@@ -8348,11 +8348,11 @@
         },
         {
           "path": "virgultum/content/src/workbook/contract.ts",
-          "sha256": "1f80839b76e06326bc82c39f6abb452412524669dbf9dcb8ef0c37b749669692"
+          "sha256": "a6e08be564a12128114528b124edffa66a527ad0af97799249f9294392af83bc"
         },
         {
           "path": "virgultum/content/src/workbook/edit.ts",
-          "sha256": "87a60fea942f7a79143842c9d3b68447c05ba11d1c66603bd924e6fca2d693c1"
+          "sha256": "438f0e9cae47fd1de82ea053a7df334951d2c2001734bdef9facb728adf56376"
         },
         {
           "path": "virgultum/content/src/workbook/fill.ts",
@@ -8372,7 +8372,11 @@
         },
         {
           "path": "virgultum/content/src/workbook/session.ts",
-          "sha256": "99703fdc842e25ff9be0b53a72b69626fde62bcbdf29cc418ee3188126ee032b"
+          "sha256": "4ef12701e504a9e7065bdca9f98a60406f6346c387ffb320f55436fefa9d7791"
+        },
+        {
+          "path": "virgultum/content/src/workbook/structure.ts",
+          "sha256": "5593e574d329a1b74d342739daade4e836250ec15f137f779512cde4bdaf19ed"
         },
         {
           "path": "virgultum/content/tests/syntax-highlighter.unit.spec.ts",

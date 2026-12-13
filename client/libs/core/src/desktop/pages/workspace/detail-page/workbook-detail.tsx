@@ -54,8 +54,16 @@ type DownloadTarget = {
   pageId: string;
   historyId?: string;
   revisionId: string;
-  editable: boolean;
   pending: boolean;
+  settle?: () => Promise<string | undefined>;
+};
+
+// Retain the close guard even when a failed read withdraws file actions.
+type HeaderState = {
+  pageId: string;
+  pending: boolean;
+  editable: boolean;
+  file?: DownloadTarget;
 };
 
 function Reader({
@@ -65,7 +73,7 @@ function Reader({
 }: {
   pageId: string;
   historyId?: string;
-  setTarget: (target?: DownloadTarget) => void;
+  setTarget: (target?: HeaderState) => void;
 }) {
   const docs = useService(DocsService);
   const t = useI18n();
@@ -92,19 +100,20 @@ function Reader({
     return undefined;
   }, [search, historyId]);
   const onInfo = useCallback(
-    (info?: WorkbookInfo, pending = false) => {
+    (
+      info?: WorkbookInfo,
+      pending = false,
+      settle?: DownloadTarget["settle"],
+    ) => {
       pinLanguage(pending ? locale : undefined);
-      setTarget(
-        info?.actions.includes("DOWNLOAD")
-          ? {
-              pageId,
-              historyId,
-              revisionId: info.revisionId,
-              editable: info.actions.includes("EDIT"),
-              pending,
-            }
+      setTarget({
+        pageId,
+        pending,
+        editable: !!info?.actions.includes("EDIT"),
+        file: info?.actions.includes("DOWNLOAD")
+          ? { pageId, historyId, revisionId: info.revisionId, pending, settle }
           : undefined,
-      );
+      });
     },
     [setTarget, pageId, historyId, locale],
   );
@@ -125,7 +134,13 @@ function Reader({
   );
 }
 
-function Download({ pageId, historyId, revisionId }: DownloadTarget) {
+function Download({
+  pageId,
+  historyId,
+  revisionId,
+  settle,
+  pending,
+}: DownloadTarget) {
   const { busy, download } = useExportWorkbook(pageId);
   const [menuOpen, setMenuOpen] = useState(false);
   const t = useI18n();
@@ -156,9 +171,18 @@ function Download({ pageId, historyId, revisionId }: DownloadTarget) {
       items={
         <>
           <MenuItem
-            onSelect={() => void download({ selection: "current", revisionId })}
+            disabled={!settle}
+            onSelect={() =>
+              void download({
+                selection: "current",
+                revisionId,
+                acknowledgement: settle?.(),
+              })
+            }
           >
-            {t["com.myoxus.workbook.download-current"]()}
+            {pending && settle
+              ? t["com.myoxus.workbook.save-download"]()
+              : t["com.myoxus.workbook.download-current"]()}
           </MenuItem>
           <MenuItem onSelect={() => void download({ selection: "original" })}>
             {t["com.myoxus.workbook.download-original"]()}
@@ -178,10 +202,12 @@ export default function WorkbookDetail({ pageId }: { pageId: string }) {
   const workspace = useService(WorkspaceService).workspace;
   const workbench = useService(WorkbenchService).workbench;
   const history = useHistoryNavigation();
-  const [target, setTarget] = useState<DownloadTarget>();
-  const fileAction = target?.pageId === pageId &&
-    !target.pending &&
-    !!target.historyId === history.state.open && <Download {...target} />;
+  const [header, setTarget] = useState<HeaderState>();
+  const target = header?.pageId === pageId ? header : undefined;
+  const fileAction = target?.file &&
+    !!target.file.historyId === history.state.open && (
+      <Download {...target.file} />
+    );
   const canEdit = useGuard("Doc_Update", pageId);
   const historyLabel = t["com.myoxus.history.version-history"]();
   const split = t["com.myoxus.workbench.split-view.page-menu-open"]();
@@ -198,9 +224,7 @@ export default function WorkbookDetail({ pageId }: { pageId: string }) {
         <WorkbenchHeaderFrame
           data-myoxus-ui-role="workbench-document-header-frame"
           left={
-            !history.state.open &&
-            target?.pageId === pageId &&
-            target.editable ? null : (
+            !history.state.open && target?.editable ? null : (
               <Badge>
                 {history.state.open
                   ? t["com.myoxus.history.mode.preview"]()

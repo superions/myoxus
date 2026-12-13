@@ -280,6 +280,7 @@ impl SqlxDocStore {
           AND deleted_at IS NULL
           AND doc_kind = 'content'
           AND NOT is_workspace_root
+          AND NOT blocked
        RETURNING external_id",
     )
     .bind(doc_id)

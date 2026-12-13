@@ -40,6 +40,7 @@ impl WorkbookSeed {
         .map(|sheet| SheetIdentity {
           id: Uuid::new_v4(),
           file_id: sheet.file_id,
+          anchors: Vec::new(),
           name: sheet.name,
         })
         .collect(),

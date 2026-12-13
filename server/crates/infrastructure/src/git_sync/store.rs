@@ -43,7 +43,7 @@ pub use retention::GitSyncHistoryCleanupBatch;
 pub use scope::NewScopeExclusion;
 pub use types::{
   GitSyncBlobPromotion, GitSyncCronAdmission, GitSyncDocumentProjection, GitSyncPostPushCommit,
-  GitSyncProfileCleanupState, GitSyncResult, GitSyncStoreError, PendingGitSyncDispatch,
+  GitSyncProfileCleanupState, GitSyncResult, GitSyncStoreError, PendingGitSyncDispatch, WorkspaceMarkdownBlobUsage,
 };
 
 /// PostgreSQL-backed implementation of Git Sync persistence.

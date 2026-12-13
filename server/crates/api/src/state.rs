@@ -421,6 +421,12 @@ pub struct RuntimeState {
   pub(crate) captcha_rejected_total: Arc<AtomicU64>,
   /// P-Captcha-C: honeypot trap triggered — a bot filled the hidden field.
   pub(crate) captcha_honeypot_total: Arc<AtomicU64>,
+  /// Process-local Git Sync profile exclusion map shared across runners,
+  /// maintenance, extract metadata, and GraphQL conflict resolution.
+  pub(crate) git_sync_locks: crate::git_sync_engine::locking::ProfileLocks,
+  /// Dedicated Redis lock-role adapter (`RedisRole::Lock`, namespace
+  /// `"myoxus:lock"`) shared across all Git Sync distributed leases.
+  pub(crate) lock_redis: Arc<dyn RedisPort>,
 }
 
 /// Shared state injected into every Axum handler via `State<ApiState>`.
@@ -673,6 +679,7 @@ impl ApiState {
       )),
     );
     let redis_port: Arc<dyn RedisPort> = Arc::new(InMemoryRedisAdapter::new("myoxus"));
+    let redis_port_for_runtime = redis_port.clone();
     let captcha_service = build_captcha_service(&config.captcha, redis_port.clone());
     Self {
       config: config.clone(),
@@ -783,6 +790,8 @@ impl ApiState {
         captcha_verified_total: Arc::new(AtomicU64::new(0)),
         captcha_rejected_total: Arc::new(AtomicU64::new(0)),
         captcha_honeypot_total: Arc::new(AtomicU64::new(0)),
+        git_sync_locks: crate::git_sync_engine::locking::new_locks(),
+        lock_redis: redis_port_for_runtime,
       },
       query_cache,
       preview_runtime,
@@ -884,6 +893,7 @@ impl ApiState {
     let query_cache = QueryCache::new(&config.cache);
     let preview_runtime = Arc::new(PreviewRuntime::new(&config.preview));
     let redis_port: Arc<dyn RedisPort> = Arc::new(InMemoryRedisAdapter::new("myoxus"));
+    let redis_port_for_runtime = redis_port.clone();
     let captcha_service = build_captcha_service(&config.captcha, redis_port.clone());
     let copilot_repository = Arc::new(InMemoryCopilotRepository::default());
     Self {
@@ -999,6 +1009,8 @@ impl ApiState {
         captcha_verified_total: Arc::new(AtomicU64::new(0)),
         captcha_rejected_total: Arc::new(AtomicU64::new(0)),
         captcha_honeypot_total: Arc::new(AtomicU64::new(0)),
+        git_sync_locks: crate::git_sync_engine::locking::new_locks(),
+        lock_redis: redis_port_for_runtime,
       },
       query_cache,
       preview_runtime,
@@ -1676,6 +1688,28 @@ impl ApiState {
 
   pub fn redis_port(&self) -> Arc<dyn RedisPort> {
     self.services.redis_port.clone()
+  }
+
+  /// Wire the shared process-local Git Sync profile exclusion map.
+  pub fn with_git_sync_locks(mut self, git_sync_locks: crate::git_sync_engine::locking::ProfileLocks) -> Self {
+    self.runtime.git_sync_locks = git_sync_locks;
+    self
+  }
+
+  /// Borrow the shared process-local Git Sync profile exclusion map.
+  pub fn git_sync_locks(&self) -> &crate::git_sync_engine::locking::ProfileLocks {
+    &self.runtime.git_sync_locks
+  }
+
+  /// Wire the dedicated Redis lock-role adapter (`RedisRole::Lock`).
+  pub fn with_lock_redis(mut self, lock_redis: Arc<dyn RedisPort>) -> Self {
+    self.runtime.lock_redis = lock_redis;
+    self
+  }
+
+  /// Borrow the dedicated Redis lock-role adapter (`RedisRole::Lock`).
+  pub fn lock_redis(&self) -> &Arc<dyn RedisPort> {
+    &self.runtime.lock_redis
   }
 
   pub fn with_distributed_lock(mut self, distributed_lock: Arc<dyn DistributedLockPort>) -> Self {
