@@ -5,6 +5,7 @@ import { Boxed, type Store, Text } from "@virgultum/core/store";
 import { nanoid } from "nanoid";
 
 import type { ConversionWarning } from "../../../modules/doc/services/docs";
+import { isWorkbookFile } from "../../../modules/workbook/preview";
 
 const TEXT_MARKER = "$virgultum:internal:text$";
 const NATIVE_MARKER = "$virgultum:internal:native$";
@@ -120,7 +121,11 @@ export function isSupportedSmartDropOfficeFile(file: {
   name?: string | null;
   type?: string | null;
 }): boolean {
-  return isSupportedOfficeFile(file) || isSupportedPresentationFile(file);
+  // An XLSX remains an attachment, even with a conflicting clipboard MIME.
+  return (
+    !isWorkbookFile(file) &&
+    (isSupportedOfficeFile(file) || isSupportedPresentationFile(file))
+  );
 }
 
 /**

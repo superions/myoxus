@@ -235,6 +235,7 @@ function createStore({
     hydrateMetadata,
     hydrateModels,
     modelStreams,
+    metadataCache: provider.get(DocumentMetadataCacheService),
     lifecycle: provider.get(DocumentLifecycleStore),
     docStates,
     store: provider.get(DocsStore),
@@ -740,7 +741,7 @@ describe("DocsStore native subsystem metadata writes", () => {
 
   test("does not revive membership while peer sync is ahead of frontend apply", async () => {
     const workspace = createRootMetaWorkspace([]);
-    const { docStates, lifecycle } = createStore({
+    const { docStates, lifecycle, metadataCache } = createStore({
       flavour: "cloud",
       ...workspace,
     });
@@ -754,6 +755,33 @@ describe("DocsStore native subsystem metadata writes", () => {
     await vi.waitFor(() => {
       expect(lifecycle.state("ghost-member")).toBe("creating");
     });
+
+    const member = docStates.get("ghost-member")!;
+    const detached = {
+      ...member.value,
+      loaded: false,
+      ready: false,
+      synced: true,
+      syncing: false,
+    };
+    member.setValue({ ...detached, pageRegistration: "pending" });
+    member.setValue({
+      ...detached,
+      pageRegistration: "registered",
+      remoteMissing: true,
+    });
+    expect(metadataCache.invalidateIndex).not.toHaveBeenCalled();
+    member.setValue({ ...detached, pageRegistration: "registered" });
+    expect(metadataCache.invalidateIndex).toHaveBeenCalledWith(
+      "root-membership",
+    );
+    expect(lifecycle.state("ghost-member")).toBe("creating");
+    member.setValue({
+      ...detached,
+      pageRegistration: "registered",
+      updating: true,
+    });
+    expect(metadataCache.invalidateIndex).toHaveBeenCalledTimes(1);
 
     // Peer has acknowledged the reconciliation and reports the remote as
     // present, but DocFrontend has not yet applied the resulting update into

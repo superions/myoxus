@@ -1141,6 +1141,23 @@ pub enum UserImportResultType {
 
 #[async_graphql::Object]
 impl ApiMutationRoot {
+  /// Create an empty, server-backed workbook and return its document key.
+  async fn create_workbook(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::workbook::command::CreateWorkbookInput,
+  ) -> Result<String> {
+    auth::workbook::command::create(ctx, input).await
+  }
+
+  async fn execute_workbook_command(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::workbook::command::WorkbookCommandInput,
+  ) -> async_graphql::Result<auth::workbook::command::WorkbookCommandResult> {
+    auth::workbook::command::execute(ctx, input).await
+  }
+
   /// Admin operations sub-root. All admin mutations are accessible via this field.
   async fn admin(&self) -> admin::AdminRoot {
     admin::AdminRoot

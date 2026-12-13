@@ -421,6 +421,19 @@ impl Graph {
         }
     }
 
+    /// Bind dependencies that can be resolved for a single immutable layout.
+    /// Returning None keeps the original recalculate-on-every-edit behavior.
+    pub fn bind_dynamic(&mut self, mut resolve: impl FnMut(Key) -> Option<Vec<Area>>) {
+        for k in self.dynamic.iter().copied().collect::<Vec<_>>() {
+            if let Some(extra) = resolve(k) {
+                let mut areas = self.precedents_of(k);
+                areas.extend(extra);
+                self.insert(k, Node { areas, dynamic: false });
+            }
+        }
+        self.settle();
+    }
+
     /// Precedent areas of a formula cell (for Trace Precedents).
     pub fn precedents_of(&self, k: Key) -> Vec<Area> {
         self.nodes.get(&k).map(|n| n.areas.clone()).unwrap_or_default()

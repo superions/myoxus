@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { usePageHelper } from "@myoxus/core/editor/virgultum/page-list/utils";
@@ -27,6 +28,7 @@ import {
   ChevronDownIcon,
   EdgelessIcon,
   PageIcon,
+  TableIcon,
   PlusIcon,
   SidebarIcon,
   TemplateIcon,
@@ -358,6 +360,7 @@ export function AddPageButton(props: AddPageButtonProps) {
   const editorSettings = useService(EditorSettingService);
   const regionalPreferences = useRegionalPreferences();
   const templateAction = useTemplateApplicationAction("sidebar");
+  const workbook = useCreateWorkbook();
   const pageHelper = usePageHelper(workspace.docCollection);
 
   const defaultMode = useLiveData(
@@ -481,6 +484,16 @@ export function AddPageButton(props: AddPageButtonProps) {
               {choice.label}
             </UI.MenuItem>
           ))}
+          {workbook.create && (
+            <UI.MenuItem
+              prefixIcon={<TableIcon />}
+              disabled={workbook.pending || templateAction.pending}
+              onClick={workbook.create}
+              onAuxClick={workbook.create}
+            >
+              {copy["com.myoxus.workbook.new"]()}
+            </UI.MenuItem>
+          )}
           <UI.MenuSub
             items={
               <TemplateListMenuContentScrollable

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { isWorkbookFile } from "@myoxus/core/modules/workbook/preview";
 import { AttachmentEmbedPreview } from "@myoxus/core/editor/attachment-viewer";
 import type { MountReactPortal } from "@myoxus/core/editor/portal";
 import { isSupportedSmartDropOfficeFile } from "@myoxus/core/editor/virgultum/doc-editor/office-block-insert";
@@ -21,10 +22,12 @@ export function patchOfficeAttachmentPreview(
         name: "office",
         shouldShowStatus: true,
         check: (model, maxFileSize) =>
-          isSupportedSmartDropOfficeFile({
-            name: model.props.name,
-            type: model.props.type,
-          }) && model.props.size <= maxFileSize,
+          (isWorkbookFile(model.props) ||
+            isSupportedSmartDropOfficeFile({
+              name: model.props.name,
+              type: model.props.type,
+            })) &&
+          model.props.size <= maxFileSize,
         action: (model) => {
           const bound = Bound.deserialize(model.props.xywh);
           bound.w = EMBED_CARD_WIDTH.pdf;

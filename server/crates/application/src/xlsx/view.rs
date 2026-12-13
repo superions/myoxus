@@ -7,10 +7,7 @@ use std::{
 };
 
 use moka::future::Cache;
-use myoxus_domain::{
-  permission::DocAction,
-  workbook::{CalculationState, CellRange},
-};
+use myoxus_domain::{permission::DocAction, workbook::CellRange};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
@@ -28,23 +25,51 @@ pub struct WorkbookPointer {
   pub revision_id: Uuid,
 }
 
+pub enum CalculationSummary {
+  Imported,
+  Updated,
+  Pending,
+  RequiresExcel,
+}
+
 pub struct WorkbookInfo {
   pub pointer: WorkbookPointer,
   pub sheets: Vec<SheetInfo>,
   pub signed: bool,
   pub uses_1904_dates: bool,
-  pub calculation: CalculationState,
-  pub actions: Vec<ReadAction>,
+  pub calculation: CalculationSummary,
+  pub actions: Vec<WorkbookAction>,
   pub unsupported_features: bool,
 }
 
-pub enum ReadAction {
+pub enum WorkbookAction {
   Inspect,
   Download,
   InspectFormula,
+  Edit,
+  Undo,
+  Redo,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FindingKind {
+  PreservedMissing,
+  Missing,
+  PreservedCached,
+  Drawing,
+  Cached,
+}
+
+/// One navigable example per category on a visible sheet, bound to the selected revision.
+#[derive(Clone)]
+pub struct SheetFinding {
+  pub kind: FindingKind,
+  pub count: usize,
+  pub address: String,
 }
 
 pub struct SheetInfo {
+  pub findings: Vec<SheetFinding>,
   pub id: Uuid,
   pub name: String,
   pub visibility: SheetVisibility,
@@ -107,6 +132,9 @@ pub struct Cell {
 }
 
 pub enum ResultOrigin {
+  Current,
+  Pending,
+  RequiresExcel,
   Literal,
   Imported,
   Missing,
@@ -254,9 +282,25 @@ impl WorkbookService<'_> {
 
   #[tracing::instrument(skip_all)]
   pub async fn info(&self, source: &DocResource, history: Option<i64>) -> AuthResult<WorkbookInfo> {
-    self
+    let mut info = self
       .project(source, history, None, |model, pointer| Ok(model.info(pointer)))
-      .await
+      .await?;
+    // Never cache permission or actor-specific undo state with a decoded revision.
+    if history.is_none() && !info.signed && self.permission.can(source, DocAction::Update).await {
+      let (undo, redo) = self
+        .documents
+        .store()
+        .workbook_history_actions(source, info.pointer.head_id)
+        .await?;
+      info.actions.push(WorkbookAction::Edit);
+      if undo {
+        info.actions.push(WorkbookAction::Undo);
+      }
+      if redo {
+        info.actions.push(WorkbookAction::Redo);
+      }
+    }
+    Ok(info)
   }
 
   #[tracing::instrument(skip_all)]

@@ -438,6 +438,13 @@ pub trait DocSnapshotStore: Send + Sync {
 /// Port for appending and reading Yjs binary update log entries.
 #[async_trait]
 pub trait DocUpdateStore: Send + Sync {
+  async fn commit_workbook(
+    &self,
+    _source: &crate::permission::DocResource,
+    _write: crate::xlsx::WorkbookWrite,
+  ) -> AuthResult<crate::xlsx::WorkbookCommit> {
+    Err(AuthError::Storage("workbook commands unavailable".into()))
+  }
   /// Persist the existing Organizer system-document update and final placement
   /// ACK atomically under current authority and receipt/Organizer fences.
   async fn commit_project_placement(
@@ -584,6 +591,20 @@ pub trait DocUpdateStore: Send + Sync {
 /// Port for a consistent, bounded snapshot plus update-tail read.
 #[async_trait]
 pub trait DocLoadStore: Send + Sync {
+  async fn workbook_history_actions(
+    &self,
+    _source: &crate::permission::DocResource,
+    _head: Uuid,
+  ) -> AuthResult<(bool, bool)> {
+    Ok((false, false))
+  }
+  async fn workbook_command_receipt(
+    &self,
+    _source: &crate::permission::DocResource,
+    _operation: &crate::xlsx::WorkbookOperation,
+  ) -> AuthResult<Option<crate::xlsx::WorkbookCommit>> {
+    Err(AuthError::Storage("workbook command receipts unavailable".into()))
+  }
   /// Lightweight editor discovery and revision fencing. Never fetch package bytes here.
   async fn workbook_pointer(
     &self,

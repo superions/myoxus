@@ -50,6 +50,16 @@ const engines = packages.filter((pkg) => pkg.name.startsWith("glirulus-"));
 assert(engines.length > 0, "No resolved Glirulus package legal material was checked");
 const inventory = fs.readFileSync(path.join(output, "THIRD_PARTY_NOTICES.md"), "utf8");
 const sbom = JSON.parse(fs.readFileSync(path.join(output, "sbom/server.cdx.json"), "utf8"));
+// Fork manifests can still name upstream. Consumers need the checked-out
+// revision and its complete license, including after a pin update.
+const chrono = packages.find((pkg) => pkg.name === "chrono");
+const revision = chrono.source.split("#")[1];
+assert.match(revision, /^[a-f0-9]{40}$/);
+assert(inventory.includes(`| chrono | ${chrono.version} | MIT OR Apache-2.0 | [upstream](https://github.com/superions/chrono/tree/${revision}) |`));
+assert.deepEqual(
+  fs.readFileSync(path.join(output, "licenses", "chrono", "LICENSE.txt")),
+  fs.readFileSync(path.join(path.dirname(chrono.manifest_path), "LICENSE.txt")),
+);
 for (const pkg of engines) {
   const directory = path.dirname(pkg.manifest_path);
   for (const file of ["LICENSE", "NOTICE"]) {

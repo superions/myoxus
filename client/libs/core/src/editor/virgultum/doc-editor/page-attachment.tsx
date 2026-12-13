@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isWorkbookFile } from "@myoxus/core/modules/workbook/preview";
 import { useI18n } from "@myoxus/i18n";
 import {
   LiveData,
@@ -202,8 +203,9 @@ export default function PageAttachment({
   const { sourceId, type, embed, name, size, style, footnoteIdentifier } =
     model.props;
   const isPresentation = isSupportedPresentationFile({ name, type });
-  const media =
-    type === "application/pdf"
+  const media = isWorkbookFile({ name, type })
+    ? "workbook"
+    : type === "application/pdf"
       ? "pdf"
       : isSupportedOfficeFile({ name, type })
         ? "office"
@@ -218,6 +220,8 @@ export default function PageAttachment({
                 : textAttachmentFormat(name, type)
                   ? "text"
                   : undefined;
+  const serverPreview =
+    media === "office" || media === "presentation" || media === "workbook";
   const { state, resource, refresh } = usePageResource(model, type);
   usePageFloatingAnchor({
     active: selected || renaming,
@@ -237,7 +241,7 @@ export default function PageAttachment({
   const peek = () => {
     if (
       model.store.getModelById(model.id) !== model ||
-      (media !== "pdf" && media !== "office" && media !== "presentation") ||
+      (media !== "pdf" && !serverPreview) ||
       !peekView
     ) {
       return;
@@ -380,7 +384,7 @@ export default function PageAttachment({
               disabled:
                 !!embed ||
                 !media ||
-                (media === "office" || media === "presentation"
+                (serverPreview
                   ? !sourceId ||
                     state.needUpload ||
                     state.loading ||
@@ -394,7 +398,7 @@ export default function PageAttachment({
             if (
               value === "embed" &&
               (!media ||
-                (media === "office" || media === "presentation"
+                (serverPreview
                   ? !model.props.sourceId ||
                     state.needUpload ||
                     state.loading ||
@@ -406,13 +410,9 @@ export default function PageAttachment({
             model.store.captureSync();
             if (
               value === "embed" &&
-              (media === "pdf" ||
-                media === "video" ||
-                media === "office" ||
-                media === "presentation")
+              (media === "pdf" || media === "video" || serverPreview)
             ) {
-              const style =
-                media === "office" || media === "presentation" ? "pdf" : media;
+              const style = serverPreview ? "pdf" : media;
               const bounds = Bound.deserialize(model.xywh);
               bounds.w = EMBED_CARD_WIDTH[style];
               bounds.h = EMBED_CARD_HEIGHT[style];
@@ -439,6 +439,21 @@ export default function PageAttachment({
           },
         },
       },
+      ...(media === "workbook" && peekView && !embed
+        ? [
+            {
+              id: "b.preview",
+              label: t["com.myoxus.office.preview.open"](),
+              icon: "CenterPeekIcon" as const,
+              disabled:
+                !sourceId ||
+                state.needUpload ||
+                state.loading ||
+                Boolean(state.error),
+              run: peek,
+            },
+          ]
+        : []),
       ...(isOfficeAttachment && !readonly
         ? [
             {
@@ -602,10 +617,10 @@ export default function PageAttachment({
       media &&
       size <= attachmentFileLimit.maxFileSize &&
       !state.error &&
-      (media === "office" || media === "presentation"
+      (serverPreview
         ? Boolean(sourceId) && !state.needUpload
         : Boolean(state.url)) ? (
-        media === "office" || media === "presentation" ? (
+        serverPreview ? (
           <Suspense fallback={null}>
             <MediaPreview key={sourceId} model={model} />
           </Suspense>

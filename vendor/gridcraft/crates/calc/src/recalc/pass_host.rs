@@ -18,6 +18,7 @@ const MAX_ITERATION_WORK: usize = 10_000_000;
 type BlockSums = std::collections::BTreeMap<u32, Option<(f64, u64)>>;
 
 pub(super) struct PassHost<'a> {
+    pub(super) budget: Option<&'a mut super::Budget>,
     wb: &'a Workbook,
     exprs: &'a HashMap<Key, std::sync::Arc<Expr>>,
     pub(super) results: HashMap<Key, Value>,
@@ -92,6 +93,7 @@ pub(super) struct PassHost<'a> {
 impl<'a> PassHost<'a> {
     pub(super) fn new(wb: &'a Workbook, exprs: &'a HashMap<Key, std::sync::Arc<Expr>>, rng: &'a mut u64, now: f64) -> Self {
         PassHost {
+            budget: None,
             wb,
             exprs,
             results: HashMap::with_capacity_and_hasher(exprs.len(), Default::default()),
@@ -332,7 +334,11 @@ impl PassHost<'_> {
         let outer_out_of_stack = std::mem::replace(&mut self.out_of_stack, false);
         let v = {
             let mut ev = Evaluator::new(self, k.0, k.1);
-            ev.value(&expr)
+            let v = ev.value(&expr);
+            if ev.is_exhausted() && let Some(b) = self.budget.as_mut() {
+                b.failed = true;
+            }
+            v
         };
         let out_of_stack = std::mem::replace(&mut self.out_of_stack, outer_out_of_stack);
         if out_of_stack && self.depth > 1 && self.suspend.is_none() {
@@ -357,6 +363,13 @@ impl PassHost<'_> {
             }
             self.taint = outer_taint;
             return Value::Error(CellError::Calc);
+        }
+        if let Some(b) = self.budget.as_mut() {
+            b.failed |= out_of_stack;
+            if let Value::Array(a) = &v {
+                b.failed |= a.data.len() > b.spill;
+                b.spill = b.spill.saturating_sub(a.data.len());
+            }
         }
         // A legacy array formula fills the range it was entered in.
         let legacy = self.wb.sheet(k.0).and_then(|s| s.cell(k.1)).and_then(|c| c.formula.as_ref()).and_then(|f| f.array);
@@ -509,6 +522,7 @@ impl PassHost<'_> {
                 self.spill_index.remove(a);
             }
             for k in &again {
+                if self.budget.as_ref().is_some_and(|b| b.exhausted()) { return passes; }
                 self.calculate(*k);
             }
             passes += 1;
@@ -557,6 +571,14 @@ fn fit_to_range(v: Value, range: RangeRef) -> Value {
 }
 
 impl Host for PassHost<'_> {
+    fn unverified(&mut self, sheet: usize, at: CellRef) {
+        if let Some(b) = self.budget.as_mut() {
+            b.unverified.insert((sheet, at));
+        }
+    }
+    fn charge(&mut self, units: u64) -> bool {
+        self.budget.as_mut().is_none_or(|b| b.charge(units))
+    }
     fn workbook(&self) -> &Workbook {
         self.wb
     }

@@ -28,7 +28,9 @@ import {
 } from "../../../webfrontend/shared/workspace-helper";
 import {
   classifyRuntimeEvents,
+  packagedEnvironment,
   type PackagedRenderer,
+  productTrustArguments,
   type RuntimeEvent,
 } from "./packaged-runtime";
 
@@ -55,7 +57,7 @@ const REQUIRED_RELEASE_IDENTITY = [
   "MYOXUS_RELEASE_PACKAGE_PATH",
   "MYOXUS_RELEASE_PLATFORM",
   "MYOXUS_RELEASE_SOURCE_COMMIT",
-  "MYOXUS_DESKTOP_TEST_ENVIRONMENT_ID",
+  "MYOXUS_PRODUCT_STACK_ID",
 ] as const;
 
 export type ProductFlowEnvironment = {
@@ -181,17 +183,15 @@ export function requireProductFlowReleaseIdentity(): ProductFlowReleaseIdentity 
   if (!/^(?:linux|macos|windows)$/.test(values.MYOXUS_RELEASE_PLATFORM!)) {
     throw new Error("MYOXUS_RELEASE_PLATFORM has an unsupported value");
   }
-  if (
-    !/^[A-Za-z0-9._:-]{3,128}$/.test(values.MYOXUS_DESKTOP_TEST_ENVIRONMENT_ID!)
-  ) {
-    throw new Error("MYOXUS_DESKTOP_TEST_ENVIRONMENT_ID is malformed");
+  if (!/^[A-Za-z0-9._:-]{3,128}$/.test(values.MYOXUS_PRODUCT_STACK_ID!)) {
+    throw new Error("MYOXUS_PRODUCT_STACK_ID is malformed");
   }
   const packagePath = path.resolve(values.MYOXUS_RELEASE_PACKAGE_PATH!);
   return {
     arch: values.MYOXUS_RELEASE_ARCH as ProductFlowReleaseIdentity["arch"],
     channel:
       values.MYOXUS_RELEASE_CHANNEL as ProductFlowReleaseIdentity["channel"],
-    environmentId: values.MYOXUS_DESKTOP_TEST_ENVIRONMENT_ID!,
+    environmentId: values.MYOXUS_PRODUCT_STACK_ID!,
     format:
       values.MYOXUS_RELEASE_FORMAT as ProductFlowReleaseIdentity["format"],
     packagePath,
@@ -372,7 +372,10 @@ export async function openAuthenticatedWebSession(
     environment.email,
     environment.password,
   );
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({
+    args: productTrustArguments(),
+    env: packagedEnvironment(),
+  });
   const context = await browser.newContext();
   await injectCookies(context, environment.frontendUrl, cookies);
   const page = await context.newPage();

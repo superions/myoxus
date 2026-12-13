@@ -17,7 +17,10 @@ use myoxus_application::doc::DocSpaceKind;
 use myoxus_application::{
   docx::{self, ImportError},
   permission::{AccessController, WorkspaceResource},
-  ports::blob::{BlobKey, BlobStatus},
+  ports::{
+    blob::BlobKey,
+    blob_service::{AttachmentBlobError, BlobService},
+  },
 };
 use myoxus_domain::permission::{DocAction, WorkspaceAction};
 use serde::{Deserialize, Serialize};
@@ -404,13 +407,61 @@ async fn export_office_document(
       );
     }
   };
+  let output = match render_authorized(state, actor, workspace, authorized.doc_id, format).await {
+    Ok(output) => output,
+    Err(response) => return response,
+  };
+  let (content_type, ext) = match format {
+    docx::OfficeExportFormat::Docx => (
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "docx",
+    ),
+    docx::OfficeExportFormat::Odt => ("application/vnd.oasis.opendocument.text", "odt"),
+  };
+  let warnings = match serde_json::to_string(&output.warnings) {
+    Ok(warnings) => warnings,
+    Err(_) => {
+      return error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "conversion_failed",
+        "The document could not be converted.",
+      );
+    }
+  };
+  (
+    [
+      (axum::http::header::CONTENT_TYPE, content_type.to_string()),
+      (
+        axum::http::header::CONTENT_DISPOSITION,
+        office_content_disposition(&output.title, ext),
+      ),
+      (axum::http::header::CACHE_CONTROL, "no-store".to_string()),
+      (
+        axum::http::HeaderName::from_static("x-myoxus-conversion-warnings"),
+        warnings,
+      ),
+    ],
+    output.bytes,
+  )
+    .into_response()
+}
+
+/// Single downloads and selection archives use the same conversion, resource
+/// authorization, semaphore and time limit after document access is established.
+pub(super) async fn render_authorized(
+  state: ApiState,
+  actor: Uuid,
+  workspace: Uuid,
+  doc_id: Uuid,
+  format: docx::OfficeExportFormat,
+) -> Result<docx::ExportedOfficeFile, Response> {
   let permits = EXPORT_PERMITS.get_or_init(|| Arc::new(Semaphore::new(2)));
   let Ok(permit) = permits.clone().try_acquire_owned() else {
-    return error(
+    return Err(error(
       StatusCode::TOO_MANY_REQUESTS,
       "export_busy",
       "Document conversion is busy. Try again shortly.",
-    );
+    ));
   };
   // The operation retains admission even when the HTTP waiter times out. In
   // particular dropping a spawn_blocking handle does not cancel its CPU work.
@@ -418,7 +469,7 @@ async fn export_office_document(
     let _permit = permit;
     let document = state
       .doc()
-      .get_doc_metadata(authorized.doc_id)
+      .get_doc_metadata(doc_id)
       .await?
       .ok_or_else(|| ImportError::Storage(myoxus_application::auth::AuthError::NotFound("document".into())))?;
     if document
@@ -464,78 +515,44 @@ async fn export_office_document(
     .await
     .map_err(|_| ImportError::Conversion)?
   });
-  let (content_type, ext, unsupported_mode_message) = match format {
-    docx::OfficeExportFormat::Docx => (
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      "docx",
-      "Word export supports Page documents only.",
-    ),
-    docx::OfficeExportFormat::Odt => (
-      "application/vnd.oasis.opendocument.text",
-      "odt",
-      "OpenDocument export supports Page documents only.",
-    ),
-  };
-  match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
-    Ok(Ok(Ok(output))) => {
-      let warnings = match serde_json::to_string(&output.warnings) {
-        Ok(warnings) => warnings,
-        Err(_) => {
-          return error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "conversion_failed",
-            "The document could not be converted.",
-          );
-        }
-      };
-      (
-        [
-          (axum::http::header::CONTENT_TYPE, content_type.to_string()),
-          (
-            axum::http::header::CONTENT_DISPOSITION,
-            office_content_disposition(&output.title, ext),
-          ),
-          (axum::http::header::CACHE_CONTROL, "no-store".to_string()),
-          (
-            axum::http::HeaderName::from_static("x-myoxus-conversion-warnings"),
-            warnings,
-          ),
-        ],
-        output.bytes,
-      )
-        .into_response()
-    }
-    Ok(Ok(Err(ImportError::Storage(cause)))) => error(
-      crate::document_access::status_from_auth_error(cause),
-      "export_failed",
-      "The document could not be exported.",
-    ),
-    Ok(Ok(Err(ImportError::TooLarge))) => error(
-      StatusCode::PAYLOAD_TOO_LARGE,
-      "docx_too_large",
-      "The document exceeds the conversion limits.",
-    ),
-    Ok(Ok(Err(ImportError::Empty))) => error(
-      StatusCode::UNPROCESSABLE_ENTITY,
-      "empty_docx",
-      "No usable content was found in this document.",
-    ),
-    Ok(Ok(Err(ImportError::Invalid))) => error(
-      StatusCode::UNPROCESSABLE_ENTITY,
-      "unsupported_mode",
-      unsupported_mode_message,
-    ),
-    Err(_) => error(
-      StatusCode::GATEWAY_TIMEOUT,
-      "export_timeout",
-      "Document conversion timed out. You can retry the export.",
-    ),
-    _ => error(
-      StatusCode::INTERNAL_SERVER_ERROR,
-      "conversion_failed",
-      "The document could not be converted.",
-    ),
-  }
+  Err(
+    match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
+      Ok(Ok(Ok(output))) => return Ok(output),
+      Ok(Ok(Err(ImportError::Storage(cause)))) => error(
+        crate::document_access::status_from_auth_error(cause),
+        "export_failed",
+        "The document could not be exported.",
+      ),
+      Ok(Ok(Err(ImportError::TooLarge))) => error(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "docx_too_large",
+        "The document exceeds the conversion limits.",
+      ),
+      Ok(Ok(Err(ImportError::Empty))) => error(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "empty_docx",
+        "No usable content was found in this document.",
+      ),
+      Ok(Ok(Err(ImportError::Invalid))) => error(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "unsupported_mode",
+        match format {
+          docx::OfficeExportFormat::Docx => "Word export supports Page documents only.",
+          docx::OfficeExportFormat::Odt => "OpenDocument export supports Page documents only.",
+        },
+      ),
+      Err(_) => error(
+        StatusCode::GATEWAY_TIMEOUT,
+        "export_timeout",
+        "Document conversion timed out. You can retry the export.",
+      ),
+      _ => error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "conversion_failed",
+        "The document could not be converted.",
+      ),
+    },
+  )
 }
 
 #[tracing::instrument(skip_all)]
@@ -1033,7 +1050,19 @@ async fn read_capped_multipart_password(
 }
 
 pub(crate) fn is_disallowed_office_blob_key(key: &BlobKey) -> bool {
-  key.as_str().starts_with("pdf-export/")
+  BlobService::is_disallowed_attachment_blob_key(key)
+}
+
+fn map_attachment_blob_error(error: AttachmentBlobError) -> ImportError {
+  match error {
+    AttachmentBlobError::DisallowedKey => ImportError::Storage(myoxus_application::auth::AuthError::InvalidInput(
+      "invalid blob key".into(),
+    )),
+    AttachmentBlobError::NotFound => ImportError::Storage(myoxus_application::auth::AuthError::NotFound("blob".into())),
+    AttachmentBlobError::Empty => ImportError::Empty,
+    AttachmentBlobError::TooLarge => ImportError::TooLarge,
+    AttachmentBlobError::Storage(err) => ImportError::Storage(err),
+  }
 }
 
 async fn publish_created_office_page(
@@ -1652,31 +1681,13 @@ pub async fn import_office_from_blob_handler(
     );
   };
 
-  let blob_key_str = blob_key.as_str().to_string();
   let task = tokio::spawn(async move {
     let _permit = permit;
-    let Some(metadata) = state
-      .blob()
-      .get_blob_metadata(workspace, &blob_key_str)
-      .await
-      .map_err(ImportError::Storage)?
-      .filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none())
-    else {
-      return Err(ImportError::Storage(myoxus_application::auth::AuthError::NotFound(
-        "blob".into(),
-      )));
-    };
-    if metadata.size > MAX_UPLOAD as u64 {
-      return Err(ImportError::TooLarge);
-    }
     let blob = state
       .blob()
-      .get_blob(workspace, &blob_key_str)
+      .read_attachment_blob_bounded(workspace, &blob_key, MAX_UPLOAD as u64)
       .await
-      .map_err(ImportError::Storage)?;
-    if blob.data.len() > MAX_UPLOAD {
-      return Err(ImportError::TooLarge);
-    }
+      .map_err(map_attachment_blob_error)?;
     let visuals = state
       .preview_runtime
       .document_figure_context(&state, workspace)
@@ -1799,31 +1810,13 @@ pub async fn office_preview_handler(
     );
   };
 
-  let blob_key_str = blob_key.as_str().to_string();
   let task = tokio::spawn(async move {
     let _permit = permit;
-    let Some(metadata) = state
-      .blob()
-      .get_blob_metadata(workspace, &blob_key_str)
-      .await
-      .map_err(ImportError::Storage)?
-      .filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none())
-    else {
-      return Err(ImportError::Storage(myoxus_application::auth::AuthError::NotFound(
-        "blob".into(),
-      )));
-    };
-    if metadata.size > MAX_UPLOAD as u64 {
-      return Err(ImportError::TooLarge);
-    }
     let blob = state
       .blob()
-      .get_blob(workspace, &blob_key_str)
+      .read_attachment_blob_bounded(workspace, &blob_key, MAX_UPLOAD as u64)
       .await
-      .map_err(ImportError::Storage)?;
-    if blob.data.len() > MAX_UPLOAD {
-      return Err(ImportError::TooLarge);
-    }
+      .map_err(map_attachment_blob_error)?;
     let visuals = state
       .preview_runtime
       .document_figure_context(&state, workspace)

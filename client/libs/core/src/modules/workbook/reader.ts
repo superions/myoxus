@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createOperationUuid } from "@myoxus/core/utils/uuid";
+import type { WorkbookWrite } from "@virgultum/content/workbook";
 import {
+  WorkbookCommandAction,
+  executeWorkbookCommandMutation,
   getDocumentEditorKindQuery,
   getWorkbookFormulaQuery,
   getWorkbookQuery,
   getWorkbookRangeQuery,
+  type RecursiveMaybeFields,
+  type ExecuteWorkbookCommandMutationVariables,
   type WorkbookPositionInput,
 } from "@myoxus/graphql";
 
 import type { Server } from "../server/entities/server";
+import type { WorkspaceEngine } from "../workspace/entities/engine";
 
 type Position = Omit<WorkbookPositionInput, "historyId">;
 
@@ -17,8 +24,67 @@ export class WorkbookReader {
     private readonly server: Pick<Server, "gql">,
     private readonly workspaceId: string,
     private readonly docId: string,
+    private readonly sync: WorkspaceEngine["doc"],
     private readonly historyId?: string,
   ) {}
+
+  /** A signal can be lost while disconnected. Neither the signal nor the
+   * local replica can authoritatively select a package. */
+  watch(invalidate: () => void, signal: AbortSignal) {
+    const { sync, docId } = this;
+    const updated = sync.storage.subscribeDocUpdate((record) => {
+      if (record.docId === docId) invalidate();
+    });
+    let pending = false;
+    const connection = sync.docState$(docId).subscribe((state) => {
+      const wasPending = pending;
+      pending = !state.synced || state.syncRetrying;
+      if (wasPending && !pending) invalidate();
+    });
+    window.addEventListener("online", invalidate, { signal });
+    signal.addEventListener(
+      "abort",
+      () => {
+        updated();
+        connection.unsubscribe();
+      },
+      { once: true },
+    );
+  }
+
+  /** The caller owns the operation ID across uncertain responses. Never
+   * retarget a retry to a new document or infer its base from a later read. */
+  readonly writer = {
+    newId: createOperationUuid,
+    execute: async (
+      { command, ...operation }: WorkbookWrite,
+      signal: AbortSignal,
+    ) => {
+      if (this.historyId !== undefined)
+        throw new Error("MIX_WORKBOOK_HISTORY_READ_ONLY");
+      const { workspaceId, docId } = this;
+      const variables: ExecuteWorkbookCommandMutationVariables = {
+        input: {
+          ...operation,
+          workspaceId,
+          docId,
+          command:
+            "action" in command
+              ? { action: WorkbookCommandAction[command.action] }
+              : command,
+        },
+      };
+      const { executeWorkbookCommand } = await this.server.gql({
+        query: executeWorkbookCommandMutation,
+        // The generated @oneOf union already excludes all unused alternatives.
+        variables:
+          variables as RecursiveMaybeFields<ExecuteWorkbookCommandMutationVariables>,
+        context: { signal },
+      });
+      signal.throwIfAborted();
+      return executeWorkbookCommand;
+    },
+  };
 
   async editorKind(signal: AbortSignal) {
     const { workspaceId, docId } = this;

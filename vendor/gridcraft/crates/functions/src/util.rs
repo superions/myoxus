@@ -10,7 +10,7 @@ use crate::Arg;
 pub(crate) type R<T> = Result<T, CellError>;
 
 /// Largest array a function may build.
-pub(crate) const MAX_CELLS: usize = 10_000_000;
+pub(crate) const MAX_CELLS: usize = 1_048_576;
 /// Longest text a cell can hold, in UTF-16 code units.
 pub(crate) const MAX_TEXT: usize = 32_767;
 

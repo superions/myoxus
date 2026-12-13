@@ -77,6 +77,7 @@ const CANONICAL_TRANSFER: &[&str] = &[
   "document_version_relation",
   "document_versioning_settings",
   "document_workbooks",
+  "workbook_command_receipts",
   "workbook_revisions",
   "workbook_undo_revisions",
   "workspace_overview_documents",

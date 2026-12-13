@@ -8,6 +8,7 @@ import type {
   WorkbookHost,
   WorkbookInfo,
 } from "./contract";
+import { WorkbookEditor } from "./edit";
 import { contains, parseAddress } from "./geometry";
 import {
   type Viewport,
@@ -28,10 +29,11 @@ export class WorkbookSession {
   private readonly listeners = new Set<() => void>();
   private version = 0;
   private reading?: { id: number; controller: AbortController };
+  private refreshing?: AbortController;
   private inspecting?: AbortController;
   private jumping?: AbortController;
   revealVersion = 0;
-  addressError = false;
+  addressError: false | "invalid" | "stale" = false;
   clearAddressError() {
     if (this.addressError) {
       this.addressError = false;
@@ -47,7 +49,39 @@ export class WorkbookSession {
   detail?: Detail;
   error?: unknown;
 
-  constructor(private readonly host: WorkbookHost) {}
+  readonly edit: WorkbookEditor;
+  private extent?: Address;
+  private invalidated = false;
+  constructor(private readonly host: WorkbookHost) {
+    this.edit = new WorkbookEditor(
+      this,
+      host.writer,
+      this.lifetime.signal,
+      () => this.notify(),
+      async () => {
+        do {
+          this.invalidated = false;
+          await this.refresh();
+        } while (this.invalidated && !this.lifetime.signal.aborted);
+      },
+    );
+  }
+  get selection(): Rectangle {
+    const a = this.view!.active,
+      b = this.extent ?? a;
+    return {
+      row: Math.min(a.row, b.row),
+      column: Math.min(a.column, b.column),
+      rows: Math.abs(a.row - b.row) + 1,
+      columns: Math.abs(a.column - b.column) + 1,
+    };
+  }
+  extend(at: Address) {
+    if (!this.view || this.edit.pending) return;
+    if (this.extent?.row === at.row && this.extent.column === at.column) return;
+    this.extent = { row: at.row, column: at.column };
+    this.notify();
+  }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -61,6 +95,7 @@ export class WorkbookSession {
   }
   dispose() {
     this.lifetime.abort();
+    this.refreshing?.abort();
     this.reading?.controller.abort();
     this.inspecting?.abort();
     this.jumping?.abort();
@@ -69,6 +104,10 @@ export class WorkbookSession {
     this.tiles.clear();
   }
   private fail(error: unknown) {
+    if (this.edit.draft || this.edit.problem === "uncertain") {
+      this.edit.conflict();
+      return;
+    }
     this.error = error;
     this.viewport = undefined;
     this.selectedCell = undefined;
@@ -78,22 +117,91 @@ export class WorkbookSession {
     this.jumping?.abort();
     this.notify();
   }
-  async open() {
-    const { signal } = this.lifetime;
+  async open(target?: {
+    revisionId: string;
+    sheetId: string;
+    address?: string;
+  }) {
+    this.host.watch?.(() => {
+      if (this.edit.saving) this.invalidated = true;
+      else void this.refresh(target);
+    }, this.lifetime.signal);
+    await this.refresh(target);
+  }
+
+  private async refresh(target?: Parameters<WorkbookSession["open"]>[0]) {
+    if (this.lifetime.signal.aborted) return;
+    this.refreshing?.abort();
+    const { signal } = (this.refreshing = new AbortController());
     try {
       const info = await this.host.info(signal);
       if (signal.aborted) return;
       const sheets = info.sheets.filter((s) => s.visibility === "VISIBLE");
-      const sheet = sheets.find((s) => s.active) ?? sheets[0];
+      if (
+        !this.error &&
+        info.revisionId === this.info?.revisionId &&
+        info.headId === this.info.headId &&
+        info.actions.join() === this.info.actions.join()
+      )
+        return;
+      if (
+        this.edit.draft ||
+        this.edit.problem === "uncertain" ||
+        this.edit.problem === "confirm-excel"
+      ) {
+        this.edit.conflict();
+        return;
+      }
+      const previous = this.view;
+      const selected = previous
+        ? sheets.find((s) => s.id === previous.sheet.id)
+        : target?.revisionId === info.revisionId
+          ? sheets.find((s) => s.id === target.sheetId)
+          : undefined;
+      const sheet = selected ?? sheets.find((s) => s.active) ?? sheets[0];
       if (!sheet || !info.actions.includes("INSPECT"))
         throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+      // Drop all old cells and geometry, retaining only local cursors and scroll.
+      for (const [id, old] of this.views) {
+        const updated = sheets.find((s) => s.id === id);
+        if (!updated) {
+          this.views.delete(id);
+          continue;
+        }
+        const next = new SheetView(updated, info.preview);
+        next.active = old.active;
+        next.rows.count = Math.max(next.rows.count, old.active.row + 1);
+        next.columns.count = Math.max(
+          next.columns.count,
+          old.active.column + 1,
+        );
+        next.top = old.top;
+        next.left = old.left;
+        this.views.set(id, next);
+      }
+      this.view = undefined;
       this.info = { ...info, sheets };
-      this.switchSheet(sheet.id);
+      this.showSheet(sheet.id);
+      if (previous) return;
+      if (target && !selected) {
+        this.addressError = "stale";
+        this.notify();
+      } else if (target?.address) {
+        await this.jump(target.address);
+      }
     } catch (error) {
-      if (!signal.aborted) this.fail(error);
+      if (!signal.aborted) {
+        if (!this.edit.pending || (this.edit.saving && !this.edit.draft))
+          this.info = undefined;
+        this.fail(error);
+      }
     }
   }
   switchSheet(id: string) {
+    if (this.edit.pending) return this.edit.refuse();
+    this.showSheet(id);
+  }
+  private showSheet(id: string) {
     const sheet = this.info?.sheets.find((s) => s.id === id);
     if (!sheet || this.view?.sheet.id === id || this.lifetime.signal.aborted)
       return;
@@ -105,10 +213,12 @@ export class WorkbookSession {
     this.jumping = undefined;
     this.addressError = false;
     this.tiles.clear();
+    this.edit.resetSelection();
+    this.extent = undefined;
     this.selectedCell = undefined;
     this.detail = undefined;
     this.error = undefined;
-    this.view = this.views.get(id) ?? new SheetView(sheet);
+    this.view = this.views.get(id) ?? new SheetView(sheet, this.info?.preview);
     this.views.set(id, this.view);
     this.paint();
   }
@@ -230,15 +340,21 @@ export class WorkbookSession {
   // Fetch exact metrics before scrolling to a distant A1 reference. Never walk
   // the intervening tiles, and never resolve a hidden cell to a visible neighbor.
   async jump(text: string) {
+    if (this.edit.pending) return this.edit.refuse();
     const v = this.view;
     if (!v || this.error || this.lifetime.signal.aborted) return;
     this.jumping?.abort();
     const at = parseAddress(text);
-    this.addressError = !at;
-    if (!at) {
+    if (
+      !at ||
+      (this.info?.preview &&
+        (at.row >= v.rows.count || at.column >= v.columns.count))
+    ) {
+      this.addressError = "invalid";
       this.notify();
       return;
     }
+    this.addressError = false;
     const controller = new AbortController();
     this.jumping = controller;
     const { signal } = controller;
@@ -255,7 +371,7 @@ export class WorkbookSession {
         v.rows.sizeAt(origin.row) <= 0 ||
         v.columns.sizeAt(origin.column) <= 0
       ) {
-        this.addressError = true;
+        this.addressError = "invalid";
         this.notify();
         return;
       }
@@ -299,6 +415,8 @@ export class WorkbookSession {
     );
     if (!v || this.lifetime.signal.aborted) return;
     this.addressError = false;
+    this.extent = undefined;
+    this.edit.resetSelection();
     v.active = { row: at.row, column: at.column };
     this.inspecting?.abort();
     this.jumping?.abort();
@@ -310,8 +428,10 @@ export class WorkbookSession {
   }
   private inspect(cell?: Cell) {
     this.selectedCell = cell;
+    this.edit.inspected();
     if (
       !(cell?.hasFormula || cell?.spill) ||
+      !this.host.formula ||
       !this.info?.actions.includes("INSPECT_FORMULA")
     )
       return;
@@ -323,20 +443,22 @@ export class WorkbookSession {
       .then((detail) => {
         if (signal.aborted) return;
         this.detail = detail;
+        this.edit.inspected();
         this.notify();
       })
       .catch((error) => {
         if (!signal.aborted) this.fail(error);
       });
   }
-  move(row: number, column: number) {
+  move(row: number, column: number, extend = false) {
     const v = this.view!;
+    const origin = extend && this.extent ? this.extent : v.active;
     const current = this.viewport?.cells.find(
-      (c) => c.row === v.active.row && c.column === v.active.column,
+      (c) => c.row === origin.row && c.column === origin.column,
     );
-    let nextRow = v.active.row + (row > 0 ? (current?.merge?.rows ?? 1) : row);
+    let nextRow = origin.row + (row > 0 ? (current?.merge?.rows ?? 1) : row);
     let nextColumn =
-      v.active.column + (column > 0 ? (current?.merge?.columns ?? 1) : column);
+      origin.column + (column > 0 ? (current?.merge?.columns ?? 1) : column);
     // Include a neighbor just outside the rendered window. Zero-sized
     // lines share a pixel boundary and must not trap keyboard navigation.
     if (row > 0) nextRow = v.rows.at(v.rows.offset(nextRow));
@@ -360,6 +482,7 @@ export class WorkbookSession {
     );
     if (v.rows.sizeAt(nextRow) <= 0 || v.columns.sizeAt(nextColumn) <= 0)
       return;
-    this.reveal(next ?? target, next?.merge);
+    if (extend) this.extend(next ?? target);
+    else this.reveal(next ?? target, next?.merge);
   }
 }

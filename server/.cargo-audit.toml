@@ -3,7 +3,9 @@
 # Dates are UTC, expires is exclusive. New direct consumers require a fresh review.
 
 [[review]]
-action = "Track compatible parent releases and verify round trips and scheduling before replacing shared time types."
+# The actual Git pin is checked separately. Monitor the crates.io ancestor
+# explicitly because RustSec matches advisories by source.
+action = "Review upstream advisories and fork changes before updating both pins. Verify storage, scheduling and API round trips."
 category = "unmaintained"
 expires = 2027-03-12
 id = "RUSTSEC-2026-0543"
@@ -42,7 +44,7 @@ parents = [
   "sqlx-postgres",
   "sqlx-sqlite",
 ]
-reason = "Shared timestamp types cross SQLx, GraphQL, cron and deployed storage and API contracts."
+reason = "The 0.4.47 fork retains the timestamp contracts of its unmaintained 0.4.46 ancestor for SQLx, GraphQL and cron. Both locks exclude rkyv."
 reviewed = 2026-12-13
 version = "0.4.46"
 

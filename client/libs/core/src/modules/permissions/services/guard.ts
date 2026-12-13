@@ -91,6 +91,14 @@ export class GuardService extends Service {
     return this.framework.getOptional(DocumentLifecycleStore);
   }
 
+  confirmDesktopPage(docId: string) {
+    this.guardStore.confirmDesktopPage(docId);
+  }
+
+  hasConfirmedDesktopPage(docId: string) {
+    return this.guardStore.hasConfirmedDesktopPage(docId);
+  }
+
   private revalidateDesktopDocuments() {
     for (const docId of this.observedDesktopDocs.keys()) {
       this.revalidateDocPermission(docId);

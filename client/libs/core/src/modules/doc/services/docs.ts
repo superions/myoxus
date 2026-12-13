@@ -70,6 +70,8 @@ import { DocService } from "./doc";
 import { getDuplicatedDocTitle } from "./duplicate-title";
 import { WorkspaceService } from "../../workspace/services/workspace";
 import { WorkspaceServerService } from "../../server/services/workspace-server";
+import { createWorkbookMutation } from "@myoxus/graphql";
+import { WorkbookImport } from "../../workbook/import";
 import { WorkbookReader } from "../../workbook/reader";
 import { FetchService } from "../../server/services/fetch";
 import { GuardService } from "../../permissions/services/guard";
@@ -243,6 +245,7 @@ export class DocsService extends Service {
   override dispose() {
     // Closing a workspace does not cancel an uncertain mutating HTTP request.
     // Its retained notification can still offer the originating workspace.
+    this.xlsxImport.dispose();
     this.docxDisposed = true;
     this.pendingOfficePasswordRetry = null;
     this.templateAbort.abort(new TemplateInstantiationError("cancelled"));
@@ -325,12 +328,46 @@ export class DocsService extends Service {
     return this.store.watchTrashDocIds();
   }
 
+  readonly xlsxImport = new WorkbookImport({
+    workspaceId: () => this.framework.get(WorkspaceService).workspace.id,
+    transport: () =>
+      this.framework
+        .get(WorkspaceServerService)
+        .server?.scope.get(FetchService),
+    canCreate: async () =>
+      Boolean(
+        await this.framework.get(GuardService).can("Workspace_CreateDoc"),
+      ),
+    read: async (id, signal) => {
+      await this.list.doc$(id).waitFor(Boolean, signal);
+      const reader = this.workbookReader(id);
+      if (!reader) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+      return reader.info(signal);
+    },
+  });
+
+  /** A blank workbook is created atomically on the server. Wait for the
+   * membership signal so routing never bootstraps a local Page for its key. */
+  async createWorkbook(operationId: string, title: string, folderId?: string) {
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (!server) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
+    const workspaceId = this.framework.get(WorkspaceService).workspace.id;
+    const signal = AbortSignal.timeout(30000);
+    const { createWorkbook: id } = await server.gql({
+      query: createWorkbookMutation,
+      variables: { input: { operationId, title, workspaceId, folderId } },
+      context: { signal },
+    });
+    await this.list.doc$(id).waitFor(Boolean, signal);
+    return id;
+  }
+
   /** Resolve the native editor before opening a Page store. Local documents have no server reader. */
   workbookReader(docId: string, historyId?: string) {
     const server = this.framework.get(WorkspaceServerService).server;
     if (!server) return null;
-    const { id } = this.framework.get(WorkspaceService).workspace;
-    return new WorkbookReader(server, id, docId, historyId);
+    const { id, engine } = this.framework.get(WorkspaceService).workspace;
+    return new WorkbookReader(server, id, docId, engine.doc, historyId);
   }
 
   resolveDocKind(id: string) {

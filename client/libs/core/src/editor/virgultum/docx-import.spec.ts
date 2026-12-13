@@ -118,6 +118,65 @@ function setup(options?: { canCreate?: () => Promise<boolean> }) {
   };
 }
 
+test.each(["file", "attachment"])(
+  "XLSX %s retries an uncertain commit with the original operation and ignores a late acknowledgement",
+  async (source) => {
+    const { docs, fetch, open } = setup();
+    const operation = docs.xlsxImport;
+    const first = Promise.withResolvers<Response>();
+    fetch
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(
+        Response.json({ id: "committed", title: "Budget" }, { status: 200 }),
+      );
+    const pick = vi.fn(async () =>
+      source === "file"
+        ? new File(["book"], "Budget.xlsx")
+        : { name: "Budget.xlsx", blobKey: "stored-key" },
+    );
+    const id = operation.begin(pick)!;
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    operation.cancel(id);
+    expect(operation.begin(pick)).toBe(id);
+    operation.retry(id);
+    await vi.waitFor(() =>
+      expect(operation.state$.value).toMatchObject({
+        status: "complete",
+        id: "committed",
+      }),
+    );
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [url, init] of fetch.mock.calls) {
+      const endpoint = "/api/workspaces/origin-workspace/docs/import/xlsx";
+      if (source === "attachment") {
+        expect(url).toBe(endpoint + "/from-blob");
+        expect(JSON.parse(String(init?.body))).toEqual({
+          operationId: id,
+          filename: "Budget.xlsx",
+          blobKey: "stored-key",
+        });
+        continue;
+      }
+      expect(url).toBe(endpoint);
+      const form = init!.body as FormData;
+      expect(form.get("operationId")).toBe(id);
+      expect(await (form.get("file") as File).text()).toBe("book");
+    }
+    const newer = operation.begin(async () => new File(["invalid"], "bad.xls"));
+    first.resolve(
+      Response.json({ id: "committed", title: "Budget" }, { status: 201 }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(operation.state$.value).toMatchObject({
+      operationId: newer,
+      status: "error",
+      reason: "format",
+    });
+    expect(open).not.toHaveBeenCalled();
+  },
+);
+
 test("DOCX shares one owned request and opens only a synchronized server-created page", async () => {
   const {
     docs,

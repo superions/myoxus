@@ -163,11 +163,14 @@ export type WORKSPACE_DIALOG_SCHEMA = {
     onSelect?: (date?: string) => void;
   }) => string;
   import: (props?: {
+    xlsxId?: string;
+    returnFocusRef?: RefObject<HTMLElement | null>;
     bpmnImport?: import("../mermaid-diagrams/services/bpmn-import").BpmnImportResult;
   }) => {
     docIds: string[];
     entryId?: string;
     isWorkspaceFile?: boolean;
+    opened?: boolean;
   };
   "event-edit": (props: {
     /** Undefined = create mode; defined = edit mode. */

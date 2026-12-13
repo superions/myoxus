@@ -70,9 +70,12 @@ count_matches() {
   echo "## Server Cargo audit"
   echo
   if ! jq -er '
+      def subject:
+        "\(.package)@\(.version)" +
+        (if .fork_version then " (upstream baseline for fork \(.fork_version))" else "" end);
       "- Blocked: \(.blocked | length), monitored: \(.monitored | length), retired: \(.retired | length)",
-      (.blocked[] | "- BLOCK \(.id // .category) \(.package)@\(.version) — \(.error)"),
-      (.monitored[] | "- Review \(.id) \(.package)@\(.version) before \(.expires) UTC (\(.owner))")
+      (.blocked[] | "- BLOCK \(.id // .category) \(subject) — \(.error)"),
+      (.monitored[] | "- Review \(.id) \(subject) before \(.expires) UTC (\(.owner))")
     ' "$REPORT_DIR/server-cargo-policy.json"; then
     echo "- Audit unavailable, see scanner diagnostics."
   fi

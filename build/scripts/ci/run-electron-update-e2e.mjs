@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { prepareMacRuntime } from "./prepare-macos-electron-runtime.mjs";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
@@ -437,60 +438,6 @@ function yarn(sourceRoot, commandArgs, environment) {
     [path.join(sourceRoot, ".yarn/releases/yarn-4.19.0.cjs"), ...commandArgs],
     { cwd: sourceRoot, env: environment },
   );
-}
-
-async function fetchMacRuntimes(sourceRoot) {
-  const directory = path.join(temporaryRoot, "electron-runtime");
-  await mkdir(directory);
-  const manifest = JSON.parse(
-    await readFile(
-      path.join(sourceRoot, "client/apps/electron/package.json"),
-      "utf8",
-    ),
-  );
-  const version = manifest.devDependencies.electron;
-  if (!/^\d+\.\d+\.\d+$/.test(version))
-    throw new Error("Electron runtime must be pinned");
-  const release = `https://github.com/electron/electron/releases/download/v${version}`;
-  // Same official HTTP/1.1 and digest contract as the ordinary Mac package cell.
-  // Fetch once for both architectures, rather than retrying Node's refused streams.
-  const download = (name) =>
-    run("curl", [
-      "--http1.1",
-      "--fail",
-      "--location",
-      "--retry",
-      "3",
-      "--retry-max-time",
-      "180",
-      "--connect-timeout",
-      "20",
-      "--max-time",
-      "300",
-      "--proto",
-      "=https",
-      "--proto-redir",
-      "=https",
-      `${release}/${name}`,
-      "--output",
-      path.join(directory, name),
-    ]);
-  await download("SHASUMS256.txt");
-  const checksums = (
-    await readFile(path.join(directory, "SHASUMS256.txt"), "utf8")
-  ).split("\n");
-  for (const arch of ["x64", "arm64"]) {
-    const archive = `electron-v${version}-darwin-${arch}.zip`;
-    const expected = checksums
-      .map((line) => line.trim().split(/\s+\*?/))
-      .filter((parts) => parts[1] === archive);
-    if (expected.length !== 1 || !/^[a-f0-9]{64}$/.test(expected[0][0]))
-      throw new Error(`Missing upstream digest for ${archive}`);
-    await download(archive);
-    if ((await sha256(path.join(directory, archive))) !== expected[0][0])
-      throw new Error(`Electron runtime digest mismatch: ${archive}`);
-  }
-  return directory;
 }
 
 async function buildVersion(sourceRoot, version, targetArch = arch) {
@@ -1099,6 +1046,55 @@ async function extractWindowsZip(artifact, temporaryRoot, cleanup) {
   return unpackPortable(artifact, installRoot);
 }
 
+async function replacePortable(
+  artifact,
+  installed,
+  temporaryRoot,
+  originalAsar,
+) {
+  const root = path.join(temporaryRoot, "portable");
+  if (path.dirname(installed.executable) !== root)
+    throw new Error("Unexpected portable installation layout");
+  // Validate the entire incoming tree while N is still intact. The working
+  // directory, profile and protocol target are stable across the swap.
+  const next = path.join(temporaryRoot, "portable-next");
+  const previous = path.join(temporaryRoot, "portable-previous");
+  const staged = await unpackPortable(artifact, next);
+  if (
+    staged.executable !== path.join(next, path.basename(installed.executable))
+  )
+    throw new Error("Unexpected portable replacement layout");
+  const digest = await sha256(staged.asar);
+  if (digest === originalAsar)
+    throw new Error("Portable update has unchanged bytes");
+  await run(
+    "powershell",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      [
+        "$ErrorActionPreference='Stop';",
+        "$root=$env:MYOXUS_PORTABLE_ROOT + [IO.Path]::DirectorySeparatorChar;",
+        "Get-CimInstance Win32_Process |",
+        "Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } |",
+        "ForEach-Object { $p=Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue;",
+        "if ($p -and -not $p.WaitForExit(15000)) { throw 'Portable child still running' } }",
+      ].join(" "),
+    ],
+    { env: { ...process.env, MYOXUS_PORTABLE_ROOT: root } },
+  );
+  await rename(root, previous);
+  try {
+    await rename(next, root);
+  } catch (error) {
+    await rename(previous, root);
+    throw error;
+  }
+  if ((await sha256(installed.asar)) !== digest)
+    throw new Error("Portable replacement differs from the staged update");
+}
+
 async function unpackPortable(artifact, installRoot) {
   await mkdir(installRoot, { recursive: true });
   await run(
@@ -1662,7 +1658,11 @@ try {
       ...buildTemporaryEnvironment,
     });
     if (backend === "homebrew")
-      electronZipDir = await fetchMacRuntimes(sourceRoot);
+      electronZipDir = await prepareMacRuntime(
+        sourceRoot,
+        path.join(temporaryRoot, "electron-runtime"),
+        ["x64", "arm64"],
+      );
   }
   const reusedFiles = reuse ? await allFiles(path.resolve(reuse)) : [];
   let nativeFixture = null;
@@ -1860,20 +1860,14 @@ try {
         environment: runtimeEnvironment,
       });
       if (backend === "zip") {
-        // An external owner replaces the complete portable tree. Keep N until
-        // N+1 has been checked and retain the same registered executable path.
-        const root = path.dirname(installed.executable);
-        if (root !== path.join(temporaryRoot, "portable"))
-          throw new Error("Unexpected portable installation layout");
-        await rename(root, path.join(temporaryRoot, "portable-previous"));
-        const replacement = await unpackPortable(targetArtifact, root);
-        if (
-          replacement.executable !== installed.executable ||
-          (await sha256(replacement.asar)) === originalAsar
-        )
-          throw new Error("Portable replacement did not activate new bytes");
+        await replacePortable(
+          targetArtifact,
+          installed,
+          temporaryRoot,
+          originalAsar,
+        );
         await runSpec({
-          executable: replacement.executable,
+          executable: installed.executable,
           phase: "external-after",
           profile,
           environment: runtimeEnvironment,

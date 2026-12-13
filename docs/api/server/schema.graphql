@@ -2231,6 +2231,10 @@ type ApiMutationRoot {
   createProject(input: CreateProjectInput!): DatabaseRecord!
   createReply(input: ReplyCreateInput!): ReplyObjectType!
   createSelfhostWorkspaceCustomerPortal(workspaceId: String!): String!
+  """
+  Create an empty, server-backed workbook and return its document key.
+  """
+  createWorkbook(input: CreateWorkbookInput!): String!
   createWorkspace(init: Upload, input: CreateWorkspaceInput): WorkspaceType!
   createWorkspaceAutomation(
     input: CreateWorkspaceAutomationInput!
@@ -2360,6 +2364,7 @@ type ApiMutationRoot {
     summary: Boolean!
     workspaceId: String!
   ): TranscriptionEnrichmentType!
+  executeWorkbookCommand(input: WorkbookCommandInput!): WorkbookCommandResult!
   """
   Execute exactly the current XWS preflight revision.
   """
@@ -5328,6 +5333,13 @@ input CreateUserInput {
   email: String!
   name: String
   password: String
+}
+
+input CreateWorkbookInput {
+  folderId: String
+  operationId: String!
+  title: String!
+  workspaceId: String!
 }
 
 input CreateWorkspaceAutomationInput {
@@ -14890,8 +14902,11 @@ enum WorkbenchViewFamily {
 
 enum WorkbookAction {
   DOWNLOAD
+  EDIT
   INSPECT
   INSPECT_FORMULA
+  REDO
+  UNDO
 }
 
 type WorkbookBorder {
@@ -14903,6 +14918,9 @@ type WorkbookBorder {
 
 enum WorkbookCalculation {
   IMPORTED
+  PENDING
+  REQUIRES_EXCEL
+  UPDATED
 }
 
 type WorkbookCell {
@@ -14918,6 +14936,15 @@ type WorkbookCell {
   row: Int!
   spill: Boolean!
   styleId: Int!
+  text: String
+}
+
+input WorkbookCellInput @oneOf {
+  boolean: Boolean
+  clear: Boolean
+  entry: String
+  formula: String
+  number: Float
   text: String
 }
 
@@ -14938,6 +14965,33 @@ type WorkbookCellStyle {
   wrap: Boolean!
 }
 
+enum WorkbookCommandAction {
+  RECALCULATE
+  REDO
+  UNDO
+}
+
+input WorkbookCommandInput {
+  acceptExcelCalculation: Boolean! = false
+  baseRevision: String!
+  command: WorkbookOperationInput!
+  docId: String!
+  operationId: String!
+  workspaceId: String!
+}
+
+type WorkbookCommandResult {
+  blocked: WorkbookEditBlock
+  changed: Boolean!
+  confirmExcel: Int!
+  replayed: Boolean!
+  """
+  Absent for a refused edit or a required confirmation. A retry returns
+  its original receipt, so always refresh the current head after success.
+  """
+  revisionId: String
+}
+
 type WorkbookDrawing {
   column: Int!
   dx: Float!
@@ -14954,6 +15008,37 @@ enum WorkbookDrawingKind {
   IMAGE
   SHAPE
   SLICER
+}
+
+enum WorkbookEditBlock {
+  ARRAY
+  FORMULA
+  MERGED
+  METADATA
+  PROTECTED
+  RICH_VALUE
+  SHARED
+  SPILL
+  UNSUPPORTED
+}
+
+input WorkbookFillInput {
+  source: WorkbookRangeInput!
+  target: WorkbookRangeInput!
+}
+
+type WorkbookFinding {
+  address: String!
+  count: Int!
+  kind: WorkbookFindingKind!
+}
+
+enum WorkbookFindingKind {
+  CACHED
+  DRAWING
+  MISSING
+  PRESERVED_CACHED
+  PRESERVED_MISSING
 }
 
 type WorkbookFormula {
@@ -15000,6 +15085,25 @@ type WorkbookMerge {
   rows: Int!
 }
 
+input WorkbookOperationInput @oneOf {
+  action: WorkbookCommandAction
+  clear: WorkbookRangeInput
+  fill: WorkbookFillInput
+  paste: WorkbookPasteInput
+  set: WorkbookSetInput
+}
+
+input WorkbookPasteInput {
+  cells: [WorkbookCellInput!]!
+  origin: WorkbookPasteOriginInput
+  target: WorkbookRangeInput!
+}
+
+input WorkbookPasteOriginInput {
+  column: Int!
+  row: Int!
+}
+
 input WorkbookPositionInput {
   column: Int!
   historyId: String
@@ -15008,10 +15112,26 @@ input WorkbookPositionInput {
   sheetId: String!
 }
 
+input WorkbookRangeInput {
+  column: Int!
+  columns: Int!
+  row: Int!
+  rows: Int!
+  sheetId: String!
+}
+
 enum WorkbookResultOrigin {
+  CURRENT
   IMPORTED
   LITERAL
   MISSING
+  PENDING
+  REQUIRES_EXCEL
+}
+
+input WorkbookSetInput {
+  target: WorkbookRangeInput!
+  value: WorkbookCellInput!
 }
 
 type WorkbookSheet {
@@ -15019,6 +15139,7 @@ type WorkbookSheet {
   columnCount: Int!
   defaultColumnWidth: Float!
   defaultRowHeight: Float!
+  findings: [WorkbookFinding!]!
   frozenColumns: Int!
   frozenRows: Int!
   gridlines: Boolean!

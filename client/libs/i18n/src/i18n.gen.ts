@@ -17111,6 +17111,42 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.export.success.message"](): string;
   /** Exported successfully */
   ["com.myoxus.export.success.title"](): string;
+  /** A document is no longer available. Refresh your selection. */
+  ["com.myoxus.export.selection.access"](): string;
+  /** A PDF image is missing. Check the images on the selected pages or choose a different format. */
+  ["com.myoxus.export.selection.asset"](): string;
+  /** Preparing ZIP… */
+  ["com.myoxus.export.selection.busy"](): string;
+  /** Select documents to export */
+  ["com.myoxus.export.selection.choose"](): string;
+  /** A document could not be converted. Check the page format and make sure presentations have frames. */
+  ["com.myoxus.export.selection.conversion"](): string;
+  /** Export databases separately */
+  ["com.myoxus.export.selection.documents"](): string;
+  /** Editable Word documents (.docx) */
+  ["com.myoxus.export.selection.docx"](): string;
+  /** Download ZIP */
+  ["com.myoxus.export.selection.download"](): string;
+  /** Could not create or save the ZIP. Check your selection and try again. */
+  ["com.myoxus.export.selection.failed"](): string;
+  /** Select up to 100 documents. */
+  ["com.myoxus.export.selection.limit"](): string;
+  /** Text and links in Markdown (.md). Layout and embedded content may be omitted. */
+  ["com.myoxus.export.selection.markdown"](): string;
+  /** The ZIP contains the versions saved on the server. Workbooks keep their XLSX format. Presentations with frames export as PPTX. */
+  ["com.myoxus.export.selection.other"](): string;
+  /** Page format */
+  ["com.myoxus.export.selection.pages"](): string;
+  /** PDF with the workspace’s default template */
+  ["com.myoxus.export.selection.pdf"](): string;
+  /** This selection is too large. Export fewer documents at a time. */
+  ["com.myoxus.export.selection.size"](): string;
+  /** This workspace has no default PDF template. Choose another page format. */
+  ["com.myoxus.export.selection.template"](): string;
+  /** Export selection ({{count}}) */
+  ["com.myoxus.export.selection.title"](options: { readonly ["count"]: string; }): string;
+  /** See conversion-warnings.json inside the ZIP for content conversion limitations. */
+  ["com.myoxus.export.selection.warnings"](): string;
   /** The workspace server could not deliver the Word file. Check your connection and retry. */
   ["com.myoxus.export.word.connection"](): string;
   /** The server could not prepare a readable Word file. Retry or ask an administrator to check the server. */
@@ -17505,6 +17541,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import-template.route.preparing.description"](): string;
   /** Preparing template import */
   ["com.myoxus.import-template.route.preparing.title"](): string;
+  /** Drop or choose a file… */
+  ["com.myoxus.import.choose-or-drop"](): string;
   /** Word (.docx) */
   ["com.myoxus.import.docx"](): string;
   /** Import your .docx file. */
@@ -17591,6 +17629,34 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.word.unknown"](): string;
   /** Import outcome unknown */
   ["com.myoxus.import.word.unknown-title"](): string;
+  /** Excel (.xlsx) */
+  ["com.myoxus.import.xlsx"](): string;
+  /** Saved result */
+  ["com.myoxus.import.xlsx.cached"](): string;
+  /** Drop a file here or choose a format. */
+  ["com.myoxus.import.drop"](): string;
+  /** Choose a valid, unencrypted XLSX workbook without macros. */
+  ["com.myoxus.import.xlsx.format"](): string;
+  /** Object position */
+  ["com.myoxus.import.xlsx.objects"](): string;
+  /** Formula preserved · Last saved value */
+  ["com.myoxus.import.xlsx.preserved-cached"](): string;
+  /** Formula preserved · No saved result */
+  ["com.myoxus.import.xlsx.preserved-missing"](): string;
+  /** There is not enough workspace storage for this workbook. */
+  ["com.myoxus.import.xlsx.quota"](): string;
+  /** Checking sheets and saved results… */
+  ["com.myoxus.import.xlsx.reading"](): string;
+  /** Digitally signed · Read-only */
+  ["com.myoxus.import.xlsx.signed"](): string;
+  /** Visible sheets: {{visible}} of {{count}}. Saved formula results may be out of date. */
+  ["com.myoxus.import.xlsx.summary"](options: { readonly ["visible"]: string; readonly ["count"]: string; }): string;
+  /** Workbook created. Retry to load its details without importing again. */
+  ["com.myoxus.import.xlsx.sync"](): string;
+  /** Connect to a server workspace to import Excel files. */
+  ["com.myoxus.import.xlsx.unavailable"](): string;
+  /** The server may have created the workbook. Choose Retry to complete this import without a duplicate. */
+  ["com.myoxus.import.xlsx.uncertain"](): string;
   /** Import existing files */
   ["com.myoxus.import_file"](): string;
   /** Inactive */
@@ -22481,6 +22547,32 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbench.tab.page-menu-open"](): string;
   /** Remove {{tool}} */
   ["com.myoxus.workbench.tool.remove"](options: { readonly ["tool"]: string; }): string;
+  /** New workbook */
+  ["com.myoxus.workbook.new"](): string;
+  /** Start with an empty spreadsheet */
+  ["com.myoxus.workbook.new-description"](): string;
+  /** Could not open the new workbook. Try again. */
+  ["com.myoxus.workbook.create-error"](): string;
+  /** Redo */
+  ["com.myoxus.workbook.redo"](): string;
+  /** Clear contents */
+  ["com.myoxus.workbook.clear"](): string;
+  /** Editing */
+  ["com.myoxus.workbook.editing"](): string;
+  /** Saving… */
+  ["com.myoxus.workbook.saving"](): string;
+  /** Check the input and formula syntax. */
+  ["com.myoxus.workbook.invalid"](): string;
+  /** This selection cannot be changed safely. No cells were changed. */
+  ["com.myoxus.workbook.blocked"](): string;
+  /** The workbook has changed. Copy your input before cancelling to load the latest version. */
+  ["com.myoxus.workbook.conflict"](): string;
+  /** Save not confirmed. Retry to check the result. */
+  ["com.myoxus.workbook.uncertain"](): string;
+  /** Some results will be unavailable until Excel recalculates them. Save anyway? */
+  ["com.myoxus.workbook.confirm-excel"](): string;
+  /** Confirm or cancel the current edit first. */
+  ["com.myoxus.workbook.finish"](): string;
   /** Cell address */
   ["com.myoxus.workbook.address"](): string;
   /** Enter a visible cell address, for example B12. */
@@ -22513,6 +22605,16 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.go"](): string;
   /** Image */
   ["com.myoxus.workbook.image"](): string;
+  /** Import as workbook */
+  ["com.myoxus.workbook.import-attachment"](): string;
+  /** Recalculated */
+  ["com.myoxus.workbook.current"](): string;
+  /** Calculation pending */
+  ["com.myoxus.workbook.pending"](): string;
+  /** Calculate in Excel */
+  ["com.myoxus.workbook.requires-excel"](): string;
+  /** Edited workbook */
+  ["com.myoxus.workbook.updated"](): string;
   /** Imported results */
   ["com.myoxus.workbook.imported"](): string;
   /** This sheet has a layout that Myoxus cannot display. */
@@ -22527,10 +22629,18 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.preserved"](): string;
   /** Limited preview */
   ["com.myoxus.workbook.preview"](): string;
+  /** Saved cell values may be out of date. */
+  ["com.myoxus.workbook.preview-saved"](): string;
+  /** Excerpt from A1 to J20. Saved values may be out of date. */
+  ["com.myoxus.workbook.preview-truncated"](): string;
+  /** Displayed cell value */
+  ["com.myoxus.workbook.preview-value"](): string;
   /** Read-only */
   ["com.myoxus.workbook.read-only"](): string;
   /** The workbook has changed. Reload to see the latest version. */
   ["com.myoxus.workbook.revision-changed"](): string;
+  /** The import location is no longer available. The current workbook is open. */
+  ["com.myoxus.workbook.target-stale"](): string;
   /** Workbook saved */
   ["com.myoxus.workbook.saved"](): string;
   /** Shape */

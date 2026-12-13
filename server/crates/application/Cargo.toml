@@ -106,7 +106,6 @@ yjs = { path = "../yjs" }
 yrs = { workspace = true }
 
 [dev-dependencies]
-craft-cfb.workspace          = true
 tempfile.workspace           = true
 tokio                        = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tracing-subscriber.workspace = true

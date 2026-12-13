@@ -77,7 +77,14 @@ export function WorkspacePagesSelectionToolbar() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // Dismissing a dialog or its menu must leave the underlying selection intact.
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[role="dialog"], [role="menu"]')
+      )
+        return;
+      close();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);

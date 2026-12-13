@@ -7894,6 +7894,17 @@ A validation error/warning from bundle import.
 | `vertical`<br>[WorkbookVertical](./enums.md#workbookvertical)! |  |
 | `wrap`<br>`Boolean`! |  |
 
+## WorkbookCommandResult
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `blocked`<br>[WorkbookEditBlock](./enums.md#workbookeditblock) |  |
+| `changed`<br>`Boolean`! |  |
+| `confirmExcel`<br>`Int`! |  |
+| `replayed`<br>`Boolean`! |  |
+| `revisionId`<br>`String` | Absent for a refused edit or a required confirmation. A retry returns its original receipt, so always refresh the current head after success. |
+
 ## WorkbookDrawing
 
 <!-- prettier-ignore -->
@@ -7906,6 +7917,15 @@ A validation error/warning from bundle import.
 | `kind`<br>[WorkbookDrawingKind](./enums.md#workbookdrawingkind)! |  |
 | `row`<br>`Int`! |  |
 | `width`<br>`Float`! |  |
+
+## WorkbookFinding
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `address`<br>`String`! |  |
+| `count`<br>`Int`! |  |
+| `kind`<br>[WorkbookFindingKind](./enums.md#workbookfindingkind)! |  |
 
 ## WorkbookFormula
 
@@ -7961,6 +7981,7 @@ A validation error/warning from bundle import.
 | `columnCount`<br>`Int`! |  |
 | `defaultColumnWidth`<br>`Float`! |  |
 | `defaultRowHeight`<br>`Float`! |  |
+| `findings`<br>\[[WorkbookFinding](./objects.md#workbookfinding)!\]! |  |
 | `frozenColumns`<br>`Int`! |  |
 | `frozenRows`<br>`Int`! |  |
 | `gridlines`<br>`Boolean`! |  |

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
 import { registerMyoxusCommand } from "@myoxus/core/commands";
 import { useGuard } from "@myoxus/core/components/guard";
 import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
@@ -73,6 +74,7 @@ import {
   LocateIcon,
   OpenInNewIcon,
   PageIcon,
+  TableIcon,
   PlusIcon,
   PlusThickIcon,
   RemoveFolderIcon,
@@ -286,6 +288,7 @@ const resolveSiblingDropEffect: StructureTreeNodeDropEffect = ({
 
 const ACTION_ICONS: Record<TreeActionIconKey, () => React.ReactNode> = {
   page: () => <PageIcon />,
+  workbook: () => <TableIcon />,
   folder: () => <FolderIcon />,
   "open-tab": () => <OpenInNewIcon />,
   split: () => <SplitViewIcon />,
@@ -1477,6 +1480,7 @@ function OrganizeFolderBranch({
   const { mutate } = useSWRConfig();
   const createPageInFolder = useCreatePageInFolder();
   const folderId = folder.id ?? "";
+  const { create: createWorkbook } = useCreateWorkbook(folderId);
   const path = useMemo(
     () => [...parentPath, `folder-${folderId}`],
     [folderId, parentPath],
@@ -1679,6 +1683,13 @@ function OrganizeFolderBranch({
               createPageInFolder(folder);
             }
           : undefined,
+        onCreateWorkbook:
+          canOrganize && createWorkbook
+            ? () => {
+                setCollapsed(false);
+                void createWorkbook();
+              }
+            : undefined,
         onCreateSubfolder: canOrganize
           ? () => {
               setCollapsed(false);
@@ -1864,6 +1875,7 @@ function OrganizeFolderBranch({
     canCreateDoc,
     canOrganize,
     createPageInFolder,
+    createWorkbook,
     docsService,
     favoriteService,
     folder,

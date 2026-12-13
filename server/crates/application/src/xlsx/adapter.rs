@@ -6,7 +6,52 @@ use gridcraft_xlsx::{IoError, ReadOptions, ReadReport, XlsxKind, read_xlsx_with,
 use super::{PreparedWorkbook, WorkbookError};
 mod package;
 mod preview;
+mod revision;
 pub(super) mod view;
+
+pub(super) enum Preparation {
+  Unchanged,
+  Blocked(super::Block),
+  Verified(super::VerifiedRevision, usize),
+}
+
+pub(super) fn prepare_revision(
+  current: super::WorkbookRevision,
+  edit: Option<super::WorkbookEdit>,
+) -> crate::auth::AuthResult<Preparation> {
+  use crate::auth::AuthError;
+  use myoxus_domain::workbook::CalculationState;
+  let previous = match current.calculation {
+    CalculationState::Imported => Default::default(),
+    CalculationState::Calculated { results } => results,
+  };
+  let target = if let Some(edit) = &edit {
+    let index = current
+      .sheets
+      .iter()
+      .position(|s| s.id == edit.target.sheet_id)
+      .ok_or_else(|| AuthError::NotFound("worksheet".into()))?;
+    Some((index, edit))
+  } else {
+    None
+  };
+  match revision::prepare_change(&current.package, &previous, &current.sheets, target) {
+    Ok(None) => Ok(Preparation::Unchanged),
+    Ok(Some(candidate)) => Ok(Preparation::Verified(
+      super::VerifiedRevision {
+        package: candidate.package.into(),
+        sheets: current.sheets,
+        calculation: CalculationState::Calculated {
+          results: candidate.results,
+        },
+      },
+      candidate.warnings,
+    )),
+    Err(revision::EditError::Blocked { reason, .. }) => Ok(Preparation::Blocked(reason)),
+    Err(revision::EditError::Invalid) => Err(AuthError::InvalidInput("MIX_WORKBOOK_INVALID_COMMAND".into())),
+    Err(revision::EditError::Package(e)) => Err(super::mutation::processing(e)),
+  }
+}
 
 /// Keep source restrictions attached to the transient model until candidate generation.
 #[derive(Default)]
@@ -33,7 +78,10 @@ pub(super) fn prepare(original: bytes::Bytes) -> Result<PreparedWorkbook, Workbo
 /// Keep the reader and writer on identical implicit-intersection and spill rules.
 /// Opening must leave imported results intact, without starting a calculation session.
 fn read(bytes: &[u8]) -> Result<Opened, WorkbookError> {
-  let inspection = package::inspect(bytes)?;
+  decode(bytes, package::inspect(bytes)?)
+}
+
+fn decode(bytes: &[u8], inspection: package::Inspection) -> Result<Opened, WorkbookError> {
   let (book, report) = read_xlsx_with(
     bytes,
     ReadOptions {
@@ -145,6 +193,48 @@ mod tests {
     model::{Cell, Formula, Sheet},
   };
 
+  fn candidate(bytes: &[u8], sheet: usize, at: CellRef, input: crate::xlsx::CellInput) -> revision::Candidate {
+    let target = myoxus_domain::workbook::CellRange {
+      sheet_id: uuid::Uuid::nil(),
+      row: at.row,
+      column: at.col,
+      rows: 1,
+      columns: 1,
+    };
+    let sheets = read(bytes)
+      .unwrap()
+      .book
+      .sheets
+      .iter()
+      .map(|s| myoxus_domain::workbook::SheetIdentity {
+        id: uuid::Uuid::nil(),
+        name: s.name.clone(),
+        file_id: s.file_id,
+      })
+      .collect::<Vec<_>>();
+    revision::prepare_change(
+      bytes,
+      &Default::default(),
+      &sheets,
+      Some((
+        sheet,
+        &crate::xlsx::WorkbookEdit {
+          target,
+          command: crate::xlsx::CellCommand::Set(input),
+        },
+      )),
+    )
+    .unwrap()
+    .unwrap()
+  }
+
+  fn apply(bytes: &[u8], sheet: usize, at: CellRef, input: crate::xlsx::CellInput) -> Vec<u8> {
+    let candidate = candidate(bytes, sheet, at, input);
+    assert_eq!(candidate.warnings, 0);
+    assert!(!candidate.results.has(myoxus_domain::workbook::FormulaState::Pending));
+    candidate.package
+  }
+
   #[test]
   fn opening_without_recalculation_keeps_spill_results_out_of_input_cells() {
     let mut source = Opened::default();
@@ -160,11 +250,29 @@ mod tests {
     sheet.spill_ranges.insert(start, RangeRef::new(start, end));
     sheet.spill.insert(end, Value::Number(2.0));
 
-    let Opened { book: saved, .. } = read(&write(&source, "Sequence.xlsx").unwrap()).unwrap();
+    let initial = write(&source, "Sequence.xlsx").unwrap();
+    let Opened { book: saved, .. } = read(&initial).unwrap();
     let sheet = saved.sheet(0).unwrap();
     assert_eq!(sheet.spill_anchor(end), Some(start));
     assert_eq!(sheet.value(end), Value::Number(2.0));
     assert!(sheet.cell(end).is_none_or(|cell| cell.value.is_empty()));
+
+    use crate::xlsx::CellInput::{Formula as Input, Number};
+    let third = CellRef::new(2, 0);
+    let grown = apply(&initial, 0, start, Input("=SEQUENCE(3)".into()));
+    assert_eq!(read(&grown).unwrap().book.sheets[0].value(third), Value::Number(3.));
+    let shrunk = apply(&grown, 0, start, Input("=SEQUENCE(2)".into()));
+    assert_eq!(read(&shrunk).unwrap().book.sheets[0].value(third), Value::Empty);
+    let occupied = apply(&shrunk, 0, third, Number(17.));
+    let obstructed = apply(&occupied, 0, start, Input("=SEQUENCE(3)".into()));
+    let final_book = read(&obstructed).unwrap().book;
+    let sheet = &final_book.sheets[0];
+    assert_eq!(
+      sheet.value(start),
+      Value::Error(gridcraft_engine::core::CellError::Spill)
+    );
+    assert_eq!(sheet.value(end), Value::Empty);
+    assert_eq!(sheet.value(third), Value::Number(17.));
   }
 
   #[test]
@@ -174,20 +282,61 @@ mod tests {
     let a1 = CellRef::new(0, 0);
     let mut inputs = Sheet::new("Unit prices");
     inputs.set_value(a1, Value::Number(37.0));
+    let b1 = CellRef::new(0, 1);
+    let c1 = CellRef::new(0, 2);
+    inputs.set_value(b1, Value::Number(1.0));
+    inputs.set_value(c1, Value::Number(2.0));
+    let d1 = CellRef::new(0, 3);
+    inputs.set_value(d1, Value::Number(5.));
     book.sheets.push(inputs.into());
     let mut total = Cell::formula(Formula::new("SUM('Unit prices'!A1:A2)+1"));
     total.value = Value::Number(38.0);
     book.sheet_mut(0).unwrap().set_cell(a1, total);
+    let mut random = Cell::formula(Formula::new("RAND()"));
+    random.value = Value::Number(0.375);
+    book.sheet_mut(0).unwrap().set_cell(b1, random);
 
+    let initial = write(&source, "Prices.xlsx").unwrap();
+    assert!(read(&initial).unwrap().report.warnings.is_empty());
+    // Excel extensions can exist inside a sheet that the engine rewrites.
+    let marker = r#"<extLst><ext uri="urn:prices"><p:stamp xmlns:p="urn:private">Q4</p:stamp></ext></extLst>"#;
+    let path = "xl/worksheets/sheet2.xml";
+    let initial = patch_xml(&initial, path, "</worksheet>", &format!("{marker}</worksheet>"));
+    let initial = patch_xml(&initial, path, "<v>37</v>", "<f>_xlfn.SOMETHING(D1)</f><v>37</v>");
+    let baseline = read(&initial).unwrap().report;
+    let first = apply(&initial, 1, b1, crate::xlsx::CellInput::Number(3.));
+    let second = apply(&first, 1, c1, crate::xlsx::CellInput::Number(4.));
     let Opened {
       book: saved, report, ..
-    } = read(&write(&source, "Prices.xlsx").unwrap()).unwrap();
-    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    } = read(&second).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&second)).unwrap();
+    let xml = std::io::read_to_string(archive.by_name(path).unwrap()).unwrap();
+    assert!(xml.contains(marker));
+    assert_eq!(saved.sheet(1).unwrap().value(b1), Value::Number(3.));
+    assert_eq!(saved.sheet(1).unwrap().value(c1), Value::Number(4.));
+    // A warning about the engine model says nothing about the retained package.
+    assert_eq!(report.warnings, baseline.warnings);
     assert_eq!(saved.sheet(1).unwrap().name, "Unit prices");
     assert_eq!(saved.sheet(1).unwrap().value(a1), Value::Number(37.0));
+    assert_eq!(saved.sheet(0).unwrap().value(b1), Value::Number(0.375));
     let cell = saved.sheet(0).unwrap().cell(a1).unwrap();
     assert_eq!(cell.formula.as_ref().unwrap().text, "SUM('Unit prices'!A1:A2)+1");
     assert_eq!(cell.value, Value::Number(38.0));
+
+    let affected = candidate(&second, 1, d1, crate::xlsx::CellInput::Number(6.));
+    assert_eq!(affected.warnings, 2);
+    let reopened = read(&affected.package).unwrap().book;
+    for index in [0, 1] {
+      assert_eq!(
+        affected.results.get(index, 0, 0),
+        Some(myoxus_domain::workbook::FormulaState::RequiresExcel)
+      );
+      assert_eq!(reopened.sheets[index].value(a1), Value::Empty);
+      assert_eq!(
+        reopened.sheets[index].cell(a1).unwrap().formula,
+        saved.sheets[index].cell(a1).unwrap().formula
+      );
+    }
   }
 
   #[test]
@@ -224,31 +373,33 @@ mod tests {
     assert_eq!(sheet.cells[0].text, "42");
   }
 
+  fn patch_xml(bytes: &[u8], path: &str, from: &str, to: &str) -> Vec<u8> {
+    use std::io::{Cursor, Read, Write};
+    let mut source = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut result = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..source.len() {
+      let mut part = source.by_index(index).unwrap();
+      if part.name().unwrap() == path {
+        let mut xml = String::new();
+        part.read_to_string(&mut xml).unwrap();
+        assert!(xml.contains(from));
+        result
+          .start_file(path, zip::write::SimpleFileOptions::default())
+          .unwrap();
+        result.write_all(xml.replace(from, to).as_bytes()).unwrap();
+      } else {
+        result.raw_copy_file(part).unwrap();
+      }
+    }
+    result.finish().unwrap().into_inner()
+  }
+
   #[tokio::test]
   async fn broken_sheet_relationship_never_creates_a_blank_replacement() {
     use crate::xlsx::prepare_xlsx;
-    use std::io::{Cursor, Read, Write};
 
     let bytes = blank().unwrap();
-    let mut source = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
-    let mut damaged = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    for index in 0..source.len() {
-      let mut part = source.by_index(index).unwrap();
-      let name = part.name().unwrap().into_owned();
-      damaged
-        .start_file(&name, zip::write::SimpleFileOptions::default())
-        .unwrap();
-      if name == "xl/_rels/workbook.xml.rels" {
-        let mut xml = String::new();
-        part.read_to_string(&mut xml).unwrap();
-        damaged
-          .write_all(xml.replace("sheet1.xml", "missing.xml").as_bytes())
-          .unwrap();
-      } else {
-        std::io::copy(&mut part, &mut damaged).unwrap();
-      }
-    }
-    let damaged = damaged.finish().unwrap().into_inner();
+    let damaged = patch_xml(&bytes, "xl/_rels/workbook.xml.rels", "sheet1.xml", "missing.xml");
     assert!(matches!(
       prepare_xlsx(damaged.into(), "bad.xlsx", None).await,
       Err(WorkbookError::InvalidPackage)

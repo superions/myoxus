@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { isWorkbookFile } from "@myoxus/core/modules/workbook/preview";
 import { downloadBlob } from "@myoxus/core/utils/resource";
 import { formatSize } from "@virgultum/editor/shared/utils";
 import type { AttachmentBlockModel } from "@virgultum/editor/model";
@@ -54,6 +55,7 @@ export function classifyAttachment(
   const mime = (model.props?.type ?? "").toLowerCase();
   const name = (model.props?.name ?? "").toLowerCase();
   const ext = splitAttachmentFilename(name).extension.toLowerCase();
+  if (isWorkbookFile({ name, type: mime })) return "workbook";
   if (mime === "application/pdf" || ext === "pdf") {
     return "pdf";
   }

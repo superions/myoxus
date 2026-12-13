@@ -74,7 +74,8 @@ export function recordBuildOnlyEvidence(
 ) {
   assert.equal(process.platform, "darwin");
   assert.equal(process.arch, "x64");
-  assert.match(environment.GITHUB_SHA ?? "", /^[a-f0-9]{40,64}$/);
+  const sourceCommit = environment.PACKAGE_REVISION ?? environment.GITHUB_SHA;
+  assert.match(sourceCommit ?? "", /^[a-f0-9]{40,64}$/);
   assert.match(
     environment.MYOXUS_RELEASE_VERSION ?? "",
     /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/,
@@ -89,7 +90,7 @@ export function recordBuildOnlyEvidence(
       format,
       version: environment.MYOXUS_RELEASE_VERSION,
       channel: environment.BUILD_TYPE,
-      sourceCommit: environment.GITHUB_SHA,
+      sourceCommit,
       buildHost: { platform: process.platform, arch: process.arch },
       runtime: { status: "not_run", reason: "cross_compiled_arm64_on_x64" },
       package: { name, sha256: digest(path.join(packagesDirectory, name)) },

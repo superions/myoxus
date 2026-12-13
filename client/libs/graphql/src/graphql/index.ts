@@ -5975,7 +5975,7 @@ export const getWorkbookQuery: GraphQLQuery<
   id: "getWorkbookQuery",
   op: "getWorkbook",
   kind: "query",
-  query: `query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String) { workspace(id: $workspaceId) { doc(docId: $docId) { workbook(historyId: $historyId) { headId revisionId signed uses1904Dates calculation actions unsupportedFeatures sheets { id name visibility active rowCount columnCount defaultRowHeight defaultColumnWidth frozenRows frozenColumns gridlines protected objectCount } } } } }`,
+  query: `query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String) { workspace(id: $workspaceId) { doc(docId: $docId) { workbook(historyId: $historyId) { headId revisionId signed uses1904Dates calculation actions unsupportedFeatures sheets { id name visibility active rowCount columnCount defaultRowHeight defaultColumnWidth frozenRows frozenColumns gridlines protected objectCount findings { kind count address } } } } } }`,
 };
 
 export const getWorkbookRangeQuery: GraphQLQuery<
@@ -5998,6 +5998,26 @@ export const getWorkbookFormulaQuery: GraphQLQuery<
   kind: "query",
   query: `query getWorkbookFormula($workspaceId: String!, $docId: String!, $position: WorkbookPositionInput!) { workspace(id: $workspaceId) { doc(docId: $docId) { workbookFormula(position: $position) { revisionId sheetId cell { ...WorkbookCellFields } formula hidden anchor } } } }
 ${_f_WorkbookCellFields}`,
+};
+
+export const executeWorkbookCommandMutation: GraphQLQuery<
+  Ops.ExecuteWorkbookCommandMutation,
+  Ops.ExecuteWorkbookCommandMutationVariables
+> = {
+  id: "executeWorkbookCommandMutation",
+  op: "executeWorkbookCommand",
+  kind: "mutation",
+  query: `mutation executeWorkbookCommand($input: WorkbookCommandInput!) { executeWorkbookCommand(input: $input) { revisionId changed replayed blocked confirmExcel } }`,
+};
+
+export const createWorkbookMutation: GraphQLQuery<
+  Ops.CreateWorkbookMutation,
+  Ops.CreateWorkbookMutationVariables
+> = {
+  id: "createWorkbookMutation",
+  op: "createWorkbook",
+  kind: "mutation",
+  query: `mutation createWorkbook($input: CreateWorkbookInput!) { createWorkbook(input: $input) }`,
 };
 
 export const createWorkspaceMutation: GraphQLQuery<

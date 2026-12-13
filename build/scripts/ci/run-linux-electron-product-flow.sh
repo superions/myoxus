@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Full release only. Hold the native package lock from install through restart.
+# Hold the native package lock from install through restart.
 set -euo pipefail
 umask 077
 email="${E2E_USER_EMAIL:?}"
@@ -12,7 +12,7 @@ trap 'rm -rf -- "$root"' EXIT
 export XDG_RUNTIME_DIR="$root/run"
 mkdir "$XDG_RUNTIME_DIR"
 export MYOXUS_RELEASE_ARCH=x64 MYOXUS_RELEASE_PLATFORM=linux
-export MYOXUS_RELEASE_CHANNEL="$BUILD_TYPE" MYOXUS_RELEASE_SOURCE_COMMIT="$GITHUB_SHA"
+export MYOXUS_RELEASE_CHANNEL="$BUILD_TYPE" MYOXUS_RELEASE_SOURCE_COMMIT="${PACKAGE_REVISION:-$GITHUB_SHA}"
 export MYOXUS_RELEASE_FORMAT="$PACKAGE_FORMAT"
 export MYOXUS_ELECTRON_RELEASE_EVIDENCE="$PWD/output/linux-install-$PACKAGE_FORMAT/runtime"
 export MYOXUS_RELEASE_PACKAGE_PATH="$PWD/dist/release-linux/linux/myoxus-$MYOXUS_RELEASE_VERSION-$BUILD_TYPE-linux-x64.$PACKAGE_FORMAT"
@@ -63,5 +63,5 @@ case "$PACKAGE_FORMAT" in
 esac
 E2E_USER_EMAIL="$email" E2E_USER_PASSWORD="$password" \
   xvfb-run -a -s '-screen 0 1440x1000x24' dbus-run-session -- \
-    build/scripts/test/run.sh --suite desktop.electron.runtime --include-manual --strict
+    bash build/scripts/ci/run-desktop-product-flow.sh
 test -s "$MYOXUS_ELECTRON_RELEASE_EVIDENCE/product-flow.json"

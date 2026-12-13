@@ -15,7 +15,10 @@ use axum::{
   response::{IntoResponse, Response},
 };
 use myoxus_application::doc::DocSpaceKind;
-use myoxus_application::ports::blob::{BlobKey, BlobStatus};
+use myoxus_application::ports::{
+  blob::BlobKey,
+  blob_service::{AttachmentBlobError, BlobService},
+};
 use myoxus_application::{
   docx::ConversionWarning,
   permission::{AccessController, WorkspaceResource},
@@ -641,6 +644,20 @@ pub async fn import_pptx_handler(
   }
 }
 
+fn map_attachment_blob_error(error: AttachmentBlobError) -> PptxImportError {
+  match error {
+    AttachmentBlobError::DisallowedKey => PptxImportError::Storage(myoxus_application::auth::AuthError::InvalidInput(
+      "invalid blob key".into(),
+    )),
+    AttachmentBlobError::NotFound => {
+      PptxImportError::Storage(myoxus_application::auth::AuthError::NotFound("blob".into()))
+    }
+    AttachmentBlobError::Empty => PptxImportError::Empty,
+    AttachmentBlobError::TooLarge => PptxImportError::TooLarge,
+    AttachmentBlobError::Storage(err) => PptxImportError::Storage(err),
+  }
+}
+
 /// Converts an existing workspace PowerPoint attachment blob (`.pptx`, `.potx`, `.ppsx`,
 /// `.ppt`, `.pot`, `.pps`) into a new editable Edgeless presentation without modifying the blob.
 #[tracing::instrument(skip_all)]
@@ -692,7 +709,7 @@ pub async fn import_pptx_from_blob_handler(
       "The attachment blob key is invalid.",
     );
   };
-  if super::docx::is_disallowed_office_blob_key(&blob_key) {
+  if BlobService::is_disallowed_attachment_blob_key(&blob_key) {
     return error(
       StatusCode::BAD_REQUEST,
       "invalid_blob_key",
@@ -717,31 +734,13 @@ pub async fn import_pptx_from_blob_handler(
     );
   };
 
-  let blob_key_str = blob_key.as_str().to_string();
   let task = tokio::spawn(async move {
     let _permit = permit;
-    let Some(metadata) = state
-      .blob()
-      .get_blob_metadata(workspace, &blob_key_str)
-      .await
-      .map_err(PptxImportError::Storage)?
-      .filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none())
-    else {
-      return Err(PptxImportError::Storage(myoxus_application::auth::AuthError::NotFound(
-        "blob".into(),
-      )));
-    };
-    if metadata.size > MAX_UPLOAD as u64 {
-      return Err(PptxImportError::TooLarge);
-    }
     let blob = state
       .blob()
-      .get_blob(workspace, &blob_key_str)
+      .read_attachment_blob_bounded(workspace, &blob_key, MAX_UPLOAD as u64)
       .await
-      .map_err(PptxImportError::Storage)?;
-    if blob.data.len() > MAX_UPLOAD {
-      return Err(PptxImportError::TooLarge);
-    }
+      .map_err(map_attachment_blob_error)?;
     let (font_profile, approved_fonts) = super::docx::load_approved_pptx_font_profile(&state, workspace).await;
     let visuals = state
       .preview_runtime
@@ -829,7 +828,7 @@ pub async fn pptx_preview_handler(
       "The attachment blob key is invalid.",
     );
   };
-  if super::docx::is_disallowed_office_blob_key(&blob_key) {
+  if BlobService::is_disallowed_attachment_blob_key(&blob_key) {
     return error(
       StatusCode::BAD_REQUEST,
       "invalid_blob_key",
@@ -854,31 +853,13 @@ pub async fn pptx_preview_handler(
     );
   };
 
-  let blob_key_str = blob_key.as_str().to_string();
   let task = tokio::spawn(async move {
     let _permit = permit;
-    let Some(metadata) = state
-      .blob()
-      .get_blob_metadata(workspace, &blob_key_str)
-      .await
-      .map_err(PptxImportError::Storage)?
-      .filter(|m| m.status == BlobStatus::Completed && m.deleted_at.is_none())
-    else {
-      return Err(PptxImportError::Storage(myoxus_application::auth::AuthError::NotFound(
-        "blob".into(),
-      )));
-    };
-    if metadata.size > MAX_UPLOAD as u64 {
-      return Err(PptxImportError::TooLarge);
-    }
     let blob = state
       .blob()
-      .get_blob(workspace, &blob_key_str)
+      .read_attachment_blob_bounded(workspace, &blob_key, MAX_UPLOAD as u64)
       .await
-      .map_err(PptxImportError::Storage)?;
-    if blob.data.len() > MAX_UPLOAD {
-      return Err(PptxImportError::TooLarge);
-    }
+      .map_err(map_attachment_blob_error)?;
     let (_, approved_fonts) = super::docx::load_approved_pptx_font_profile(&state, workspace).await;
     let bytes = blob.data;
     tokio::task::spawn_blocking(move || pptx::prepare_pptx_preview(&bytes, &filename, &approved_fonts))
@@ -956,20 +937,61 @@ pub async fn export_pptx_handler(
     }
   };
 
+  let output = match render_authorized(state, actor, workspace, authorized.doc_id, request_opts).await {
+    Ok(output) => output,
+    Err(response) => return response,
+  };
+  let warnings = match serde_json::to_string(&output.warnings) {
+    Ok(warnings) => warnings,
+    Err(_) => {
+      return error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "conversion_failed",
+        "The presentation could not be exported.",
+      );
+    }
+  };
+  (
+    [
+      (axum::http::header::CONTENT_TYPE, PPTX_MIME.to_string()),
+      (
+        axum::http::header::CONTENT_DISPOSITION,
+        pptx_content_disposition(&output.title),
+      ),
+      (axum::http::header::CACHE_CONTROL, "no-store".to_string()),
+      (
+        axum::http::HeaderName::from_static("x-myoxus-conversion-warnings"),
+        warnings,
+      ),
+    ],
+    output.bytes,
+  )
+    .into_response()
+}
+
+/// Single downloads and selection archives use the same conversion, resource
+/// authorization, semaphore and time limit after document access is established.
+pub(super) async fn render_authorized(
+  state: ApiState,
+  actor: Uuid,
+  workspace: Uuid,
+  doc_id: Uuid,
+  request_opts: ExportPptxRequest,
+) -> Result<pptx::ExportedPptx, Response> {
   let permits = EXPORT_PERMITS.get_or_init(|| Arc::new(Semaphore::new(2)));
   let Ok(permit) = permits.clone().try_acquire_owned() else {
-    return error(
+    return Err(error(
       StatusCode::TOO_MANY_REQUESTS,
       "export_busy",
       "Presentation export is busy. Try again shortly.",
-    );
+    ));
   };
 
   let task = tokio::spawn(async move {
     let _permit = permit;
     let document = state
       .doc()
-      .get_doc_metadata(authorized.doc_id)
+      .get_doc_metadata(doc_id)
       .await?
       .ok_or_else(|| PptxExportError::Storage(myoxus_application::auth::AuthError::NotFound("document".into())))?;
 
@@ -1028,47 +1050,22 @@ pub async fn export_pptx_handler(
     .map_err(|_| PptxExportError::Conversion)?
   });
 
-  match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
-    Ok(Ok(Ok(output))) => {
-      let warnings = match serde_json::to_string(&output.warnings) {
-        Ok(warnings) => warnings,
-        Err(_) => {
-          return error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "conversion_failed",
-            "The presentation could not be exported.",
-          );
-        }
-      };
-      (
-        [
-          (axum::http::header::CONTENT_TYPE, PPTX_MIME.to_string()),
-          (
-            axum::http::header::CONTENT_DISPOSITION,
-            pptx_content_disposition(&output.title),
-          ),
-          (axum::http::header::CACHE_CONTROL, "no-store".to_string()),
-          (
-            axum::http::HeaderName::from_static("x-myoxus-conversion-warnings"),
-            warnings,
-          ),
-        ],
-        output.bytes,
-      )
-        .into_response()
-    }
-    Ok(Ok(Err(err))) => map_export_error(err),
-    Err(_) => error(
-      StatusCode::GATEWAY_TIMEOUT,
-      "export_timeout",
-      "Presentation export timed out. You can retry the export.",
-    ),
-    _ => error(
-      StatusCode::INTERNAL_SERVER_ERROR,
-      "conversion_failed",
-      "The presentation could not be exported.",
-    ),
-  }
+  Err(
+    match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
+      Ok(Ok(Ok(output))) => return Ok(output),
+      Ok(Ok(Err(err))) => map_export_error(err),
+      Err(_) => error(
+        StatusCode::GATEWAY_TIMEOUT,
+        "export_timeout",
+        "Presentation export timed out. You can retry the export.",
+      ),
+      _ => error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "conversion_failed",
+        "The presentation could not be exported.",
+      ),
+    },
+  )
 }
 
 #[cfg(test)]

@@ -153,12 +153,15 @@ pub async fn resolve_export_assets_with_ports(
     ) {
       continue;
     }
+    if metadata.size == 0 {
+      continue;
+    }
     total = total.checked_add(metadata.size).ok_or(ImportError::TooLarge)?;
     if total > limit {
       return Err(ImportError::TooLarge);
     }
     let storage_key = parsed_key.storage_key(ir.document.workspace_id);
-    match blob_storage.read_blob(&storage_key).await {
+    match blob_storage.read_blob_bounded(&storage_key, metadata.size).await {
       Ok(blob) if blob.data.len() as u64 == metadata.size => {
         images.insert(key, blob.data.to_vec());
       }

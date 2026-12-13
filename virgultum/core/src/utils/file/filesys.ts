@@ -123,6 +123,14 @@ const FileTypes: NonNullable<OpenFilePickerOptions["types"]> = [
     },
   },
   {
+    description: "Excel",
+    accept: {
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
+        ".xlsx",
+      ],
+    },
+  },
+  {
     description: "PowerPoint",
     accept: {
       "application/vnd.openxmlformats-officedocument.presentationml.presentation":
@@ -158,6 +166,7 @@ type AcceptTypes =
   | "Zip"
   | "Docx"
   | "Office"
+  | "Excel"
   | "PowerPoint"
   | "MindMap";
 
@@ -217,7 +226,9 @@ export async function openFilesWith(
       const accept =
         FileTypes.find((i) => i.description === acceptType)?.accept ?? {};
       input.accept =
-        acceptType === "Office" || acceptType === "PowerPoint"
+        acceptType === "Office" ||
+        acceptType === "PowerPoint" ||
+        acceptType === "Excel"
           ? Array.from(
               new Set(
                 Object.entries(accept).flatMap(([mime, exts]) => [

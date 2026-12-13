@@ -5,8 +5,12 @@ import * as EXP from "@myoxus/core/components/explorer/pages-view";
 import { Filters } from "@myoxus/core/components/filter";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { EmptyCollectionDetail } from "@myoxus/core/components/myoxus/empty";
-import { PageListNewPageButton } from "@myoxus/core/components/page-list";
+import {
+  Import,
+  PageListNewPageButton,
+} from "@myoxus/core/components/page-list";
 import { PageRegistrationRecovery } from "@myoxus/core/components/page-registration-recovery";
+import { SelectionExportDialog } from "./selection-export-dialog";
 import { usePageHelper } from "@myoxus/core/editor/virgultum/page-list/utils";
 import { AllDocsSavedFiltersService } from "@myoxus/core/modules/all-docs";
 import * as NAV from "@myoxus/core/modules/all-docs/navigation";
@@ -29,11 +33,12 @@ import * as WB from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import {
   composeWorkspacePageGroups,
+  parseWorkspacePageKey,
   useDatabasePages,
 } from "@myoxus/core/modules/workspace-pages";
 import { inferOpenMode } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
-import { FilterIcon } from "@myoxus/icons/react";
+import { ExportIcon, FilterIcon } from "@myoxus/icons/react";
 import { LiveData, useLiveData, useService, useServices } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
@@ -41,6 +46,8 @@ import {
   lazy,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type RefObject,
+  useRef,
   Suspense,
   useEffect,
   useMemo,
@@ -84,6 +91,8 @@ type DraftState = {
 
 type HeaderProps = {
   createAction?: ReactNode;
+  fileActions?: ReactNode;
+  menuRef?: RefObject<HTMLButtonElement | null>;
   displayPreference: EXP.ExplorerDisplayPreference;
   includeGraph?: boolean;
   onDisplayPreferenceChange: (next: EXP.ExplorerDisplayPreference) => void;
@@ -145,10 +154,12 @@ export function AllDocsHeader(cfg: HeaderProps) {
           {cfg.createAction}
           {cfg.view !== "graph" ? (
             <UI.HeaderMenuButton
+              ref={cfg.menuRef}
               ariaLabel={t["com.myoxus.common.open-menu"]()}
               data-testid="all-docs-header-menu-trigger"
               items={
                 <EXP.ExplorerDisplayMenu
+                  leadingItems={cfg.fileActions}
                   displayPreference={cfg.displayPreference}
                   onDisplayPreferenceChange={cfg.onDisplayPreferenceChange}
                 />
@@ -247,17 +258,6 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
   );
   const [ctx] = useState(() => EXP.createDocExplorerContext(activePref));
   useEffect(() => ctx.displayPreference$.next(activePref), [activePref, ctx]);
-  useEffect(() => {
-    const onEsc = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      ctx.selectMode$?.next(false);
-      ctx.selectedDocIds$.next([]);
-      ctx.selectedItemKeys$.next([]);
-      ctx.prevCheckAnchorId$?.next(null);
-    };
-    document.addEventListener("keydown", onEsc);
-    return () => document.removeEventListener("keydown", onEsc);
-  }, [ctx]);
   // Subscribe via LiveData.from so warm workspaces evaluate the initial group
   // list synchronously on render 1 instead of flashing an empty frame until a
   // post-paint `useEffect` subscribes.
@@ -461,6 +461,24 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
     setDraft(null);
   };
 
+  const selected = useLiveData(ctx.selectedItemKeys$);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  const [exportIds, setExportIds] = useState<string[]>();
+  const documentIds = useMemo(() => {
+    if (!selected.length) return [];
+    const visible = new Set(mixedGroups.flatMap((group) => group.items));
+    return selected.flatMap((key) => {
+      const item = parseWorkspacePageKey(key);
+      return visible.has(key) && item?.kind === "document" ? [item.id] : [];
+    });
+  }, [selected, mixedGroups]);
+  const exportHint = !selected.length
+    ? t["com.myoxus.export.selection.choose"]()
+    : selected.length > 100
+      ? t["com.myoxus.export.selection.limit"]()
+      : selected.length !== documentIds.length
+        ? t["com.myoxus.export.selection.documents"]()
+        : undefined;
   const createBtn = (
     <PageListNewPageButton
       aria-busy={tplApp.pending}
@@ -469,6 +487,8 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
       onCreateDoc={(ev) =>
         tplOn && tplId ? openTpl(tplId, ev) : (openBlank(undefined, ev), true)
       }
+      workbookContext={colId ?? undefined}
+      onWorkbookCreated={(id) => col?.addDoc(id)}
       onCreateEdgeless={(ev) => openBlank("edgeless", ev)}
       onCreateFromTemplate={openTpl}
       onCreatePage={(ev) => openBlank("page", ev)}
@@ -640,6 +660,38 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
       <WB.ViewHeader>
         <AllDocsHeader
           createAction={createBtn}
+          menuRef={menuRef}
+          fileActions={
+            nav.kind === "all" ? (
+              <>
+                <Import
+                  returnFocusRef={menuRef}
+                  onComplete={(result) => {
+                    if (result.entryId) wb.openDoc(result.entryId);
+                    else if (result.docIds.length === 1)
+                      wb.openDoc(
+                        result.pptx
+                          ? { docId: result.docIds[0], mode: "edgeless" }
+                          : result.docIds[0],
+                      );
+                  }}
+                />
+                {isCloud && (
+                  <UI.MenuItem
+                    prefixIcon={<ExportIcon />}
+                    disabled={!!exportHint}
+                    data-testid="export-selection"
+                    onSelect={() => setExportIds(documentIds)}
+                  >
+                    {exportHint ??
+                      t["com.myoxus.export.selection.title"]({
+                        count: String(documentIds.length),
+                      })}
+                  </UI.MenuItem>
+                )}
+              </>
+            ) : undefined
+          }
           displayPreference={activePref}
           includeGraph={nav.kind === "all" || nav.kind === "tags"}
           onDisplayPreferenceChange={onPrefChange}
@@ -649,6 +701,15 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
           view={opts.viewMode}
         />
       </WB.ViewHeader>
+      {exportIds && nav.kind === "all" && (
+        <SelectionExportDialog
+          docIds={exportIds}
+          onClose={() => {
+            setExportIds(undefined);
+            requestAnimationFrame(() => menuRef.current?.focus());
+          }}
+        />
+      )}
       <WB.ViewBody>
         <UI.PageContentRail
           data-myoxus-ui-role="all-docs-content-rail"

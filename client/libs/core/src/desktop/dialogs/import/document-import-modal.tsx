@@ -71,6 +71,7 @@ import {
   showDocxImportNotification,
   useOwnedDocxImport,
 } from "./docx-result";
+import { XlsxImportStatus } from "./xlsx-result";
 import { snapshotLabelImportHooks } from "./import-labels";
 import {
   PptxImportStatus,
@@ -88,6 +89,7 @@ export type ImportType =
   | "html"
   | "docx"
   | "pptx"
+  | "xlsx"
   | "workspace";
 export type ImportStatus = "idle" | "importing" | "success" | "error";
 export type ImportResult = {
@@ -153,6 +155,12 @@ function getFormats(t: ReturnType<typeof useI18n>): FormatDef[] {
       icon: <Icons.FileIconDocxIcon />,
     },
     {
+      key: "xlsx",
+      label: t["com.myoxus.import.xlsx"](),
+      testId: "editor-option-menu-import-xlsx",
+      icon: <Icons.FileIconXlsxIcon />,
+    },
+    {
       key: "pptx",
       label: t["com.myoxus.import.pptx"](),
       testId: "editor-option-menu-import-pptx",
@@ -177,6 +185,8 @@ function inferDroppedImportType(files: readonly File[]): ImportType | null {
   const firstFile = files[0];
   const first = firstFile?.name.toLowerCase();
   if (!first || !firstFile) return null;
+  if (files.some((file) => /\.xlsx$/i.test(file.name)))
+    return files.length === 1 ? "xlsx" : null;
   if (first.endsWith(".md") || first.endsWith(".markdown")) return "markdown";
   if (first.endsWith(".mmd") || first.endsWith(".mermaid")) return "mermaid";
   if (first.endsWith(".bpmn")) return "bpmn";
@@ -218,6 +228,10 @@ export function ImportMenuItems({
         : canCreate === undefined
           ? t["Loading"]()
           : undefined;
+  const xlsxUnavailable =
+    workspace.flavour === "local" || !server || !online
+      ? t["com.myoxus.import.xlsx.unavailable"]()
+      : wordUnavailable;
   const okfUnavailable =
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.okf-bundle.unavailable"]()
@@ -233,11 +247,13 @@ export function ImportMenuItems({
         const unavailableReason =
           opt.key === "docx"
             ? wordUnavailable
-            : opt.key === "pptx"
-              ? pptxUnavailable
-              : opt.key === "okfBundle"
-                ? okfUnavailable
-                : undefined;
+            : opt.key === "xlsx"
+              ? xlsxUnavailable
+              : opt.key === "pptx"
+                ? pptxUnavailable
+                : opt.key === "okfBundle"
+                  ? okfUnavailable
+                  : undefined;
         const item = (
           <UI.MenuItem
             key={opt.key}
@@ -475,11 +491,13 @@ export function useWorkspaceImport({
   onError,
   onStatusChange,
   docxPresentation = "notification",
+  onWorkbook,
 }: {
   returnFocusRef?: RefObject<HTMLElement | null>;
   onComplete?: (result: ImportResult) => void;
   onError?: (error: string | null) => void;
   onStatusChange?: (status: ImportStatus) => void;
+  onWorkbook?: (id: string) => void;
   docxPresentation?: "dialog" | "notification";
 } = {}) {
   const workspace = useService(WorkspaceService).workspace;
@@ -530,6 +548,18 @@ export function useWorkspaceImport({
           ),
         );
       }
+      if (type === "xlsx") {
+        const id = docsService.xlsxImport.begin(
+          droppedFiles?.length
+            ? async () => droppedFiles[0]
+            : async () => (await openFilesWith("Excel", false))?.[0],
+        );
+        if (id) {
+          if (onWorkbook) onWorkbook(id);
+          else workspaceDialogs?.open("import", { xlsxId: id, returnFocusRef });
+        }
+        return;
+      }
       if (type === "docx") {
         await runDocx(droppedFiles?.[0]);
         return undefined;
@@ -551,7 +581,10 @@ export function useWorkspaceImport({
         const extensions = getStoreManager().config.init().value.get("store");
 
         const specs: Record<
-          Exclude<ImportType, "docx" | "pptx" | "workspace" | "okfBundle">,
+          Exclude<
+            ImportType,
+            "docx" | "xlsx" | "pptx" | "workspace" | "okfBundle"
+          >,
           [
             Parameters<typeof openFilesWith>[0],
             boolean,
@@ -730,6 +763,7 @@ export function useWorkspaceImport({
       returnFocusRef,
       runDocx,
       runPptx,
+      onWorkbook,
       workspace,
       workspaceDialogs,
       workspaceServer,
@@ -741,6 +775,8 @@ export function useWorkspaceImport({
 export function ImportDialog({
   close,
   bpmnImport,
+  xlsxId,
+  returnFocusRef,
 }: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA["import"]>) {
   const t = useI18n();
   const docsService = useService(DocsService);
@@ -748,6 +784,9 @@ export function ImportDialog({
   const workbench = useService(WorkbenchService).workbench;
   const workspace = useService(WorkspaceService).workspace;
   const { jumpToPage } = useNavigateHelper();
+  const [workbookId, setWorkbookId] = useState(xlsxId);
+  const xlsx = docsService.xlsxImport;
+  const workbook = useLiveData(xlsx?.state$ ?? null);
   const wordAttempt = useLiveData(docsService.docxImport$);
   const pptxAttempt = useLiveData(docsService.pptxImport$ ?? null);
   const [wordActive, setWordActive] = useState(
@@ -768,6 +807,8 @@ export function ImportDialog({
 
   const runImport = useWorkspaceImport({
     docxPresentation: "dialog",
+    onWorkbook: setWorkbookId,
+    returnFocusRef,
     onStatusChange: (s) => {
       if (s === "importing") {
         setMachine((m) => ({ ...m, status: "importing", error: null }));
@@ -796,6 +837,7 @@ export function ImportDialog({
       void runImport(type, droppedFiles);
       return;
     }
+    setWorkbookId(undefined);
     setWordActive(type === "docx");
     setPptxActive(type === "pptx");
     void runImport(type, droppedFiles);
@@ -841,6 +883,14 @@ export function ImportDialog({
       }}
       onOpenChange={(open: boolean) => {
         if (!open) {
+          if (
+            workbook &&
+            workbookId === workbook.operationId &&
+            workbook.status !== "reading" &&
+            !(workbook.status === "error" && workbook.reason === "uncertain")
+          ) {
+            xlsx.cancel(workbookId);
+          }
           if (wordActive && docsService.docxImport$.value) {
             showDocxImportNotification(docsService, jumpToPage);
             close();
@@ -852,6 +902,8 @@ export function ImportDialog({
             return;
           }
           close(machine.result ?? undefined);
+          if (!machine.result && returnFocusRef)
+            requestAnimationFrame(() => returnFocusRef.current?.focus());
         }
       }}
     >
@@ -859,12 +911,45 @@ export function ImportDialog({
         data-testid="import-dialog"
         data-myoxus-ui-role="import-dialog-content"
       >
-        {wordActive && wordAttempt ? (
+        {workbook && workbookId === workbook.operationId ? (
+          <XlsxImportStatus
+            attempt={workbook}
+            onCancel={() => xlsx.cancel(workbookId)}
+            onRetry={() => xlsx.retry(workbookId)}
+            onSelect={() => {
+              xlsx.cancel(workbookId);
+              handleSelectOption("xlsx");
+            }}
+            onOpen={(sheetId, address) => {
+              if (
+                xlsx.state$.value !== workbook ||
+                workbook.status !== "complete" ||
+                !workbook.info
+              )
+                return;
+              const query = new URLSearchParams();
+              if (sheetId) {
+                query.set("sheet", sheetId);
+                query.set("revision", workbook.info.revisionId);
+                if (address) query.set("cell", address);
+              }
+              xlsx.cancel(workbookId);
+              close({ docIds: [workbook.id], opened: true });
+              workbench.open(
+                {
+                  pathname: "/" + encodeURIComponent(workbook.id),
+                  search: query.toString(),
+                },
+                { at: "active" },
+              );
+            }}
+          />
+        ) : wordActive && wordAttempt ? (
           <DocxImportStatus
             attempt={wordAttempt}
             onOpen={() => {
               if (wordAttempt.status !== "complete") return;
-              close({ docIds: [wordAttempt.id] });
+              close({ docIds: [wordAttempt.id], opened: true });
               jumpToPage(wordAttempt.workspaceId, wordAttempt.id);
             }}
             onInspect={() => {
@@ -885,7 +970,7 @@ export function ImportDialog({
             attempt={pptxAttempt}
             onOpen={() => {
               if (pptxAttempt.status !== "complete") return;
-              close({ docIds: [pptxAttempt.id] });
+              close({ docIds: [pptxAttempt.id], opened: true });
               if (
                 pptxAttempt.workspaceId === workspace.id &&
                 typeof workbench.openDoc === "function"
@@ -958,6 +1043,9 @@ export function ImportDialog({
               });
             }}
           >
+            <UI.MyoxusText tone="secondary">
+              {t["com.myoxus.import.drop"]()}
+            </UI.MyoxusText>
             <UI.MenuPanel panelWidth="wide">
               <ImportMenuItems onImport={(type) => handleSelectOption(type)} />
             </UI.MenuPanel>

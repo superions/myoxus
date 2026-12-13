@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 # Only the full runtime suite may inherit test credentials. In particular
 # the installer, signature verifier and uninstaller must never see them.
 $runtimeEnvironment = @{}
-foreach ($key in @('E2E_USER_EMAIL', 'E2E_USER_PASSWORD', 'MYOXUS_API_URL', 'MYOXUS_FRONTEND_URL', 'MYOXUS_DESKTOP_TEST_ENVIRONMENT_ID')) {
+foreach ($key in @('E2E_USER_EMAIL', 'E2E_USER_PASSWORD', 'MYOXUS_API_URL', 'MYOXUS_FRONTEND_URL', 'MYOXUS_PRODUCT_STACK_ID', 'MYOXUS_PRODUCT_CERTIFICATE')) {
   $runtimeEnvironment[$key] = [Environment]::GetEnvironmentVariable($key)
   [Environment]::SetEnvironmentVariable($key, $null)
 }
@@ -246,7 +246,7 @@ try {
     $env:MYOXUS_RELEASE_PLATFORM = 'windows'
     $env:MYOXUS_RELEASE_ARCH = 'x64'
     $env:MYOXUS_RELEASE_FORMAT = $format
-    $env:MYOXUS_RELEASE_SOURCE_COMMIT = $env:GITHUB_SHA
+    $env:MYOXUS_RELEASE_SOURCE_COMMIT = if ($Runtime -eq 'unsigned-test' -and $env:PACKAGE_REVISION) { $env:PACKAGE_REVISION } else { $env:GITHUB_SHA }
     if ($Runtime -eq 'signed') {
       & signtool.exe verify /pa /all /v $executable
       if ($LASTEXITCODE -ne 0) { throw "$format executable signature is invalid" }
@@ -255,7 +255,7 @@ try {
     if ($Runtime -ne 'regular') {
       try {
         foreach ($name in $runtimeEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $runtimeEnvironment[$name]) }
-        bash build/scripts/test/run.sh --suite desktop.electron.runtime --include-manual --strict
+        bash build/scripts/ci/run-desktop-product-flow.sh
         if ($LASTEXITCODE -ne 0) { throw "$format runtime suite failed" }
       } finally {
         foreach ($name in $runtimeEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $null) }

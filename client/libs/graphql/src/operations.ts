@@ -10055,6 +10055,11 @@ export interface GetWorkbookQuery {
           gridlines: boolean;
           protected: boolean;
           objectCount: number;
+          findings: Array<{
+            kind: Types.WorkbookFindingKind;
+            count: number;
+            address: string;
+          }>;
         }>;
       };
     } | null;
@@ -10154,6 +10159,28 @@ export interface GetWorkbookFormulaQuery {
       };
     } | null;
   } | null;
+}
+
+export type ExecuteWorkbookCommandMutationVariables = Exact<{
+  input: Types.WorkbookCommandInput;
+}>;
+
+export interface ExecuteWorkbookCommandMutation {
+  executeWorkbookCommand: {
+    revisionId: string | null;
+    changed: boolean;
+    replayed: boolean;
+    blocked: Types.WorkbookEditBlock | null;
+    confirmExcel: number;
+  };
+}
+
+export type CreateWorkbookMutationVariables = Exact<{
+  input: Types.CreateWorkbookInput;
+}>;
+
+export interface CreateWorkbookMutation {
+  createWorkbook: string;
 }
 
 export type CreateWorkspaceMutationVariables = Exact<{

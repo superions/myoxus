@@ -38,6 +38,29 @@ use gridcraft_model::Workbook;
 pub use package::{MAX_ENTRIES, MAX_PART, MAX_TOTAL, XML_LIMITS};
 pub use passthrough::rebase_links;
 
+// Myoxus: narrow output boundary for merging a cell into an existing package.
+pub use craft_xlsx::encode_xstring;
+pub use write::METADATA as DYNAMIC_METADATA;
+
+/// The same spelling and legacy intersection policy as the worksheet writer.
+/// The flag says whether the result needs dynamic-array metadata.
+pub fn cell_formula(
+    wb: &Workbook,
+    sheet: usize,
+    at: gridcraft_core::CellRef,
+    f: &gridcraft_model::Formula,
+    functions: FunctionInfo,
+) -> (String, bool) {
+    if f.dynamic || wb.sheet(sheet).is_some_and(|s| s.spill_ranges.contains_key(&at)) {
+        return (fmla::to_file(f), true);
+    }
+    match array_formula::export(wb, sheet, at, f, functions, &mut array_formula::NameCache::default()) {
+        array_formula::Export::Legacy(e) => (fmla::to_file(&gridcraft_model::Formula::from_expr(e)), false),
+        array_formula::Export::Dynamic => (fmla::to_file(f), true),
+        array_formula::Export::Unchanged => (fmla::to_file(f), false),
+    }
+}
+
 /// Errors from reading or writing files.
 #[derive(Debug, thiserror::Error)]
 pub enum IoError {

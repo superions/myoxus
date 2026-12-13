@@ -38,10 +38,39 @@ pub use graph::{FxHasher, Graph, Key};
 use graph::{HashMap, HashSet, Node, Taken};
 use pass_host::{PassHost, spills_as_before};
 
+/// Optional per-command accounting. A failed pass may have changed the disposable
+/// model, so the caller must discard it whenever exhausted() is true.
+#[derive(Clone, Debug)]
+pub struct Budget {
+    deadline: std::time::Instant,
+    work: u64,
+    spill: usize,
+    failed: bool,
+    pub evaluated: std::collections::BTreeSet<Key>,
+    pub unverified: std::collections::BTreeSet<Key>,
+}
+
+impl Budget {
+    pub fn new(deadline: std::time::Instant, work: u64, spill: usize) -> Self {
+        Self { deadline, work, spill, failed: false, evaluated: Default::default(), unverified: Default::default() }
+    }
+
+    fn charge(&mut self, units: u64) -> bool {
+        self.failed |= units > self.work || std::time::Instant::now() >= self.deadline;
+        self.work = self.work.saturating_sub(units);
+        !self.failed
+    }
+
+    pub fn exhausted(&self) -> bool {
+        self.failed || std::time::Instant::now() >= self.deadline
+    }
+}
+
 /// Calculation state kept beside a workbook.
 #[derive(Clone, Debug)]
 pub struct Calc {
     pub graph: Graph,
+    pub budget: Option<Budget>,
     rng: u64,
     /// Fixed "now" for deterministic tests; `None` = system clock.
     pub fixed_now: Option<f64>,
@@ -157,6 +186,7 @@ impl Default for Calc {
     fn default() -> Self {
         Calc {
             graph: Graph::default(),
+            budget: None,
             rng: 0x9E37_79B9_7F4A_7C15,
             fixed_now: None,
             circular: vec![],
@@ -234,6 +264,11 @@ fn components(edges: &[Vec<usize>]) -> (Vec<usize>, Vec<usize>) {
 impl Calc {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Independent sessions must not restart RAND at the same value.
+    pub fn seed(&mut self, seed: u64) {
+        self.rng = seed.max(1);
     }
 
     fn now(&self) -> f64 {
@@ -497,9 +532,14 @@ impl Calc {
         }
     }
 
+    /// Evaluate an explicit selection without changing the saved calculation mode.
+    pub fn recalculate(&mut self, wb: &mut Workbook, formulas: Vec<Key>) {
+        self.run(wb, formulas, false);
+    }
+
     /// The formulas to recalculate after `seeds` and every cell of `areas` changed: the seeds
     /// that are formulas, and everything that reads them, directly or through other formulas.
-    fn dirty_closure(&self, wb: &Workbook, seeds: &[Key], areas: &[(usize, RangeRef)]) -> Vec<Key> {
+    pub fn dirty_closure(&self, wb: &Workbook, seeds: &[Key], areas: &[(usize, RangeRef)]) -> Vec<Key> {
         let mut seen: HashSet<Key> = HashSet::default();
         let mut queue: VecDeque<Key> = VecDeque::new();
         // Each range-index entry is listed once in the whole walk: many changed cells under one
@@ -543,6 +583,9 @@ impl Calc {
         while let Some(k) = queue.pop_front() {
             deps.clear();
             self.graph.dependents_untaken(k.0, k.1, &mut taken, &mut deps);
+            if let Some(area) = wb.sheet(k.0).and_then(|s| s.spill_ranges.get(&k.1)) {
+                self.graph.dependents_of_range(k.0, *area, &mut deps);
+            }
             for d in deps.drain(..) {
                 if seen.insert(d) {
                     queue.push_back(d);
@@ -596,9 +639,11 @@ impl Calc {
             let tp = prof_now();
             let (results, spills, cycles) = {
                 let mut host = PassHost::new(wb, &exprs, &mut rng, now).with_python(python);
+                host.budget = self.budget.as_mut();
                 host.standing = Some(&self.standing);
                 host.iterate = wb.calc.iterative;
                 for k in &dirty {
+                    if host.budget.as_ref().is_some_and(|b| b.exhausted()) { return; }
                     host.calculate(*k);
                 }
                 if host.iterate && !host.members.is_empty() {
@@ -609,6 +654,10 @@ impl Calc {
                 }
                 (host.results, host.spills, host.cycles)
             };
+            if let Some(b) = self.budget.as_mut() {
+                if b.exhausted() { return; }
+                b.evaluated.extend(results.keys().copied());
+            }
             self.rng = rng;
             if std::env::var_os("GRIDCRAFT_PROFILE").is_some() {
                 eprintln!("  eval {} formulas {:.1} ms", results.len(), prof_now() - tp);
@@ -640,6 +689,9 @@ impl Calc {
                 break;
             }
             dirty = self.dirty_closure(wb, &spill_changes, &[]);
+            if _round == 7 && !dirty.is_empty() && let Some(b) = self.budget.as_mut() {
+                b.failed = true;
+            }
         }
         // Loops among formulas the run did not evaluate stay listed while they are still formulas.
         // Iterative calculation reports none.

@@ -112,6 +112,32 @@ export class GuardStore extends Store {
       : {};
   }
 
+  /** Remember the resolved editor only after the server granted read access.
+   * Keep it in the same account-scoped record so revocation and logout also
+   * invalidate the offline route. Older grants alone cannot identify a Page. */
+  confirmDesktopPage(docId: string) {
+    const scope = this.desktopScope$.value;
+    if (!scope) return;
+    const key = scope.prefix + JSON.stringify(docId);
+    const permissions = this.getConfirmedDocPermissions(docId);
+    if (permissions.Doc_Read && !this.hasConfirmedDesktopPage(docId)) {
+      this.globalState.set(key, { ...permissions, standardPage: true });
+    }
+  }
+
+  hasConfirmedDesktopPage(docId: string): boolean {
+    const scope = this.desktopScope$.value;
+    if (!scope) return false;
+    const value = this.globalState.get(scope.prefix + JSON.stringify(docId));
+    return (
+      !!value &&
+      typeof value === "object" &&
+      "standardPage" in value &&
+      value.standardPage === true &&
+      confirmedPermissions(value).Doc_Read === true
+    );
+  }
+
   async getWorkspacePermissions(): Promise<
     Record<WorkspacePermissionActions, boolean>
   > {
@@ -153,11 +179,15 @@ export class GuardStore extends Store {
       if (BUILD_CONFIG.isElectron && scope !== this.desktopScope$.value) {
         throw new Error("Document permission account changed");
       }
-      if (key)
+      if (key) {
+        const confirmed = confirmedPermissions(data.workspace.doc.permissions);
         this.globalState.set(
           key,
-          confirmedPermissions(data.workspace.doc.permissions),
+          confirmed.Doc_Read && this.hasConfirmedDesktopPage(docId)
+            ? { ...confirmed, standardPage: true }
+            : confirmed,
         );
+      }
       return data.workspace.doc.permissions;
     } catch (cause) {
       if (BUILD_CONFIG.isElectron && scope !== this.desktopScope$.value) {

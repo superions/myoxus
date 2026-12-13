@@ -133,20 +133,32 @@
       "owner_domain": "electron",
       "command": "case \"${MYOXUS_ELECTRON_RUNTIME_FLOW:-core}\" in core) runtime_grep='D-ER-C-03/04/05 packaged server product flow|packaged Electron normal quit lifecycle|P-ELECTRON-BUILD-12 packaged release runtime|packaged Electron 44 window lifecycle'; runtime_filter=(--grep-invert 'DESK-MTG-04:');; recording) runtime_grep='DESK-MTG-04: real Settings capture, both destinations, playback, German transcript and service retry'; runtime_filter=();; *) printf 'Unknown MYOXUS_ELECTRON_RUNTIME_FLOW: %s\\n' \"$MYOXUS_ELECTRON_RUNTIME_FLOW\" >&2; exit 2;; esac; yarn playwright test tests/client/desktop/electron/e2e/product-flow.spec.ts tests/client/desktop/electron/e2e/quit-lifecycle.spec.ts tests/client/desktop/electron/e2e/release-smoke.spec.ts tests/client/desktop/electron/e2e/window-lifecycle.spec.ts --config tests/client/desktop/electron/playwright.config.ts --grep \"$runtime_grep\" \"${runtime_filter[@]}\" --reporter=list",
       "cwd": ".",
-      "current_workflows": ["release-desktop.yml target package matrix"],
+      "current_workflows": [
+        "release-desktop.yml target package matrix",
+        "electron-packaging.yml product replay"
+      ],
       "planned_workflows": [],
       "replaces_scripts": [],
       "blocking_mode": "manual-only",
       "default_gate": false,
-      "default_inclusion_reason": "A packaged executable and commit-version-compatible seeded API/Web deployment are required; source-only or browser-only CI cannot substitute for Electron password login, live sync and offline restart proof. Recording is an explicit selection, never a core/STT prerequisite.",
+      "default_inclusion_reason": "A packaged executable and automatically provisioned version-matched internal API/Web stack are required; source-only or browser-only CI cannot substitute for Electron password login, live sync and offline restart proof. Recording is an explicit selection, never a core/STT prerequisite.",
       "estimated_cost_center": "packaged Electron startup, Chromium Web live-sync peer and offline restart; explicit recording uses its native audio fixture and external speech service",
       "cheaper_layer_candidate": "electron.build.baseline and electron.vitest for non-visual source changes",
       "removal_or_quarantine_candidate": "promote to blocking in the platform release matrix after runtime measurement",
-      "changed_path_selectors": ["tests/client/desktop/electron/**"],
+      "changed_path_selectors": [
+        "client/libs/core/src/modules/permissions/stores/guard.ts",
+        "client/libs/core/src/modules/permissions/services/guard.ts",
+        "client/libs/core/src/desktop/pages/workspace/detail-page/detail-page-wrapper.tsx",
+        "build/server/docker-compose.desktop-test.yml",
+        "build/scripts/ci/*desktop-product*",
+        "build/scripts/ci/verify-desktop-stack.mjs",
+        "build/scripts/ci/desktop-run-contract.mjs",
+        "tests/client/desktop/electron/**"
+      ],
       "required_services": [
         "packaged Electron executable",
         "target-platform native runtime with headless automation; no graphical login or visual acceptance",
-        "version-attested dedicated Myoxus API/Web deployment with seeded writable workspace, trusted TLS and WebSocket reachability",
+        "run-owned internal Myoxus API/Web stack with seeded writable workspace, trusted TLS and WebSocket reachability",
         "recording selection only: bounded known-German WAV, supported native audio backend and explicitly Admin-configured external speech service"
       ],
       "expected_artifacts": [
@@ -187,6 +199,8 @@
         ".forgejo/workflows/release-desktop.yml",
         "build/scripts/ci/*electron-update*",
         "build/scripts/ci/*electron-toolchain*",
+        "build/scripts/ci/prepare-macos-electron-runtime.mjs",
+        "build/scripts/ci/electron-artifact.mjs",
         "build/scripts/ci/run-release-linux-packages.sh",
         "build/scripts/ci/collect-linux-packages.sh",
         "build/scripts/ci/write-desktop-release-metadata.mjs",
@@ -342,12 +356,28 @@
       "reason": "Electron, renderer, desktop contract, packaging, and packaged-runtime changes share a deterministic build boundary; Electron Vitest and the explicit packaged runtime remain their consuming owners."
     },
     {
+      "id": "electron-product-flow",
+      "paths": [
+        "client/libs/core/src/modules/permissions/stores/guard.ts",
+        "client/libs/core/src/modules/permissions/services/guard.ts",
+        "client/libs/core/src/desktop/pages/workspace/detail-page/detail-page-wrapper.tsx",
+        "build/server/docker-compose.desktop-test.yml",
+        "build/scripts/ci/*desktop-product*",
+        "build/scripts/ci/verify-desktop-stack.mjs",
+        "build/scripts/ci/desktop-run-contract.mjs"
+      ],
+      "select_suites": ["desktop.electron.runtime"],
+      "reason": "The installed product journey owns the private test stack and authenticated offline document restoration. These changes do not by themselves require a two-version installer matrix."
+    },
+    {
       "id": "electron-update",
       "paths": [
         ".forgejo/workflows/electron-packaging.yml",
         ".forgejo/workflows/release-desktop.yml",
         "build/scripts/ci/*electron-update*",
         "build/scripts/ci/*electron-toolchain*",
+        "build/scripts/ci/prepare-macos-electron-runtime.mjs",
+        "build/scripts/ci/electron-artifact.mjs",
         "build/scripts/ci/run-release-linux-packages.sh",
         "build/scripts/ci/collect-linux-packages.sh",
         "build/scripts/ci/write-desktop-release-metadata.mjs",

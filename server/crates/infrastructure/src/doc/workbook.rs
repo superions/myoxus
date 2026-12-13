@@ -13,6 +13,7 @@ use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use super::SqlxDocStore;
+mod command;
 
 impl SqlxDocStore {
   /// Read committed metadata only. Never return the original deltas for a retry.
@@ -87,6 +88,7 @@ impl SqlxDocStore {
     seed: &WorkbookSeed,
     created_at: chrono::DateTime<chrono::Utc>,
   ) -> AuthResult<()> {
+    Self::lock_storage_in_tx(tx, workspace_id).await?;
     self
       .reserve_workbook_bytes(tx, workspace_id, seed.package().len() as u64)
       .await?;
@@ -113,13 +115,14 @@ impl SqlxDocStore {
     Ok(())
   }
 
+  /// The caller holds the workspace accounting lock. Charge the retained
+  /// package total after any undo evictions in the same transaction.
   async fn reserve_workbook_bytes(
     &self,
     tx: &mut Transaction<'_, Postgres>,
     workspace_id: Uuid,
     write_bytes: u64,
   ) -> AuthResult<()> {
-    Self::lock_storage_in_tx(tx, workspace_id).await?;
     let (override_bytes, used): (Option<i64>, i64) = sqlx::query_as(
       "SELECT w.storage_quota_bytes,s.snapshot_size+s.blob_size FROM workspaces w
        JOIN workspace_storage_stats s ON s.workspace_id=w.id
@@ -231,7 +234,23 @@ impl SqlxDocStore {
     if signed {
       return Err(AuthError::InvalidInput("MIX_WORKBOOK_SIGNED_READ_ONLY".into()).into());
     }
+    Self::check_workbook_access(
+      tx,
+      &myoxus_application::permission::DocResource {
+        user_id: actor,
+        workspace_id,
+        doc_id,
+      },
+      myoxus_domain::permission::DocAction::Restore,
+    )
+    .await?;
     Self::check_content_revision_in_tx(tx, workspace_id, doc_id, request.expected_sequence).await?;
+    Self::lock_storage_in_tx(tx, workspace_id).await?;
+    sqlx::query("DELETE FROM workbook_undo_revisions WHERE doc_id=$1")
+      .bind(doc_id)
+      .execute(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
     self.reserve_workbook_bytes(tx, workspace_id, size as u64).await?;
     let HistoryCapture::Snapshot(recovery) = self
       .capture_history_in_tx(
@@ -249,19 +268,36 @@ impl SqlxDocStore {
       return Err(AuthError::Storage("workbook recovery capture missing".into()).into());
     };
     let revision = Uuid::new_v4();
-    sqlx::query("INSERT INTO workbook_revisions(doc_id,revision_id,package,sheets,calculation,signed,created_at)
-      SELECT doc_id,$3,package,sheets,calculation,signed,now() FROM workbook_revisions WHERE doc_id=$1 AND revision_id=$2")
-      .bind(doc_id).bind(selected).bind(revision).execute(&mut **tx).await.map_err(Self::map_db_err)?;
+    Self::copy_workbook_revision(tx, doc_id, selected, revision).await?;
+    let sequence = Self::advance_workbook_in_tx(tx, workspace_id, doc_id, actor, revision, "restore_history").await?;
+    Ok((sequence, recovery))
+  }
+
+  async fn copy_workbook_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    doc_id: Uuid,
+    selected: Uuid,
+    revision: Uuid,
+  ) -> AuthResult<i32> {
+    sqlx::query_scalar("INSERT INTO workbook_revisions(doc_id,revision_id,package,sheets,calculation,signed,created_at)
+      SELECT doc_id,$3,package,sheets,calculation,signed,now() FROM workbook_revisions WHERE doc_id=$1 AND revision_id=$2
+      RETURNING octet_length(package)")
+      .bind(doc_id).bind(selected).bind(revision).fetch_one(&mut **tx).await.map_err(Self::map_db_err)
+  }
+
+  async fn advance_workbook_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor: Uuid,
+    revision: Uuid,
+    event: &str,
+  ) -> AuthResult<i64> {
     let state = Self::load_full_doc_in_tx(tx, workspace_id, doc_id).await?;
     let delta = myoxus_application::xlsx::advance_signal(&state, revision)?;
     sqlx::query("UPDATE document_workbooks SET head_revision_id=$2 WHERE doc_id=$1")
       .bind(doc_id)
       .bind(revision)
-      .execute(&mut **tx)
-      .await
-      .map_err(Self::map_db_err)?;
-    sqlx::query("DELETE FROM workbook_undo_revisions WHERE doc_id=$1")
-      .bind(doc_id)
       .execute(&mut **tx)
       .await
       .map_err(Self::map_db_err)?;
@@ -278,12 +314,12 @@ impl SqlxDocStore {
     crate::document_version::edit_capture_state::mark_dirty(tx, workspace_id, doc_id, sequence)
       .await
       .map_err(Self::map_db_err)?;
-    Self::append_workspace_doc_broadcast_outbox(tx, doc_id, workspace_id, Some(actor), "restore_history", &[leaf])
+    Self::append_workspace_doc_broadcast_outbox(tx, doc_id, workspace_id, Some(actor), event, &[leaf])
       .await
       .map_err(AuthError::from)?;
     Self::append_doc_updated_outbox(tx, doc_id, workspace_id)
       .await
       .map_err(AuthError::from)?;
-    Ok((sequence, recovery))
+    Ok(sequence)
   }
 }

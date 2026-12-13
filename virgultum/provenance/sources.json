@@ -5113,7 +5113,7 @@
         },
         {
           "path": "virgultum/core/src/utils/file/filesys.ts",
-          "sha256": "953f5f0984626417dbf9d0237b3c2e944141116928b531a9f7daea7a6b08a36f",
+          "sha256": "5961c69a866af8538eb563bf8f759eb4f820aa581ed680fb08830a0a16a628f1",
           "originalPath": "blocksuite/affine/shared/src/utils/file/filesys.ts",
           "originalGitBlob": "0258545be65697d21965ed3eee242b1adb0a36d4"
         },
@@ -6571,7 +6571,7 @@
         },
         {
           "path": "virgultum/embeds/src/attachment/attachment-block.ts",
-          "sha256": "a55607385c55fd0555d273db322cdfb93b466b5ed154a328e711ccb0eaa6a46a",
+          "sha256": "d341cd49da7de4be77f6363841fec11b8996d08d3e73209f171fc126ee4e5e42",
           "originalPath": "blocksuite/affine/blocks/attachment/src/attachment-block.ts",
           "originalGitBlob": "36005d6f09b4ce35e2d85d60a41058c6f582cd69"
         },
@@ -8344,7 +8344,11 @@
         },
         {
           "path": "virgultum/content/src/workbook/contract.ts",
-          "sha256": "434b6942e1a0202bcb72541cc84d63501fb3ae657a8a9dc6b158f61c9b01f342"
+          "sha256": "d0825222f84491e036309943a823841730bfdf5d04b16e8f9592a5f91df53226"
+        },
+        {
+          "path": "virgultum/content/src/workbook/edit.ts",
+          "sha256": "5cd77fc2f186afdea5c5d8e931ec47b069a14bbc16c90f87f0c10474ded30180"
         },
         {
           "path": "virgultum/content/src/workbook/geometry.ts",
@@ -8352,11 +8356,11 @@
         },
         {
           "path": "virgultum/content/src/workbook/projection.ts",
-          "sha256": "b51d1384501fe49f4d43b46a70968bcc44c805a0125e17d031ec0a08285fcf72"
+          "sha256": "ed496c20596d3a5e5553fa6889ebfbac8b258bc140066029dc43ace0d3bf6121"
         },
         {
           "path": "virgultum/content/src/workbook/session.ts",
-          "sha256": "12ddfe2245dde4af27e444804138da8807637133862ee32bac48f4245a2c9b4d"
+          "sha256": "abbf3ede035fd418b8e9605c321e6b60c257cd0752c473936896074c9332e2dc"
         },
         {
           "path": "virgultum/content/tests/syntax-highlighter.unit.spec.ts",

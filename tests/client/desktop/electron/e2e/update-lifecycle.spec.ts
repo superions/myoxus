@@ -101,7 +101,10 @@ async function launch(
         ? [`--ignore-certificate-errors-spki-list=${certificateSpkiSha256}`]
         : []),
     ],
-    cwd: path.dirname(executablePath),
+    // A Windows process inherits an open handle to its working directory.
+    // Keep that handle outside the tree the portable owner will exchange.
+    cwd:
+      backend === "zip" ? path.dirname(profile) : path.dirname(executablePath),
     env: environment,
     executablePath,
     locale: "en-US",

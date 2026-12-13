@@ -85,6 +85,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `createProject`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateProjectInput](./inputs.md#createprojectinput)! |
 | `createReply`<br>[ReplyObjectType](./objects.md#replyobjecttype)! | `input`: [ReplyCreateInput](./inputs.md#replycreateinput)! |
 | `createSelfhostWorkspaceCustomerPortal`<br>`String`! | `workspaceId`: `String`! |
+| `createWorkbook`<br>`String`! | `input`: [CreateWorkbookInput](./inputs.md#createworkbookinput)!<br><br>Create an empty, server-backed workbook and return its document key. |
 | `createWorkspace`<br>[WorkspaceType](./objects.md#workspacetype)! | `init`: [Upload](./scalars.md#upload)<br>`input`: [CreateWorkspaceInput](./inputs.md#createworkspaceinput) |
 | `createWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput)! |
 | `createWorkspaceEvent`<br>[CalendarEventType](./objects.md#calendareventtype)! | `input`: [CreateWorkspaceEventInput](./inputs.md#createworkspaceeventinput)!<br><br>Create a workspace-native calendar event (INV-CAL-NATIVE-03). |
@@ -126,6 +127,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `emptyWorkspaceTrash`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [EmptyWorkspaceTrashInput](./inputs.md#emptyworkspacetrashinput)! |
 | `endTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [TaskRecurrenceControlInput](./inputs.md#taskrecurrencecontrolinput)! |
 | `enrichAudioTranscription`<br>[TranscriptionEnrichmentType](./objects.md#transcriptionenrichmenttype)! | `actions`: `Boolean`!<br>`jobId`: `String`!<br>`summary`: `Boolean`!<br>`workspaceId`: `String`!<br><br>Explicit, independently gated generation; never submits or retries speech. |
+| `executeWorkbookCommand`<br>[WorkbookCommandResult](./objects.md#workbookcommandresult)! | `input`: [WorkbookCommandInput](./inputs.md#workbookcommandinput)! |
 | `executeWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `input`: [WorkspaceContentExecuteInput](./inputs.md#workspacecontentexecuteinput)!<br><br>Execute exactly the current XWS preflight revision. |
 | `exportCopilotMessage`<br>[CopilotGeneratedFileType](./objects.md#copilotgeneratedfiletype)! | `format`: [CopilotExportFormat](./enums.md#copilotexportformat)!<br>`messageId`: `ID`! |
 | `exportDatabaseCsv`<br>[DatabaseCsvExport](./objects.md#databasecsvexport)! | `input`: [ExportDatabaseCsvInput](./inputs.md#exportdatabasecsvinput)! |

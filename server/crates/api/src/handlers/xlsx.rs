@@ -289,6 +289,24 @@ pub(crate) async fn from_blob(
 }
 
 async fn create(state: &ApiState, scope: &WorkspaceResource, request: WorkbookImport) -> Reply {
+  let (status, doc) = create_document(state, scope, request).await?;
+  Ok(
+    (
+      status,
+      [(header::CACHE_CONTROL, "no-store")],
+      Json(json!({"id":doc.external_id,"title":doc.title})),
+    )
+      .into_response(),
+  )
+}
+
+/// Both creation transports publish the committed leaf, root and placement
+/// in that order. Replayed receipts never publish an old update again.
+pub(crate) async fn create_document(
+  state: &ApiState,
+  scope: &WorkspaceResource,
+  request: WorkbookImport,
+) -> Result<(Status, myoxus_domain::entities::Doc), WorkbookImportError> {
   let permission = state.permission_service();
   let service = WorkbookService {
     documents: state.doc(),
@@ -300,13 +318,9 @@ async fn create(state: &ApiState, scope: &WorkspaceResource, request: WorkbookIm
     PageLifecycleResult::Committed(commit) => {
       // The ordered durable outbox retries any failed immediate publication.
       let ws = scope.workspace_id;
-      let leaf = commit.leaf.ok_or_else(|| {
-        Failure(
-          Status::INTERNAL_SERVER_ERROR,
-          "missing_signal",
-          "The document could not be published.",
-        )
-      })?;
+      let leaf = commit
+        .leaf
+        .ok_or_else(|| myoxus_application::auth::AuthError::Storage("missing workbook signal".into()))?;
       for (key, update) in [
         (commit.document.external_id.clone(), leaf.delta),
         (ws.to_string(), commit.workspace_root.delta),
@@ -328,14 +342,7 @@ async fn create(state: &ApiState, scope: &WorkspaceResource, request: WorkbookIm
       (Status::CREATED, commit.document)
     }
   };
-  Ok(
-    (
-      status,
-      [(header::CACHE_CONTROL, "no-store")],
-      Json(json!({"id":doc.external_id,"title":doc.title})),
-    )
-      .into_response(),
-  )
+  Ok((status, doc))
 }
 
 #[tracing::instrument(skip_all)]

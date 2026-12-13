@@ -1512,7 +1512,29 @@ for (const verifyUpdates of [false, "false", true, "true"]) {
     }
   }
 }
+const {uploadOwner} = require("./build/scripts/ci/queue-electron-upload.mjs");
+const uploadJob = (id, status, seconds=0) => ({id, status:"running", steps:[
+  {name:"Queue Electron upload", status, started:new Date(1000*seconds).toISOString()},
+]});
+if (uploadOwner([uploadJob(3,"running"), uploadJob(1,"waiting"), uploadJob(2,"running")]) !== 2 ||
+    uploadOwner([uploadJob(2,"running",2), uploadJob(3,"running")]) !== 3 ||
+    uploadOwner([uploadJob(2,"running"), uploadJob(3,"success")]) !== 3 ||
+    uploadOwner([uploadJob(2,"failure"), uploadJob(3,"running")]) !== 3) {
+  throw new Error("Ready uploads must queue by time and job ID behind any admitted transfer");
+}
 for (const workflow of [desktopWorkflow, packagingWorkflow]) {
+  for (const [key, job] of Object.entries(workflow.jobs)) {
+    if (["source-contract","linux-packages"].includes(key)) continue; // Required predecessor, no parallel uploads
+    const index = job.steps.findIndex(step => String(step.uses).includes("upload-artifact@"));
+    if (index < 0) continue;
+    const queue = job.steps[index - 1];
+    if (queue?.env?.UPLOAD_JOB !== job.name || queue.name !== "Queue Electron upload" ||
+        queue.run !== "node build/scripts/ci/queue-electron-upload.mjs" ||
+        job.steps.some(step => String(step.uses).includes("upload-artifact@") &&
+          step.if && !step.if.includes("steps.upload_queue.outcome == 'success'"))) {
+      throw new Error("Concurrent Electron uploads must wait at the transfer boundary: " + key);
+    }
+  }
   const linux = workflow.jobs["linux-update-e2e"];
   const windows = workflow.jobs["windows-update-e2e"];
   const nativeRunner = "${{ matrix.backend == 'deb' && 'electron-ubuntu-24.04-x64' || matrix.backend == 'rpm' && 'electron-fedora-44-x64' || 'ci-build' }}";
@@ -1574,7 +1596,9 @@ for (const [name, job] of Object.entries(desktopWorkflow.jobs).filter(([name]) =
 }
 const macPackage = packagingWorkflow.jobs["macos-package"];
 for (const job of [macPackage, desktopWorkflow.jobs["macos-packages"], desktopWorkflow.jobs["macos-unsigned-test"]].filter(Boolean)) {
-  if (!job.steps.some(step => String(step.run ?? "").includes("verify-macos-packaging-artifacts.sh"))) {
+  if (!job.steps.some(step => String(step.run ?? "").includes("verify-macos-packaging-artifacts.sh") ||
+    (step.run?.includes("run-macos-electron-product-flow.sh") &&
+     readFileSync("build/scripts/ci/run-macos-electron-product-flow.sh", "utf8").includes("verify-macos-packaging-artifacts.sh")))) {
     throw new Error("macOS packaging must validate the relocated ZIP and DMG, not only the source application");
   }
 }
@@ -1684,7 +1708,7 @@ const packageArtifact = "linux-client-packages";
 if (
   !linuxRuns.includes("--require-publishable") ||
   linuxRuns.includes("publish-electron-release.mjs") ||
-  linuxInstall?.needs !== "linux-packages" ||
+  JSON.stringify(linuxInstall?.needs) !== JSON.stringify(["contract-preflight", "linux-packages"]) ||
   linuxInstall.strategy.matrix.format !== `\${{ inputs.scope == 'full' && fromJSON('["deb","rpm","flatpak"]') || fromJSON('["deb","rpm"]') }}` ||
   linuxInstall["runs-on"].at(-1) !== desktopWorkflow.jobs["linux-update-e2e"]["runs-on"].at(-1).replaceAll("matrix.backend", "matrix.format") ||
   JSON.stringify(linuxPublish?.needs) !== JSON.stringify(["linux-packages", "linux-install"]) ||
@@ -1705,15 +1729,83 @@ for (const [job, direction] of [[linuxJob, "upload"], [linuxInstall, "download"]
       step.with?.name === packageArtifact && step.with?.path === (direction === "upload" ? "dist/release-linux/" : "dist/release-linux")))
     throw new Error(`Linux ${direction} must consume the same-run named package set`);
 }
-for (const stepName of [
-  "Require the dedicated desktop product-flow environment",
-  "Establish the operator-configured digest-bound shared exchange",
+const preflight = desktopWorkflow.jobs["contract-preflight"];
+const fullOnly = "${{ inputs.scope == 'full' }}";
+const {runDigest} = require("./build/scripts/ci/desktop-run-contract.mjs");
+const identity = {GITHUB_RUN_ID:"21", GITHUB_RUN_NUMBER:"17", GITHUB_SHA:"a".repeat(40),
+  GITHUB_REPOSITORY:"myoxus/myoxus", BUILD_TYPE:"stable", MYOXUS_RELEASE_VERSION:"1.2.3"};
+for (const key of Object.keys(identity)) {
+  evidenceAssert.notEqual(runDigest(identity), runDigest({...identity, [key]:identity[key]+"1"}));
+  evidenceAssert.throws(() => runDigest({...identity, [key]:""}));
+}
+const allowedDesktopInputs = new Set(["vars.MYOXUS_AUTOMATION_ENABLED", "secrets.MYOXUS_RELEASE_TOKEN",
+  "secrets.APPLE_SIGNING_IDENTITY", "secrets.APPLE_ID", "secrets.APPLE_PASSWORD", "secrets.APPLE_TEAM_ID",
+  "secrets.WINDOWS_SIGNING_PFX_BASE64", "secrets.WINDOWS_SIGNING_PFX_PASSWORD"]);
+for (const workflow of [desktopWorkflow, packagingWorkflow]) {
+  const serialized = JSON.stringify(workflow);
+  for (const [field] of serialized.matchAll(/\b(?:vars|secrets)\.\w+/g))
+    evidenceAssert.ok(allowedDesktopInputs.has(field), "Unexpected external Electron dependency: " + field);
+  evidenceAssert.doesNotMatch(serialized,/\b(?:vars|secrets)\s*\[/);
+}
+const replay = packagingWorkflow.jobs;
+evidenceAssert.equal(packagingWorkflow.on.workflow_dispatch.inputs.product_run.default,"");
+for (const [key,job] of Object.entries(replay)) {
+  if (!key.startsWith("product-")) {
+    evidenceAssert.match(job.if,/^\$\{\{ !inputs\.product_run && /,key);
+  } else {
+    evidenceAssert.doesNotMatch(JSON.stringify(job),/publish-electron-release|secrets\.|vars\.|release-desktop\.yml/);
+  }
+}
+evidenceAssert.equal(replay["product-stack"].steps.find(s=>s.id==="stack").run,"bash build/scripts/ci/desktop-product-stack.sh up");
+evidenceAssert.deepEqual(replay["product-cleanup"].needs,["product-stack","product-flow"]);
+evidenceAssert.match(replay["product-cleanup"].if,/always\(\).*outputs.fixture/);
+evidenceAssert.ok(replay["product-cleanup"].steps.some(s=>s.run==="bash build/scripts/ci/desktop-product-stack.sh down"));
+const targets=["deb","flatpak","macos","rpm","windows"];
+evidenceAssert.deepEqual(replay["product-flow"].strategy.matrix.include.map(row=>row.target).sort(),targets);
+for(const target of targets) {
+  const receive=replay["product-aggregate"].steps.filter(s=>s.uses?.includes("download-artifact@") && s.with.name==="product-"+target);
+  evidenceAssert.equal(receive.length,1);
+  evidenceAssert.deepEqual(receive[0].with,{name:"product-"+target,path:"dist/records/"+target});
+}
+const stackScript=readFileSync("build/scripts/ci/desktop-product-stack.sh","utf8");
+for(const required of ["docker-compose.test.yml","docker-compose.desktop-test.yml","seed-test-users.sh --desktop-product","compose down --volumes","trap remove_stack EXIT","verify-desktop-stack.mjs"])
+  evidenceAssert.ok(stackScript.includes(required),required);
+for(const run of replay["product-flow"].steps.filter(s=>s.env?.E2E_USER_EMAIL)) {
+  for(const [name,field] of Object.entries({ MYOXUS_PRODUCT_STACK_ID:"fixture", MYOXUS_PRODUCT_CERTIFICATE:"certificate",
+      MYOXUS_API_URL:"origin", MYOXUS_FRONTEND_URL:"origin", E2E_USER_PASSWORD:"password" }))
+    evidenceAssert.equal(run.env[name], "${{ needs.product-stack.outputs."+field+" }}");
+}
+evidenceAssert.equal(preflight.steps.find(step => step.id === "stack")?.run, "bash build/scripts/ci/desktop-product-stack.sh up");
+for (const id of ["contract", "stack"])
+  evidenceAssert.equal(preflight.steps.find(step => step.id === id)?.if, fullOnly);
+const cleanupProduct = desktopWorkflow.jobs["cleanup-product-stack"];
+evidenceAssert.match(cleanupProduct.if,/always\(\).*inputs.scope == 'full'/);
+evidenceAssert.ok(cleanupProduct.steps.some(s => s.run === "bash build/scripts/ci/desktop-product-stack.sh down"));
+for (const key of ["linux-install","macos-unsigned-test","macos-packages","windows-unsigned-test","windows-packages"]) {
+  const job = desktopWorkflow.jobs[key];
+  evidenceAssert.ok(cleanupProduct.needs.includes(key));
+  const runtime = job.steps.filter(s => s.env?.MYOXUS_PRODUCT_STACK_ID);
+  evidenceAssert.equal(runtime.length, 1);
+  for (const [name, field] of Object.entries({ MYOXUS_PRODUCT_STACK_ID:"fixture", MYOXUS_PRODUCT_CERTIFICATE:"certificate",
+      MYOXUS_API_URL:"origin", MYOXUS_FRONTEND_URL:"origin", E2E_USER_PASSWORD:"password" })) {
+    evidenceAssert.equal(runtime[0].env[name], "${{ needs.contract-preflight.outputs."+field+" }}");
+  }
+  if (["linux-install","windows-packages"].includes(key)) evidenceAssert.equal(runtime[0].if,fullOnly);
+}
+for (const [producer,consumer,artifact] of [
+  ["linux-packages","aggregate-release","linux-client-packages"],
+  ["macos-packages","aggregate-release","desktop-macos-x64"],
+  ["macos-packages","aggregate-release","desktop-macos-arm64"],
+  ["windows-packages","aggregate-release","desktop-windows-x64"],
+  ["aggregate-release","publish-release","desktop-approved"],
 ]) {
-  const step = desktopWorkflow.jobs["contract-preflight"].steps.find(
-    candidate => candidate.name === stepName,
-  );
-  if (String(step?.if) !== "${{ inputs.scope == 'full' }}") {
-    throw new Error(`${stepName} must not block normal client releases`);
+  for (const [key,action] of [[producer,"upload"],[consumer,"download"]]) {
+    const matches = desktopWorkflow.jobs[key].steps.filter(step => step.uses?.includes(action+"-artifact@") &&
+      step.with.name.replace("${{ matrix.arch }}",artifact.split("-").at(-1)) === artifact);
+    evidenceAssert.equal(matches.length, 1, key + ": " + artifact);
+    evidenceAssert.equal(matches[0].with["run-id"], undefined);
+    evidenceAssert.ok(matches[0].with.path.startsWith("dist/"));
+    if (action === "upload") evidenceAssert.equal(matches[0].with["if-no-files-found"],"error");
   }
 }
 
@@ -1727,6 +1819,39 @@ if (immutableInstalls.length !== 1) {
     `Linux package wrapper must install exactly once; got ${immutableInstalls.length}`,
   );
 }
+NODE
+
+section "macOS runtime download continuity"
+node --input-type=module - "$tmpdir/archive" <<'NODE'
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { fetchArchive } from "./build/scripts/ci/prepare-macos-electron-runtime.mjs";
+const file = process.argv[2];
+const offsets = [];
+await fetchArchive("https://example.invalid/", file, (_,args) => {
+  offsets.push(args[args.indexOf("--continue-at")+1]);
+  if (offsets.length===1) {
+    writeFileSync(file,"abc");
+    throw Object.assign(new Error("timeout"), {status:28});
+  }
+});
+assert.deepEqual(offsets,["0","3"]);
+for (const status of [22,28]) {
+  let calls=0;
+  writeFileSync(file,"");
+  await assert.rejects(fetchArchive("https://example.invalid/",file,()=>{
+    calls++;
+    if(status===22)writeFileSync(file,"error");
+    throw Object.assign(new Error("stop"), {status});
+  }),/stop/);
+  assert.equal(calls,1);
+}
+for (const [source, count] of [
+  [".forgejo/workflows/electron-packaging.yml",1],
+  [".forgejo/workflows/release-desktop.yml",2],
+  ["build/scripts/ci/run-release-macos-packages.sh",1],
+  ["build/scripts/ci/run-electron-update-e2e.mjs",1],
+]) assert.equal(readFileSync(source,"utf8").split("prepare-macos-electron-runtime.mjs").length-1,count,source);
 NODE
 
 section "Windows update installation ownership"
@@ -2462,6 +2587,7 @@ mkdir -p "$tmpdir/reports"
 printf '{}\n' >"$tmpdir/reports/android-gradle-osv.json"
 printf '{}\n' >"$tmpdir/reports/yarn-audit.json"
 printf '{}\n' >"$tmpdir/reports/cargo-audit.json"
+printf '{}\n' >"$tmpdir/reports/chrono-upstream-audit.json"
 printf '{"blocked":[],"monitored":[],"retired":[]}\n' >"$tmpdir/reports/server-cargo-policy.json"
 printf '{}\n' >"$tmpdir/reports/electron-cargo-audit.json"
 printf '{}\n' >"$tmpdir/reports/electron-dependency-policy.json"

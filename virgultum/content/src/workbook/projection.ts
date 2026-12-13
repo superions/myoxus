@@ -24,13 +24,26 @@ export class SheetView {
   active: Address = { row: 0, column: 0 };
   left = 0;
   top = 0;
-  constructor(readonly sheet: Sheet) {
+  constructor(
+    readonly sheet: Sheet,
+    bounded = false,
+  ) {
     this.rows = new Axis(
-      Math.min(1048576, Math.max(128, sheet.rowCount + 32, sheet.frozenRows)),
+      bounded
+        ? sheet.rowCount
+        : Math.min(
+            1048576,
+            Math.max(128, sheet.rowCount + 32, sheet.frozenRows),
+          ),
       sheet.defaultRowHeight,
     );
     this.columns = new Axis(
-      Math.min(16384, Math.max(32, sheet.columnCount + 8, sheet.frozenColumns)),
+      bounded
+        ? sheet.columnCount
+        : Math.min(
+            16384,
+            Math.max(32, sheet.columnCount + 8, sheet.frozenColumns),
+          ),
       sheet.defaultColumnWidth,
     );
   }

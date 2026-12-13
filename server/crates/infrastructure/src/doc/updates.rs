@@ -30,6 +30,14 @@ struct OrganizerIngressContext {
 
 #[async_trait]
 impl DocUpdateStore for SqlxDocStore {
+  #[instrument(skip_all)]
+  async fn commit_workbook(
+    &self,
+    source: &myoxus_application::permission::DocResource,
+    write: myoxus_application::xlsx::WorkbookWrite,
+  ) -> AuthResult<myoxus_application::xlsx::WorkbookCommit> {
+    self.publish_workbook(source, write).await
+  }
   /// Append one Yjs-v1 update to a document's update log.
   ///
   /// Sequence assignment and external-key resolution are server-owned. The

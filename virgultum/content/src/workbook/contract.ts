@@ -24,12 +24,16 @@ export interface Sheet {
   objectCount: number;
 }
 export interface WorkbookInfo {
+  /** A display-only attachment projection ends at its published dimensions. */
+  preview?: boolean;
   revisionId: string;
   headId: string;
   signed: boolean;
   sheets: readonly Sheet[];
-  actions: readonly ("INSPECT" | "INSPECT_FORMULA" | "DOWNLOAD")[];
-  calculation: "IMPORTED";
+  actions: readonly (
+    "INSPECT" | "INSPECT_FORMULA" | "DOWNLOAD" | "EDIT" | "UNDO" | "REDO"
+  )[];
+  calculation: "IMPORTED" | "UPDATED" | "PENDING" | "REQUIRES_EXCEL";
   unsupportedFeatures: boolean;
 }
 export interface Line {
@@ -38,12 +42,20 @@ export interface Line {
   size: number;
 }
 export interface Cell extends Address {
+  /** Re-encoded server thumbnail. Never a URL supplied by the file. */
+  thumbnailWebp?: string;
   display: string;
   styleId: number;
   hasFormula: boolean;
   spill: boolean;
   preservedOnly: boolean;
-  result: "IMPORTED" | "MISSING" | "LITERAL";
+  result:
+    | "IMPORTED"
+    | "MISSING"
+    | "LITERAL"
+    | "CURRENT"
+    | "PENDING"
+    | "REQUIRES_EXCEL";
   kind: "TEXT" | "NUMBER" | "BOOLEAN" | "ERROR" | "EMPTY";
   number: number | null;
   text: string | null;
@@ -108,8 +120,32 @@ export interface Detail {
   hidden: boolean;
   anchor: string | null;
 }
+type Target = Rectangle & { sheetId: string };
+export type WorkbookOperation =
+  | { set: { target: Target; value: { entry: string } } }
+  | { clear: Target }
+  | { action: "UNDO" | "REDO" };
+export interface WorkbookWrite {
+  baseRevision: string;
+  operationId: string;
+  acceptExcelCalculation: boolean;
+  command: WorkbookOperation;
+}
+export interface WorkbookReply {
+  revisionId: string | null;
+  blocked: string | null;
+  confirmExcel: number;
+}
 /** Hosts supply live authorization and committed projections. No local evaluation or Page store. */
 export interface WorkbookHost {
+  writer?: {
+    newId(): string;
+    execute(
+      request: WorkbookWrite,
+      signal: AbortSignal,
+    ): Promise<WorkbookReply>;
+  };
+  watch?(invalidate: () => void, signal: AbortSignal): void;
   info(signal: AbortSignal): Promise<WorkbookInfo>;
   range(
     position: Position,
@@ -117,5 +153,5 @@ export interface WorkbookHost {
     columns: number,
     signal: AbortSignal,
   ): Promise<Tile>;
-  formula(position: Position, signal: AbortSignal): Promise<Detail>;
+  formula?(position: Position, signal: AbortSignal): Promise<Detail>;
 }

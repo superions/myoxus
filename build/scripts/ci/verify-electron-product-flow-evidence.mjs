@@ -723,7 +723,7 @@ function validateEvidence(evidence, evidenceFile, cellInfo, expectedVersion) {
     liveUrlBefore.origin !== frontendUrl.origin ||
     liveUrlAfter.origin !== frontendUrl.origin
   ) {
-    fail(`${evidenceFile} liveSync URLs are outside the release-test frontend`);
+    fail(`${evidenceFile} liveSync URLs are outside the run-owned frontend`);
   }
   if (liveSync.urlBefore !== liveSync.urlAfter) {
     fail(`${evidenceFile} liveSync URL changed`);

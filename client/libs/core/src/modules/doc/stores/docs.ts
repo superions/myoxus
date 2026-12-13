@@ -1507,9 +1507,26 @@ export class DocsStore extends Store {
     // A peer pull can flip `synced` before DocFrontend applies the resulting
     // remote update to the YDoc, and confirming the lifecycle on that idle
     // rootless window would surface a not-found doc as available.
+    // An open list has no connected leaf. Once the peer confirms registration,
+    // refresh its permission-filtered index so the user can open the new row.
+    // Only the applied leaf below may unlock document-scoped requests.
+    let requestedIndex = false;
     const subscription = this.workspaceService.workspace.engine.doc
       .docState$(id)
       .pipe(
+        tap((state) => {
+          if (
+            !requestedIndex &&
+            !state.loaded &&
+            !state.ready &&
+            state.synced &&
+            !state.remoteMissing &&
+            state.pageRegistration === "registered"
+          ) {
+            requestedIndex = true;
+            this.documentMetadataCache.invalidateIndex("root-membership");
+          }
+        }),
         filter(
           (state) =>
             state.synced &&

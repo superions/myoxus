@@ -14,6 +14,36 @@ spec.loader.exec_module(policy)
 
 
 class SourcePolicyTests(unittest.TestCase):
+    def test_chrono_pin_rejects_source_drift_and_archive_support(self):
+        manifest = {"patch": {"crates-io": {"chrono": {"git": policy.CHRONO_GIT, "rev": policy.CHRONO_REV}}}}
+        chrono = {"name": "chrono", "version": policy.CHRONO_FORK_VERSION, "source": policy.CHRONO_SOURCE}
+        registry = dict(chrono, source="registry+https://github.com/rust-lang/crates.io-index")
+        policy.verify_chrono(manifest, {"package": [chrono]})
+        for packages in ([], [registry], [chrono, registry], [dict(chrono, version="0.4.45")],
+                         [dict(chrono, source=policy.CHRONO_SOURCE.split("#")[0] + "#" + "a" * 40)],
+                         [chrono, {"name": "rkyv"}]):
+            with self.subTest(packages=packages), self.assertRaises(ValueError):
+                policy.verify_chrono(manifest, {"package": packages})
+        manifest["patch"]["crates-io"]["chrono"] = {"git": policy.CHRONO_GIT, "branch": "main"}
+        with self.assertRaises(ValueError):
+            policy.verify_chrono(manifest, {"package": [chrono]})
+
+    def test_osv_uses_registry_ancestor_for_a_reachable_chrono_fork(self):
+        graph = {"resolve": {"nodes": [{"id": "fork"}]}, "packages": [
+            {"id": "fork", "name": "chrono", "version": policy.CHRONO_FORK_VERSION, "source": policy.CHRONO_SOURCE}]}
+        advisory = {"id": "GHSA-test-test-test", "affected": [
+            {"package": {"name": "chrono", "ecosystem": "crates.io"}}]}
+        with patch.object(policy, "metadata", return_value=graph), patch.object(policy, "osv") as osv:
+            osv.return_value = {"results": [{"vulns": [{"id": advisory["id"]}]}]}
+            _, findings = policy.verify_security_targets([Path("Cargo.toml")], [advisory])
+            self.assertEqual(osv.call_args.args[1]["queries"], [
+                {"package": {"name": "chrono", "ecosystem": "crates.io"},
+                 "version": policy.CHRONO_UPSTREAM_VERSION}])
+            self.assertTrue(findings)
+            graph["packages"][0]["source"] = "git+https://example.org/unreviewed"
+            with self.assertRaises(ValueError):
+                policy.verify_security_targets([Path("Cargo.toml")], [advisory])
+
     def test_target_build_dev_and_renamed_consumers(self):
         manifest = {"dependencies": {"renamed": {"workspace": True}, "local": "1"},
                     "dev-dependencies": {"test": {"workspace": True}},

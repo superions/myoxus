@@ -27,6 +27,7 @@ export default defineConfig({
   reporter: "list",
   use: {
     actionTimeout: 15_000,
-    trace: "retain-on-failure",
+    // Login traces contain the disposable account and live session cookies.
+    trace: process.env.MYOXUS_PRODUCT_STACK_ID ? "off" : "retain-on-failure",
   },
 });

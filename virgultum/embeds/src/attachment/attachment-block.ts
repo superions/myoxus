@@ -48,7 +48,7 @@ import { styles } from "./styles";
 import { downloadAttachmentBlob, getFileType, refreshData } from "./utils";
 
 const PEEKABLE_OFFICE_EXTENSIONS =
-  /\.(docx|doc|odt|fodt|rtf|pptx|potx|ppsx|ppt|pot|pps)$/i;
+  /\.(docx|doc|odt|fodt|rtf|pptx|potx|ppsx|ppt|pot|pps|xlsx)$/i;
 const PEEKABLE_OFFICE_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/msword",
@@ -60,6 +60,7 @@ const PEEKABLE_OFFICE_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.presentationml.template",
   "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
   "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ]);
 
 function isPeekableAttachment(name: string, type: string): boolean {

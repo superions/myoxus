@@ -293,12 +293,15 @@ pub async fn resolve_export_blobs_with_ports(
     if !is_exportable_pptx_image_mime(&metadata.mime) {
       continue;
     }
+    if metadata.size == 0 {
+      continue;
+    }
     total = total.checked_add(metadata.size).ok_or(PptxExportError::TooLarge)?;
     if total > limit {
       return Err(PptxExportError::TooLarge);
     }
     let storage_key = parsed_key.storage_key(workspace);
-    match blob_storage.read_blob(&storage_key).await {
+    match blob_storage.read_blob_bounded(&storage_key, metadata.size).await {
       Ok(blob) if blob.data.len() as u64 == metadata.size => {
         resolved.insert(
           key.clone(),

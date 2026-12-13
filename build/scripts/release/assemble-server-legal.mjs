@@ -66,6 +66,18 @@ const metadata = JSON.parse(
   ),
 );
 
+// A Git fork can retain the original registry project's repository field.
+// Link the exact checkout Cargo selected, including its resolved commit.
+function packageSource(pkg) {
+  const checkout =
+    /^git\+(https:\/\/github\.com\/[\w.-]+\/[\w.-]+?)(?:\.git)?(?:\?[^#]*)?#([0-9a-f]{40})$/.exec(
+      pkg.source ?? "",
+    );
+  return checkout
+    ? `${checkout[1]}/tree/${checkout[2]}`
+    : (pkg.repository ?? pkg.homepage ?? pkg.source);
+}
+
 const cargoPackages = metadata.packages
   // Vendored patches have no registry source but retain third-party licenses.
   .filter(
@@ -79,7 +91,7 @@ const cargoPackages = metadata.packages
     license:
       pkg.license ??
       `SEE-LICENSE-FILE: ${pkg.license_file ? path.basename(pkg.license_file) : "unspecified"}`,
-    source: pkg.repository ?? pkg.homepage ?? pkg.source,
+    source: packageSource(pkg),
   }))
   .sort((left, right) =>
     `${left.name}\0${left.version}`.localeCompare(
@@ -168,6 +180,16 @@ await mkdir(path.join(output, "licenses/myoxus-yrs"), { recursive: true });
 await writeFile(
   path.join(output, "licenses/myoxus-yrs/LICENSE"),
   await readFile(path.join(path.dirname(yrs.manifest_path), "LICENSE")),
+);
+
+const chrono = metadata.packages.find((pkg) => pkg.name === "chrono");
+if (!chrono || chrono.license !== "MIT OR Apache-2.0") {
+  throw new Error("Missing Chrono dual-license declaration");
+}
+await mkdir(path.join(output, "licenses/chrono"), { recursive: true });
+await writeFile(
+  path.join(output, "licenses/chrono/LICENSE.txt"),
+  await readFile(path.join(path.dirname(chrono.manifest_path), "LICENSE.txt")),
 );
 
 // Each resolved fork package owns its complete grant and provenance; a shared

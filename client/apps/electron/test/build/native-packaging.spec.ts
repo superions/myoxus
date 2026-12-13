@@ -89,7 +89,30 @@ test.each(["stable"])(
       expect(await fs.readFile(context.appIconSvg, "utf8")).toBe("<svg/>");
       expect(run.mock.calls.map(([options]) => options.command)).toEqual([
         "flatpak-builder",
+        "flock",
+      ]);
+      const bundle = run.mock.calls[1][0].args ?? [];
+      expect(bundle.slice(0, 4)).toEqual([
+        "--no-fork",
+        "--verbose",
+        "--wait",
+        "2400",
+      ]);
+      expect(path.basename(bundle[4])).toBe("myoxus-flatpak-bundle.lock");
+      expect(bundle[4]).not.toContain(root);
+      expect(bundle.slice(5)).toEqual([
+        "timeout",
+        "--foreground",
+        "--kill-after=5s",
+        "1200s",
         "flatpak",
+        "build-bundle",
+        "--arch=x86_64",
+        path.join(root, "flatpak-repo"),
+        path.join(outputDirectory, identity.artifactName("flatpak")),
+        identity.appId,
+        identity.buildType,
+        "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo",
       ]);
     } finally {
       run.mockRestore();

@@ -8,7 +8,7 @@
 
 use crate::auth::{AuthError, AuthResult};
 use crate::ports::blob::{BlobGcCandidate, BlobKey, BlobMetadata, BlobStatus, BlobStore, MultipartUploadedPart};
-use crate::ports::{BlobPathWriteRequest, BlobStoragePort, BlobWriteRequest};
+use crate::ports::{BlobPathWriteRequest, BlobStoragePort, BlobWriteRequest, PortError};
 use base64::Engine;
 use bytes::Bytes;
 use hmac::{Hmac, KeyInit, Mac};
@@ -68,6 +68,27 @@ pub fn verify_operation_blob_bytes(data: &[u8], expected_sha256: &str, expected_
     ));
   }
   Ok(())
+}
+
+/// Outcome error for [`BlobService::read_attachment_blob_bounded`].
+#[derive(Debug)]
+pub enum AttachmentBlobError {
+  /// The blob key belongs to an internal server-generated namespace (e.g. `pdf-export/`).
+  DisallowedKey,
+  /// No completed, non-deleted blob exists for the workspace and key.
+  NotFound,
+  /// The blob metadata reports zero bytes.
+  Empty,
+  /// Metadata or object-store bytes exceed the caller's configured cap.
+  TooLarge,
+  /// Underlying storage or metadata failure.
+  Storage(AuthError),
+}
+
+impl From<AuthError> for AttachmentBlobError {
+  fn from(error: AuthError) -> Self {
+    Self::Storage(error)
+  }
 }
 
 use uuid::Uuid;
@@ -834,6 +855,64 @@ impl BlobService {
     Ok(response)
   }
 
+  /// Internal server-generated blob prefixes that user attachment preview and
+  /// import endpoints must never accept as source keys.
+  pub fn is_disallowed_attachment_blob_key(key: &BlobKey) -> bool {
+    key.as_str().starts_with("pdf-export/")
+  }
+
+  /// Reads a completed, non-deleted workspace attachment blob under an explicit
+  /// byte cap at both the metadata and object-storage layers.
+  ///
+  /// Shared by DOCX/Office, PPTX/PPT, and XLSX attachment preview and from-blob
+  /// import endpoints so metadata/object-store drift cannot trigger an unbounded
+  /// allocation and disallowed prefixes are rejected uniformly.
+  #[instrument(skip_all)]
+  pub async fn read_attachment_blob_bounded(
+    &self,
+    workspace_id: Uuid,
+    key: &BlobKey,
+    max_bytes: u64,
+  ) -> Result<crate::ports::BlobReadResponse, AttachmentBlobError> {
+    if Self::is_disallowed_attachment_blob_key(key) {
+      return Err(AttachmentBlobError::DisallowedKey);
+    }
+    let meta = self
+      .store
+      .get_blob_metadata(workspace_id, key)
+      .await?
+      .filter(|m| m.workspace_id == workspace_id && m.status == BlobStatus::Completed && m.deleted_at.is_none())
+      .ok_or(AttachmentBlobError::NotFound)?;
+    if meta.size == 0 {
+      return Err(AttachmentBlobError::Empty);
+    }
+    if meta.size > max_bytes {
+      return Err(AttachmentBlobError::TooLarge);
+    }
+    let storage_key = key.storage_key(workspace_id);
+    let mut response = self
+      .storage
+      .read_blob_bounded(&storage_key, max_bytes)
+      .await
+      .map_err(|error| match error {
+        PortError::NotFound(_) => AttachmentBlobError::NotFound,
+        PortError::InvalidInput(msg) if msg.contains("exceeds the configured input limit") => {
+          AttachmentBlobError::TooLarge
+        }
+        other => AttachmentBlobError::Storage(AuthError::Storage(other.to_string())),
+      })?;
+    if response.data.len() as u64 > max_bytes {
+      return Err(AttachmentBlobError::TooLarge);
+    }
+    if response.data.len() as u64 != meta.size {
+      return Err(AttachmentBlobError::Storage(AuthError::InvalidInput(
+        "attachment size does not match its metadata".into(),
+      )));
+    }
+    response.content_type = Some(meta.mime);
+    Ok(response)
+  }
+
   #[instrument(skip(self))]
   pub async fn soft_delete_blob(
     &self,
@@ -1080,6 +1159,7 @@ mod tests {
   struct DummyBlobStorage {
     delete_calls: AtomicUsize,
     fail_delete: bool,
+    bounded_payload: Option<Bytes>,
   }
 
   #[async_trait]
@@ -1103,8 +1183,14 @@ mod tests {
     ) -> AuthResult<()> {
       Err(AuthError::Storage("unused".into()))
     }
-    async fn get_blob_metadata(&self, _workspace_id: Uuid, _key: &BlobKey) -> AuthResult<Option<BlobMetadata>> {
-      Err(AuthError::Storage("unused".into()))
+    async fn get_blob_metadata(&self, workspace_id: Uuid, key: &BlobKey) -> AuthResult<Option<BlobMetadata>> {
+      Ok(
+        self
+          .listed_blobs
+          .iter()
+          .find(|blob| blob.workspace_id == workspace_id && blob.key == key.as_str())
+          .cloned(),
+      )
     }
     async fn update_blob_status(&self, _workspace_id: Uuid, _key: &BlobKey, _status: BlobStatus) -> AuthResult<()> {
       Err(AuthError::Storage("unused".into()))
@@ -1241,6 +1327,23 @@ mod tests {
         data: Bytes::new(),
         last_modified: None,
         content_length: 0,
+      })
+    }
+    async fn read_blob_bounded(&self, key: &str, max_bytes: u64) -> PortResult<BlobReadResponse> {
+      let Some(data) = self.bounded_payload.clone() else {
+        return Err(PortError::NotFound(key.to_string()));
+      };
+      if data.len() as u64 > max_bytes {
+        return Err(PortError::InvalidInput(
+          "blob exceeds the configured input limit".into(),
+        ));
+      }
+      Ok(BlobReadResponse {
+        key: key.to_string(),
+        content_type: None,
+        content_length: data.len() as u64,
+        data,
+        last_modified: None,
       })
     }
     async fn delete_blob(&self, _key: &str) -> PortResult<()> {
@@ -1506,5 +1609,107 @@ mod tests {
       let encoded = encode_base62(&input);
       assert!(seen.insert(encoded), "collision at input[0]={i}");
     }
+  }
+
+  #[tokio::test]
+  async fn read_attachment_blob_bounded_enforces_prefix_lifecycle_and_storage_caps() {
+    let workspace_id = Uuid::new_v4();
+    let now = chrono::Utc::now();
+    let make_meta = |key: &str, size: u64, status: BlobStatus, deleted_at| BlobMetadata {
+      blob_id: Uuid::new_v4(),
+      workspace_id,
+      key: key.to_string(),
+      size,
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation".to_string(),
+      checksum: None,
+      status,
+      upload_id: None,
+      created_at: now,
+      updated_at: now,
+      deleted_at,
+    };
+
+    let store = Arc::new(DummyBlobStore {
+      hard_delete_calls: AtomicUsize::new(0),
+      listed_blobs: vec![
+        make_meta("ok.pptx", 4, BlobStatus::Completed, None),
+        make_meta("empty.pptx", 0, BlobStatus::Completed, None),
+        make_meta("pending.pptx", 4, BlobStatus::Pending, None),
+        make_meta("deleted.pptx", 4, BlobStatus::Completed, Some(now)),
+        make_meta("too-big-meta.pptx", 16, BlobStatus::Completed, None),
+        make_meta("drift.pptx", 4, BlobStatus::Completed, None),
+      ],
+    });
+    let svc_ok = BlobService::new(
+      store.clone(),
+      Arc::new(DummyBlobStorage {
+        bounded_payload: Some(Bytes::from_static(b"PK\x03\x04")),
+        ..Default::default()
+      }),
+      "unit-test-sign-key".to_string(),
+    );
+
+    assert!(matches!(
+      svc_ok
+        .read_attachment_blob_bounded(workspace_id, &BlobKey::parse("pdf-export/out.pdf").unwrap(), 8)
+        .await,
+      Err(AttachmentBlobError::DisallowedKey)
+    ));
+    assert!(matches!(
+      svc_ok
+        .read_attachment_blob_bounded(workspace_id, &BlobKey::parse("missing.pptx").unwrap(), 8)
+        .await,
+      Err(AttachmentBlobError::NotFound)
+    ));
+    assert!(matches!(
+      svc_ok
+        .read_attachment_blob_bounded(workspace_id, &BlobKey::parse("pending.pptx").unwrap(), 8)
+        .await,
+      Err(AttachmentBlobError::NotFound)
+    ));
+    assert!(matches!(
+      svc_ok
+        .read_attachment_blob_bounded(workspace_id, &BlobKey::parse("deleted.pptx").unwrap(), 8)
+        .await,
+      Err(AttachmentBlobError::NotFound)
+    ));
+    assert!(matches!(
+      svc_ok
+        .read_attachment_blob_bounded(workspace_id, &BlobKey::parse("empty.pptx").unwrap(), 8)
+        .await,
+      Err(AttachmentBlobError::Empty)
+    ));
+    assert!(matches!(
+      svc_ok
+        .read_attachment_blob_bounded(workspace_id, &BlobKey::parse("too-big-meta.pptx").unwrap(), 8)
+        .await,
+      Err(AttachmentBlobError::TooLarge)
+    ));
+
+    let ok = svc_ok
+      .read_attachment_blob_bounded(workspace_id, &BlobKey::parse("ok.pptx").unwrap(), 8)
+      .await
+      .expect("bounded read succeeds");
+    assert_eq!(ok.data.as_ref(), b"PK\x03\x04");
+    assert_eq!(
+      ok.content_type.as_deref(),
+      Some("application/vnd.openxmlformats-officedocument.presentationml.presentation")
+    );
+
+    // Storage drift: metadata claims 4 bytes, but storage holds 12 bytes (> max_bytes = 8).
+    let svc_drift = BlobService::new(
+      store,
+      Arc::new(DummyBlobStorage {
+        bounded_payload: Some(Bytes::from_static(b"0123456789ab")),
+        ..Default::default()
+      }),
+      "unit-test-sign-key".to_string(),
+    );
+    assert!(matches!(
+      svc_drift
+        .read_attachment_blob_bounded(workspace_id, &BlobKey::parse("drift.pptx").unwrap(), 8)
+        .await,
+      Err(AttachmentBlobError::TooLarge)
+    ));
   }
 }

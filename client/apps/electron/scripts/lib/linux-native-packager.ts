@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import { chmod, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 
 import { PUBLIC_PROJECT_URLS } from "@myoxus-tools/utils/public-urls";
@@ -255,15 +256,35 @@ export async function buildLinuxPackage({
       path.join(path.dirname(outputDirectory), "flatpak-build"),
       manifest,
     ]);
-    await run("flatpak", [
-      "build-bundle",
-      "--arch=x86_64",
-      repository,
-      artifact,
-      identity.appId,
-      identity.buildType,
-      "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo",
-    ]);
+    // OSTree compresses the complete staged ASAR here. Concurrent encoders
+    // on one runner exhausted the 20-minute budget. Leave manifest creation,
+    // flatpak-builder, DEB/RPM and the installed lifecycles independent.
+    // The shared runner account survives job-local TMPDIR and checkout paths.
+    const cache = process.env.CI_RUNNER_CACHE || path.join(homedir(), ".cache");
+    await mkdir(cache, { recursive: true });
+    await runProcess({
+      command: "flock",
+      cwd: outputDirectory,
+      args: [
+        "--no-fork",
+        "--verbose",
+        "--wait",
+        "2400",
+        path.join(cache, "myoxus-flatpak-bundle.lock"),
+        "timeout",
+        "--foreground",
+        "--kill-after=5s",
+        "1200s",
+        "flatpak",
+        "build-bundle",
+        "--arch=x86_64",
+        repository,
+        artifact,
+        identity.appId,
+        identity.buildType,
+        "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo",
+      ],
+    });
   }
   return [artifact];
 }

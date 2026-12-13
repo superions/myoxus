@@ -2334,8 +2334,11 @@ Stable Workbench route families accepted by the preference API.
 | Value | Description |
 | --- | --- |
 | `DOWNLOAD` |  |
+| `EDIT` |  |
 | `INSPECT` |  |
 | `INSPECT_FORMULA` |  |
+| `REDO` |  |
+| `UNDO` |  |
 
 ## WorkbookCalculation
 
@@ -2343,6 +2346,18 @@ Stable Workbench route families accepted by the preference API.
 | Value | Description |
 | --- | --- |
 | `IMPORTED` |  |
+| `PENDING` |  |
+| `REQUIRES_EXCEL` |  |
+| `UPDATED` |  |
+
+## WorkbookCommandAction
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `RECALCULATE` |  |
+| `REDO` |  |
+| `UNDO` |  |
 
 ## WorkbookDrawingKind
 
@@ -2354,6 +2369,32 @@ Stable Workbench route families accepted by the preference API.
 | `IMAGE` |  |
 | `SHAPE` |  |
 | `SLICER` |  |
+
+## WorkbookEditBlock
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `ARRAY` |  |
+| `FORMULA` |  |
+| `MERGED` |  |
+| `METADATA` |  |
+| `PROTECTED` |  |
+| `RICH_VALUE` |  |
+| `SHARED` |  |
+| `SPILL` |  |
+| `UNSUPPORTED` |  |
+
+## WorkbookFindingKind
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `CACHED` |  |
+| `DRAWING` |  |
+| `MISSING` |  |
+| `PRESERVED_CACHED` |  |
+| `PRESERVED_MISSING` |  |
 
 ## WorkbookHorizontal
 
@@ -2374,9 +2415,12 @@ Stable Workbench route families accepted by the preference API.
 <!-- prettier-ignore -->
 | Value | Description |
 | --- | --- |
+| `CURRENT` |  |
 | `IMPORTED` |  |
 | `LITERAL` |  |
 | `MISSING` |  |
+| `PENDING` |  |
+| `REQUIRES_EXCEL` |  |
 
 ## WorkbookValueKind
 

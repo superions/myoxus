@@ -621,6 +621,10 @@ fn build_router_with_options(
       )),
     )
     .route(
+      "/api/workspaces/{workspace_id}/export/selection",
+      post(handlers::workspace_export::export_selection).layer(DefaultBodyLimit::max(64 * 1024)),
+    )
+    .route(
       "/api/workspaces/{workspace_id}/export/obsidian-vault",
       get(obsidian_vault_export_handler),
     )

@@ -24,7 +24,7 @@ pub use format::r1c1_to_a1;
 pub use special::{SPECIAL_FUNCTIONS, is_known_function, precedents, resized_sum_range};
 
 /// Largest array a reference may expand to.
-pub const MAX_CELLS: u64 = 16_000_000;
+pub const MAX_CELLS: u64 = 1_048_576;
 /// References up to this many cells (one whole row) are always read at their full size.
 const FULL_SIZE_CELLS: u64 = 16_384;
 /// Bounded references up to this many cells (one column's worth) are read at their full size too, as
@@ -126,6 +126,10 @@ pub(crate) fn stack_position() -> usize {
 
 /// What the evaluator needs from its surroundings.
 pub trait Host {
+    /// Optional shared budget across nested evaluations and dependency passes.
+    fn charge(&mut self, _units: u64) -> bool { true }
+    /// A result that cannot be certified by the caller's calculation contract.
+    fn unverified(&mut self, _sheet: usize, _at: CellRef) {}
     fn workbook(&self) -> &Workbook;
     /// The current value of a cell (evaluating it first if it is dirty).
     fn cell_value(&mut self, sheet: usize, c: CellRef) -> Value;
@@ -305,7 +309,7 @@ impl<'h> Evaluator<'h> {
 
     /// Spends `units` of this cell's work; `false` (and nothing left) when there isn't enough.
     pub(crate) fn spend(&mut self, units: u64) -> bool {
-        match self.work.checked_sub(units) {
+        match self.work.checked_sub(units).filter(|_| self.host.charge(units)) {
             Some(w) => {
                 self.work = w;
                 true
@@ -376,6 +380,7 @@ impl<'h> Evaluator<'h> {
         let range = self.read_range(a);
         let (h, w) = (range.height() as usize, range.width() as usize);
         if (h as u64) * (w as u64) > MAX_CELLS {
+            self.exhausted = true;
             return Value::Error(CellError::Num);
         }
         if !self.spend((h as u64) * (w as u64)) {
@@ -431,6 +436,7 @@ impl<'h> Evaluator<'h> {
         }
         self.depth += 1;
         if self.depth > MAX_DEPTH {
+            self.exhausted = true;
             self.depth -= 1;
             return err(CellError::Num);
         }

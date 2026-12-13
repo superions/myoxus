@@ -223,6 +223,44 @@ See [PDF templates and fonts](../ops/data/pdf-export-templates.md) and
 | Tabular data                                                             | CSV and Myoxus database JSON                                                                                                                                                                                                                                                | CSV losses versus structured snapshot content       |
 | Mermaid source                                                           | `.mmd` diagram import                                                                                                                                                                                                                                                       | Family-specific maturity and destination rendering  |
 
+### Import a workbook or download selected documents
+
+In **All content**, open the menu next to the new document button. Under
+**Import**, choose Excel or open the file dialog to drop an XLSX. Review the
+sheet links and jump to a reported cell or object. A stored formula result
+can be out of date. A missing result has no stored value. You can download
+the original from the summary or the opened workbook.
+
+Drop or paste an XLSX file into a Page to keep it as an attachment.
+Double-click the card to preview it or switch from **Card view** to
+**Embed view** to inspect it in place. The preview shows saved values in
+A1 through J20 on up to four visible sheets. To inspect formulas, choose
+**Import as workbook** and open the new document from the summary.
+This requires permission to create documents. The attachment and its
+download stay unchanged.
+
+Select up to 100 documents with the checkboxes, then choose **Export selection**
+in the same menu. Choose Word for editable Pages, PDF for the workspace’s
+default print layout or Markdown for text and links. Markdown can omit layouts
+and embedded content. The ZIP also includes selected workbooks as current
+XLSX files and framed presentations as PPTX. Wait for edits to sync before
+exporting. Check `conversion-warnings.json` if present. If a document cannot
+be exported, adjust the selection or format and retry. Export databases
+separately using their data export.
+
+### Create and edit a workbook
+
+In **All content**, open the arrow beside **New Page** and choose **New workbook**.
+Start typing in A1. Click to select a cell, drag to select a rectangle, or
+double-click to edit an existing value. Type `=A1*$B$1` to enter a formula
+or start with an apostrophe to keep an entry as text.
+
+Use the check mark to save or the cross to cancel. Enter saves and moves down,
+Tab saves and moves right, and Escape discards the draft. Outside editing, Tab
+leaves the grid. **Clear contents** affects the whole selection. Undo and redo
+apply to saved workbook changes. Resolve an outstanding edit before navigating
+or downloading. If a save is unconfirmed, retry it to check the original request.
+
 ### Obsidian-compatible vault interchange
 
 Vault import can preserve supported Markdown notes, folder structure, YAML

@@ -175,9 +175,33 @@ pub async fn okf_bundle_export_handler(
     .await
     .map_err(map_export_error)?;
 
-  let filename = sanitize_download_filename(&artifact.filename);
-  let size_bytes = artifact.archive.size_bytes;
-  let (std_file, temp_path) = artifact.archive.file.into_parts();
+  let summary = &artifact.summary;
+  let mut response = stream_zip(artifact.archive, &artifact.filename, permit)?;
+  let headers_mut = response.headers_mut();
+  for (name, value) in [
+    ("x-myoxus-okf-documents", summary.document_count.to_string()),
+    ("x-myoxus-okf-overviews", summary.overview_count.to_string()),
+    ("x-myoxus-okf-assets", summary.asset_count.to_string()),
+    ("x-myoxus-okf-errors", summary.validation.error_count.to_string()),
+    ("x-myoxus-okf-warnings", summary.validation.warning_count.to_string()),
+    ("x-myoxus-okf-info", summary.validation.info_count.to_string()),
+  ] {
+    if let Ok(val) = HeaderValue::from_str(&value) {
+      headers_mut.insert(HeaderName::from_static(name), val);
+    }
+  }
+
+  Ok(response)
+}
+
+fn stream_zip(
+  archive: myoxus_application::workspace_export::archive::FinishedZipTempFile,
+  name: &str,
+  permit: tokio::sync::OwnedSemaphorePermit,
+) -> Result<Response, StatusCode> {
+  let filename = sanitize_download_filename(name);
+  let size_bytes = archive.size_bytes;
+  let (std_file, temp_path) = archive.file.into_parts();
   let mut async_file = tokio::fs::File::from_std(std_file);
 
   // Hold both `_temp_path` and `_permit` for the full lifetime of the HTTP
@@ -199,8 +223,7 @@ pub async fn okf_bundle_export_handler(
     }
   };
 
-  let summary = &artifact.summary;
-  let mut response = Response::builder()
+  Response::builder()
     .status(StatusCode::OK)
     .header(header::CONTENT_TYPE, "application/zip")
     .header(header::CONTENT_LENGTH, size_bytes.to_string())
@@ -211,24 +234,11 @@ pub async fn okf_bundle_export_handler(
       format!("attachment; filename=\"{filename}\""),
     )
     .body(Body::from_stream(stream))
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-  let headers_mut = response.headers_mut();
-  for (name, value) in [
-    ("x-myoxus-okf-documents", summary.document_count.to_string()),
-    ("x-myoxus-okf-overviews", summary.overview_count.to_string()),
-    ("x-myoxus-okf-assets", summary.asset_count.to_string()),
-    ("x-myoxus-okf-errors", summary.validation.error_count.to_string()),
-    ("x-myoxus-okf-warnings", summary.validation.warning_count.to_string()),
-    ("x-myoxus-okf-info", summary.validation.info_count.to_string()),
-  ] {
-    if let Ok(val) = HeaderValue::from_str(&value) {
-      headers_mut.insert(HeaderName::from_static(name), val);
-    }
-  }
-
-  Ok(response)
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
+
+mod selection;
+pub use selection::export_selection;
 
 /// Fail-closed CSRF guard for cookie-authenticated POST download/preview
 /// endpoints: reject cross-site `Sec-Fetch-Site` requests and untrusted

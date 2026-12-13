@@ -272,7 +272,14 @@ export function PeekViewModalContainer({
             {children}
           </Box>
           {controls ? (
-            <Box data-myoxus-ui-role="peek-view-modal-controls">{controls}</Box>
+            <Box
+              data-myoxus-ui-role="peek-view-modal-controls"
+              pos={mode === "fit" ? "absolute" : undefined}
+              top={0}
+              left="calc(100% + var(--mantine-spacing-sm))"
+            >
+              {controls}
+            </Box>
           ) : null}
         </Box>
       </Modal>

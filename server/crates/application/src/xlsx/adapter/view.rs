@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Read the immutable GridCraft model without executing formulas or external links.
-use std::{collections::BTreeSet, sync::OnceLock};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  sync::OnceLock,
+};
 
 use gridcraft_engine::{
   calc::is_known_function,
@@ -13,7 +16,7 @@ use gridcraft_engine::{
     Visibility, Workbook,
   },
 };
-use myoxus_domain::workbook::{CalculationState, CellRange, SheetIdentity};
+use myoxus_domain::workbook::{CalculationState, CellRange, FormulaState, SheetIdentity};
 use uuid::Uuid;
 
 use crate::{
@@ -25,6 +28,7 @@ use crate::{
 // sheets so a scroll never rebuilds an index over every customized line.
 struct Layout {
   unsupported: bool,
+  findings: OnceLock<Vec<SheetFinding>>,
   lines: OnceLock<(LineIndex, LineIndex)>,
 }
 
@@ -65,6 +69,7 @@ impl Decoded {
         // The reader does not distinguish an explicitly visible row from an
         // unspecified row under zeroHeight. Do not expose default-hidden values.
         unsupported: inspection.omit_previews.contains(&sheet.name),
+        findings: OnceLock::new(),
         lines: OnceLock::new(),
       })
       .collect();
@@ -95,7 +100,16 @@ impl Decoded {
           .iter()
           .fold(sheet.used_range(), |r, m| Some(r.map_or(*m, |prior| prior.union(m))));
         let (frozen_rows, frozen_columns) = sheet.freeze.unwrap_or_default();
+        let layout = &self.layouts[index];
         SheetInfo {
+          findings: if layout.unsupported || sheet.visibility != Visibility::Visible {
+            Vec::new()
+          } else {
+            layout
+              .findings
+              .get_or_init(|| findings(&self.book, sheet, &self.calculation, index))
+              .clone()
+          },
           id: id.id,
           name: id.name.clone(),
           visibility: match sheet.visibility {
@@ -126,13 +140,24 @@ impl Decoded {
       sheets,
       signed: self.signed,
       uses_1904_dates: self.book.date_system == DateSystem::D1904,
-      calculation: self.calculation.clone(),
-      actions: vec![ReadAction::Inspect, ReadAction::Download, ReadAction::InspectFormula],
+      calculation: match &self.calculation {
+        CalculationState::Imported => CalculationSummary::Imported,
+        CalculationState::Calculated { results } if results.has(FormulaState::RequiresExcel) => {
+          CalculationSummary::RequiresExcel
+        }
+        CalculationState::Calculated { results } if results.has(FormulaState::Pending) => CalculationSummary::Pending,
+        CalculationState::Calculated { .. } => CalculationSummary::Updated,
+      },
+      actions: vec![
+        WorkbookAction::Inspect,
+        WorkbookAction::Download,
+        WorkbookAction::InspectFormula,
+      ],
       unsupported_features: self.unsupported,
     }
   }
 
-  fn sheet(&self, id: Uuid) -> AuthResult<(&Sheet, &Layout)> {
+  fn sheet(&self, id: Uuid) -> AuthResult<(usize, &Sheet, &Layout)> {
     let missing = || AuthError::NotFound("worksheet".into());
     let index = self.sheets.iter().position(|s| s.id == id).ok_or_else(missing)?;
     let sheet = self
@@ -144,12 +169,12 @@ impl Decoded {
     if layout.unsupported {
       return Err(AuthError::InvalidInput("MIX_WORKBOOK_SHEET_LAYOUT_UNSUPPORTED".into()));
     }
-    Ok((sheet, layout))
+    Ok((index, sheet, layout))
   }
 
   pub(in crate::xlsx) fn tile(&self, revision_id: Uuid, target: CellRange) -> AuthResult<Tile> {
     let sheet_id = target.sheet_id;
-    let (sheet, layout) = self.sheet(sheet_id)?;
+    let (index, sheet, layout) = self.sheet(sheet_id)?;
     let range = RangeRef::new(
       CellRef::new(target.row, target.column),
       CellRef::new(target.row + target.rows - 1, target.column + target.columns - 1),
@@ -197,7 +222,7 @@ impl Decoded {
         text_bytes += style.format.len() + style.font.as_ref().map_or(0, String::len);
         tile.styles.push(style);
       }
-      let cell = cell(&self.book, sheet, pos)?;
+      let cell = cell(&self.book, sheet, pos, &self.calculation, index)?;
       text_bytes += cell.display.len()
         + match &cell.value {
           CellValue::Text(t) => t.len(),
@@ -265,7 +290,7 @@ impl Decoded {
     row: u32,
     column: u32,
   ) -> AuthResult<FormulaDetail> {
-    let (sheet, _) = self.sheet(sheet_id)?;
+    let (index, sheet, _) = self.sheet(sheet_id)?;
     let pos = CellRef::new(row, column);
     if sheet.row_height(row) <= 0. || sheet.col_width(column) <= 0. {
       return Err(invalid_range());
@@ -283,7 +308,7 @@ impl Decoded {
     Ok(FormulaDetail {
       revision_id,
       sheet_id,
-      cell: cell(&self.book, sheet, pos)?,
+      cell: cell(&self.book, sheet, pos, &self.calculation, index)?,
       formula,
       hidden,
       anchor: anchor.map(|c| c.a1()),
@@ -291,12 +316,78 @@ impl Decoded {
   }
 }
 
-fn preserved_only(formula: &Formula) -> bool {
+// Scan the sparse inputs once per decoded sheet. Never identify hidden or
+// protected formulas in a summary, even by their addresses.
+fn findings(book: &Workbook, sheet: &Sheet, calculation: &CalculationState, index: usize) -> Vec<SheetFinding> {
+  use FindingKind::*;
+  let mut groups = BTreeMap::<FindingKind, (usize, CellRef)>::new();
+  let visible = |pos: CellRef| sheet.row_height(pos.row) > 0. && sheet.col_width(pos.col) > 0.;
+  let mut add = |kind, pos: CellRef| {
+    let (count, first) = groups.entry(kind).or_insert((0, pos));
+    *count += 1;
+    *first = (*first).min(pos);
+  };
+  for (pos, cell) in sheet.cells.iter() {
+    let Some(formula) = &cell.formula else { continue };
+    if !visible(pos) || (sheet.is_protected() && book.styles.get(sheet.style_id(pos)).protection.hidden) {
+      continue;
+    }
+    if let CalculationState::Calculated { results } = calculation {
+      match results.get(index, pos.row, pos.col) {
+        Some(FormulaState::Current) => continue,
+        Some(FormulaState::RequiresExcel) => {
+          add(PreservedMissing, pos);
+          continue;
+        }
+        _ => (),
+      }
+    }
+    let missing = matches!(sheet.value(pos).scalar(), Value::Empty);
+    add(
+      match (preserved_only(formula), missing) {
+        (true, true) => PreservedMissing,
+        (false, true) => Missing,
+        (true, false) => PreservedCached,
+        (false, false) => Cached,
+      },
+      pos,
+    );
+  }
+  if book.show_objects != ShowObjects::None {
+    for pos in sheet
+      .charts
+      .iter()
+      .map(|c| c.anchor.cell)
+      .chain(sheet.shapes.iter().map(|c| c.anchor.cell))
+      .chain(sheet.controls.iter().map(|c| c.anchor.cell))
+      .chain(sheet.slicers.iter().map(|c| c.anchor.cell))
+      .chain(sheet.images.iter().map(|c| c.anchor.cell))
+      .chain(sheet.cell_pictures.keys().copied())
+      .filter(|pos| visible(*pos))
+    {
+      add(Drawing, pos);
+    }
+  }
+  groups
+    .into_iter()
+    .map(|(kind, (count, pos))| SheetFinding {
+      kind,
+      count,
+      address: pos.a1(),
+    })
+    .collect()
+}
+
+pub(super) fn preserved_only(formula: &Formula) -> bool {
+  unsupported_call(formula, |_| false)
+}
+
+pub(super) fn unsupported_call(formula: &Formula, named: impl Fn(&str) -> bool) -> bool {
   let Some(expr) = &formula.expr else { return true };
   let mut unsupported = false;
   expr.walk(&mut |node| {
     if let Expr::Call(name, _) = node {
-      unsupported |= !is_known_function(name)
+      unsupported |= (!is_known_function(name) && !named(name))
         || matches!(
           name.to_ascii_uppercase().as_str(),
           "WEBSERVICE" | "IMAGE" | "RTD" | "STOCKHISTORY"
@@ -306,7 +397,13 @@ fn preserved_only(formula: &Formula) -> bool {
   unsupported
 }
 
-fn cell(book: &Workbook, sheet: &Sheet, pos: CellRef) -> AuthResult<Cell> {
+fn cell(
+  book: &Workbook,
+  sheet: &Sheet,
+  pos: CellRef,
+  calculation: &CalculationState,
+  index: usize,
+) -> AuthResult<Cell> {
   let formula = sheet.cell(pos).and_then(|c| c.formula.as_deref());
   let spill = sheet.spill.contains_key(&pos);
   let value = match sheet.value(pos).scalar() {
@@ -317,8 +414,25 @@ fn cell(book: &Workbook, sheet: &Sheet, pos: CellRef) -> AuthResult<Cell> {
     Value::Error(e) => CellValue::Error(e.as_str().into()),
     _ => return Err(view_limit()),
   };
+  let origin = match calculation {
+    CalculationState::Imported => None,
+    CalculationState::Calculated { results } => {
+      let at = if spill {
+        sheet.spill_anchor(pos).unwrap_or(pos)
+      } else {
+        pos
+      };
+      results.get(index, at.row, at.col)
+    }
+  };
   let result = if formula.is_none() && !spill {
     ResultOrigin::Literal
+  } else if let Some(state) = origin {
+    match state {
+      FormulaState::Current => ResultOrigin::Current,
+      FormulaState::Pending => ResultOrigin::Pending,
+      FormulaState::RequiresExcel => ResultOrigin::RequiresExcel,
+    }
   } else if matches!(value, CellValue::Empty) {
     ResultOrigin::Missing
   } else {

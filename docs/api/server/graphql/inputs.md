@@ -860,6 +860,16 @@ Input for \`createOrganizationProject\` — the manager-scoped project request e
 | `name` | `String` |  |  |
 | `password` | `String` |  |  |
 
+## CreateWorkbookInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `folderId` | `String` |  |  |
+| `operationId` | `String`! |  |  |
+| `title` | `String`! |  |  |
+| `workspaceId` | `String`! |  |  |
+
 ## CreateWorkspaceAutomationInput
 
 <!-- prettier-ignore -->
@@ -3438,6 +3448,70 @@ Input for the \`updateWorkspace\` mutation.
 | `visibleToolIds` | \[[WorkbenchToolId](./enums.md#workbenchtoolid)!\]! |  |  |
 | `workspaceId` | `ID`! |  |  |
 
+## WorkbookCellInput
+
+**OneOf input:** supply exactly one field with a non-null value.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `boolean` | `Boolean` |  |  |
+| `clear` | `Boolean` |  |  |
+| `entry` | `String` |  |  |
+| `formula` | `String` |  |  |
+| `number` | `Float` |  |  |
+| `text` | `String` |  |  |
+
+## WorkbookCommandInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `acceptExcelCalculation` | `Boolean`! |  = false |  |
+| `baseRevision` | `String`! |  |  |
+| `command` | [WorkbookOperationInput](./inputs.md#workbookoperationinput)! |  |  |
+| `docId` | `String`! |  |  |
+| `operationId` | `String`! |  |  |
+| `workspaceId` | `String`! |  |  |
+
+## WorkbookFillInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `source` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+
+## WorkbookOperationInput
+
+**OneOf input:** supply exactly one field with a non-null value.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `action` | [WorkbookCommandAction](./enums.md#workbookcommandaction) |  |  |
+| `clear` | [WorkbookRangeInput](./inputs.md#workbookrangeinput) |  |  |
+| `fill` | [WorkbookFillInput](./inputs.md#workbookfillinput) |  |  |
+| `paste` | [WorkbookPasteInput](./inputs.md#workbookpasteinput) |  |  |
+| `set` | [WorkbookSetInput](./inputs.md#workbooksetinput) |  |  |
+
+## WorkbookPasteInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `cells` | \[[WorkbookCellInput](./inputs.md#workbookcellinput)!\]! |  |  |
+| `origin` | [WorkbookPasteOriginInput](./inputs.md#workbookpasteorigininput) |  |  |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+
+## WorkbookPasteOriginInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `column` | `Int`! |  |  |
+| `row` | `Int`! |  |  |
+
 ## WorkbookPositionInput
 
 <!-- prettier-ignore -->
@@ -3448,6 +3522,25 @@ Input for the \`updateWorkspace\` mutation.
 | `revisionId` | `String`! |  |  |
 | `row` | `Int`! |  |  |
 | `sheetId` | `String`! |  |  |
+
+## WorkbookRangeInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `column` | `Int`! |  |  |
+| `columns` | `Int`! |  |  |
+| `row` | `Int`! |  |  |
+| `rows` | `Int`! |  |  |
+| `sheetId` | `String`! |  |  |
+
+## WorkbookSetInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `target` | [WorkbookRangeInput](./inputs.md#workbookrangeinput)! |  |  |
+| `value` | [WorkbookCellInput](./inputs.md#workbookcellinput)! |  |  |
 
 ## WorkspaceAssistanceOverrideInput
 

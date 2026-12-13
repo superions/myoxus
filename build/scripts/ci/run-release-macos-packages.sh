@@ -20,6 +20,10 @@ done
 . build/scripts/ci/verify-macos-electron-toolchain.sh arm64
 yarn install --immutable
 yarn playwright install chromium
+ELECTRON_ZIP_DIR="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/myoxus-electron-runtime.XXXXXX")"
+export ELECTRON_ZIP_DIR
+trap 'rm -rf -- "$ELECTRON_ZIP_DIR"' EXIT
+node build/scripts/ci/prepare-macos-electron-runtime.mjs "$ELECTRON_ZIP_DIR" x64 arm64
 
 release_dir=dist/release-macos
 test ! -e "$release_dir"

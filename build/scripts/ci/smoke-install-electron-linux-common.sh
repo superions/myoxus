@@ -182,33 +182,4 @@ run_installed_package_smoke() {
         tests/client/desktop/electron/e2e/linux-packages.spec.ts \
         --reporter=list
   )
-
-  case "${MYOXUS_RUN_RELEASE_RUNTIME:-0}" in
-    0) ;;
-    1)
-      (
-        cd "$REPO_ROOT"
-        test -f "${MYOXUS_PRODUCT_FLOW_ENV_FILE:-}"
-        test "$(stat -c '%a' "$MYOXUS_PRODUCT_FLOW_ENV_FILE")" = 600
-        mapfile -d '' -t product_flow_env <"$MYOXUS_PRODUCT_FLOW_ENV_FILE"
-        test "${#product_flow_env[@]}" = 5
-        E2E_USER_EMAIL="${product_flow_env[2]}" \
-          E2E_USER_PASSWORD="${product_flow_env[3]}" \
-          MYOXUS_API_URL="${product_flow_env[0]}" \
-          MYOXUS_DESKTOP_TEST_ENVIRONMENT_ID="${product_flow_env[4]}" \
-          MYOXUS_FRONTEND_URL="${product_flow_env[1]}" \
-          MYOXUS_ELECTRON_LAUNCH_COMMAND="$launch_command" \
-          MYOXUS_ELECTRON_LAUNCH_ARGUMENTS="$launch_arguments" \
-          MYOXUS_ELECTRON_RELEASE_EVIDENCE="$evidence_dir/release-smoke" \
-          build/scripts/test/run.sh \
-            --suite desktop.electron.runtime \
-            --include-manual \
-            --strict
-      )
-      ;;
-    *)
-      echo "MYOXUS_RUN_RELEASE_RUNTIME must be 0 or 1" >&2
-      return 1
-      ;;
-  esac
 }

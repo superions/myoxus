@@ -1042,6 +1042,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "workbook import receipts",
       sha384(include_bytes!("../migrations/1135_workbook_import_receipts.sql")),
     ),
+    (
+      1136,
+      "workbook commands",
+      sha384(include_bytes!("../migrations/1136_workbook_commands.sql")),
+    ),
   ]
 }
 

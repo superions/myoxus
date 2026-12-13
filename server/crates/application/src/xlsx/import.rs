@@ -10,8 +10,8 @@ use crate::{
   doc::PageLifecycleResult,
   permission::{AccessController, DocResource, WorkspaceResource},
   ports::{
-    blob::{BlobKey, BlobStatus},
-    blob_service::BlobService,
+    blob::BlobKey,
+    blob_service::{AttachmentBlobError, BlobService},
   },
 };
 
@@ -26,6 +26,7 @@ pub enum WorkbookImportError {
 }
 
 pub enum ImportSource {
+  Blank,
   Upload { data: Bytes, mime: Option<String> },
   Attachment(BlobKey),
 }
@@ -59,6 +60,7 @@ impl WorkbookImport {
       return Err(AuthError::InvalidInput("MIX_WORKBOOK_INVALID_REQUEST".into()));
     }
     let (kind, source, mime) = match &self.source {
+      ImportSource::Blank => ("blank", Vec::new(), None),
       ImportSource::Upload { data, mime } => ("upload", Sha256::digest(data).to_vec(), mime.as_deref()),
       ImportSource::Attachment(key) => ("attachment", key.as_str().as_bytes().to_vec(), None),
     };
@@ -92,21 +94,22 @@ impl WorkbookService<'_> {
     blobs: &BlobService,
     key: &BlobKey,
   ) -> Result<(Bytes, Option<String>), WorkbookImportError> {
-    if key.as_str().starts_with("pdf-export/") {
+    if BlobService::is_disallowed_attachment_blob_key(key) {
       return Err(AuthError::InvalidInput("invalid blob key".into()).into());
     }
     self.permission.assert(scope, WorkspaceAction::BlobsRead).await?;
-    let meta = blobs
-      .get_blob_metadata(scope.workspace_id, key.as_str())
-      .await?
-      .filter(|m| m.workspace_id == scope.workspace_id && m.status == BlobStatus::Completed && m.deleted_at.is_none())
-      .ok_or_else(|| AuthError::NotFound("attachment".into()))?;
-    if meta.size > MAX_XLSX_BYTES as u64 {
-      return Err(WorkbookError::LimitExceeded.into());
-    }
     let response = blobs
-      .get_blob_bounded(scope.workspace_id, key.as_str(), MAX_XLSX_BYTES as u64)
-      .await?;
+      .read_attachment_blob_bounded(scope.workspace_id, key, MAX_XLSX_BYTES as u64)
+      .await
+      .map_err(|error| match error {
+        AttachmentBlobError::DisallowedKey => {
+          WorkbookImportError::Access(AuthError::InvalidInput("invalid blob key".into()))
+        }
+        AttachmentBlobError::NotFound => WorkbookImportError::Access(AuthError::NotFound("attachment".into())),
+        AttachmentBlobError::Empty => WorkbookImportError::Package(WorkbookError::InvalidPackage),
+        AttachmentBlobError::TooLarge => WorkbookImportError::Package(WorkbookError::LimitExceeded),
+        AttachmentBlobError::Storage(err) => WorkbookImportError::Access(err),
+      })?;
     Ok((response.data, response.content_type))
   }
 
@@ -146,11 +149,19 @@ impl WorkbookService<'_> {
     {
       PageLifecycleResult::Replay(doc)
     } else {
-      let (data, mime) = match request.source {
-        ImportSource::Attachment(key) => self.attachment(scope, blobs, &key).await?,
-        ImportSource::Upload { data, mime } => (data, mime),
+      let prepared = match request.source {
+        ImportSource::Blank => {
+          super::run_worker(&super::WORKERS, std::time::Duration::from_secs(12), || {
+            super::adapter::prepare(super::blank_workbook()?.into())
+          })
+          .await?
+        }
+        ImportSource::Attachment(key) => {
+          let (data, mime) = self.attachment(scope, blobs, &key).await?;
+          prepare_xlsx(data, &request.filename, mime.as_deref()).await?
+        }
+        ImportSource::Upload { data, mime } => prepare_xlsx(data, &request.filename, mime.as_deref()).await?,
       };
-      let prepared = prepare_xlsx(data, &request.filename, mime.as_deref()).await?;
       let title = request.filename.rsplit_once('.').ok_or(WorkbookError::WrongFormat)?.0;
       let mut seed = WorkbookSeed::new(prepared, request.folder_id);
       seed.receipt = Some(receipt);

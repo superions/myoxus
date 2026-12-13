@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Overlay for docker-compose.test.yml. No fixed names, published database
+# ports or external volumes. Only the run's TLS gateway is reachable on LAN.
+services:
+  postgres-test:
+    container_name: !reset null
+    ports: !reset []
+  valkey-test:
+    container_name: !reset null
+    ports: !reset []
+  api:
+    image: ${DESKTOP_PROJECT}-api
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      valkey-test:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres-test
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: myoxus_test
+      POSTGRES_USER: myoxus_test
+      POSTGRES_PASSWORD_FILE: /run/desktop/postgres
+      MYOXUS__DATABASE__URL_FILE: /run/myoxus/database-url
+      MYOXUS__CRYPTO__PRIVATE_KEY_FILE: /run/desktop/crypto
+      MYOXUS__REDIS__URL: redis://valkey-test:6379
+      MYOXUS__SERVER__ORIGIN: ${DESKTOP_ORIGIN}
+      MYOXUS__BRANDING__STYLE_DIR: /opt/myoxus/runtime-assets/style
+      MYOXUS__CONFIG__WRITEBACK_PATH: /opt/myoxus/runtime-config/local.yaml
+    volumes:
+      - ${DESKTOP_ROOT}/api:/run/desktop:ro
+      - ${DESKTOP_ROOT}/myoxus-artifact/style:/opt/myoxus/runtime-assets/style:ro
+  frontend:
+    image: nginx:stable-alpine
+    ports:
+      - "${DESKTOP_IP}::3010"
+    volumes:
+      - ${DESKTOP_ROOT}/myoxus-artifact:/usr/share/nginx/frontends:ro
+      - ${DESKTOP_ROOT}/tls:/run/desktop:ro
+      - ${DESKTOP_ROOT}/tls/nginx.conf:/etc/nginx/myoxus.conf.template:ro
+      - ${DESKTOP_ROOT}/myoxus-artifact/deployment/nginx/render-basepath-nginx.sh:/docker-entrypoint.d/40-render-basepath-nginx.sh:ro
+    # Reserve the random port before configuring the server's canonical origin.
+    # Do not expose first-admin setup while creating the disposable user.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        timeout 240 sh -c 'until test -f /run/desktop/seeded; do sleep 1; done'
+        exec timeout 86400 /docker-entrypoint.sh nginx -g 'daemon off;'

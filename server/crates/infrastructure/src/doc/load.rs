@@ -15,6 +15,36 @@ use super::SqlxDocStore;
 #[async_trait]
 impl DocLoadStore for SqlxDocStore {
   #[instrument(skip_all)]
+  async fn workbook_history_actions(
+    &self,
+    source: &myoxus_application::permission::DocResource,
+    head: Uuid,
+  ) -> AuthResult<(bool, bool)> {
+    sqlx::query_as(
+      "SELECT EXISTS(SELECT 1 FROM workbook_undo_revisions u WHERE u.doc_id=w.doc_id AND u.actor_id=$3 AND NOT u.redo),
+      EXISTS(SELECT 1 FROM workbook_undo_revisions u WHERE u.doc_id=w.doc_id AND u.actor_id=$3 AND u.redo)
+      FROM document_workbooks w JOIN docs d ON d.id=w.doc_id WHERE d.id=$1 AND d.workspace_id=$2
+      AND NOT d.blocked AND d.deleted_at IS NULL AND w.head_revision_id=$4",
+    )
+    .bind(source.doc_id)
+    .bind(source.workspace_id)
+    .bind(source.user_id)
+    .bind(head)
+    .fetch_optional(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?
+    .ok_or_else(|| AuthError::InvalidInput("MIX_WORKBOOK_HEAD_CHANGED".into()))
+  }
+
+  #[instrument(skip_all)]
+  async fn workbook_command_receipt(
+    &self,
+    source: &myoxus_application::permission::DocResource,
+    operation: &myoxus_application::xlsx::WorkbookOperation,
+  ) -> AuthResult<Option<myoxus_application::xlsx::WorkbookCommit>> {
+    Self::command_receipt(&self.pool, source, operation).await
+  }
+  #[instrument(skip_all)]
   async fn workbook_pointer(
     &self,
     workspace: Uuid,

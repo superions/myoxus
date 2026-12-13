@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 685 |
-| [Input objects](./inputs.md) | 333 |
-| [Enums](./enums.md) | 226 |
+| [Objects](./objects.md) | 687 |
+| [Input objects](./inputs.md) | 342 |
+| [Enums](./enums.md) | 229 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -316,6 +316,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CreateOrganizationProjectInput](./inputs.md#createorganizationprojectinput) | Input objects |
 | [CreateProjectInput](./inputs.md#createprojectinput) | Input objects |
 | [CreateUserInput](./inputs.md#createuserinput) | Input objects |
+| [CreateWorkbookInput](./inputs.md#createworkbookinput) | Input objects |
 | [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput) | Input objects |
 | [CreateWorkspaceEventInput](./inputs.md#createworkspaceeventinput) | Input objects |
 | [CreateWorkspaceInOrganizationUnitInput](./inputs.md#createworkspaceinorganizationunitinput) | Input objects |
@@ -1132,16 +1133,29 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [WorkbookBorder](./objects.md#workbookborder) | Objects |
 | [WorkbookCalculation](./enums.md#workbookcalculation) | Enums |
 | [WorkbookCell](./objects.md#workbookcell) | Objects |
+| [WorkbookCellInput](./inputs.md#workbookcellinput) | Input objects |
 | [WorkbookCellStyle](./objects.md#workbookcellstyle) | Objects |
+| [WorkbookCommandAction](./enums.md#workbookcommandaction) | Enums |
+| [WorkbookCommandInput](./inputs.md#workbookcommandinput) | Input objects |
+| [WorkbookCommandResult](./objects.md#workbookcommandresult) | Objects |
 | [WorkbookDrawing](./objects.md#workbookdrawing) | Objects |
 | [WorkbookDrawingKind](./enums.md#workbookdrawingkind) | Enums |
+| [WorkbookEditBlock](./enums.md#workbookeditblock) | Enums |
+| [WorkbookFillInput](./inputs.md#workbookfillinput) | Input objects |
+| [WorkbookFinding](./objects.md#workbookfinding) | Objects |
+| [WorkbookFindingKind](./enums.md#workbookfindingkind) | Enums |
 | [WorkbookFormula](./objects.md#workbookformula) | Objects |
 | [WorkbookHorizontal](./enums.md#workbookhorizontal) | Enums |
 | [WorkbookInfo](./objects.md#workbookinfo) | Objects |
 | [WorkbookLine](./objects.md#workbookline) | Objects |
 | [WorkbookMerge](./objects.md#workbookmerge) | Objects |
+| [WorkbookOperationInput](./inputs.md#workbookoperationinput) | Input objects |
+| [WorkbookPasteInput](./inputs.md#workbookpasteinput) | Input objects |
+| [WorkbookPasteOriginInput](./inputs.md#workbookpasteorigininput) | Input objects |
 | [WorkbookPositionInput](./inputs.md#workbookpositioninput) | Input objects |
+| [WorkbookRangeInput](./inputs.md#workbookrangeinput) | Input objects |
 | [WorkbookResultOrigin](./enums.md#workbookresultorigin) | Enums |
+| [WorkbookSetInput](./inputs.md#workbooksetinput) | Input objects |
 | [WorkbookSheet](./objects.md#workbooksheet) | Objects |
 | [WorkbookTile](./objects.md#workbooktile) | Objects |
 | [WorkbookValueKind](./enums.md#workbookvaluekind) | Enums |

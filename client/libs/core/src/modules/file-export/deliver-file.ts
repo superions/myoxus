@@ -72,6 +72,7 @@ export async function deliverExportBlob(
   filename: string,
   format: ExportFileFormat,
   beforeNativeSave?: () => void,
+  signal?: AbortSignal,
 ): Promise<FileDeliveryOutcome> {
   let bytes: ArrayBuffer | undefined;
   if (format !== "pdf") {
@@ -91,6 +92,7 @@ export async function deliverExportBlob(
       throw new Error(`Invalid ${label} download signature`);
     }
   }
+  signal?.throwIfAborted();
   if (!BUILD_CONFIG.isElectron) {
     download(blob, filename);
     return "provided";

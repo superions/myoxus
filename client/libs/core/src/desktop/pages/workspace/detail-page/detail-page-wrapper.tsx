@@ -7,6 +7,7 @@ import {
   DocumentLifecycleStore,
 } from "@myoxus/core/modules/doc";
 import { type Editor, EditorsService } from "@myoxus/core/modules/editor";
+import { GuardService } from "@myoxus/core/modules/permissions";
 import { ViewBody, ViewTitle } from "@myoxus/core/modules/workbench";
 import { ViewService } from "@myoxus/core/modules/workbench/services/view";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
@@ -102,6 +103,7 @@ function DetailPagePermissionGate({
   pageId,
   isLocalCreate,
   lifecycleState,
+  standardPage,
   children,
   skeleton,
   notFound,
@@ -109,10 +111,21 @@ function DetailPagePermissionGate({
   pageId: string;
   isLocalCreate: boolean;
   lifecycleState: string;
+  standardPage?: boolean;
   skeleton: ReactNode;
   notFound: ReactNode;
 }>) {
   const canAccess = useGuard("Doc_Read", pageId);
+  const guard = useService(GuardService);
+  useEffect(() => {
+    if (
+      BUILD_CONFIG.isElectron &&
+      standardPage &&
+      canAccess &&
+      lifecycleState === "available"
+    )
+      guard.confirmDesktopPage(pageId);
+  }, [guard, standardPage, canAccess, lifecycleState, pageId]);
   const canCreateDoc = useGuard("Workspace_CreateDoc", undefined, {
     revalidate: "if-missing",
   });
@@ -167,6 +180,8 @@ function ResolveDocument(props: DetailProps) {
   const t = useI18n();
   const docs = useService(DocsService);
   const workspace = useService(WorkspaceService).workspace;
+  const guard = useService(GuardService);
+  const [offlinePage, setOfflinePage] = useState(false);
   const lifecycleStore = useService(DocumentLifecycleStore);
   const lifecycleState$ = useMemo(
     () => lifecycleStore.state$(pageId),
@@ -186,7 +201,22 @@ function ResolveDocument(props: DetailProps) {
   useEffect(() => {
     const subscription = workspace.engine.doc
       .docState$(pageId)
-      .subscribe((state) => setPageRegistration(state.pageRegistration));
+      .subscribe((state) => {
+        setPageRegistration(state.pageRegistration);
+        if (!BUILD_CONFIG.isElectron) return;
+        // A cold desktop restart observes local membership before the first
+        // remote pull. Restore only a previously authorized standard Page
+        // with an applied leaf. Do not mark the remote lifecycle available.
+        // A disconnected pull can remain in-flight without emitting a retry.
+        setOfflinePage(
+          !state.synced &&
+            state.loaded &&
+            state.ready &&
+            !state.remoteMissing &&
+            (!state.pageRegistration ||
+              state.pageRegistration === "registered"),
+        );
+      });
     return () => subscription.unsubscribe();
   }, [pageId, workspace]);
 
@@ -231,10 +261,14 @@ function ResolveDocument(props: DetailProps) {
   if (pageRegistration === "deleted") {
     return notFound;
   }
-  if (lifecycleState === "creating" && !isLocalCreate) return skeleton;
+  const restorePage =
+    offlinePage && !!docRecord && guard.hasConfirmedDesktopPage(pageId);
+  if (lifecycleState === "creating" && !isLocalCreate && !restorePage)
+    return skeleton;
   return (
     <EditorRoute
       {...props}
+      restorePage={restorePage}
       isLocalCreate={isLocalCreate}
       lifecycleState={lifecycleState}
     />
@@ -246,20 +280,22 @@ type RouteProps = DetailProps & {
   lifecycleState: string;
 };
 
-function EditorRoute(props: RouteProps) {
-  const { pageId, skeleton, workbook, isLocalCreate } = props;
+function EditorRoute(props: RouteProps & { restorePage: boolean }) {
+  const { pageId, skeleton, workbook, isLocalCreate, restorePage } = props;
   const docs = useService(DocsService);
   const workspace = useService(WorkspaceService).workspace;
   const t = useI18n();
   const [kind, setKind] = useState<Resolution | undefined>(() =>
-    workspace.flavour === "local" || isLocalCreate
+    workspace.flavour === "local" || isLocalCreate || restorePage
       ? DocumentEditorKind.STANDARD
       : undefined,
   );
   const supportsWorkbook = !!workbook;
   useEffect(() => {
+    // Keep an already mounted editor across connectivity changes. Only
+    // bootstrap an unresolved route, never replace a different editor kind.
     if (kind) return;
-    if (isLocalCreate) {
+    if (isLocalCreate || restorePage) {
       setKind(DocumentEditorKind.STANDARD);
       return;
     }
@@ -288,7 +324,7 @@ function EditorRoute(props: RouteProps) {
       },
     );
     return () => controller.abort();
-  }, [supportsWorkbook, docs, isLocalCreate, kind, pageId]);
+  }, [supportsWorkbook, docs, isLocalCreate, restorePage, kind, pageId]);
 
   if (!kind) return skeleton;
   if (kind === DocumentEditorKind.STANDARD) return <PageScopes {...props} />;
@@ -343,6 +379,7 @@ function PageScopes({
   return (
     <DetailPagePermissionGate
       pageId={pageId}
+      standardPage
       isLocalCreate={isLocalCreate}
       lifecycleState={lifecycleState}
       skeleton={skeleton}

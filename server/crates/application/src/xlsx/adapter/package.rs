@@ -8,6 +8,7 @@ use craft_zip::{Budget, preflight};
 use gridcraft_engine::core::{CellRef, MAX_COLS, MAX_ROWS, RangeRef};
 use myoxus_workspace_import::{ArchiveError, ArchiveLimits, open_inspected_zip};
 
+mod indices;
 use super::super::{MAX_XLSX_BYTES, WorkbookError, WorkbookError::*};
 
 const LIMITS: ArchiveLimits = ArchiveLimits {
@@ -21,14 +22,18 @@ const MAIN: &str = "xl/workbook.xml";
 const TYPES: &str = "[Content_Types].xml";
 const WORKBOOK_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 const SHEET_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
-const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-const STRICT_NS: &str = "http://purl.oclc.org/ooxml/spreadsheetml/main";
+pub(super) const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+pub(super) const STRICT_NS: &str = "http://purl.oclc.org/ooxml/spreadsheetml/main";
 
 type Result<T> = std::result::Result<T, WorkbookError>;
 
 #[derive(Default)]
 pub(super) struct Inspection {
   pub sheets: Vec<String>,
+  pub worksheets: Vec<String>,
+  pub strings: Option<String>,
+  pub metadata: Option<String>,
+  pub chain: Option<(String, String)>,
   pub signed: bool,
   pub external: usize,
   pub embedded: bool,
@@ -45,6 +50,7 @@ struct Link {
 #[derive(Default)]
 struct Graph {
   inspection: Inspection,
+  indices: Option<indices::Indices>,
   overrides: HashMap<String, String>,
   defaults: HashMap<String, String>,
   links: HashMap<String, HashMap<String, Link>>,
@@ -308,13 +314,7 @@ impl Graph {
   }
 
   fn xml(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
-    let root = craft_xml::Options {
-      doctype: craft_xml::Doctype::Reject,
-      limits: gridcraft_xlsx::XML_LIMITS,
-      ..craft_xml::Options::default().strict()
-    }
-    .parse(bytes)
-    .map_err(|e| match e {
+    let root = xml_options().parse(bytes).map_err(|e| match e {
       craft_xml::Error::TooLarge(_)
       | craft_xml::Error::TooDeep(_)
       | craft_xml::Error::TooManyNodes(_)
@@ -360,6 +360,9 @@ impl Graph {
       ) {
         self.inspection.external += 1;
       }
+    }
+    if let Some(indices) = &mut self.indices {
+      indices.record(path, &root)?;
     }
     self.roots.insert(path.into(), root.local().into());
     match path {
@@ -428,6 +431,24 @@ impl Graph {
       return Err(InvalidPackage);
     }
     let links = self.links.get(MAIN).ok_or(InvalidPackage)?;
+    if let Some(indices) = &self.indices {
+      self.inspection.strings = indices.validate(&self, sizes)?;
+      for (id, link) in links.iter().filter(|(_, l)| l.kind == "calcChain") {
+        let path = link.target.as_deref().ok_or(InvalidPackage)?;
+        if self.inspection.chain.is_some()
+          || self.mime(path) != Some("application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml")
+          || self.links.contains_key(path)
+          || self.references.get(MAIN).is_some_and(|refs| refs.contains_key(id))
+        {
+          return Err(InvalidPackage);
+        }
+        self.inspection.chain = Some((id.clone(), path.to_owned()));
+      }
+      self.inspection.metadata = links
+        .values()
+        .find(|l| l.kind == "sheetMetadata")
+        .and_then(|l| l.target.clone());
+    }
     let mut targets = HashSet::new();
     for (id, name) in &self.sheets {
       let link = links.get(id).ok_or(InvalidPackage)?;
@@ -439,7 +460,10 @@ impl Graph {
         self.inspection.omit_previews.insert(name.clone());
       }
       match link.kind.as_str() {
-        "worksheet" if self.mime(target) == Some(SHEET_TYPE) => self.inspection.sheets.push(name.clone()),
+        "worksheet" if self.mime(target) == Some(SHEET_TYPE) => {
+          self.inspection.sheets.push(name.clone());
+          self.inspection.worksheets.push(target.clone());
+        }
         "chartsheet" => self.inspection.unsupported = true,
         _ => return Err(InvalidPackage),
       }
@@ -451,7 +475,22 @@ impl Graph {
   }
 }
 
+pub(super) fn xml_options() -> craft_xml::Options<'static> {
+  craft_xml::Options {
+    doctype: craft_xml::Doctype::Reject,
+    limits: gridcraft_xlsx::XML_LIMITS,
+    ..craft_xml::Options::default().strict()
+  }
+}
+
 pub(super) fn inspect(bytes: &[u8]) -> Result<Inspection> {
+  inspect_parts(bytes, None)
+}
+
+/// Immutable originals remain readable when a damaged index prevents safe editing.
+/// Editing checks the actual referenced tables and inventories each inflated part.
+pub(super) fn inspect_parts(bytes: &[u8], mut inventory: Option<&mut HashMap<String, [u8; 32]>>) -> Result<Inspection> {
+  use sha2::{Digest, Sha256};
   if bytes.len() > MAX_XLSX_BYTES {
     return Err(LimitExceeded);
   }
@@ -483,7 +522,10 @@ pub(super) fn inspect(bytes: &[u8]) -> Result<Inspection> {
   if directory.entries != index.entries.len() as u64 || archive.has_overlapping_files().map_err(|_| InvalidPackage)? {
     return Err(InvalidPackage);
   }
-  let mut graph = Graph::default();
+  let mut graph = Graph {
+    indices: inventory.is_some().then(indices::Indices::default),
+    ..Graph::default()
+  };
   let mut sizes = HashMap::new();
   let mut total = Budget::new("expanded XLSX", LIMITS.max_expanded_bytes);
   index.entries.sort_by_key(|e| e.name != TYPES);
@@ -525,6 +567,9 @@ pub(super) fn inspect(bytes: &[u8]) -> Result<Inspection> {
         .is_some_and(|m| m.ends_with("+xml") || m.ends_with("/xml"))
     {
       graph.xml(&path, &data)?;
+    }
+    if let Some(parts) = &mut inventory {
+      parts.insert(path.clone(), Sha256::digest(&data).into());
     }
     sizes.insert(path, entry.size_bytes);
   }

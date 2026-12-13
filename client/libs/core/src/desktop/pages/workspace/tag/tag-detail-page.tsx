@@ -261,6 +261,10 @@ function TagDetailInventory({
         onCreateDoc={(ev) =>
           tplOn && tplId ? openTpl(tplId, ev) : (openBlank(undefined, ev), true)
         }
+        workbookContext={tag?.id}
+        onWorkbookCreated={(id) =>
+          void tag?.tag(id).catch((error) => tagCommands.reportError(error))
+        }
         onCreateEdgeless={(ev) => openBlank("edgeless", ev)}
         onCreateFromTemplate={openTpl}
         onCreatePage={(ev) => openBlank("page", ev)}

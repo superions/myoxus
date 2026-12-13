@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { constants } from "node:fs";
+import { createHash, X509Certificate } from "node:crypto";
+import { constants, readFileSync } from "node:fs";
 import {
   access,
   mkdir,
@@ -510,7 +511,9 @@ export function packagedEnvironment(
   delete env.E2E_USER_EMAIL;
   delete env.E2E_USER_PASSWORD;
   delete env.MYOXUS_API_URL;
-  delete env.MYOXUS_DESKTOP_TEST_ENVIRONMENT_ID;
+  delete env.MYOXUS_PRODUCT_STACK_ID;
+  delete env.MYOXUS_PRODUCT_CERTIFICATE;
+  delete env.NODE_EXTRA_CA_CERTS;
   delete env.MYOXUS_ELECTRON_EXECUTABLE;
   delete env.MYOXUS_ELECTRON_LAUNCH_ARGUMENTS;
   delete env.MYOXUS_ELECTRON_LAUNCH_COMMAND;
@@ -1008,6 +1011,19 @@ function createRendererDiscovery(
   };
 }
 
+// Only the run's disposable leaf key is trusted in Chromium. The installed
+// executable, system trust store and regular profiles remain unmodified.
+export function productTrustArguments(): string[] {
+  if (!process.env.MYOXUS_PRODUCT_STACK_ID) return [];
+  const cert = new X509Certificate(
+    readFileSync(process.env.NODE_EXTRA_CA_CERTS!),
+  );
+  const pin = createHash("sha256")
+    .update(cert.publicKey.export({ type: "spki", format: "der" }))
+    .digest("base64");
+  return [`--ignore-certificate-errors-spki-list=${pin}`];
+}
+
 export async function launchPackagedElectron(
   profile: string,
   options: PackagedElectronLaunchOptions = {},
@@ -1020,6 +1036,7 @@ export async function launchPackagedElectron(
   const managed = startProcess({
     args: [
       ...packagedLaunchArguments(),
+      ...productTrustArguments(),
       "--host-resolver-rules=MAP unconfigured.example.invalid ~NOTFOUND",
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,

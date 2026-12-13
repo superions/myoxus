@@ -8,6 +8,7 @@ import {
   type PaintedCell,
 } from "@virgultum/content/workbook";
 import { type CSSProperties, useId, useLayoutEffect, useRef } from "react";
+import { EntryField } from "./entry";
 import "./grid.css";
 
 // Excel styles affect the authored content only. Resolve automatic ink or
@@ -95,6 +96,8 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
     SLICER: t["com.myoxus.workbook.slicer"](),
     SHAPE: t["com.myoxus.workbook.shape"](),
   };
+  const { edit, selection } = session;
+  const dragging = useRef(false);
   const grid = useRef<HTMLDivElement>(null);
   const corner = useRef<HTMLDivElement>(null);
   const prefix = useId();
@@ -125,6 +128,9 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
       node.removeEventListener("scroll", update);
     };
   }, [session, view]);
+  useLayoutEffect(() => {
+    if (session.edit.enabled) grid.current?.focus({ preventScroll: true });
+  }, [session]);
   const reveal = session.revealVersion;
   const previous = useRef(reveal);
   useLayoutEffect(() => {
@@ -178,7 +184,8 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
       role="grid"
       tabIndex={0}
       className="workbook-grid"
-      aria-readonly
+      aria-readonly={!edit.enabled}
+      aria-multiselectable
       aria-label={sheet.name + " " + addressName(active)}
       aria-rowcount={view.rows.count + 1}
       aria-colcount={view.columns.count + 1}
@@ -188,7 +195,33 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
       aria-busy={viewport.pending}
       data-gridlines={sheet.gridlines}
       onKeyDown={(event) => {
-        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.currentTarget !== event.target || edit.pending) return;
+        if (
+          (event.ctrlKey || event.metaKey || event.altKey) &&
+          !event.getModifierState("AltGraph")
+        )
+          return;
+        if (edit.enabled) {
+          if (event.key === "Delete" || event.key === "Backspace") {
+            event.preventDefault();
+            edit.clear();
+            return;
+          }
+          if (event.key === "F2" || event.key === "Enter") {
+            event.preventDefault();
+            edit.begin("cell");
+            return;
+          }
+          if (event.key === "Process" || event.keyCode === 229) {
+            edit.begin("cell", "");
+            return;
+          }
+          if ([...event.key].length === 1) {
+            event.preventDefault();
+            edit.begin("cell", event.key);
+            return;
+          }
+        }
         const delta = (
           {
             ArrowLeft: [0, -1],
@@ -199,7 +232,28 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
         )[event.key];
         if (!delta) return;
         event.preventDefault();
-        session.move(delta[0], delta[1]);
+        session.move(delta[0], delta[1], event.shiftKey);
+      }}
+      onMouseMove={(event) => {
+        if (!dragging.current || event.buttons !== 1) {
+          dragging.current = false;
+          return;
+        }
+        const node = (event.target as Element).closest<HTMLElement>(
+          '[role="gridcell"]',
+        );
+        if (node)
+          session.extend({
+            row: Number(node.dataset.row),
+            column: Number(node.dataset.column),
+          });
+      }}
+      onMouseUp={() => {
+        dragging.current = false;
+      }}
+      onDoubleClick={(event) => {
+        if ((event.target as Element).closest('[role="gridcell"]'))
+          edit.begin("cell");
       }}
       onMouseDown={(event) => {
         if (event.button !== 0) return;
@@ -208,11 +262,18 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
         );
         if (!target) return;
         event.preventDefault();
-        event.currentTarget.focus({ preventScroll: true });
-        session.select({
+        const at = {
           row: Number(target.dataset.row),
           column: Number(target.dataset.column),
-        });
+        };
+        if (edit.pending) {
+          if (edit.draft) edit.commit(at);
+          return;
+        }
+        event.currentTarget.focus({ preventScroll: true });
+        dragging.current = true;
+        if (event.shiftKey) session.extend(at);
+        else session.select(at);
       }}
     >
       <div
@@ -280,7 +341,16 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
                       aria-colindex={c.column + 2}
                       aria-colspan={c.merge?.columns}
                       aria-rowspan={c.merge?.rows}
-                      aria-selected={selected === c}
+                      aria-selected={
+                        c.row >= selection.row &&
+                        c.row < selection.row + selection.rows &&
+                        c.column >= selection.column &&
+                        c.column < selection.column + selection.columns
+                      }
+                      data-origin={selected === c}
+                      aria-label={
+                        addressName(c) + " " + (c.cell?.display ?? "")
+                      }
                       data-overflow={!!c.textWidth}
                       data-preserved={c.cell?.preservedOnly}
                       title={
@@ -292,7 +362,18 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
                       data-column={c.column}
                       style={{ ...place(c), ...paint(c) }}
                     >
-                      {c.textWidth ? (
+                      {c.cell?.thumbnailWebp ? (
+                        <img
+                          src={"data:image/webp;base64," + c.cell.thumbnailWebp}
+                          alt={c.cell.display}
+                          draggable={false}
+                          style={{
+                            width: "100%",
+                            height: "100%",
+                            objectFit: "contain",
+                          }}
+                        />
+                      ) : c.textWidth ? (
                         <span
                           className="workbook-overflow"
                           style={{ width: c.textWidth }}
@@ -307,6 +388,26 @@ export function WorkbookGrid({ session }: { session: WorkbookSession }) {
                 </div>
               );
             })}
+          {edit.draft && selected && (
+            <div
+              className="workbook-cell-entry"
+              style={{
+                ...place(selected),
+                zIndex: 6,
+                width: Math.max(
+                  selected.width,
+                  Math.min(
+                    240,
+                    (grid.current?.clientWidth ?? 0) -
+                      (corner.current?.offsetWidth ?? 0) -
+                      x(selected.column, selected.left),
+                  ),
+                ),
+              }}
+            >
+              <EntryField session={session} field="cell" />
+            </div>
+          )}
           {viewport.objects.map((object, i) => {
             const left = view.columns.offset(object.column) + object.dx;
             const top = view.rows.offset(object.row) + object.dy;

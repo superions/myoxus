@@ -65,6 +65,10 @@ import {
 } from "./attachment-actions";
 import type { AttachmentViewerProps } from "./contracts";
 import { OfficeAttachmentPreview } from "./office/office-preview";
+import {
+  WorkbookAttachmentAccess,
+  WorkbookAttachmentPreview,
+} from "./office/workbook-preview";
 import { PresentationAttachmentPreview } from "./office/presentation-preview";
 import { PDFViewer } from "./pdf/viewer";
 import {
@@ -583,6 +587,8 @@ function AttachmentViewerBody({
           model={model}
           onUnlockedPassword={onUnlockedPassword}
         />
+      ) : kind === "workbook" ? (
+        <WorkbookAttachmentPreview model={model} />
       ) : kind === "presentation" ? (
         <PresentationAttachmentPreview model={model} />
       ) : (
@@ -663,7 +669,7 @@ export function AttachmentViewer({ model }: AttachmentViewerProps) {
     handleUnlockedPassword,
   } = useAttachmentHeaderState(model);
 
-  return (
+  const viewer = (
     <AttachmentViewerContainer>
       <Titlebar
         model={model}
@@ -677,6 +683,11 @@ export function AttachmentViewer({ model }: AttachmentViewerProps) {
         onUnlockedPassword={handleUnlockedPassword}
       />
     </AttachmentViewerContainer>
+  );
+  return classifyAttachment(model) === "workbook" ? (
+    <WorkbookAttachmentAccess model={model}>{viewer}</WorkbookAttachmentAccess>
+  ) : (
+    viewer
   );
 }
 
@@ -693,7 +704,7 @@ export function AttachmentViewerView({ model }: AttachmentViewerProps) {
     handleUnlockedPassword,
   } = useAttachmentHeaderState(model);
 
-  return (
+  const viewer = (
     <>
       <ViewHeader>
         <AttachmentWorkbenchHeader
@@ -713,5 +724,10 @@ export function AttachmentViewerView({ model }: AttachmentViewerProps) {
         </AttachmentViewerContainer>
       </ViewBody>
     </>
+  );
+  return classifyAttachment(model) === "workbook" ? (
+    <WorkbookAttachmentAccess model={model}>{viewer}</WorkbookAttachmentAccess>
+  ) : (
+    viewer
   );
 }

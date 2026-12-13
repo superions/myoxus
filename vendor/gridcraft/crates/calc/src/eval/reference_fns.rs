@@ -193,6 +193,11 @@ impl<'h> Evaluator<'h> {
                 Ev::R(vec![Area { sheet: a.sheet, range: RangeRef::new(CellRef::new(r0, c0), CellRef::new(r1, c1)) }])
             }
             Ev::V(Value::Array(arr)) => {
+                // An array value has only one area. Reject an absent area
+                // just as the reference form does, before producing a spill.
+                if area_n > 1 {
+                    return err(CellError::Ref);
+                }
                 let (row, col) = if two_args && arr.rows == 1 { (1, row) } else { (row, col) };
                 if row as usize > arr.rows || col as usize > arr.cols {
                     return err(CellError::Ref);
@@ -231,6 +236,11 @@ impl<'h> Evaluator<'h> {
             let horizontal = l.range.height() == 1 && l.range.width() > 1;
             let same_len = if vertical { r.range.height() == l.range.height() } else { r.range.width() == l.range.width() };
             if !matches!(key, Value::Array(_)) && (vertical || horizontal) && same_len {
+                // Blank needles are coerced to numeric zero by XMATCH. A full
+                // column may instead match a blank beyond the trimmed data.
+                if key == Value::Empty && self.read_range(&l) != l.range {
+                    self.host.unverified(self.sheet, self.at);
+                }
                 let mut xargs = vec![Arg::val(key), Arg::reference(self.area_value(&l))];
                 // An empty match_mode before a given search_mode is the default (0), not the end.
                 let given = |i: usize| args.get(i).is_some_and(|e| !matches!(e, Expr::Missing));
@@ -251,10 +261,27 @@ impl<'h> Evaluator<'h> {
                         }
                     }
                 }
+                let mode = xargs.get(2).and_then(|a| a.value.as_f64()).unwrap_or(0.0);
+                let binary = xargs.get(3).and_then(|a| a.value.as_f64()).is_some_and(|v| v.abs() == 2.0);
                 let mut ctx = FnCtx { ev: self, criteria: None, lambda: None };
-                return match gridcraft_functions::call(spec, &xargs, &mut ctx) {
+                let result = gridcraft_functions::call(spec, &xargs, &mut ctx);
+                // Mixed-type approximate misses, binary wildcards and
+                // duplicate binary matches differ across spreadsheet engines.
+                let mixed_miss = mode.abs() == 1.0 && result == Value::Error(CellError::NA)
+                    && matches!(&xargs[1].value, Value::Array(values) if values.data.iter().any(|v|
+                        std::mem::discriminant(v) != std::mem::discriminant(&xargs[0].value)));
+                if binary && mode == 2.0 || mixed_miss {
+                    self.host.unverified(self.sheet, self.at);
+                }
+                return match result {
                     Value::Number(p) if p >= 1.0 => {
                         let k = p as u32 - 1;
+                        if binary && let Value::Array(values) = &xargs[1].value
+                            && let Some(v) = values.data.get(k as usize)
+                            && (k > 0 && values.data.get(k as usize - 1) == Some(v) || values.data.get(k as usize + 1) == Some(v))
+                        {
+                            self.host.unverified(self.sheet, self.at);
+                        }
                         let range = if vertical {
                             RangeRef::new(
                                 CellRef::new(r.range.start.row + k, r.range.start.col),

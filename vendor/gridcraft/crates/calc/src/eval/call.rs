@@ -376,9 +376,25 @@ impl<'h> Evaluator<'h> {
         if !self.spend(values) {
             return err(CellError::Calc);
         }
+        // A caller tracking result provenance must be able to withhold
+        // unsupported coercions instead of accepting a plausible scalar.
+        let uncertain = match spec.name {
+            "WORKDAY" | "WORKDAY.INTL" => {
+                evaluated.iter().any(|a| a.from_ref && matches!(a.value, Value::Bool(_)))
+                    || evaluated.get(1).is_some_and(|a| matches!(a.value, Value::Number(v) if v < 0.0 && v.fract() != 0.0))
+            }
+            "XNPV" => evaluated.first().is_some_and(|a| matches!(a.value, Value::Number(v) if v < 0.0)),
+            _ => false,
+        };
+        if uncertain {
+            self.host.unverified(self.sheet, self.at);
+        }
         let database = criteria.is_some();
         let mut ctx = FnCtx { ev: self, criteria, lambda };
         let v = gridcraft_functions::call(spec, &evaluated, &mut ctx);
+        if matches!(spec.name, "SEQUENCE" | "RANDARRAY") && v == Value::Error(CellError::Num) {
+            self.exhausted = true;
+        }
         // A computed criterion that ran out of work counted as not met: the result leaves
         // records out.
         if database && self.exhausted {

@@ -86,6 +86,10 @@ resolver = "3"
 # Standard Myoxus builds intentionally omit debug information. Debug-symbol
 # builds are explicit diagnostics and must opt in with a Cargo profile override;
 # ordinary local, matrix and CI work must share this cache-compatible baseline.
+[patch.crates-io]
+# Keep all direct and transitive consumers on the same reviewed Chrono source.
+chrono = { git = "https://github.com/superions/chrono.git", rev = "7cdf2da2e4804e1063bac979eaec6b9c7ddc0804" }
+
 [profile.dev]
 debug = 0
 strip = "debuginfo"

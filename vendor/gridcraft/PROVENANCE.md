@@ -17,6 +17,26 @@ benchmarks, standalone test targets and packaging are excluded.
 
 ## Myoxus changes
 
+- In `crates/calc/src/{recalc,recalc/pass_host,eval}.rs`, share the
+  recalculation deadline, work and spill budgets across the pass. Report
+  evaluated cells and unverifiable inputs to the caller. Allow per-session
+  random seeds for explicit recalculation. Expose the dirty
+  closure, follow spill followers and support explicit calculation without
+  changing manual mode. Cap intermediate arrays at one Excel column in
+  the evaluator and `crates/functions/src/util.rs`.
+- In `crates/calc/src/eval/{call,reference_fns}.rs`, flag uncertain
+  date coercions, negative XNPV rates and lookup
+  modes for the caller. Excel can resolve these inputs from the original
+  formulas. Return a reference error when INDEX selects a nonexistent
+  area of a single array, matching its reference path.
+- In `crates/calc/src/recalc/graph.rs`, allow a session to bind extra
+  precedents for dynamic nodes against one immutable sheet layout. This
+  keeps an independent edit from refreshing saved volatile values and
+  their dependents. Full recalculation is unaffected.
+- Expose the cell formula encoder, dynamic array metadata template and
+  Craft string escaping in `crates/xlsx/src/{lib,write}.rs`. The server
+  can splice a changed cell without regenerating the rest of its sheet.
+  Both paths use the same reference and implicit intersection rules.
 - Replace the Craft-Libs Git edges at `8fa4db64a9bb943520259ea95331a303ba788f21`
   with paths into the [shared patched workspace](../craft-libs/PROVENANCE.md)
   at `ad10c35ae545f0fb816364381a1a8154012b2359`. Its `sheet` and `xlsx`

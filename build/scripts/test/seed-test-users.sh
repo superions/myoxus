@@ -42,6 +42,24 @@ if [[ $- == *x* ]]; then
     set +x
 fi
 
+# The desktop gate uses a private, newly provisioned API container. Never
+# fall back to the development project, its credentials or an existing user.
+if [[ "${1:-}" == --desktop-product ]]; then
+    [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+    [[ "$DESKTOP_PROJECT" =~ ^myoxus-product-$GITHUB_RUN_ID-[a-f0-9]{16}$ ]]
+    [[ "$2" =~ ^[a-f0-9]{64}$ ]]
+    test "$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' "$2")" = "$DESKTOP_PROJECT"
+    test "$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.service" }}' "$2")" = api
+    IFS= read -r password
+    [[ -n "$password" ]]
+    for owner in deb rpm flatpak macos windows; do
+        email="desktop-$owner@myoxus.local"
+        docker exec "$2" myoxus-cli users create --email "$email" --name "Desktop $owner" >/dev/null
+        printf '%s\n' "$password" | docker exec -i "$2" myoxus-cli users set-password "$email" --password-stdin >/dev/null
+    done
+    exit 0
+fi
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/build/server/docker-compose.selfhost.yml"
 PSQL=(docker compose -f "$COMPOSE_FILE" exec -T postgres psql -U "${POSTGRES_USER:-myoxus}" -d "${POSTGRES_DB:-myoxus}")

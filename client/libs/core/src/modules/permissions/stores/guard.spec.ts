@@ -109,6 +109,35 @@ test("the consuming guard restores confirmed rights after restart, retains them 
   expect(setup(first.state).read$.value).toBe(false);
 });
 
+test("only an authorized standard Page restores its desktop route across offline restart", async () => {
+  const first = setup();
+  first.guard.confirmDesktopPage("doc-a");
+  expect(first.guard.hasConfirmedDesktopPage("doc-a")).toBe(false);
+  await first.store.getDocPermissions("doc-a");
+  expect(first.guard.hasConfirmedDesktopPage("doc-a")).toBe(false);
+  first.guard.confirmDesktopPage("doc-a");
+  await first.store.getDocPermissions("doc-a");
+  first.dispose();
+  const next = setup(first.state);
+  next.gql.mockRejectedValueOnce(failure("NETWORK_ERROR"));
+  await expect(next.guard.can("Doc_Read", "doc-a")).resolves.toBe(true);
+  expect(next.guard.hasConfirmedDesktopPage("doc-a")).toBe(true);
+  expect(next.guard.hasConfirmedDesktopPage("doc-b")).toBe(false);
+  expect(
+    setup(first.state, { account: "another" }).guard.hasConfirmedDesktopPage(
+      "doc-a",
+    ),
+  ).toBe(false);
+  next.gql.mockRejectedValueOnce(failure("ACCESS_DENIED"));
+  await expect(next.guard.can("Doc_Read", "doc-a")).rejects.toThrow();
+  expect(next.guard.hasConfirmedDesktopPage("doc-a")).toBe(false);
+  await next.store.getDocPermissions("doc-a");
+  expect(next.guard.hasConfirmedDesktopPage("doc-a")).toBe(false);
+  next.guard.confirmDesktopPage("doc-a");
+  next.account$.next(null);
+  expect(next.guard.hasConfirmedDesktopPage("doc-a")).toBe(false);
+});
+
 test("server, origin, account, workspace and document boundaries never reuse a different owner's grant", async () => {
   const original = setup();
   await original.store.getDocPermissions("doc-a");

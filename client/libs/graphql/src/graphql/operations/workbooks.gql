@@ -34,6 +34,11 @@ query getWorkbook($workspaceId: String!, $docId: String!, $historyId: String) {
           gridlines
           protected
           objectCount
+          findings {
+            kind
+            count
+            address
+          }
         }
       }
     }
@@ -137,4 +142,18 @@ query getWorkbookFormula($workspaceId: String!, $docId: String!, $position: Work
       }
     }
   }
+}
+
+mutation executeWorkbookCommand($input: WorkbookCommandInput!) {
+  executeWorkbookCommand(input: $input) {
+    revisionId
+    changed
+    replayed
+    blocked
+    confirmExcel
+  }
+}
+
+mutation createWorkbook($input: CreateWorkbookInput!) {
+  createWorkbook(input: $input)
 }

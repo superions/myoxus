@@ -14,6 +14,25 @@ import urllib.request
 
 
 ROOT = Path(__file__).resolve().parents[3]
+CHRONO_GIT = "https://github.com/superions/chrono.git"
+CHRONO_REV = "7cdf2da2e4804e1063bac979eaec6b9c7ddc0804"
+CHRONO_FORK_VERSION = "0.4.47"
+# Source advisories apply to the published ancestor, even after fork-only releases.
+CHRONO_UPSTREAM_VERSION = "0.4.46"
+CHRONO_SOURCE = f"git+{CHRONO_GIT}?rev={CHRONO_REV}#{CHRONO_REV}"
+
+
+def verify_chrono(manifest, lock):
+    """Keep both workspace patches tied to the same reviewed source, including dev edges."""
+    patch = manifest.get("patch", {}).get("crates-io", {}).get("chrono")
+    if patch != {"git": CHRONO_GIT, "rev": CHRONO_REV}:
+        raise ValueError(f"expected [patch.crates-io] chrono from {CHRONO_GIT} at {CHRONO_REV}")
+    packages = lock["package"]
+    selected = [(p["version"], p.get("source")) for p in packages if p["name"] == "chrono"]
+    if selected != [(CHRONO_FORK_VERSION, CHRONO_SOURCE)]:
+        raise ValueError(f"expected one chrono {CHRONO_FORK_VERSION} from {CHRONO_SOURCE}, got {selected}")
+    if any(p["name"] == "rkyv" for p in packages):
+        raise ValueError("rkyv returned to the lock. Review archive support before enabling it.")
 
 
 def metadata(manifest, *, resolve=False):
@@ -38,6 +57,10 @@ def inherited_names(document):
 
 def inspect_workspace(manifest):
     document = tomllib.loads(manifest.read_text())
+    try:
+        verify_chrono(document, tomllib.loads(manifest.with_suffix(".lock").read_text()))
+    except (ValueError, KeyError) as error:
+        raise ValueError(f"{manifest}: {error}") from error
     graph = metadata(manifest)
     members = set(graph["workspace_members"])
     used = set()
@@ -88,8 +111,14 @@ def verify_security_targets(manifests, advisories):
             raise ValueError("Cargo did not return a resolved dependency graph")
         reachable = {node["id"] for node in graph["resolve"]["nodes"]}
         for package in graph["packages"]:
-            if (package["id"] in reachable and package["name"] in names
-                    and (package.get("source") or "").startswith("registry+")):
+            if package["id"] not in reachable or package["name"] not in names:
+                continue
+            if package["name"] == "chrono":
+                if (package["version"], package.get("source")) != (CHRONO_FORK_VERSION, CHRONO_SOURCE):
+                    raise ValueError("unexpected resolved Chrono source or version")
+                # OSV keys crates.io advisories by the published version, not a local fork release.
+                packages.add(("chrono", CHRONO_UPSTREAM_VERSION))
+            elif (package.get("source") or "").startswith("registry+"):
                 packages.add((package["name"], package["version"]))
     packages = sorted(packages)
     findings = []

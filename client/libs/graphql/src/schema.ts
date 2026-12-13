@@ -1012,6 +1012,13 @@ export interface CreateUserInput {
   password?: InputMaybe<Scalars["String"]["input"]>;
 }
 
+export interface CreateWorkbookInput {
+  folderId?: InputMaybe<Scalars["String"]["input"]>;
+  operationId: Scalars["String"]["input"];
+  title: Scalars["String"]["input"];
+  workspaceId: Scalars["String"]["input"];
+}
+
 export interface CreateWorkspaceAutomationInput {
   actions: Array<WorkspaceAutomationActionDefinitionInput>;
   description?: InputMaybe<Scalars["String"]["input"]>;
@@ -4512,12 +4519,83 @@ export enum WorkbenchViewFamily {
 
 export enum WorkbookAction {
   DOWNLOAD = "DOWNLOAD",
+  EDIT = "EDIT",
   INSPECT = "INSPECT",
   INSPECT_FORMULA = "INSPECT_FORMULA",
+  REDO = "REDO",
+  UNDO = "UNDO",
 }
 
 export enum WorkbookCalculation {
   IMPORTED = "IMPORTED",
+  PENDING = "PENDING",
+  REQUIRES_EXCEL = "REQUIRES_EXCEL",
+  UPDATED = "UPDATED",
+}
+
+export type WorkbookCellInput =
+  | {
+      boolean: Scalars["Boolean"]["input"];
+      clear?: never;
+      entry?: never;
+      formula?: never;
+      number?: never;
+      text?: never;
+    }
+  | {
+      boolean?: never;
+      clear: Scalars["Boolean"]["input"];
+      entry?: never;
+      formula?: never;
+      number?: never;
+      text?: never;
+    }
+  | {
+      boolean?: never;
+      clear?: never;
+      entry: Scalars["String"]["input"];
+      formula?: never;
+      number?: never;
+      text?: never;
+    }
+  | {
+      boolean?: never;
+      clear?: never;
+      entry?: never;
+      formula: Scalars["String"]["input"];
+      number?: never;
+      text?: never;
+    }
+  | {
+      boolean?: never;
+      clear?: never;
+      entry?: never;
+      formula?: never;
+      number: Scalars["Float"]["input"];
+      text?: never;
+    }
+  | {
+      boolean?: never;
+      clear?: never;
+      entry?: never;
+      formula?: never;
+      number?: never;
+      text: Scalars["String"]["input"];
+    };
+
+export enum WorkbookCommandAction {
+  RECALCULATE = "RECALCULATE",
+  REDO = "REDO",
+  UNDO = "UNDO",
+}
+
+export interface WorkbookCommandInput {
+  acceptExcelCalculation?: Scalars["Boolean"]["input"];
+  baseRevision: Scalars["String"]["input"];
+  command: WorkbookOperationInput;
+  docId: Scalars["String"]["input"];
+  operationId: Scalars["String"]["input"];
+  workspaceId: Scalars["String"]["input"];
 }
 
 export enum WorkbookDrawingKind {
@@ -4526,6 +4604,31 @@ export enum WorkbookDrawingKind {
   IMAGE = "IMAGE",
   SHAPE = "SHAPE",
   SLICER = "SLICER",
+}
+
+export enum WorkbookEditBlock {
+  ARRAY = "ARRAY",
+  FORMULA = "FORMULA",
+  MERGED = "MERGED",
+  METADATA = "METADATA",
+  PROTECTED = "PROTECTED",
+  RICH_VALUE = "RICH_VALUE",
+  SHARED = "SHARED",
+  SPILL = "SPILL",
+  UNSUPPORTED = "UNSUPPORTED",
+}
+
+export interface WorkbookFillInput {
+  source: WorkbookRangeInput;
+  target: WorkbookRangeInput;
+}
+
+export enum WorkbookFindingKind {
+  CACHED = "CACHED",
+  DRAWING = "DRAWING",
+  MISSING = "MISSING",
+  PRESERVED_CACHED = "PRESERVED_CACHED",
+  PRESERVED_MISSING = "PRESERVED_MISSING",
 }
 
 export enum WorkbookHorizontal {
@@ -4539,6 +4642,54 @@ export enum WorkbookHorizontal {
   RIGHT = "RIGHT",
 }
 
+export type WorkbookOperationInput =
+  | {
+      action: WorkbookCommandAction;
+      clear?: never;
+      fill?: never;
+      paste?: never;
+      set?: never;
+    }
+  | {
+      action?: never;
+      clear: WorkbookRangeInput;
+      fill?: never;
+      paste?: never;
+      set?: never;
+    }
+  | {
+      action?: never;
+      clear?: never;
+      fill: WorkbookFillInput;
+      paste?: never;
+      set?: never;
+    }
+  | {
+      action?: never;
+      clear?: never;
+      fill?: never;
+      paste: WorkbookPasteInput;
+      set?: never;
+    }
+  | {
+      action?: never;
+      clear?: never;
+      fill?: never;
+      paste?: never;
+      set: WorkbookSetInput;
+    };
+
+export interface WorkbookPasteInput {
+  cells: Array<WorkbookCellInput>;
+  origin?: InputMaybe<WorkbookPasteOriginInput>;
+  target: WorkbookRangeInput;
+}
+
+export interface WorkbookPasteOriginInput {
+  column: Scalars["Int"]["input"];
+  row: Scalars["Int"]["input"];
+}
+
 export interface WorkbookPositionInput {
   column: Scalars["Int"]["input"];
   historyId?: InputMaybe<Scalars["String"]["input"]>;
@@ -4547,10 +4698,26 @@ export interface WorkbookPositionInput {
   sheetId: Scalars["String"]["input"];
 }
 
+export interface WorkbookRangeInput {
+  column: Scalars["Int"]["input"];
+  columns: Scalars["Int"]["input"];
+  row: Scalars["Int"]["input"];
+  rows: Scalars["Int"]["input"];
+  sheetId: Scalars["String"]["input"];
+}
+
 export enum WorkbookResultOrigin {
+  CURRENT = "CURRENT",
   IMPORTED = "IMPORTED",
   LITERAL = "LITERAL",
   MISSING = "MISSING",
+  PENDING = "PENDING",
+  REQUIRES_EXCEL = "REQUIRES_EXCEL",
+}
+
+export interface WorkbookSetInput {
+  target: WorkbookRangeInput;
+  value: WorkbookCellInput;
 }
 
 export enum WorkbookValueKind {

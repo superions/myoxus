@@ -2146,7 +2146,13 @@ async fn workbook_creation_is_atomic_private_and_counted_once() {
 #[tokio::test]
 async fn workbook_history_obeys_live_access_and_copies_only_the_selected_package() {
   use myoxus_application::{
-    permission::{DocResource, PermissionService},
+    auth::AuthError,
+    document_metadata::DocumentMetadataService,
+    permission::{DocResource, PermissionService, WorkspaceResource},
+    workspace_export::{
+      WorkspaceExportError,
+      selection::{Selection, Source},
+    },
     xlsx::{WorkbookSelection::*, WorkbookService, blank_workbook, prepare_xlsx},
   };
   use std::io::{Cursor, Write};
@@ -2222,6 +2228,27 @@ async fn workbook_history_obeys_live_access_and_copies_only_the_selected_package
       .await
       .is_err()
   );
+  // A bulk export must use the live package and must still be authorized
+  // when the archive is ready, even if the request began as a reader.
+  let selection = Selection::capture(
+    &service,
+    &permission,
+    WorkspaceResource {
+      user_id: reader_id,
+      workspace_id: ws,
+    },
+    vec![service.get_doc_metadata(doc).await.unwrap().unwrap().external_id],
+  )
+  .await
+  .unwrap();
+  let metadata = DocumentMetadataService::new(Arc::new(
+    myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone()),
+  ));
+  let Source::Workbook { package, .. } = selection.source(0, &metadata).await.unwrap() else {
+    panic!("the selection must retain workbook identity")
+  };
+  assert_eq!(package, public);
+  selection.verify().await.unwrap();
   sqlx::query("DELETE FROM workspace_memberships WHERE workspace_id=$1 AND user_id=$2")
     .bind(ws)
     .bind(reader_id)
@@ -2232,6 +2259,10 @@ async fn workbook_history_obeys_live_access_and_copies_only_the_selected_package
     assert!(books.read(&reader, selection, None).await.is_err());
   }
 
+  assert!(matches!(
+    selection.verify().await,
+    Err(WorkspaceExportError::Authorization(AuthError::ActionForbidden))
+  ));
   let first = books.restore(&owner, history, head.head_id).await.unwrap();
   assert!(first.version.is_none());
   let restored = books.read(&owner, Current, None).await.unwrap();
@@ -2298,4 +2329,137 @@ async fn workbook_history_obeys_live_access_and_copies_only_the_selected_package
   assert_eq!(independent.revision_id, independent.head_id);
   assert_eq!(independent.package, public);
   helpers::cleanup_users(&pool, &[user, reader_id]).await;
+}
+
+#[tokio::test]
+async fn workbook_paste_commits_once_with_its_signal_and_undo_pin() {
+  use myoxus_application::{
+    auth::AuthError,
+    permission::{DocResource, PermissionService},
+    xlsx::{
+      CellCommand, CellInput, WorkbookEdit, WorkbookMutation, WorkbookOutcome, WorkbookRequest,
+      WorkbookSelection::Current,
+      WorkbookService, blank_workbook, prepare_xlsx,
+      view::{CellValue, ResultOrigin, ViewRevision},
+    },
+  };
+  use myoxus_domain::workbook::CellRange;
+  let (pool, user, ws, service) = setup_lifecycle("book-command").await;
+  let permission = PermissionService::new(Arc::new(SqlxAuthStore::from_pool(pool.clone())));
+  let books = WorkbookService {
+    documents: &service,
+    permission: &permission,
+  };
+  let doc = Uuid::new_v4();
+  let owner = DocResource {
+    workspace_id: ws,
+    doc_id: doc,
+    user_id: user,
+  };
+  let prepared = prepare_xlsx(blank_workbook().unwrap().into(), "Forecast.xlsx", None)
+    .await
+    .unwrap();
+  service
+    .page_lifecycle
+    .create_workbook(ws, doc, user, "Forecast", None, prepared)
+    .await
+    .unwrap();
+  let start = books.read(&owner, Current, None).await.unwrap();
+  let sheet_id = start.sheets[0].id;
+  let paste = |operation_id, base_revision, n| WorkbookRequest {
+    operation_id,
+    base_revision,
+    accept_excel_calculation: false,
+    command: WorkbookMutation::Edit(WorkbookEdit {
+      target: CellRange {
+        sheet_id,
+        row: 0,
+        column: 0,
+        rows: 1,
+        columns: 2,
+      },
+      command: CellCommand::Paste {
+        cells: vec![CellInput::Number(n), CellInput::Formula("=A1*2".into())],
+        origin: None,
+      },
+    }),
+  };
+  let counts = || {
+    sqlx::query_as::<_,(i64,i64,i64,i64)>("SELECT
+    (SELECT count(*) FROM workbook_revisions WHERE doc_id=$1),
+    (SELECT count(*) FROM workbook_undo_revisions WHERE doc_id=$1),
+    (SELECT count(*) FROM workbook_command_receipts WHERE doc_id=$1),
+    (SELECT count(*) FROM outbox_events WHERE aggregate_id=$1::uuid::text AND payload->>'lifecycleOperation'='workbook_edit')")
+    .bind(doc).fetch_one(&pool)
+  };
+  let id = Uuid::new_v4();
+  let request = || paste(id, start.head_id, 21.);
+  let (trigger, function) = install_insert_failure(&pool, doc).await;
+  let failed = books.execute(&owner, request()).await;
+  remove_insert_failure(&pool, &trigger, &function).await;
+  assert!(failed.is_err());
+  assert_eq!(counts().await.unwrap(), (1, 0, 0, 0));
+  assert_eq!(
+    books.read(&owner, Current, Some(start.head_id)).await.unwrap().package,
+    start.package
+  );
+
+  let (a, b) = tokio::join!(books.execute(&owner, request()), books.execute(&owner, request()));
+  let (WorkbookOutcome::Committed(a), WorkbookOutcome::Committed(b)) = (a.unwrap(), b.unwrap()) else {
+    panic!("paste refused")
+  };
+  assert!(a.changed && b.changed);
+  assert_ne!(a.replayed, b.replayed);
+  assert_eq!(a.revision_id, b.revision_id);
+  let head = a.revision_id;
+  assert_eq!(counts().await.unwrap(), (2, 1, 1, 1));
+  assert!(
+    matches!(books.execute(&owner,paste(id,start.head_id,22.)).await,Err(AuthError::InvalidInput(code)) if code=="MIX_WORKBOOK_OPERATION_CONFLICT")
+  );
+  assert!(
+    matches!(books.execute(&owner,paste(Uuid::new_v4(),start.head_id,22.)).await,Err(AuthError::InvalidInput(code)) if code=="MIX_WORKBOOK_HEAD_CHANGED")
+  );
+  let detail = books
+    .formula(
+      &owner,
+      ViewRevision {
+        revision_id: head,
+        history_id: None,
+      },
+      sheet_id,
+      0,
+      1,
+    )
+    .await
+    .unwrap();
+  assert!(matches!(detail.cell.value,CellValue::Number(n) if n==42.));
+  assert!(matches!(detail.cell.result, ResultOrigin::Current));
+  let noop = paste(Uuid::new_v4(), head, 21.);
+  assert!(
+    matches!(books.execute(&owner,noop).await.unwrap(),WorkbookOutcome::Committed(c) if c.revision_id==head && !c.changed)
+  );
+  assert_eq!(counts().await.unwrap(), (2, 1, 2, 1));
+  let undo = WorkbookRequest {
+    operation_id: Uuid::new_v4(),
+    base_revision: head,
+    accept_excel_calculation: false,
+    command: WorkbookMutation::Undo,
+  };
+  let WorkbookOutcome::Committed(undo) = books.execute(&owner, undo).await.unwrap() else {
+    panic!("undo refused")
+  };
+  assert_ne!(undo.revision_id, start.head_id);
+  assert_eq!(
+    books
+      .read(&owner, Current, Some(undo.revision_id))
+      .await
+      .unwrap()
+      .package,
+    start.package
+  );
+  assert!(
+    matches!(books.execute(&owner,request()).await.unwrap(),WorkbookOutcome::Committed(c) if c.replayed && c.revision_id==head)
+  );
+  assert_eq!(counts().await.unwrap(), (3, 1, 3, 2));
+  helpers::cleanup_users(&pool, &[user]).await;
 }

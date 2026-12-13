@@ -7,6 +7,7 @@ import { WorkbookView } from "@myoxus/core/editor/virgultum/workbook";
 import { DocsService } from "@myoxus/core/modules/doc";
 import { useHistoryNavigation } from "@myoxus/core/modules/doc-versioning/history-navigation";
 import {
+  ViewService,
   ViewBody,
   ViewContextSurface,
   ViewHeader,
@@ -24,7 +25,7 @@ import {
   SplitViewIcon,
   TagsIcon,
 } from "@myoxus/icons/react";
-import { useService } from "@myoxus/infra";
+import { useLiveData, useService } from "@myoxus/infra";
 import {
   Badge,
   Button,
@@ -53,6 +54,8 @@ type DownloadTarget = {
   pageId: string;
   historyId?: string;
   revisionId: string;
+  editable: boolean;
+  pending: boolean;
 };
 
 function Reader({
@@ -70,11 +73,32 @@ function Reader({
     () => docs.workbookReader(pageId, historyId),
     [docs, pageId, historyId],
   );
+  const view = useService(ViewService).view;
+  const guard = useCallback(
+    (check: () => boolean) => view.registerCloseGuard(check),
+    [view],
+  );
+  const { search } = useLiveData(view.location$);
+  const target = useMemo(() => {
+    if (historyId) return;
+    const params = new URLSearchParams(search);
+    const sheetId = params.get("sheet");
+    const revisionId = params.get("revision");
+    if (sheetId && revisionId)
+      return { sheetId, revisionId, address: params.get("cell") ?? undefined };
+    return undefined;
+  }, [search, historyId]);
   const onInfo = useCallback(
-    (info?: WorkbookInfo) => {
+    (info?: WorkbookInfo, pending = false) => {
       setTarget(
         info?.actions.includes("DOWNLOAD")
-          ? { pageId, historyId, revisionId: info.revisionId }
+          ? {
+              pageId,
+              historyId,
+              revisionId: info.revisionId,
+              editable: info.actions.includes("EDIT"),
+              pending,
+            }
           : undefined,
       );
     },
@@ -87,7 +111,13 @@ function Reader({
       </SettingsNotice>
     );
   return (
-    <WorkbookView key={historyId ?? "head"} host={reader} onInfo={onInfo} />
+    <WorkbookView
+      key={historyId ?? "head"}
+      host={reader}
+      guard={guard}
+      target={target}
+      onInfo={onInfo}
+    />
   );
 }
 
@@ -146,6 +176,7 @@ export default function WorkbookDetail({ pageId }: { pageId: string }) {
   const history = useHistoryNavigation();
   const [target, setTarget] = useState<DownloadTarget>();
   const fileAction = target?.pageId === pageId &&
+    !target.pending &&
     !!target.historyId === history.state.open && <Download {...target} />;
   const canEdit = useGuard("Doc_Update", pageId);
   const historyLabel = t["com.myoxus.history.version-history"]();
@@ -163,11 +194,15 @@ export default function WorkbookDetail({ pageId }: { pageId: string }) {
         <WorkbenchHeaderFrame
           data-myoxus-ui-role="workbench-document-header-frame"
           left={
-            <Badge>
-              {history.state.open
-                ? t["com.myoxus.history.mode.preview"]()
-                : t["com.myoxus.workbook.read-only"]()}
-            </Badge>
+            !history.state.open &&
+            target?.pageId === pageId &&
+            target.editable ? null : (
+              <Badge>
+                {history.state.open
+                  ? t["com.myoxus.history.mode.preview"]()
+                  : t["com.myoxus.workbook.read-only"]()}
+              </Badge>
+            )
           }
           title={
             <WorkbenchHeaderContextPath
@@ -190,6 +225,7 @@ export default function WorkbookDetail({ pageId }: { pageId: string }) {
                   <IconButton
                     variant="plain"
                     aria-label={historyLabel}
+                    disabled={target?.pending}
                     tooltip={historyLabel}
                     onClick={(event) =>
                       history.open(undefined, event.currentTarget)

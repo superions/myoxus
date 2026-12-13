@@ -7,7 +7,13 @@ import {
 import { useI18n } from "@myoxus/i18n";
 import { ImportIcon } from "@myoxus/icons/react";
 import { track } from "@myoxus/track";
-import { MenuPanel, MenuSub, notify } from "@myoxus/ui-facade";
+import {
+  MenuItem,
+  MenuPanel,
+  MenuSeparator,
+  MenuSub,
+  notify,
+} from "@myoxus/ui-facade";
 import { hasMarkdownImportDiagnostics } from "@virgultum/editor/shared/adapters";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { useService } from "@myoxus/infra";
@@ -126,6 +132,18 @@ export const Import = ({
     <MenuSub
       items={
         <MenuPanel panelWidth="wide">
+          <MenuItem
+            data-testid="editor-option-menu-import-dialog"
+            prefixIcon={<ImportIcon />}
+            onSelect={() =>
+              dialogs.open("import", { returnFocusRef }, (result) => {
+                if (result && !result.opened) onComplete(result);
+              })
+            }
+          >
+            {t["com.myoxus.import.choose-or-drop"]()}
+          </MenuItem>
+          <MenuSeparator />
           <ImportMenuItems onImport={handleImport} />
         </MenuPanel>
       }

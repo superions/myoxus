@@ -269,6 +269,9 @@ resolver = "2"
   undocumented_unsafe_blocks = "warn"
 
 [patch.crates-io]
+# Keep all direct and transitive consumers on the same reviewed Chrono source.
+chrono = { git = "https://github.com/superions/chrono.git", rev = "7cdf2da2e4804e1063bac979eaec6b9c7ddc0804" }
+
 # Published sources with only their retired macro dependency replaced by pastey.
 # All incoming edges are patched; renderer, bibliography and SIMD APIs are unchanged.
 biblatex    = { path = "../vendor/cargo/biblatex" }

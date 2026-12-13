@@ -6,7 +6,7 @@ use myoxus_application::{
   permission::DocResource,
   xlsx::{SheetVisibility, WorkbookService, view as v},
 };
-use myoxus_domain::workbook::{CalculationState, CellRange};
+use myoxus_domain::workbook::CellRange;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -22,10 +22,6 @@ pub enum DocumentEditorKind {
   Workbook,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Enum)]
-enum WorkbookCalculation {
-  Imported,
-}
 #[derive(Clone, Copy, PartialEq, Eq, Enum)]
 enum WorkbookValueKind {
   Empty,
@@ -45,9 +41,36 @@ macro_rules! projection_enum {
   }
  }
 }
+pub(crate) mod command;
 projection_enum!(WorkbookVisibility, SheetVisibility, Visible, Hidden, VeryHidden);
-projection_enum!(WorkbookAction, v::ReadAction, Inspect, Download, InspectFormula);
-projection_enum!(WorkbookResultOrigin, v::ResultOrigin, Literal, Imported, Missing);
+projection_enum!(
+  WorkbookAction,
+  v::WorkbookAction,
+  Inspect,
+  Download,
+  InspectFormula,
+  Edit,
+  Undo,
+  Redo
+);
+projection_enum!(
+  WorkbookCalculation,
+  v::CalculationSummary,
+  Imported,
+  Updated,
+  Pending,
+  RequiresExcel
+);
+projection_enum!(
+  WorkbookResultOrigin,
+  v::ResultOrigin,
+  Literal,
+  Imported,
+  Missing,
+  Current,
+  Pending,
+  RequiresExcel
+);
 projection_enum!(
   WorkbookHorizontal,
   v::Horizontal,
@@ -82,8 +105,26 @@ pub struct WorkbookInfo {
   actions: Vec<WorkbookAction>,
   unsupported_features: bool,
 }
+projection_enum!(
+  WorkbookFindingKind,
+  v::FindingKind,
+  PreservedMissing,
+  Missing,
+  PreservedCached,
+  Drawing,
+  Cached
+);
+
+#[derive(SimpleObject)]
+struct WorkbookFinding {
+  kind: WorkbookFindingKind,
+  count: usize,
+  address: String,
+}
+
 #[derive(SimpleObject)]
 struct WorkbookSheet {
+  findings: Vec<WorkbookFinding>,
   id: String,
   name: String,
   visibility: WorkbookVisibility,
@@ -373,9 +414,7 @@ impl Read {
       signed: info.signed,
       uses_1904_dates: info.uses_1904_dates,
       unsupported_features: info.unsupported_features,
-      calculation: match info.calculation {
-        CalculationState::Imported => WorkbookCalculation::Imported,
-      },
+      calculation: info.calculation.into(),
       actions: info.actions.into_iter().map(Into::into).collect(),
       sheets: info
         .sheets
@@ -394,6 +433,15 @@ impl Read {
           gridlines: s.gridlines,
           protected: s.protected,
           object_count: s.object_count,
+          findings: s
+            .findings
+            .into_iter()
+            .map(|f| WorkbookFinding {
+              kind: f.kind.into(),
+              count: f.count,
+              address: f.address,
+            })
+            .collect(),
         })
         .collect(),
     })

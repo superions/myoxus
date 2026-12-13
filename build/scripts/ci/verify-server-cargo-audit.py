@@ -6,6 +6,8 @@ from datetime import UTC, date, datetime
 import json
 from pathlib import Path
 import re
+import runpy
+import subprocess
 import sys
 import tomllib
 
@@ -13,6 +15,21 @@ SERVER = Path(__file__).resolve().parents[3] / "server"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 IDENTITY = ("id", "category", "package", "version")
 REVIEW_DAYS = {"unmaintained": 90, "vulnerability": 14}
+SOURCE = runpy.run_path(str(Path(__file__).with_name("verify-cargo-dependency-source.py")))
+CHRONO_BASELINE = {
+    "name": "chrono", "version": SOURCE["CHRONO_UPSTREAM_VERSION"], "source": CRATES_IO,
+    "checksum": "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb",
+}
+
+
+def audit_chrono_baseline():
+    # RustSec matches by source URL. Query the published ancestor separately so
+    # new crates.io advisories remain visible even after both locks move to Git.
+    probe = "version = 3\n\n[[package]]\n" + "".join(
+        f"{key} = {json.dumps(value)}\n" for key, value in CHRONO_BASELINE.items())
+    scan = subprocess.run(["cargo", "audit", "--file", "-", "--json"], cwd=SERVER,
+                          input=probe, text=True, stdout=subprocess.PIPE, timeout=180)
+    return json.loads(scan.stdout), scan.returncode
 
 
 def reviews(config):
@@ -80,24 +97,36 @@ def direct_parents(packages, name, version):
                    if edge == name or edge.split()[:2] == [name, version]})
 
 
-def classify(report, status, packages, config, today):
+def classify(report, status, packages, config, today, baseline=None):
     pending = reviews(config)
     result = {"monitored": [], "blocked": [], "retired": []}
-    for category, entry in findings(report, status, len(packages), today):
+    entries = [(category, entry, False) for category, entry in findings(report, status, len(packages), today)]
+    if baseline is not None:
+        upstream, code = baseline
+        entries.extend((category, entry, True) for category, entry in findings(upstream, code, 1, today))
+    elif any(p["name"] == "chrono" for p in packages):
+        raise ValueError("Chrono requires an upstream baseline scan")
+    for category, entry, is_baseline in entries:
         pkg = entry["package"]
         name, version = pkg["name"], pkg["version"]
         advisory = entry.get("advisory") or {}
         key = (advisory.get("id"), category, name, version)
         item = dict(zip(IDENTITY, key))
-        item["parents"] = direct_parents(packages, name, version)
+        # Reviews and checksums identify the scanned release. Consumer edges
+        # belong to the separately verified Git package in the actual lock.
+        if is_baseline:
+            item["upstream_baseline_for"] = SOURCE["CHRONO_SOURCE"]
+            item["fork_version"] = SOURCE["CHRONO_FORK_VERSION"]
+        item["parents"] = direct_parents(packages, name, item.get("fork_version", version))
+        scanned = [CHRONO_BASELINE] if is_baseline else packages
         review = pending.pop(key, None)
         if not review:
             item["error"] = "Unreviewed finding. Upgrade the dependency or assess its exposure."
         elif (advisory["package"] != name or pkg["source"] != CRATES_IO
               or not any(p["name"] == name and p["version"] == version
                          and p.get("source") == CRATES_IO and p["checksum"] == pkg["checksum"]
-                         for p in packages)):
-            item["error"] = "Finding does not match the reviewed crates.io package in server/Cargo.lock."
+                         for p in scanned)):
+            item["error"] = "Finding does not match the reviewed crates.io package in the scanned input."
         elif not item["parents"] or set(item["parents"]) - set(review["parents"]):
             item["error"] = "Dependency path changed. Review the direct consumers."
         elif not review["reviewed"] <= today < review["expires"]:
@@ -112,11 +141,15 @@ def classify(report, status, packages, config, today):
 
 
 def main(raw, status, output):
-    result = classify(json.loads(Path(raw).read_text()), int(status),
-                      tomllib.loads((SERVER / "Cargo.lock").read_text())["package"],
-                      tomllib.loads((SERVER / ".cargo-audit.toml").read_text()), datetime.now(UTC).date())
+    lock = tomllib.loads((SERVER / "Cargo.lock").read_text())
+    SOURCE["verify_chrono"](tomllib.loads((SERVER / "Cargo.toml").read_text()), lock)
+    report = json.loads(Path(raw).read_text())
+    baseline = audit_chrono_baseline()
+    result = classify(report, int(status), lock["package"],
+                      tomllib.loads((SERVER / ".cargo-audit.toml").read_text()), datetime.now(UTC).date(), baseline)
     if output:
         Path(output).write_text(json.dumps(result, indent=2, default=str) + "\n")
+        Path(output).with_name("chrono-upstream-audit.json").write_text(json.dumps(baseline[0], indent=2) + "\n")
     for group, items in result.items():
         for item in items:
             print(f"Server Cargo {group}: {json.dumps(item, default=str)}")
@@ -130,5 +163,5 @@ def main(raw, status, output):
 if __name__ == "__main__":
     try:
         sys.exit(main(*sys.argv[1:]))
-    except (OSError, KeyError, TypeError, ValueError) as error:
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"Server Cargo audit blocked. Invalid scanner output or policy: {error}")

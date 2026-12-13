@@ -15,6 +15,8 @@ if [[ "$targets" == *,deb,* ]]; then
   command -v dpkg-deb >/dev/null
 fi
 if [[ "$targets" == *,flatpak,* ]]; then
+  command -v flock >/dev/null
+  command -v timeout >/dev/null
   command -v flatpak >/dev/null || {
     echo "flatpak is required for Flatpak package creation" >&2
     exit 1
